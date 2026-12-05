@@ -1,0 +1,89 @@
+package aiusage
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestCacheBandsThresholdsAndColdStart(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	s := openAt(t, home(t), &now, nil)
+	defer func() { _ = s.Close(ctx) }()
+	from := now.Add(-2 * time.Hour).UnixMilli()
+	to := now.Add(time.Hour).UnixMilli()
+	price := 2.0
+	requests := []Request{
+		// seq 0 cold start: 100% uncached stays normal cache (0)
+		{CLI: "codex", Key: "r0", Session: "s1", Model: "gpt-6.1-sol", At: from + 1000, Input: 100000, Read: 0, Costs: [4]int64{10000, 0, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t0"},
+		// seq 1: (100000 - 70001) / 100000 = 0.29999 < 0.30 -> normal cache (0)
+		{CLI: "codex", Key: "r1", Session: "s1", Model: "gpt-6.1-sol", At: from + 2000, Input: 100000, Read: 70001, Costs: [4]int64{5000, 5000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t1"},
+		// seq 2: (100000 - 70000) / 100000 = 0.30 -> cache rewrite (1)
+		{CLI: "codex", Key: "r2", Session: "s1", Model: "gpt-6.1-sol", At: from + 3000, Input: 100000, Read: 70000, Costs: [4]int64{20000, 10000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t2"},
+		// seq 3: input 280000 > limit 272000 -> over limit (2) despite high hit rate
+		{CLI: "codex", Key: "r3", Session: "s1", Model: "gpt-6.1-sol", At: from + 4000, Input: 280000, Read: 270000, Costs: [4]int64{40000, 30000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t3"},
+		// separate custom unconfigured model session: cold start normal, rewrite contributes to Summary.CacheBands
+		{CLI: "dsh", Key: "d0", Session: "s2", Model: "custom-model", At: from + 1000, Input: 400000, Read: 0, Costs: [4]int64{25000, 0, 0, 0}, Details: Details{Prices: [4]*float64{&price}}},
+		{CLI: "dsh", Key: "d1", Session: "s2", Model: "custom-model", At: from + 2000, Input: 500000, Read: 200000, Costs: [4]int64{35000, 5000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}},
+	}
+	if err := s.commit(ctx, requests, cursor{Path: "cache-bands-fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.w.ExecContext(ctx, `INSERT INTO analysis_turns VALUES('codex','s1','t2',?,1,1)`, from+3000); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := s.AnalyzeLimits(ctx, from, to, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := all.Limits.Summary
+	// Normal: s1(0.01+0.01) + s2(0.025) = 0.045; Rewrite: s1(0.03) + s2(0.04) = 0.07; Over: s1(0.07)
+	closeLimit(t, sum.CacheBands[0].Money.Official, 0.045)
+	closeLimit(t, sum.CacheBands[1].Money.Official, 0.070)
+	closeLimit(t, sum.CacheBands[2].Money.Official, 0.070)
+	if sum.CacheBands[0].Requests != 3 || sum.CacheBands[1].Requests != 2 || sum.CacheBands[2].Requests != 1 {
+		t.Fatalf("cache band requests %+v", sum.CacheBands)
+	}
+	closeLimit(t, sum.Input.Official, 0.185)
+	if sum.ProblemSessions != 2 || sum.Sessions != 2 || len(sum.Clients) != 2 {
+		t.Fatalf("summary counts %+v", sum)
+	}
+	if sum.Clients[0].CLI != "codex" || sum.Clients[1].CLI != "dsh" {
+		t.Fatalf("clients order %+v", sum.Clients)
+	}
+
+	sel, err := s.AnalyzeLimits(ctx, from, to, []SessionKey{{"codex", "s1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs := sel.Limits.Trend.Requests
+	if len(reqs) != 4 {
+		t.Fatalf("trend count %d", len(reqs))
+	}
+	wantBands := []int32{0, 0, 1, 2}
+	for i, w := range wantBands {
+		if reqs[i].CacheBand != w {
+			t.Fatalf("req %d cacheBand got %d want %d", i, reqs[i].CacheBand, w)
+		}
+	}
+	if reqs[2].Compressed != true || reqs[1].Compressed || reqs[3].Compressed {
+		t.Fatalf("compressed flags %+v", reqs)
+	}
+}
+
+func TestCacheBandsRootRowSubagentsAndAgentChains(t *testing.T) {
+	s, from, to := agentFixture(t)
+	all, err := s.AnalyzeLimits(context.Background(), from, to, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, row := range all.Limits.Primary {
+		got[row.CLI] = row.Subagents
+	}
+	if got["codex"] != 3 || got["claude"] != 1 || got["dsh"] != 1 {
+		t.Fatalf("row subagents %+v", got)
+	}
+}

@@ -178,6 +178,39 @@ func (s *trafficSnapshot) eachBucket(ctx context.Context, from, until time.Time,
 	return nil
 }
 
+func (s *trafficSnapshot) eachAppDomain(ctx context.Context, from, until time.Time, route string, useRecentOnly bool, consume func(historystore.AppDomainRow) error) error {
+	if !from.Before(until) {
+		return nil
+	}
+	if useRecentOnly && !until.Before(s.now.Add(-trafficRecentRetention)) {
+		if err := s.read.AppDomainRows(ctx, true, from, until, route, consume); err != nil {
+			return err
+		}
+	} else {
+		boundary := until.Truncate(trafficBucket5m)
+		if from.Truncate(trafficBucket5m).Before(boundary) {
+			if err := s.read.AppDomainRows(ctx, false, from.Truncate(trafficBucket5m), boundary, route, consume); err != nil {
+				return err
+			}
+		}
+		if until.After(boundary) {
+			if until.Before(s.now.Add(-10 * time.Minute)) {
+				if err := s.read.AppDomainRows(ctx, false, boundary, boundary.Add(trafficBucket5m), route, consume); err != nil {
+					return err
+				}
+			} else if err := s.read.AppDomainRows(ctx, true, boundary, until, route, consume); err != nil {
+				return err
+			}
+		}
+	}
+	for _, row := range pendingAppDomains(s.entries, route, from, until) {
+		if err := consume(row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // resolvePending identifies a changed immutable tail once. No database lock is held
 // during attribution; concurrent snapshots serialize only this bounded cache fill.
 func (t *historyTraffic) resolvePending(ctx context.Context, entries []pendingEntry) ([]pendingEntry, error) {

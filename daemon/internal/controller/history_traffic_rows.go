@@ -21,12 +21,13 @@ const (
 // most once, merged with every observation of the batch and written back once. All of it is
 // discarded when the transaction fails.
 type trafficBatch struct {
-	receipts []pendingEntry
-	searches [2]map[historystore.TrafficKey]*trafficSearchIndex
-	tx       *historystore.TrafficTx
-	rows     [2]map[historystore.TrafficKey]*aggregateBucket // traffic_5m, recent_cuts
-	marks    map[string]*markEntry
-	coverage map[int64][]byte
+	receipts   []pendingEntry
+	searches   [2]map[historystore.TrafficKey]*trafficSearchIndex
+	tx         *historystore.TrafficTx
+	rows       [2]map[historystore.TrafficKey]*aggregateBucket // traffic_5m, recent_cuts
+	appDomains [2]map[historystore.AppDomainKey]*historystore.AppDomainRow
+	marks      map[string]*markEntry
+	coverage   map[int64][]byte
 }
 
 type markEntry struct {
@@ -36,7 +37,8 @@ type markEntry struct {
 
 func newTrafficBatch(tx *historystore.TrafficTx) *trafficBatch {
 	return &trafficBatch{searches: [2]map[historystore.TrafficKey]*trafficSearchIndex{{}, {}}, tx: tx, marks: map[string]*markEntry{}, coverage: map[int64][]byte{},
-		rows: [2]map[historystore.TrafficKey]*aggregateBucket{{}, {}}}
+		rows:       [2]map[historystore.TrafficKey]*aggregateBucket{{}, {}},
+		appDomains: [2]map[historystore.AppDomainKey]*historystore.AppDomainRow{{}, {}}}
 }
 
 // mark returns the connection's counting mark, loading it on first use.
@@ -127,6 +129,73 @@ func (b *trafficBatch) merge(ctx context.Context, table int, w trafficWrite, f c
 	return nil
 }
 
+func appDomainTarget(f config.FlowFact) (id, name string) {
+	if domain := config.MainDomain(f.Domain); domain != "" {
+		return domain, domain
+	}
+	if f.IP != "" {
+		return "ip:" + f.IP, f.IP
+	}
+	return config.TrafficTarget(f)
+}
+
+func appDomainKey(f config.FlowFact, at time.Time) (historystore.AppDomainKey, string, bool) {
+	source := config.ClassifyTrafficSource(f)
+	if source.Kind == "dns" {
+		return historystore.AppDomainKey{}, "", false
+	}
+	route := f.RouteID
+	if route == "" {
+		route = "unattributed"
+	}
+	targetID, targetName := appDomainTarget(f)
+	return historystore.AppDomainKey{
+		BucketMs: at.UnixMilli(),
+		Route:    route,
+		Source:   source.Kind + ":" + source.ID,
+		Target:   targetID,
+	}, targetName, true
+}
+
+func (b *trafficBatch) mergeAppDomain(ctx context.Context, f config.FlowFact, o config.Observation) error {
+	if o.Upload == 0 && o.Download == 0 {
+		return nil
+	}
+	for table := range 2 {
+		at := o.At.UTC().Truncate(trafficBucket5m)
+		if table == 1 {
+			at = o.At.UTC().Truncate(time.Millisecond)
+		}
+		key, targetName, ok := appDomainKey(f, at)
+		if !ok {
+			return nil
+		}
+		v := b.appDomains[table][key]
+		if v == nil {
+			var row historystore.AppDomainRow
+			var found bool
+			var err error
+			if table == 0 {
+				row, found, err = b.tx.AppDomain5m(ctx, key)
+			} else {
+				row, found, err = b.tx.AppDomainCut(ctx, key)
+			}
+			if err != nil {
+				return err
+			}
+			if !found {
+				row = historystore.AppDomainRow{AppDomainKey: key}
+			}
+			v = &row
+			b.appDomains[table][key] = v
+		}
+		v.TargetName = targetName
+		v.UpBytes += int64(o.Upload)
+		v.DownBytes += int64(o.Download)
+	}
+	return nil
+}
+
 // flush writes every merged row, mark and coverage word back.
 func (b *trafficBatch) flush(ctx context.Context) error {
 	for table, rows := range b.rows {
@@ -146,6 +215,19 @@ func (b *trafficBatch) flush(ctx context.Context) error {
 				err = b.tx.PutTraffic5m(ctx, row)
 			case 1:
 				err = b.tx.PutRecentCut(ctx, row)
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	for table, rows := range b.appDomains {
+		for _, row := range rows {
+			var err error
+			if table == 0 {
+				err = b.tx.PutAppDomain5m(ctx, *row)
+			} else {
+				err = b.tx.PutAppDomainCut(ctx, *row)
 			}
 			if err != nil {
 				return err

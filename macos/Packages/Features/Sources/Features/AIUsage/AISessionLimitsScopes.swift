@@ -66,20 +66,33 @@ extension AISessionLimitsMath {
     var requests = 0
     var turnsComplete = true
     var bands = [AILimitBand](repeating: .init(), count: 3)
+    var cacheBands = [AILimitBand](repeating: .init(), count: 3)
+    var clientsByID: [String: AILimitClientSummary] = [:]
+    var clientSessions: [String: Set<String>] = [:]
     var byDay: [Date: DayGroup] = [:]
     let calendar = Calendar.current
     for session in sessions {
-      for request in session.requests {
+      clientSessions[session.cli, default: []].insert(session.id)
+      var client = clientsByID[session.cli] ?? .init(cli: session.cli, sessions: 0, input: .init())
+      for request in withCacheBands(session.requests) {
         requests += 1
         let day = calendar.startOfDay(for: request.at)
         var group = byDay[day] ?? DayGroup()
         group.sessions.insert(session.cli + ":" + session.id)
         group.requests += 1
         group.inputTokens += request.context
+        let cb = min(2, max(0, request.cacheBand))
+        cacheBands[cb].requests += 1
+        client.cacheBands[cb].requests += 1
         if let official = request.official?.total, let channel = request.channel?.total {
           let money = AILimitMoney(official: official, channel: channel)
           group.input.add(money)
           group.pricedRequests += 1
+          cacheBands[cb].money.add(money)
+          cacheBands[cb].pricedRequests += 1
+          client.cacheBands[cb].money.add(money)
+          client.cacheBands[cb].pricedRequests += 1
+          client.input.add(money)
           if let lines = request.lines {
             let index = bandIndex(request.context, limit: lines)
             bands[index].money.add(money)
@@ -97,6 +110,15 @@ extension AISessionLimitsMath {
         }
         if let agent = request.agent { agents.insert(session.id + "#" + agent) }
       }
+      clientsByID[session.cli] = client
+    }
+    let clients: [AILimitClientSummary] = clientsByID.values.map { item in
+      var copy = item
+      copy.sessions = clientSessions[item.cli]?.count ?? 0
+      return copy
+    }.sorted {
+      $0.input.official != $1.input.official
+        ? $0.input.official > $1.input.official : $0.cli < $1.cli
     }
     var days: [AILimitDay] = []
     var observedThrough: Date?
@@ -131,28 +153,37 @@ extension AISessionLimitsMath {
         context: last.context, limit: limit?.limit,
         band: bandIndex(last.context, limit: limit))
     }
+    let problemSessions = rows.filter { row in
+      let total = row.input.official
+      return total > 0 && row.cacheBands[0].money.official / total < 0.80
+    }.count
     return .init(
       input: input, inputTokens: byDay.values.reduce(0) { $0 + $1.inputTokens }, overSpend: spend,
       sessions: sessions.count,
       overSessions: rows.filter { $0.bands[2].requests > 0 }.count, current: current,
       requests: requests, turns: turns.count, turnsComplete: turnsComplete,
-      subagents: agents.count, bands: bands, multiple: multiple, days: days,
+      subagents: agents.count, bands: bands, cacheBands: cacheBands, clients: clients,
+      problemSessions: problemSessions, multiple: multiple, days: days,
       observedThrough: observedThrough,
       unpriced: sessions.reduce(0) { $0 + $1.requests.filter { !$0.priced }.count })
   }
 
   static func allScope(_ sessions: [AILimitSessionInput]) -> AILimitScope {
-    let recent = sessions.sorted {
-      let lhs = $0.requests.map(\.at).max() ?? .distantPast
-      let rhs = $1.requests.map(\.at).max() ?? .distantPast
-      if lhs != rhs { return lhs > rhs }
-      if $0.cli != $1.cli { return $0.cli < $1.cli }
-      return $0.id < $1.id
-    }
-    let sessionRows = recent.map {
+    let byID = Dictionary(
+      uniqueKeysWithValues: sessions.map { ($0.id, $0.requests.map(\.at).max() ?? .distantPast) })
+    let sessionRows = sessions.map {
       row(
         id: "s:" + $0.id, cli: $0.cli, title: $0.title, requests: $0.requests,
         sessionID: $0.id)
+    }.sorted { lhs, rhs in
+      if lhs.problemCostOfficial != rhs.problemCostOfficial {
+        return lhs.problemCostOfficial > rhs.problemCostOfficial
+      }
+      let lt = byID[lhs.sessionID ?? ""] ?? .distantPast
+      let rt = byID[rhs.sessionID ?? ""] ?? .distantPast
+      if lt != rt { return lt > rt }
+      if lhs.cli != rhs.cli { return lhs.cli < rhs.cli }
+      return lhs.id < rhs.id
     }
     let modelRows = modelGroups(sessions.map { ($0, $0.requests) }).map { entry in
       row(

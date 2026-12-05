@@ -76,7 +76,11 @@ struct AILimitRequest: Equatable {
   var doubled = false
   var lines: AIModelLimit?
   var band: Int?
+  /// 0 = normal cache, 1 = cache rewrite (>=30% uncached after first step), 2 = over limit.
+  var cacheBand: Int = 0
+  var compressed = false
   var context: Int { fresh + read + write }
+  var uncachedShare: Double { context > 0 ? Double(fresh + write) / Double(context) : 0 }
   var isMain: Bool { agent == nil }
   var priced: Bool { official != nil }
   func costs(channel useChannel: Bool) -> AILimitCosts? { useChannel ? channel : official }
@@ -142,6 +146,10 @@ enum AILimitListKind: Equatable {
   }
 }
 
+enum AILimitRowStatus: Equatable {
+  case over, rewrite, normal, unpriced
+}
+
 /// One line of the limits list (P07d-ai-session-limits §4.2).
 struct AILimitListRow: Equatable, Identifiable {
   var id: String
@@ -157,7 +165,9 @@ struct AILimitListRow: Equatable, Identifiable {
   var sessionID: String?
   /// <=warn, warn-limit, >limit; models without a limit keep everything in the first band.
   var bands = [AILimitBand](repeating: .init(), count: 3)
-  /// Whole percentages of the three bands by official input cost, summing to 100.
+  /// 0 normal cache, 1 cache rewrite, 2 over limit.
+  var cacheBands = [AILimitBand](repeating: .init(), count: 3)
+  /// Whole percentages of the three cache bands by official input cost, summing to 100.
   var percents = [0, 0, 0]
   /// Lines of the latest model; nil for models without a preset.
   var lines: AIModelLimit?
@@ -168,12 +178,27 @@ struct AILimitListRow: Equatable, Identifiable {
   var overSpend: AILimitMoney?
   var flat: AILimitFlat?
   var unpriced = 0
+  var subagents = 0
   var input: AILimitMoney {
     var sum = AILimitMoney()
-    for band in bands { sum.add(band.money) }
+    for band in cacheBands { sum.add(band.money) }
     return sum
   }
-  var requests: Int { bands.reduce(0) { $0 + $1.requests } }
+  var requests: Int { cacheBands.reduce(0) { $0 + $1.requests } }
+  var problemCostOfficial: Double {
+    cacheBands[1].money.official + cacheBands[2].money.official
+  }
+  var status: AILimitRowStatus {
+    let total = input.official
+    guard total > 0 else { return .unpriced }
+    if cacheBands[0].money.official / total >= 0.80 { return .normal }
+    if cacheBands[2].money.official >= cacheBands[1].money.official,
+      cacheBands[2].money.official > 0
+    {
+      return .over
+    }
+    return .rewrite
+  }
 }
 
 struct AILimitList: Equatable {
@@ -213,6 +238,14 @@ struct AILimitComparison: Equatable {
   var to: Date
 }
 
+struct AILimitClientSummary: Equatable {
+  var cli: String
+  var cacheBands = [AILimitBand](repeating: .init(), count: 3)
+  var sessions: Int
+  var input: AILimitMoney
+  var percents: [Int] { AISessionLimitsMath.percents(cacheBands.map(\.money.official)) }
+}
+
 /// Summary cards and list counts (§4.1) for one scope.
 struct AILimitSummary: Equatable {
   var input: AILimitMoney
@@ -228,6 +261,9 @@ struct AILimitSummary: Equatable {
   var subagents: Int
   /// Aggregated priced bands only for models with configured context thresholds.
   var bands = [AILimitBand](repeating: .init(), count: 3)
+  var cacheBands = [AILimitBand](repeating: .init(), count: 3)
+  var clients: [AILimitClientSummary] = []
+  var problemSessions = 0
   var multiple = AILimitMultiple.dash
   var days: [AILimitDay] = []
   var observedThrough: Date?

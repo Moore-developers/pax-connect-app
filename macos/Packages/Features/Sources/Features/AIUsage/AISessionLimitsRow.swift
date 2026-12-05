@@ -1,304 +1,184 @@
 import AppKit
-import PaxClient
 import PaxCore
 import PaxUI
 
-/// One line of the limits list. Columns have fixed widths so the flexible bar column aligns; the
-/// header in `AILimitListCard` uses the same widths. A 1px divider closes every row but the last.
-@MainActor final class AILimitRowView: NSView, NSGestureRecognizerDelegate {
+/// Clean 3-essential session card in the left Master List of v6:
+/// 1) CLI icon + native title + 1 status tag, 2) model + total input spend,
+/// 3) solid 3-color bar (normal / rewrite / over) + normal cache percentage.
+@MainActor final class AILimitRowView: NSView {
   let interfaceCopy: InterfaceCopyBindings
   var context: PresentationContext { interfaceCopy.context }
 
-  static let iconWidth: CGFloat = 24
-  static let nameWidth: CGFloat = 230
-  static let multipleWidth: CGFloat = 76
-  static let spendWidth: CGFloat = 96
-  static let spacing = PaxTheme.Spacing.medium
-  static let inset = PaxTheme.Spacing.tight
-  private(set) var row: AILimitListRow
-  private let readout: AILimitReadout
   var onSelect: ((String) -> Void)?
-  var showsDivider = true {
-    didSet { if showsDivider != oldValue { needsDisplay = true } }
-  }
+  private(set) var row: AILimitListRow
+  private var selected = false
   private var hovered = false
-  private let icon = NSImageView()
-  private let name = PaxText.tableLabel("", identity: true)
-  private let subtitle = PaxText.tableLabel("", secondary: true)
-  private let multipleLabel = PaxText.tableLabel("", secondary: true, alignment: .center)
-  private let spendLabel = PaxText.tableLabel(
-    "", secondary: true, numeric: true, alignment: .center)
-  private let band = AILimitBandBar(segments: [])
-  private lazy var bandHost = PaxHoverReadoutHost(
-    band, readout: readout.hover,
-    content: { [weak self] in
-      self.map { AILimitRowReadout.view($0.row, context: $0.context) } ?? NSView()
-    })
+  private var showDivider = true
+  private var tracking: NSTrackingArea?
+
+  private var icon: NSView
+  private var renderedCLI: String
+  private let titleLabel = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 12.5, weight: .semibold))
+  private let tagHost = NSView()
+  private var renderedStatus: AILimitRowStatus?
+  private let modelLabel = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 11), secondary: true)
+  private let costLabel = PaxText.label("", font: PaxTheme.Typography.time)
+  private let barHost = NSView()
+  private var renderedPercents: [Int] = []
+  private let normalLabel = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 11), secondary: true)
 
   init(
-    row: AILimitListRow, readout: AILimitReadout,
-    interfaceCopy: InterfaceCopyBindings = InterfaceCopyBindings()
+    row: AILimitListRow, interfaceCopy: InterfaceCopyBindings = InterfaceCopyBindings()
   ) {
-    self.interfaceCopy = interfaceCopy
-    let context = interfaceCopy.context
-
-    self.readout = readout
     self.row = row
+    self.interfaceCopy = interfaceCopy
+    renderedCLI = row.cli
+    icon = AIClientMark.icon(row.cli, size: 16)
     super.init(frame: .zero)
-    // All row ink fits inside its padding. Bound descendants to this row so scrolling
-    // does not traverse and repaint the entire expanded stack as one huge surface.
-    clipsToBounds = true
+    wantsLayer = true
     setAccessibilityElement(true)
-    icon.imageScaling = .scaleProportionallyUpOrDown
-    icon.widthAnchor.constraint(equalToConstant: Self.iconWidth).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: Self.iconWidth).isActive = true
-    icon.setAccessibilityElement(false)
-    let stack = AIUsageLayout.stack(
-      [icon, names(), bar(), multiple(), spend()], vertical: false)
-    stack.spacing = Self.spacing
-    stack.distribution = .fill
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(stack)
-    let vertical = PaxTheme.Spacing.medium
+    setAccessibilityRole(.button)
+
+    titleLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.maximumNumberOfLines = 1
+    titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    modelLabel.lineBreakMode = .byTruncatingTail
+    modelLabel.maximumNumberOfLines = 1
+    modelLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    costLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+    normalLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    let topRow = AIUsageLayout.stack([icon, titleLabel, NSView(), tagHost], vertical: false)
+    topRow.spacing = 6
+    let midRow = AIUsageLayout.stack([modelLabel, NSView(), costLabel], vertical: false)
+    midRow.spacing = 6
+    let botRow = AIUsageLayout.stack([barHost, normalLabel], vertical: false)
+    botRow.spacing = 8
+    barHost.heightAnchor.constraint(equalToConstant: 5).isActive = true
+
+    let column = AIUsageLayout.stack([topRow, midRow, botRow])
+    column.spacing = 5
+    column.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(column)
     NSLayoutConstraint.activate([
-      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.inset),
-      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.inset),
-      stack.topAnchor.constraint(equalTo: topAnchor, constant: vertical),
-      stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -vertical),
+      heightAnchor.constraint(equalToConstant: 70),
+      column.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+      column.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+      column.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
-    let click = NSClickGestureRecognizer(target: self, action: #selector(clicked(_:)))
-    click.delegate = self
+
+    let click = NSClickGestureRecognizer(target: self, action: #selector(clicked))
     addGestureRecognizer(click)
-    addTrackingArea(
-      NSTrackingArea(
-        rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-        owner: self))
-    updateContent(previous: nil)
+    apply(row, selected: false)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  private func fixed(_ label: NSTextField, _ width: CGFloat) -> NSTextField {
-    label.widthAnchor.constraint(equalToConstant: width).isActive = true
-    return label
+  func invalidateLanguage() {
+    renderedStatus = nil
+    renderedPercents = []
+    apply(row, selected: selected)
   }
 
-  /// Name, then a small second line: model, effort as plain small text, and the note.
-  private func names() -> NSView {
-    name.lineBreakMode = .byTruncatingTail
-    subtitle.lineBreakMode = .byTruncatingTail
-    let column = AIUsageLayout.stack([name, subtitle])
-    column.spacing = PaxTheme.AISession.contextLineSpacing
-    column.widthAnchor.constraint(equalToConstant: Self.nameWidth).isActive = true
-    let height =
-      name.intrinsicContentSize.height + subtitle.intrinsicContentSize.height + column.spacing
-    return AIUsageLayout.wrap(column, width: Self.nameWidth, height: height)
-  }
-
-  private func bar() -> NSView {
-    bandHost.setAccessibilityElement(true)
-    bandHost.setAccessibilityRole(.button)
-    bandHost.setContentHuggingPriority(.init(1), for: .horizontal)
-    bandHost.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-    return bandHost
-  }
-
-  func invalidateLanguage() { updateContent(previous: nil) }
-
-  func apply(_ row: AILimitListRow) {
-    guard self.row != row else { return }
-    let previous = self.row
+  func apply(_ row: AILimitListRow, selected: Bool, showDivider: Bool = true) {
     self.row = row
-    updateContent(previous: previous)
-  }
+    let visualChanged = self.selected != selected || self.showDivider != showDivider
+    self.selected = selected
+    self.showDivider = showDivider
+    if visualChanged { needsDisplay = true }
 
-  private func updateContent(previous: AILimitListRow?) {
-    if previous?.cli != row.cli {
-      icon.image = AIClient(code: row.cli).flatMap { AIClientMark.image($0) }
-    }
-    if name.stringValue != row.title {
-      name.stringValue = row.title
-      name.toolTip = row.title
-    }
-    if previous?.emphasized != row.emphasized {
-      name.font = PaxTheme.Typography.label(
-        size: PaxTheme.Routes.nameFont, weight: row.emphasized ? .bold : .medium)
-    }
-    var parts: [String] = []
-    if !row.model.isEmpty && row.title != row.model { parts.append(row.model) }
-    if !row.effort.isEmpty { parts.append(row.effort) }
-    if !row.note.isEmpty {
-      if row.modelLines.count > 1, row.note == "另 \(row.modelLines.count - 1) 个模型" {
-        parts.append(context.text("session_note.more_models", count: row.modelLines.count - 1))
-      } else {
-        parts.append(row.note)
+    if row.cli != renderedCLI {
+      renderedCLI = row.cli
+      if let top = icon.superview as? NSStackView {
+        let replacement = AIClientMark.icon(row.cli, size: 16)
+        top.replaceSubview(icon, with: replacement)
+        icon = replacement
       }
     }
-    let detail = parts.joined(separator: " · ")
-    subtitle.isHidden = detail.isEmpty
-    if subtitle.stringValue != detail {
-      subtitle.stringValue = detail
-      subtitle.toolTip = detail
+
+    titleLabel.stringValue = row.title
+    let shortID = row.sessionID ?? row.id
+    toolTip = "\(row.title)\n\(AIClientMark.shortName(row.cli)) · \(shortID)"
+    modelLabel.stringValue = row.model.isEmpty ? "—" : row.model
+
+    let priced = row.input.official > 0
+    costLabel.stringValue =
+      context.text("session_limits.v6.list.total_prefix")
+      + (priced ? AILimitStyle.money(row.input.official, precision: 2) : "—")
+    costLabel.textColor = priced ? PaxTheme.Color.text : PaxTheme.Color.textSecondary
+
+    let status = row.status
+    if renderedStatus != status {
+      renderedStatus = status
+      for child in tagHost.subviews { child.removeFromSuperview() }
+      let tag = Self.statusTag(status, context: context)
+      tag.translatesAutoresizingMaskIntoConstraints = false
+      tagHost.addSubview(tag)
+      NSLayoutConstraint.activate([
+        tag.leadingAnchor.constraint(equalTo: tagHost.leadingAnchor),
+        tag.trailingAnchor.constraint(equalTo: tagHost.trailingAnchor),
+        tag.topAnchor.constraint(equalTo: tagHost.topAnchor),
+        tag.bottomAnchor.constraint(equalTo: tagHost.bottomAnchor),
+      ])
     }
-    setAccessibilityLabel(row.title)
-    setAccessibilityValue(valueText())
-    setAccessibilityRole(row.sessionID == nil ? .group : .button)
-    if row.sessionID == nil, hovered {
-      hovered = false
-      needsDisplay = true
+
+    if renderedPercents != row.percents || (barHost.subviews.isEmpty) {
+      renderedPercents = row.percents
+      for child in barHost.subviews { child.removeFromSuperview() }
+      let bar = PaxShareBar(
+        segments: (0..<3).map {
+          .init(
+            AILimitStyle.bandShortNames(context: context)[$0],
+            value: row.cacheBands[$0].money.official)
+        },
+        colors: AILimitStyle.bandColors, striped: [])
+      bar.translatesAutoresizingMaskIntoConstraints = false
+      barHost.addSubview(bar)
+      NSLayoutConstraint.activate([
+        bar.leadingAnchor.constraint(equalTo: barHost.leadingAnchor),
+        bar.trailingAnchor.constraint(equalTo: barHost.trailingAnchor),
+        bar.centerYAnchor.constraint(equalTo: barHost.centerYAnchor),
+        bar.heightAnchor.constraint(equalToConstant: 5),
+      ])
     }
-    bandHost.setAccessibilityIdentifier("ai-session-limit-band-" + row.id)
-    bandHost.setAccessibilityLabel(barTip())
-    let segments: [AILimitBandBar.Segment]
-    if row.lines == nil {
-      segments = [
-        .init(
-          share: row.input.official > 0 ? 100 : 0, text: context.text("session_limits.09b444eb90"),
-          fill: AILimitStyle.neutralFill, tone: AILimitStyle.neutral)
-      ]
+
+    if priced {
+      normalLabel.stringValue =
+        context.text("session_limits.v6.list.normal_prefix") + "\(row.percents[0])%"
+      normalLabel.textColor =
+        row.percents[0] >= 80 ? PaxTheme.DashboardColor.greenLabel : PaxTheme.Color.textSecondary
     } else {
-      segments = (0..<3).map {
-        .init(
-          share: row.percents[$0], text: "\(row.percents[$0])%",
-          fill: AILimitStyle.bandFills[$0], tone: AILimitStyle.bandLabels[$0], striped: $0 == 2)
-      }
+      normalLabel.stringValue = "—"
+      normalLabel.textColor = PaxTheme.Color.textSecondary
     }
-    band.apply(segments: segments)
-    let multipleText = AILimitStyle.multipleText(row.multiple)
-    if multipleLabel.stringValue != multipleText { multipleLabel.stringValue = multipleText }
-    multipleLabel.font = PaxTheme.Typography.time
-    multipleLabel.textColor = PaxTheme.Table.muted
-    if case .value(let value) = row.multiple, judged {
-      if value >= 2 {
-        multipleLabel.textColor = PaxTheme.DashboardColor.redLabel
-        multipleLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-      }
-    } else {
-      multipleLabel.textColor = AILimitStyle.dim
-    }
-    let value = judged ? row.overSpend?.official : nil
-    let spendText = AILimitStyle.plus(value)
-    if spendLabel.stringValue != spendText { spendLabel.stringValue = spendText }
-    spendLabel.textColor = value == nil ? AILimitStyle.dim : PaxTheme.Table.muted
+    setAccessibilityLabel("\(AIClientMark.shortName(row.cli)) \(row.title)")
+    setAccessibilityValue("\(row.model) \(costLabel.stringValue) \(normalLabel.stringValue)")
   }
 
-  /// Without an over-limit request there is nothing to multiply: a grey dash.
-  private var judged: Bool { row.bands[2].requests > 0 }
-
-  private func multiple() -> NSView {
-    let label = fixed(multipleLabel, Self.multipleWidth)
-    label.toolTip = nil
-    return PaxHoverReadoutHost(label, readout: readout.hover) { [weak self] in
-      guard let self else { return nil }
-      return AILimitReadout.explanation(
-        context.text("session_limits.76c84b1e3a"), self.multipleTip())
+  static func statusTag(_ status: AILimitRowStatus, context: PresentationContext) -> PaxFeatureTag {
+    switch status {
+    case .over:
+      PaxFeatureTag(context.text("session_limits.v6.status.over"), tone: .red)
+    case .rewrite:
+      PaxFeatureTag(context.text("session_limits.v6.status.rewrite"), tone: .amber)
+    case .normal:
+      PaxFeatureTag(context.text("session_limits.v6.status.normal"), tone: .green)
+    case .unpriced:
+      PaxFeatureTag(context.text("session_limits.v6.status.unpriced"), tone: .neutral)
     }
   }
 
-  private func spend() -> NSView {
-    let label = fixed(spendLabel, Self.spendWidth)
-    label.toolTip = nil
-    return PaxHoverReadoutHost(label, readout: readout.hover) { [weak self] in
-      guard let self else { return nil }
-      return AILimitReadout.explanation(
-        context.text("session_limits.2f7cdaa366"), self.spendTip())
-    }
-  }
-
-  private func valueText() -> String {
-    context.text("session_limits.02779d1754")
-      + (judged ? AILimitStyle.multipleText(row.multiple) : "—")
-      + context.text("session_limits.5b83ceadbd")
-      + (judged ? AILimitStyle.plus(row.overSpend?.official) : "—")
-  }
-
-  // MARK: Hover text
-
-  private func barTip() -> String {
-    var lines: [String] = []
-    if row.lines == nil {
-      lines.append(
-        context.text("session_limits.9cfb51623a")
-          + AILimitStyle.both(row.input, precision: 4, context: context)
-          + context.text("session_limits.7097672ee0", ["arg0": String(describing: row.requests)]))
-    } else {
-      let edges = AILimitStyle.edges(row.lines, context: context)
-      for index in 0..<3 {
-        let band = row.bands[index]
-        let name = "\(AILimitStyle.bandNames(context: context)[index]) \(edges[index])："
-        lines.append(
-          name + AILimitStyle.both(band.money, precision: 4, context: context)
-            + context.text(
-              "session_limits.58a69ebe34",
-              [
-                "arg0": String(describing: band.requests),
-                "arg1": String(describing: row.percents[index]),
-              ]))
-      }
-    }
-    if row.unpriced > 0 {
-      lines.append(
-        context.text("session_limits.789f474a2f", ["arg0": String(describing: row.unpriced)]))
-    }
-    if let flat = row.flat {
-      lines.append(
-        context.text(
-          "session_limits.6843736d5b",
-          [
-            "arg0": String(describing: AILimitStyle.k(flat.limit)),
-            "arg1": String(describing: AILimitStyle.k(flat.limit)),
-            "arg2": String(describing: flat.requests),
-          ])
-          + AILimitStyle.both(flat.cost, precision: 4, context: context))
-    }
-    lines.append(context.text("session_limits.a36930ba4d"))
-    if row.modelLines.count > 1 {
-      lines.append(context.text("session_limits.1482ea4ba9"))
-      for item in row.modelLines {
-        lines.append(
-          "  " + item.model + " "
-            + AILimitStyle.edges(item.limit, context: context).joined(separator: " / ")
-            + context.text("session_limits.7097672ee0", ["arg0": String(describing: item.requests)])
-        )
-      }
-    }
-    return lines.joined(separator: "\n")
-  }
-
-  private func multipleTip() -> String {
-    guard judged else { return context.text("session_limits.69756599cc") }
-    guard row.multiple != .dash else { return context.text("session_limits.dbc69bba38") }
-    var text = AILimitStyle.multipleExplanation(context: context)
-    if row.bands[0].pricedRequests == 0 {
-      text += context.text("session_limits.588ec98494")
-    }
-    return text
-  }
-
-  private func spendTip() -> String {
-    guard judged else { return context.text("session_limits.9f7a7e66b8") }
-    guard let spend = row.overSpend else { return context.text("session_limits.dbc69bba38") }
-    var text = AILimitStyle.spendExplanation(context: context)
-    if spend.official < 0 { text += context.text("session_limits.75717bd0b6") }
-    return text
-  }
-
-  // MARK: Interaction
-
-  override func accessibilityPerformPress() -> Bool {
-    guard let id = row.sessionID else { return false }
-    onSelect?(id)
-    return true
-  }
-  func gestureRecognizerShouldBegin(_ gestureRecognizer: NSGestureRecognizer) -> Bool {
-    !bandHost.bounds.contains(gestureRecognizer.location(in: bandHost))
-  }
-  @objc private func clicked(_ gesture: NSClickGestureRecognizer) {
-    let point = gesture.location(in: bandHost)
-    guard !bandHost.bounds.contains(point) else { return }
-    if let id = row.sessionID { onSelect?(id) }
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let tracking { removeTrackingArea(tracking) }
+    tracking = NSTrackingArea(
+      rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+      owner: self)
+    if let tracking { addTrackingArea(tracking) }
   }
   override func mouseEntered(with event: NSEvent) {
-    guard row.sessionID != nil else { return }
     hovered = true
     needsDisplay = true
   }
@@ -306,16 +186,121 @@ import PaxUI
     hovered = false
     needsDisplay = true
   }
+  @objc private func clicked() {
+    if let id = row.sessionID { onSelect?(id) }
+  }
+  override func accessibilityPerformPress() -> Bool {
+    guard let id = row.sessionID else { return false }
+    onSelect?(id)
+    return true
+  }
   override func draw(_ dirtyRect: NSRect) {
     guard bounds.intersects(visibleRect) else { return }
-    if hovered {
-      PaxTheme.Color.navigationHover.withAlphaComponent(0.7).setFill()
-      NSBezierPath(
-        roundedRect: bounds, xRadius: PaxTheme.Radius.control, yRadius: PaxTheme.Radius.control
-      ).fill()
+    let shape = NSBezierPath(
+      roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+      xRadius: PaxTheme.Radius.control + 2, yRadius: PaxTheme.Radius.control + 2)
+    if selected {
+      PaxTheme.Color.accent.withAlphaComponent(0.085).setFill()
+      shape.fill()
+      PaxTheme.Color.accent.withAlphaComponent(0.24).setStroke()
+      shape.lineWidth = 1
+      shape.stroke()
+    } else if hovered {
+      PaxTheme.Color.navigationHover.withAlphaComponent(0.55).setFill()
+      shape.fill()
+    } else if showDivider {
+      PaxTheme.Color.text.withAlphaComponent(0.055).setFill()
+      NSRect(x: 10, y: 0, width: max(0, bounds.width - 20), height: 1).fill()
     }
-    guard showsDivider else { return }
-    PaxTheme.DashboardColor.divider.setFill()
-    NSRect(x: 0, y: 0, width: bounds.width, height: PaxTheme.Layout.cardBorder).fill()
+  }
+}
+
+/// Symmetrical macOS-native ghost sidebar toggle used for both collapsing and expanding the list.
+@MainActor final class AILimitSidebarToggle: NSButton {
+  private var hovered = false
+  private var tracking: NSTrackingArea?
+  var badgeText: String = "" {
+    didSet {
+      invalidateIntrinsicContentSize()
+      needsDisplay = true
+    }
+  }
+
+  init(tooltip: String, target: AnyObject?, action: Selector?) {
+    super.init(frame: .zero)
+    isBordered = false
+    title = ""
+    toolTip = tooltip
+    self.target = target
+    self.action = action
+    setAccessibilityLabel(tooltip)
+    wantsLayer = true
+    setContentHuggingPriority(.required, for: .horizontal)
+    setContentCompressionResistancePriority(.required, for: .horizontal)
+  }
+  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+
+  override var intrinsicContentSize: NSSize {
+    if badgeText.isEmpty { return NSSize(width: 26, height: 26) }
+    let textW = (badgeText as NSString).size(withAttributes: [
+      .font: PaxTheme.Typography.label(size: 11.5, weight: .medium)
+    ]).width
+    return NSSize(width: ceil(textW) + 38, height: 26)
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let tracking { removeTrackingArea(tracking) }
+    tracking = NSTrackingArea(
+      rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+      owner: self)
+    if let tracking { addTrackingArea(tracking) }
+  }
+  override func mouseEntered(with event: NSEvent) {
+    hovered = true
+    needsDisplay = true
+  }
+  override func mouseExited(with event: NSEvent) {
+    hovered = false
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
+    let path = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
+    if isHighlighted {
+      PaxTheme.Color.text.withAlphaComponent(0.10).setFill()
+      path.fill()
+    } else if hovered {
+      PaxTheme.Color.navigationHover.withAlphaComponent(0.85).setFill()
+      path.fill()
+    } else if !badgeText.isEmpty {
+      PaxTheme.Color.text.withAlphaComponent(0.045).setFill()
+      path.fill()
+    }
+
+    let tint = hovered ? PaxTheme.Color.text : PaxTheme.Color.textSecondary
+    let iconSize: CGFloat = 13.5
+    if let symbol = PaxIcon.image("sidebar.left", size: iconSize) {
+      let tinted = symbol.copy() as? NSImage ?? symbol
+      tinted.lockFocus()
+      tint.set()
+      NSRect(origin: .zero, size: tinted.size).fill(using: .sourceAtop)
+      tinted.unlockFocus()
+      let x = badgeText.isEmpty ? (bounds.width - tinted.size.width) / 2 : 8
+      let y = (bounds.height - tinted.size.height) / 2
+      tinted.draw(in: NSRect(x: x, y: y, width: tinted.size.width, height: tinted.size.height))
+    }
+
+    if !badgeText.isEmpty {
+      let attrs: [NSAttributedString.Key: Any] = [
+        .font: PaxTheme.Typography.label(size: 11.5, weight: .medium),
+        .foregroundColor: tint,
+      ]
+      let size = (badgeText as NSString).size(withAttributes: attrs)
+      let x = bounds.width - size.width - 8
+      let y = (bounds.height - size.height) / 2
+      (badgeText as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
+    }
   }
 }

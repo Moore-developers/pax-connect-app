@@ -26,23 +26,31 @@ enum AILimitStyle {
   ]
   static let neutralFill = soft(PaxTheme.Routes.muted, 0.6)
   static let bandLabels: [NSColor] = [
-    PaxTheme.DashboardColor.greenLabel, PaxTheme.DashboardColor.uploadLabel,
+    PaxTheme.DashboardColor.greenLabel, PaxTheme.Color.amberLabel,
     PaxTheme.DashboardColor.redLabel,
   ]
   static func bandNames(context: PresentationContext = .chinese) -> [String] {
     [
-      context.text("session_limits.afb63a620b"), context.text("session_limits.75d5781e08"),
-      context.text("session_limits.314600a8ae"),
+      context.text("session_limits.v6.cache_band.0"),
+      context.text("session_limits.v6.cache_band.1"),
+      context.text("session_limits.v6.cache_band.2"),
     ]
   }
-  /// Cost sticks of the trend by band: green / orange / Coral.
+  static func bandShortNames(context: PresentationContext = .chinese) -> [String] {
+    [
+      context.text("session_limits.v6.status.normal"),
+      context.text("session_limits.v6.status.rewrite"),
+      context.text("session_limits.v6.status.over"),
+    ]
+  }
+  /// Cost sticks of the trend by cache band: green / amber / Coral.
   static let bandColors: [NSColor] = [
-    PaxTheme.DashboardColor.green, PaxTheme.Chart.inputSeries, PaxTheme.DashboardColor.red,
+    PaxTheme.DashboardColor.green, PaxTheme.DashboardColor.amber, PaxTheme.DashboardColor.red,
   ]
   /// Stacked context layers of the trend (spec §4.3); none uses the band colours.
   static let cacheRead = rgb(0x0ea5e9)
   static let cacheWrite = rgb(0xec4899)
-  static let fresh = rgb(0x8b5cf6)
+  static let fresh = rgb(0x6366f1)
   private static func rgb(_ hex: UInt32) -> NSColor {
     NSColor(
       srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,

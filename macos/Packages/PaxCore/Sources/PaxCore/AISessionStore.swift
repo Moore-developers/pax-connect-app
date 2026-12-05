@@ -14,6 +14,7 @@ import PaxClient
   public private(set) var error: String?
   public private(set) var supported = true
   public private(set) var limitsSupported = true
+  public private(set) var cacheBandsSupported = true
   public private(set) var contextSupported = true
   public private(set) var catalogSupported = true
   public let catalog: AISessionCatalogStore
@@ -63,6 +64,7 @@ import PaxClient
       limitsSupported =
         hello.capabilities.contains("ai.usage.limits.v1")
         && hello.capabilities.contains("ai.usage.limits.summary.v1")
+      cacheBandsSupported = hello.capabilities.contains("ai.usage.limits.cache_bands.v1")
       supported = hello.capabilities.contains("ai.usage.sessions.v1")
       contextSupported =
         hello.capabilities.contains("ai.usage.context.v1")

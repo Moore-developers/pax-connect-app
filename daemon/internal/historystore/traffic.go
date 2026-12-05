@@ -75,8 +75,23 @@ type TrafficCutoffs struct {
 	Aggregates time.Time
 	// Recent bounds recent_5s by bucket.
 	Recent time.Time
+	// AppDomains bounds app_domain_5m by bucket.
+	AppDomains time.Time
 	// ClosedMarks and OpenMarks bound flow_marks by last_at for closed and never-closed flows.
 	ClosedMarks, OpenMarks time.Time
+}
+
+// AppDomainKey identifies a per-route source-to-target byte bucket.
+type AppDomainKey struct {
+	BucketMs              int64
+	Route, Source, Target string
+}
+
+// AppDomainRow holds the aggregated bytes for one route, source, and target pair.
+type AppDomainRow struct {
+	AppDomainKey
+	TargetName         string
+	UpBytes, DownBytes int64
 }
 
 // Traffic is the 30-day traffic database (traffic.db).
@@ -99,7 +114,10 @@ func OpenTraffic(ctx context.Context, historyDir string, owner uint32) (*Traffic
 	if err != nil {
 		return nil, recovered, err
 	}
-	if _, err = s.w.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS recent_cuts(`+trafficColumns+`); CREATE INDEX IF NOT EXISTS recent_cuts_time ON recent_cuts(bucket_ms);`+trafficSearchDDL); err != nil {
+	if _, err = s.w.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS recent_cuts(`+trafficColumns+`); CREATE INDEX IF NOT EXISTS recent_cuts_time ON recent_cuts(bucket_ms);
+CREATE TABLE IF NOT EXISTS app_domain_5m(bucket_ms INTEGER NOT NULL, route TEXT NOT NULL, source_key TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL DEFAULT '', up_bytes INTEGER NOT NULL DEFAULT 0, down_bytes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket_ms, route, source_key, target_id));
+CREATE TABLE IF NOT EXISTS app_domain_cuts(bucket_ms INTEGER NOT NULL, route TEXT NOT NULL, source_key TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL DEFAULT '', up_bytes INTEGER NOT NULL DEFAULT 0, down_bytes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket_ms, route, source_key, target_id));
+CREATE INDEX IF NOT EXISTS app_domain_cuts_time ON app_domain_cuts(bucket_ms);`+trafficSearchDDL); err != nil {
 		_ = s.Close()
 		return nil, recovered, err
 	}
@@ -237,11 +255,52 @@ func (t *Traffic) Prune(ctx context.Context, cutoffs TrafficCutoffs, limits Limi
 	add(cutoffs.Recent, "search_evidence", "bucket_ms", "resolution=1")
 	add(cutoffs.Aggregates, "traffic_5m", "bucket_ms", "")
 	add(cutoffs.Aggregates, "coverage_5m", "bucket_ms", "")
+	add(cutoffs.AppDomains, "app_domain_5m", "bucket_ms", "")
 	add(cutoffs.Recent, "recent_5s", "bucket_ms", "")
 	add(cutoffs.Recent, "recent_cuts", "bucket_ms", "")
+	add(cutoffs.Recent, "app_domain_cuts", "bucket_ms", "")
 	add(cutoffs.ClosedMarks, "flow_marks", "last_at_ms", "closed = 1")
 	add(cutoffs.OpenMarks, "flow_marks", "last_at_ms", "closed = 0")
 	return t.prune(ctx, targets, limits)
+}
+
+// AppDomain5m reads one app_domain_5m row inside the transaction.
+func (t *TrafficTx) AppDomain5m(ctx context.Context, k AppDomainKey) (AppDomainRow, bool, error) {
+	return getAppDomainRow(ctx, t.tx, "app_domain_5m", k)
+}
+
+// PutAppDomain5m inserts or replaces one app_domain_5m row.
+func (t *TrafficTx) PutAppDomain5m(ctx context.Context, r AppDomainRow) error {
+	return putAppDomainRow(ctx, t.tx, "app_domain_5m", r)
+}
+
+// AppDomainCut reads one app_domain_cuts row inside the transaction.
+func (t *TrafficTx) AppDomainCut(ctx context.Context, k AppDomainKey) (AppDomainRow, bool, error) {
+	return getAppDomainRow(ctx, t.tx, "app_domain_cuts", k)
+}
+
+// PutAppDomainCut inserts or replaces one app_domain_cuts row.
+func (t *TrafficTx) PutAppDomainCut(ctx context.Context, r AppDomainRow) error {
+	return putAppDomainRow(ctx, t.tx, "app_domain_cuts", r)
+}
+
+func getAppDomainRow(ctx context.Context, q queryer, table string, k AppDomainKey) (AppDomainRow, bool, error) {
+	row := AppDomainRow{AppDomainKey: k}
+	err := q.QueryRowContext(ctx, fmt.Sprintf("SELECT target_name,up_bytes,down_bytes FROM %s WHERE bucket_ms=? AND route=? AND source_key=? AND target_id=?", table),
+		k.BucketMs, k.Route, k.Source, k.Target).Scan(&row.TargetName, &row.UpBytes, &row.DownBytes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AppDomainRow{}, false, nil
+	}
+	if err != nil {
+		return AppDomainRow{}, false, fmt.Errorf("historystore: get %s: %w", table, err)
+	}
+	return row, true, nil
+}
+
+func putAppDomainRow(ctx context.Context, tx *sql.Tx, table string, r AppDomainRow) error {
+	_, err := tx.ExecContext(ctx, fmt.Sprintf(`INSERT OR REPLACE INTO %s(bucket_ms,route,source_key,target_id,target_name,up_bytes,down_bytes) VALUES(?,?,?,?,?,?,?)`, table),
+		r.BucketMs, r.Route, r.Source, r.Target, r.TargetName, r.UpBytes, r.DownBytes)
+	return wrapPut(table, err)
 }
 
 // RecentCut reads an exact observation-time row for cutoff queries inside a 5-second bucket.

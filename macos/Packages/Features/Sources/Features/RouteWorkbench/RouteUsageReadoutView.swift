@@ -12,29 +12,17 @@ import PaxUI
   private let content: PaxUsageReadout
   private var task: Task<Void, Never>?
   private var page: RouteUsagePage?
-  private var dimension = 0
-  private var status: String
+  private var outcome: RouteAlertProgressPresentation.Outcome = .empty
+  private var selectedScope = 0
+  private var loadStatus: String
+
   init(monitor: RouteUsageMonitor, id: String, name: String, context: PresentationContext) {
     self.monitor = monitor
     self.id = id
     self.context = context
-    status = context.text("routes.usage_loading")
-    progress = PaxRouteAlertReadout(
-      comparison: context.text("route_progress.compare"),
-      direction: context.text("route_progress.direction"),
-      detailHint: context.text("route_progress.detail_hint"),
-      used: context.text("route_progress.used"), upload: context.text("routes.usage_upload"),
-      download: context.text("routes.usage_download"))
-    content = PaxUsageReadout(
-      title: name, updated: "",
-      scope: context.text("route_progress.scope"), progress: progress,
-      ranking: context.text("routes.usage_top"),
-      dimensions: ["routes.usage_applications", "routes.usage_domains", "routes.usage_ips"].map {
-        context.text($0)
-      },
-      columns: [
-        "routes.usage_object", "routes.usage_upload", "routes.usage_download", "routes.usage_total",
-      ].map { context.text($0) })
+    loadStatus = context.text("routes.usage_loading")
+    progress = PaxRouteAlertReadout()
+    content = PaxUsageReadout(title: name, progress: progress)
     super.init(frame: .zero)
     content.translatesAutoresizingMaskIntoConstraints = false
     addSubview(content)
@@ -44,16 +32,17 @@ import PaxUI
       content.topAnchor.constraint(equalTo: topAnchor),
       content.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
-    content.onSelect = { [weak self] index in
-      self?.dimension = index
+    content.onSelectScope = { [weak self] index in
+      self?.selectedScope = index
       self?.render()
     }
     progress.onResize = { [weak self] in self?.onReadoutResize?() }
-    progress.apply(focus: nil, periods: [], note: status)
+    progress.apply(focus: nil, pills: [], note: loadStatus)
     render()
   }
   isolated deinit { task?.cancel() }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     task?.cancel()
@@ -67,6 +56,7 @@ import PaxUI
       }
     }
   }
+
   private func refresh() async {
     do {
       let page = try await monitor.breakdown(id)
@@ -74,44 +64,108 @@ import PaxUI
       self.page = page
       let from = page.from.map(TrafficFormatting.time) ?? "—"
       let until = page.sampledAt.map(TrafficFormatting.time) ?? "—"
-      status =
+      loadStatus =
         context.text("routes.usage_range", ["from": from, "until": until])
         + (page.partial ? " · " + context.text("routes.usage_partial") : "")
     } catch {
       guard !Task.isCancelled else { return }
       page = nil
-      status = context.text(
+      loadStatus = context.text(
         "routes.usage_failed", ["error": ProductErrorPresentation.display(error)])
     }
-    RouteAlertProgressPresentation.apply(
+    outcome = RouteAlertProgressPresentation.apply(
       page?.alertProgress, to: progress, context: context,
       unavailable: context.text("route_progress.unavailable"))
     render()
   }
+
   private func render() {
-    let rows =
-      page.map { dimension == 0 ? $0.applications : dimension == 1 ? $0.domains : $0.ips } ?? []
-    let total = page.map { $0.upload + $0.download } ?? 0
-    let ranks: [PaxUsageReadout.Rank] = rows.enumerated().map { index, row in
-      let share =
-        total == 0
-        ? "0%"
-        : (Double(row.upload + row.download) / Double(total)).formatted(
-          .percent.precision(.fractionLength(1)))
-      return .init(
-        id: row.id, name: "\(index + 1)  " + row.name,
-        upload: TrafficFormatting.bytes(row.upload),
-        download: TrafficFormatting.bytes(row.download),
-        total: TrafficFormatting.bytes(row.upload + row.download) + "\n" + share)
+    let hasFocusScope = outcome.focusSeconds > 0
+    let useFocus = hasFocusScope && selectedScope == 0
+    let rows: [RouteUsageRank]
+    let totalBytes: UInt64
+    let direction: String
+    let rankingTitle: String
+    let scopes: [String]
+
+    if useFocus, let page {
+      rows = page.alertProgress?.focusApplications ?? []
+      direction = outcome.focusDirection
+      totalBytes = max(
+        outcome.focusUsedBytes, rows.reduce(0) { $0 + bytes(for: $1, direction: direction) })
+      let windowName = context.text("alerts.window." + String(outcome.focusSeconds))
+      rankingTitle = context.text("routes.usage_drivers_window", ["window": windowName])
+      scopes = [
+        context.text("routes.usage_scope_short." + String(outcome.focusSeconds)),
+        context.text("routes.usage_scope_today"),
+      ]
+    } else {
+      rows = page?.applications ?? []
+      direction = ""
+      totalBytes = page.map { $0.upload + $0.download } ?? 0
+      rankingTitle = context.text("routes.usage_drivers_today")
+      scopes =
+        hasFocusScope
+        ? [
+          context.text("routes.usage_scope_short." + String(outcome.focusSeconds)),
+          context.text("routes.usage_scope_today"),
+        ] : []
     }
+
+    let mapped: [PaxUsageReadout.Rank] = rows.map { row in
+      let value = bytes(for: row, direction: direction)
+      let shareFraction = totalBytes == 0 ? 0 : Double(value) / Double(totalBytes)
+      let shareText = shareFraction.formatted(.percent.precision(.fractionLength(1)))
+      let domainParts = row.domains.map { dom in
+        let domName =
+          dom.id == "target:unknown" ? context.text("routes.usage_target_unknown") : dom.name
+        let domBytes = bytes(upload: dom.upload, download: dom.download, direction: direction)
+        return domName + " " + TrafficFormatting.bytes(domBytes)
+      }
+      let domainsText = domainParts.joined(separator: " · ")
+      let domainsTooltip = row.domains.map { dom in
+        let domName =
+          dom.id == "target:unknown" ? context.text("routes.usage_target_unknown") : dom.name
+        return
+          "\(domName)  ↑ \(TrafficFormatting.bytes(dom.upload))  ↓ \(TrafficFormatting.bytes(dom.download))"
+      }.joined(separator: "\n")
+      return PaxUsageReadout.Rank(
+        id: row.id,
+        name: row.name,
+        bytes: TrafficFormatting.bytes(value),
+        share: shareText,
+        shareFraction: shareFraction,
+        domainsText: domainsText,
+        domainsTooltip: domainsTooltip,
+        accentTone: outcome.tone)
+    }
+
     let updated =
       page?.sampledAt.map {
         context.text("routes.usage_updated", ["time": TrafficFormatting.time($0)])
       } ?? ""
+    let footer =
+      page == nil ? loadStatus : loadStatus + " · " + context.text("route_progress.ruler_note")
     content.apply(
       updated: updated,
-      status: status, rows: ranks,
-      emptyText: page == nil ? status : context.text("routes.usage_empty"))
+      rankingTitle: rankingTitle,
+      scopes: scopes,
+      selectedScope: selectedScope,
+      rows: mapped,
+      emptyText: page == nil ? loadStatus : context.text("routes.usage_empty"),
+      status: footer)
     onReadoutResize?()
+  }
+
+  private func bytes(for rank: RouteUsageRank, direction: String) -> UInt64 {
+    bytes(upload: rank.upload, download: rank.download, direction: direction)
+  }
+
+  private func bytes(upload: UInt64, download: UInt64, direction: String) -> UInt64 {
+    switch direction {
+    case "upload": upload
+    case "download": download
+    default: upload + download
+    }
   }
 }

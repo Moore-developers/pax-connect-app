@@ -27,6 +27,8 @@ import PaxUI
     placeholder.isHidden = true
     realHeight = heightAnchor.constraint(equalTo: content.heightAnchor)
     reservedHeight = heightAnchor.constraint(equalToConstant: height)
+    realHeight?.priority = .defaultHigh
+    reservedHeight?.priority = .defaultHigh
     realHeight?.isActive = true
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
@@ -48,13 +50,9 @@ import PaxUI
 
   static func summary(context: PresentationContext = .chinese) -> NSView {
     let cards = (0..<3).map { _ in AIUsageLayout.card(NSView()) }
-    let row = AIUsageLayout.stack(cards, vertical: false)
+    let row = AIUsageLayout.stack(cards, vertical: false, equal: true)
     row.spacing = PaxTheme.Spacing.regular
     for card in cards { card.heightAnchor.constraint(equalTo: row.heightAnchor).isActive = true }
-    NSLayoutConstraint.activate([
-      cards[0].widthAnchor.constraint(equalTo: cards[1].widthAnchor, constant: 24),
-      cards[2].widthAnchor.constraint(equalTo: cards[1].widthAnchor, multiplier: 1.25),
-    ])
     row.setAccessibilityElement(true)
     row.setAccessibilityLabel(context.text("session_limits.58ae51e405"))
     return row

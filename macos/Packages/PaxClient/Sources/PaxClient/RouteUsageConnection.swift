@@ -42,7 +42,16 @@ extension RouteUsagePage {
     routes = v.routes.map {
       .init(
         routeID: $0.routeID, todayUpload: $0.todayUpload,
-        todayDownload: $0.todayDownload, hourUpload: $0.hourUpload, hourDownload: $0.hourDownload)
+        todayDownload: $0.todayDownload, hourUpload: $0.hourUpload, hourDownload: $0.hourDownload,
+        peakFraction: $0.peakFraction, peakWindowSeconds: $0.peakWindowSeconds,
+        peakOverBytes: $0.peakOverBytes, peakDirection: $0.peakDirection)
+    }
+    let rank: (Pax_V1_RouteUsageRank) -> RouteUsageRank = {
+      .init(
+        id: $0.id, name: $0.name, upload: $0.upload, download: $0.download,
+        domains: $0.domains.map {
+          .init(id: $0.id, name: $0.name, upload: $0.upload, download: $0.download)
+        })
     }
     if v.hasAlertProgress && v.alertProgress.hasSettings {
       let progress = v.alertProgress
@@ -53,12 +62,11 @@ extension RouteUsagePage {
           return .init(
             seconds: sample.seconds, upload: sample.upload, download: sample.download,
             partial: sample.partial, until: sample.until.date)
-        })
+        },
+        focusSeconds: progress.focusSeconds, focusDirection: progress.focusDirection,
+        focusApplications: progress.focusApplications.map(rank))
     }
     hourFrom = v.hasHourFrom ? v.hourFrom.date : nil
-    let rank: (Pax_V1_RouteUsageRank) -> RouteUsageRank = {
-      .init(id: $0.id, name: $0.name, upload: $0.upload, download: $0.download)
-    }
     applications = v.applications.map(rank)
     domains = v.domains.map(rank)
     ips = v.ips.map(rank)

@@ -46,12 +46,22 @@ type LimitRow struct {
 	SessionCount                                 *int64
 	Emphasized                                   bool
 	Bands                                        [3]LimitBand
+	CacheBands                                   [3]LimitBand
 	Lines                                        *ModelLimit
 	ModelLines                                   []LimitModelLine
 	Multiple                                     *float64
 	OverSpend                                    *LimitMoney
 	Flat                                         *LimitFlat
 	Unpriced                                     int64
+	Subagents                                    int64
+}
+
+// LimitClientSummary aggregates per-CLI cache efficiency bands within the date window.
+type LimitClientSummary struct {
+	CLI        string
+	CacheBands [3]LimitBand
+	Sessions   int64
+	Input      LimitMoney
 }
 
 // LimitCurrent is the latest retained main request, independent of the date window.
@@ -66,10 +76,13 @@ type LimitSummary struct {
 	Input, OverSpend                                   LimitMoney
 	InputTokens                                        int64
 	Sessions, OverSessions, Requests, Turns, Subagents int64
+	ProblemSessions                                    int64
 	TurnsComplete                                      bool
 	Current                                            *LimitCurrent
 	Curve                                              []float64
 	Bands                                              [3]LimitBand
+	CacheBands                                         [3]LimitBand
+	Clients                                            []LimitClientSummary
 	Multiple                                           *float64
 	Days                                               []LimitDay
 	ObservedThrough                                    int64
@@ -97,6 +110,8 @@ type LimitRequest struct {
 	Request    AnalysisRow
 	Lines      *ModelLimit
 	Band       int32
+	CacheBand  int32
+	Compressed bool
 	TurnNumber *int64
 }
 

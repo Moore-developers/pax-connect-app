@@ -1389,11 +1389,48 @@ public nonisolated struct Pax_V1_AIUsageLimitRow: @unchecked Sendable {
     set {_uniqueStorage()._rawTitle = newValue}
   }
 
+  public var cacheBands: [Pax_V1_AIUsageLimitBand] {
+    get {_storage._cacheBands}
+    set {_uniqueStorage()._cacheBands = newValue}
+  }
+
+  public var subagents: Int64 {
+    get {_storage._subagents}
+    set {_uniqueStorage()._subagents = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+public nonisolated struct Pax_V1_AIUsageLimitClientSummary: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var cli: String = String()
+
+  public var cacheBands: [Pax_V1_AIUsageLimitBand] = []
+
+  public var sessions: Int64 = 0
+
+  public var input: Pax_V1_AIUsageLimitMoney {
+    get {_input ?? Pax_V1_AIUsageLimitMoney()}
+    set {_input = newValue}
+  }
+  /// Returns true if `input` has been explicitly set.
+  public var hasInput: Bool {self._input != nil}
+  /// Clears the value of `input`. Subsequent reads from it will return its default value.
+  public mutating func clearInput() {self._input = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _input: Pax_V1_AIUsageLimitMoney? = nil
 }
 
 public nonisolated struct Pax_V1_AIUsageLimitCurrent: Sendable {
@@ -1544,6 +1581,21 @@ public nonisolated struct Pax_V1_AIUsageLimitSummary: @unchecked Sendable {
   /// Clears the value of `inputTokens`. Subsequent reads from it will return its default value.
   public mutating func clearInputTokens() {_uniqueStorage()._inputTokens = nil}
 
+  public var cacheBands: [Pax_V1_AIUsageLimitBand] {
+    get {_storage._cacheBands}
+    set {_uniqueStorage()._cacheBands = newValue}
+  }
+
+  public var clients: [Pax_V1_AIUsageLimitClientSummary] {
+    get {_storage._clients}
+    set {_uniqueStorage()._clients = newValue}
+  }
+
+  public var problemSessions: Int64 {
+    get {_storage._problemSessions}
+    set {_uniqueStorage()._problemSessions = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1663,6 +1715,10 @@ public nonisolated struct Pax_V1_AIUsageLimitRequest: Sendable {
   public var hasTurnNumber: Bool {self._turnNumber != nil}
   /// Clears the value of `turnNumber`. Subsequent reads from it will return its default value.
   public mutating func clearTurnNumber() {self._turnNumber = nil}
+
+  public var cacheBand: Int32 = 0
+
+  public var compressed: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -4060,7 +4116,7 @@ nonisolated extension Pax_V1_AIUsageLimitFlat: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AIUsageLimitRow"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}cli\0\u{3}session_id\0\u{1}title\0\u{1}model\0\u{1}effort\0\u{1}emphasized\0\u{1}note\0\u{1}bands\0\u{1}lines\0\u{3}model_lines\0\u{1}multiple\0\u{3}over_spend\0\u{1}flat\0\u{1}unpriced\0\u{3}session_count\0\u{3}title_source\0\u{3}raw_title\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}cli\0\u{3}session_id\0\u{1}title\0\u{1}model\0\u{1}effort\0\u{1}emphasized\0\u{1}note\0\u{1}bands\0\u{1}lines\0\u{3}model_lines\0\u{1}multiple\0\u{3}over_spend\0\u{1}flat\0\u{1}unpriced\0\u{3}session_count\0\u{3}title_source\0\u{3}raw_title\0\u{3}cache_bands\0\u{1}subagents\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -4081,6 +4137,8 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
     var _sessionCount: Int64? = nil
     var _titleSource: String = String()
     var _rawTitle: String = String()
+    var _cacheBands: [Pax_V1_AIUsageLimitBand] = []
+    var _subagents: Int64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4109,6 +4167,8 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
       _sessionCount = source._sessionCount
       _titleSource = source._titleSource
       _rawTitle = source._rawTitle
+      _cacheBands = source._cacheBands
+      _subagents = source._subagents
     }
   }
 
@@ -4145,6 +4205,8 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
         case 16: try { try decoder.decodeSingularInt64Field(value: &_storage._sessionCount) }()
         case 17: try { try decoder.decodeSingularStringField(value: &_storage._titleSource) }()
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._rawTitle) }()
+        case 19: try { try decoder.decodeRepeatedMessageField(value: &_storage._cacheBands) }()
+        case 20: try { try decoder.decodeSingularInt64Field(value: &_storage._subagents) }()
         default: break
         }
       }
@@ -4211,6 +4273,12 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
       if !_storage._rawTitle.isEmpty {
         try visitor.visitSingularStringField(value: _storage._rawTitle, fieldNumber: 18)
       }
+      if !_storage._cacheBands.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._cacheBands, fieldNumber: 19)
+      }
+      if _storage._subagents != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._subagents, fieldNumber: 20)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4238,10 +4306,61 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
         if _storage._sessionCount != rhs_storage._sessionCount {return false}
         if _storage._titleSource != rhs_storage._titleSource {return false}
         if _storage._rawTitle != rhs_storage._rawTitle {return false}
+        if _storage._cacheBands != rhs_storage._cacheBands {return false}
+        if _storage._subagents != rhs_storage._subagents {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pax_V1_AIUsageLimitClientSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AIUsageLimitClientSummary"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cli\0\u{3}cache_bands\0\u{1}sessions\0\u{1}input\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.cli) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.cacheBands) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.sessions) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._input) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.cli.isEmpty {
+      try visitor.visitSingularStringField(value: self.cli, fieldNumber: 1)
+    }
+    if !self.cacheBands.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.cacheBands, fieldNumber: 2)
+    }
+    if self.sessions != 0 {
+      try visitor.visitSingularInt64Field(value: self.sessions, fieldNumber: 3)
+    }
+    try { if let v = self._input {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_AIUsageLimitClientSummary, rhs: Pax_V1_AIUsageLimitClientSummary) -> Bool {
+    if lhs.cli != rhs.cli {return false}
+    if lhs.cacheBands != rhs.cacheBands {return false}
+    if lhs.sessions != rhs.sessions {return false}
+    if lhs._input != rhs._input {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -4298,7 +4417,7 @@ nonisolated extension Pax_V1_AIUsageLimitCurrent: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Pax_V1_AIUsageLimitSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AIUsageLimitSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}input\0\u{3}over_spend\0\u{1}sessions\0\u{3}over_sessions\0\u{1}current\0\u{1}requests\0\u{1}turns\0\u{3}turns_complete\0\u{1}subagents\0\u{1}curve\0\u{1}bands\0\u{1}multiple\0\u{1}days\0\u{3}observed_through_ms\0\u{1}comparison\0\u{3}input_tokens\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}input\0\u{3}over_spend\0\u{1}sessions\0\u{3}over_sessions\0\u{1}current\0\u{1}requests\0\u{1}turns\0\u{3}turns_complete\0\u{1}subagents\0\u{1}curve\0\u{1}bands\0\u{1}multiple\0\u{1}days\0\u{3}observed_through_ms\0\u{1}comparison\0\u{3}input_tokens\0\u{3}cache_bands\0\u{1}clients\0\u{3}problem_sessions\0")
 
   fileprivate class _StorageClass {
     var _input: Pax_V1_AIUsageLimitMoney? = nil
@@ -4317,6 +4436,9 @@ nonisolated extension Pax_V1_AIUsageLimitSummary: SwiftProtobuf.Message, SwiftPr
     var _observedThroughMs: Int64 = 0
     var _comparison: Pax_V1_AIUsageLimitComparison? = nil
     var _inputTokens: Int64? = nil
+    var _cacheBands: [Pax_V1_AIUsageLimitBand] = []
+    var _clients: [Pax_V1_AIUsageLimitClientSummary] = []
+    var _problemSessions: Int64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4343,6 +4465,9 @@ nonisolated extension Pax_V1_AIUsageLimitSummary: SwiftProtobuf.Message, SwiftPr
       _observedThroughMs = source._observedThroughMs
       _comparison = source._comparison
       _inputTokens = source._inputTokens
+      _cacheBands = source._cacheBands
+      _clients = source._clients
+      _problemSessions = source._problemSessions
     }
   }
 
@@ -4377,6 +4502,9 @@ nonisolated extension Pax_V1_AIUsageLimitSummary: SwiftProtobuf.Message, SwiftPr
         case 14: try { try decoder.decodeSingularInt64Field(value: &_storage._observedThroughMs) }()
         case 15: try { try decoder.decodeSingularMessageField(value: &_storage._comparison) }()
         case 16: try { try decoder.decodeSingularInt64Field(value: &_storage._inputTokens) }()
+        case 17: try { try decoder.decodeRepeatedMessageField(value: &_storage._cacheBands) }()
+        case 18: try { try decoder.decodeRepeatedMessageField(value: &_storage._clients) }()
+        case 19: try { try decoder.decodeSingularInt64Field(value: &_storage._problemSessions) }()
         default: break
         }
       }
@@ -4437,6 +4565,15 @@ nonisolated extension Pax_V1_AIUsageLimitSummary: SwiftProtobuf.Message, SwiftPr
       try { if let v = _storage._inputTokens {
         try visitor.visitSingularInt64Field(value: v, fieldNumber: 16)
       } }()
+      if !_storage._cacheBands.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._cacheBands, fieldNumber: 17)
+      }
+      if !_storage._clients.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._clients, fieldNumber: 18)
+      }
+      if _storage._problemSessions != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._problemSessions, fieldNumber: 19)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4462,6 +4599,9 @@ nonisolated extension Pax_V1_AIUsageLimitSummary: SwiftProtobuf.Message, SwiftPr
         if _storage._observedThroughMs != rhs_storage._observedThroughMs {return false}
         if _storage._comparison != rhs_storage._comparison {return false}
         if _storage._inputTokens != rhs_storage._inputTokens {return false}
+        if _storage._cacheBands != rhs_storage._cacheBands {return false}
+        if _storage._clients != rhs_storage._clients {return false}
+        if _storage._problemSessions != rhs_storage._problemSessions {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -4591,7 +4731,7 @@ nonisolated extension Pax_V1_AIUsageLimitComparison: SwiftProtobuf.Message, Swif
 
 nonisolated extension Pax_V1_AIUsageLimitRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AIUsageLimitRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}request\0\u{1}lines\0\u{1}band\0\u{3}turn_number\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}request\0\u{1}lines\0\u{1}band\0\u{3}turn_number\0\u{3}cache_band\0\u{1}compressed\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4603,6 +4743,8 @@ nonisolated extension Pax_V1_AIUsageLimitRequest: SwiftProtobuf.Message, SwiftPr
       case 2: try { try decoder.decodeSingularMessageField(value: &self._lines) }()
       case 3: try { try decoder.decodeSingularInt32Field(value: &self.band) }()
       case 4: try { try decoder.decodeSingularInt64Field(value: &self._turnNumber) }()
+      case 5: try { try decoder.decodeSingularInt32Field(value: &self.cacheBand) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.compressed) }()
       default: break
       }
     }
@@ -4625,6 +4767,12 @@ nonisolated extension Pax_V1_AIUsageLimitRequest: SwiftProtobuf.Message, SwiftPr
     try { if let v = self._turnNumber {
       try visitor.visitSingularInt64Field(value: v, fieldNumber: 4)
     } }()
+    if self.cacheBand != 0 {
+      try visitor.visitSingularInt32Field(value: self.cacheBand, fieldNumber: 5)
+    }
+    if self.compressed != false {
+      try visitor.visitSingularBoolField(value: self.compressed, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -4633,6 +4781,8 @@ nonisolated extension Pax_V1_AIUsageLimitRequest: SwiftProtobuf.Message, SwiftPr
     if lhs._lines != rhs._lines {return false}
     if lhs.band != rhs.band {return false}
     if lhs._turnNumber != rhs._turnNumber {return false}
+    if lhs.cacheBand != rhs.cacheBand {return false}
+    if lhs.compressed != rhs.compressed {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -18,6 +18,7 @@ enum AISessionLimitsMapping {
       selected
       ? (value.primary.first?.unpriced ?? 0) + value.secondary.reduce(0) { $0 + $1.unpriced }
       : value.primary.reduce(0) { $0 + $1.unpriced }
+    let rawCacheBands = s.cacheBands.count == 3 ? s.cacheBands.map(band) : s.bands.map(band)
     return .init(
       summary: .init(
         input: money(s.input), inputTokens: s.inputTokens, overSpend: money(s.overSpend),
@@ -29,7 +30,13 @@ enum AISessionLimitsMapping {
             nativeContextLimit: $0.nativeContextLimit)
         },
         requests: s.requests, turns: s.turns, turnsComplete: s.turnsComplete,
-        subagents: s.subagents, bands: s.bands.map(band),
+        subagents: s.subagents, bands: s.bands.map(band), cacheBands: rawCacheBands,
+        clients: s.clients.map {
+          .init(
+            cli: $0.cli, cacheBands: $0.cacheBands.map(band), sessions: $0.sessions,
+            input: money($0.input))
+        },
+        problemSessions: s.problemSessions,
         multiple: s.multiple.map { .value($0) } ?? .dash,
         days: s.days.map {
           .init(
@@ -86,7 +93,8 @@ enum AISessionLimitsMapping {
       row.note = value.note
     }
     row.bands = value.bands.map(band)
-    row.percents = AISessionLimitsMath.percents(row.bands.map(\.money.official))
+    row.cacheBands = value.cacheBands.count == 3 ? value.cacheBands.map(band) : row.bands
+    row.percents = AISessionLimitsMath.percents(row.cacheBands.map(\.money.official))
     row.lines = value.lines.map(AIModelLimit.init)
     row.modelLines = value.modelLines.map {
       .init(model: $0.model, limit: $0.lines.map(AIModelLimit.init), requests: $0.requests)
@@ -99,6 +107,7 @@ enum AISessionLimitsMapping {
         overSpend: $0.overSpend.map(money))
     }
     row.unpriced = value.unpriced
+    row.subagents = value.subagents
     return row
   }
 
@@ -114,7 +123,8 @@ enum AISessionLimitsMapping {
         official: r.pricedRequests > 0 ? .init(fresh: o[0], read: o[1], write: o[2]) : nil,
         channel: r.pricedRequests > 0 && r.totals.unconfirmedChannel == 0
           ? .init(fresh: c[0], read: c[1], write: c[2]) : nil,
-        lines: point.lines.map(AIModelLimit.init), band: point.band)
+        lines: point.lines.map(AIModelLimit.init), band: point.band, cacheBand: point.cacheBand,
+        compressed: point.compressed)
     }
     return .init(
       requests: requests, limit: value.lines.map(AIModelLimit.init),

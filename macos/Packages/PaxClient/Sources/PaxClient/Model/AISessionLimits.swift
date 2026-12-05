@@ -73,12 +73,14 @@ public struct AISessionLimitRow: Equatable, Sendable {
   public let rawTitle: String
   public let emphasized: Bool
   public let bands: [AISessionLimitBand]
+  public let cacheBands: [AISessionLimitBand]
   public let lines: AISessionModelLimit?
   public let modelLines: [AISessionLimitModelLine]
   public let multiple: Double?
   public let overSpend: AISessionLimitMoney?
   public let flat: AISessionLimitFlat?
   public let unpriced: Int
+  public let subagents: Int
   init(_ p: Pax_V1_AIUsageLimitRow) {
     id = p.id
     cli = p.cli
@@ -92,12 +94,26 @@ public struct AISessionLimitRow: Equatable, Sendable {
     sessionCount = p.hasSessionCount ? Int(p.sessionCount) : nil
     emphasized = p.emphasized
     bands = p.bands.map(AISessionLimitBand.init)
+    cacheBands = p.cacheBands.map(AISessionLimitBand.init)
     lines = p.hasLines ? AISessionModelLimit(p.lines) : nil
     modelLines = p.modelLines.map(AISessionLimitModelLine.init)
     multiple = p.hasMultiple ? p.multiple : nil
     overSpend = p.hasOverSpend ? AISessionLimitMoney(p.overSpend) : nil
     flat = p.hasFlat ? AISessionLimitFlat(p.flat) : nil
     unpriced = Int(p.unpriced)
+    subagents = Int(p.subagents)
+  }
+}
+public struct AISessionLimitClientSummary: Equatable, Sendable {
+  public let cli: String
+  public let cacheBands: [AISessionLimitBand]
+  public let sessions: Int
+  public let input: AISessionLimitMoney
+  init(_ p: Pax_V1_AIUsageLimitClientSummary) {
+    cli = p.cli
+    cacheBands = p.cacheBands.map(AISessionLimitBand.init)
+    sessions = Int(p.sessions)
+    input = AISessionLimitMoney(p.input)
   }
 }
 public struct AISessionLimitCurrent: Equatable, Sendable {
@@ -159,6 +175,9 @@ public struct AISessionLimitSummary: Equatable, Sendable {
   public let current: AISessionLimitCurrent?
   public let curve: [Double]
   public let bands: [AISessionLimitBand]
+  public let cacheBands: [AISessionLimitBand]
+  public let clients: [AISessionLimitClientSummary]
+  public let problemSessions: Int
   public let multiple: Double?
   public let days: [AISessionLimitDay]
   public let observedThrough: Date?
@@ -176,6 +195,9 @@ public struct AISessionLimitSummary: Equatable, Sendable {
     current = p.hasCurrent ? AISessionLimitCurrent(p.current) : nil
     curve = p.curve
     bands = p.bands.map(AISessionLimitBand.init)
+    cacheBands = p.cacheBands.map(AISessionLimitBand.init)
+    clients = p.clients.map(AISessionLimitClientSummary.init)
+    problemSessions = Int(p.problemSessions)
     multiple = p.hasMultiple ? p.multiple : nil
     days = p.days.map(AISessionLimitDay.init)
     observedThrough =
@@ -188,11 +210,15 @@ public struct AISessionLimitRequest: Equatable, Sendable {
   public let request: AISessionRow
   public let lines: AISessionModelLimit?
   public let band: Int
+  public let cacheBand: Int
+  public let compressed: Bool
   public let turnNumber: Int?
   init(_ p: Pax_V1_AIUsageLimitRequest) {
     request = AISessionRow(p.request)
     lines = p.hasLines ? AISessionModelLimit(p.lines) : nil
     band = Int(p.band)
+    cacheBand = Int(p.cacheBand)
+    compressed = p.compressed
     turnNumber = p.hasTurnNumber ? Int(p.turnNumber) : nil
   }
 }

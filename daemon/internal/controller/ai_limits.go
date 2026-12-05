@@ -30,8 +30,9 @@ func limitBands(bands [3]aiusage.LimitBand) []*pb.AIUsageLimitBand {
 func limitRows(rows []aiusage.LimitRow) []*pb.AIUsageLimitRow {
 	var out []*pb.AIUsageLimitRow
 	for _, r := range rows {
-		v := &pb.AIUsageLimitRow{Id: r.ID, Cli: r.CLI, SessionId: r.Session, Title: r.Title, TitleSource: r.TitleSource, RawTitle: r.RawTitle, Model: r.Model, Effort: r.Effort, Emphasized: r.Emphasized, Note: r.Note, SessionCount: r.SessionCount, Lines: modelLimit(r.Lines), Multiple: r.Multiple, OverSpend: optionalLimitMoney(r.OverSpend), Unpriced: r.Unpriced}
+		v := &pb.AIUsageLimitRow{Id: r.ID, Cli: r.CLI, SessionId: r.Session, Title: r.Title, TitleSource: r.TitleSource, RawTitle: r.RawTitle, Model: r.Model, Effort: r.Effort, Emphasized: r.Emphasized, Note: r.Note, SessionCount: r.SessionCount, Lines: modelLimit(r.Lines), Multiple: r.Multiple, OverSpend: optionalLimitMoney(r.OverSpend), Unpriced: r.Unpriced, Subagents: r.Subagents}
 		v.Bands = limitBands(r.Bands)
+		v.CacheBands = limitBands(r.CacheBands)
 		for _, l := range r.ModelLines {
 			v.ModelLines = append(v.ModelLines, &pb.AIUsageLimitModelLine{Model: l.Model, Lines: modelLimit(l.Lines), Requests: l.Requests})
 		}
@@ -50,6 +51,11 @@ func sessionLimits(v *aiusage.SessionLimits) *pb.AIUsageSessionLimits {
 	out := &pb.AIUsageSessionLimits{Primary: limitRows(v.Primary), Secondary: limitRows(v.Secondary), AgentsIncomplete: v.AgentsIncomplete, Summary: &pb.AIUsageLimitSummary{Input: limitMoney(s.Input), OverSpend: limitMoney(s.OverSpend), Sessions: s.Sessions, OverSessions: s.OverSessions, Requests: s.Requests, Turns: s.Turns, TurnsComplete: s.TurnsComplete, Subagents: s.Subagents, Curve: s.Curve}}
 	out.Summary.InputTokens = &s.InputTokens
 	out.Summary.Bands = limitBands(s.Bands)
+	out.Summary.CacheBands = limitBands(s.CacheBands)
+	out.Summary.ProblemSessions = s.ProblemSessions
+	for _, c := range s.Clients {
+		out.Summary.Clients = append(out.Summary.Clients, &pb.AIUsageLimitClientSummary{Cli: c.CLI, CacheBands: limitBands(c.CacheBands), Sessions: c.Sessions, Input: limitMoney(c.Input)})
+	}
 	out.Summary.Multiple = s.Multiple
 	out.Summary.ObservedThroughMs = s.ObservedThrough
 	for _, day := range s.Days {
@@ -65,7 +71,7 @@ func sessionLimits(v *aiusage.SessionLimits) *pb.AIUsageSessionLimits {
 		out.Trend = &pb.AIUsageLimitTrend{Lines: modelLimit(t.Lines), OverStart: t.OverStart, FlatStart: t.FlatStart, HasWriteLayer: t.HasWriteLayer}
 		for _, r := range t.Requests {
 			a := r.Request
-			out.Trend.Requests = append(out.Trend.Requests, &pb.AIUsageLimitRequest{Request: &pb.AIUsageAnalysisRow{Cli: a.CLI, SessionId: a.Session, SessionTitle: a.SessionTitle, RequestId: a.RequestID, TurnId: a.Turn, ModelId: a.Model, ReasoningEffort: a.Effort, AtMs: a.At, Totals: usageTotals(a.Summary), MaxInput: a.MaxInput, KnownTurnRequests: a.KnownTurnRequests, PricedRequests: a.PricedRequests}, Lines: modelLimit(r.Lines), Band: r.Band, TurnNumber: r.TurnNumber})
+			out.Trend.Requests = append(out.Trend.Requests, &pb.AIUsageLimitRequest{Request: &pb.AIUsageAnalysisRow{Cli: a.CLI, SessionId: a.Session, SessionTitle: a.SessionTitle, RequestId: a.RequestID, TurnId: a.Turn, ModelId: a.Model, ReasoningEffort: a.Effort, AtMs: a.At, Totals: usageTotals(a.Summary), MaxInput: a.MaxInput, KnownTurnRequests: a.KnownTurnRequests, PricedRequests: a.PricedRequests}, Lines: modelLimit(r.Lines), Band: r.Band, TurnNumber: r.TurnNumber, CacheBand: r.CacheBand, Compressed: r.Compressed})
 		}
 		for _, m := range t.Switches {
 			out.Trend.Switches = append(out.Trend.Switches, &pb.AIUsageLimitSwitch{Index: m.Index, Kind: m.Kind, From: m.From, To: m.To, TurnMultiple: m.TurnMultiple, AfterReadMultiple: m.AfterReadMultiple})

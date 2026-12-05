@@ -102,3 +102,27 @@ func (r *TrafficRead) Coverage(ctx context.Context, from, until time.Time, fn fu
 	}
 	return rows.Err()
 }
+
+// AppDomainRows streams per-route source-to-target rows in [from, until).
+func (r *TrafficRead) AppDomainRows(ctx context.Context, recent bool, from, until time.Time, route string, fn func(AppDomainRow) error) error {
+	table := "app_domain_5m"
+	if recent {
+		table = "app_domain_cuts"
+	}
+	query := "SELECT bucket_ms,route,source_key,target_id,target_name,up_bytes,down_bytes FROM " + table + " WHERE bucket_ms>=? AND bucket_ms<? AND route=?"
+	rows, err := r.tx.QueryContext(ctx, query, from.UnixMilli(), until.UnixMilli(), route)
+	if err != nil {
+		return fmt.Errorf("historystore: app_domain range: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var v AppDomainRow
+		if err = rows.Scan(&v.BucketMs, &v.Route, &v.Source, &v.Target, &v.TargetName, &v.UpBytes, &v.DownBytes); err != nil {
+			return err
+		}
+		if err = fn(v); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}

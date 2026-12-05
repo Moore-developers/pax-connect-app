@@ -12,14 +12,20 @@ message RouteUsageBucket { google.protobuf.Timestamp at=1; uint64 upload=2; uint
 message RouteUsageSummary {
  string route_id=1; uint64 today_upload=2; uint64 today_download=3;
  uint64 hour_upload=4; uint64 hour_download=5;
+ double peak_fraction=6; uint32 peak_window_seconds=7; uint64 peak_over_bytes=8; string peak_direction=9;
+}
+message RouteUsageDomainRank {
+ string id=1; string name=2; uint64 upload=3; uint64 download=4;
 }
 message RouteUsageRank {
  string id=1; string name=2; uint64 upload=3; uint64 download=4;
+ repeated RouteUsageDomainRank domains=5;
 }
 
 // Frozen sample from the latest evaluation. Totals include only the requested actual route.
 message RouteAlertProgress {
  string monitor_state=1; TrafficAlertSettings settings=2; repeated RouteAlertWindow windows=3;
+ uint32 focus_seconds=4; string focus_direction=5; repeated RouteUsageRank focus_applications=6;
 }
 message RouteAlertWindow {
  uint32 seconds=1; uint64 upload=2; uint64 download=3; bool partial=4;

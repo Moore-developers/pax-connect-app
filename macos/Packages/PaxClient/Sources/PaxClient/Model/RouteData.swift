@@ -85,18 +85,28 @@ public struct RouteUsageSummary: Sendable, Equatable {
   public var todayDownload: UInt64
   public var hourUpload: UInt64
   public var hourDownload: UInt64
+  public var peakFraction: Double
+  public var peakWindowSeconds: UInt32
+  public var peakOverBytes: UInt64
+  public var peakDirection: String
   public init(
     routeID: String, todayUpload: UInt64 = 0, todayDownload: UInt64 = 0,
-    hourUpload: UInt64 = 0, hourDownload: UInt64 = 0
+    hourUpload: UInt64 = 0, hourDownload: UInt64 = 0,
+    peakFraction: Double = 0, peakWindowSeconds: UInt32 = 0,
+    peakOverBytes: UInt64 = 0, peakDirection: String = ""
   ) {
     self.routeID = routeID
     self.todayUpload = todayUpload
     self.todayDownload = todayDownload
     self.hourUpload = hourUpload
     self.hourDownload = hourDownload
+    self.peakFraction = peakFraction
+    self.peakWindowSeconds = peakWindowSeconds
+    self.peakOverBytes = peakOverBytes
+    self.peakDirection = peakDirection
   }
 }
-public struct RouteUsageRank: Sendable, Equatable {
+public struct RouteUsageDomainRank: Sendable, Equatable {
   public var id: String
   public var name: String
   public var upload: UInt64
@@ -106,6 +116,23 @@ public struct RouteUsageRank: Sendable, Equatable {
     self.name = name
     self.upload = upload
     self.download = download
+  }
+}
+public struct RouteUsageRank: Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var upload: UInt64
+  public var download: UInt64
+  public var domains: [RouteUsageDomainRank]
+  public init(
+    id: String, name: String, upload: UInt64, download: UInt64,
+    domains: [RouteUsageDomainRank] = []
+  ) {
+    self.id = id
+    self.name = name
+    self.upload = upload
+    self.download = download
+    self.domains = domains
   }
 }
 public struct RouteAlertWindow: Sendable {
@@ -120,6 +147,21 @@ public struct RouteAlertProgress: Sendable {
   public let monitorState: String
   public let settings: TrafficAlertSettings
   public let windows: [RouteAlertWindow]
+  public let focusSeconds: UInt32
+  public let focusDirection: String
+  public let focusApplications: [RouteUsageRank]
+  public init(
+    monitorState: String, settings: TrafficAlertSettings, windows: [RouteAlertWindow],
+    focusSeconds: UInt32 = 0, focusDirection: String = "",
+    focusApplications: [RouteUsageRank] = []
+  ) {
+    self.monitorState = monitorState
+    self.settings = settings
+    self.windows = windows
+    self.focusSeconds = focusSeconds
+    self.focusDirection = focusDirection
+    self.focusApplications = focusApplications
+  }
 }
 
 public struct RouteUsagePage: Sendable {

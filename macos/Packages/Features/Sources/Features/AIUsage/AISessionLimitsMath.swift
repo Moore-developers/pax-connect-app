@@ -29,6 +29,24 @@ enum AISessionLimitsMath {
     return context <= limit.limit ? 1 : 2
   }
 
+  static func cacheBandIndex(seqIndex: Int, request: AILimitRequest) -> Int {
+    if let limit = request.lines, request.context > limit.limit { return 2 }
+    if seqIndex > 0, request.uncachedShare >= 0.30 { return 1 }
+    return 0
+  }
+
+  static func withCacheBands(_ requests: [AILimitRequest]) -> [AILimitRequest] {
+    var result = ordered(requests)
+    var seq: [String: Int] = [:]
+    for index in result.indices {
+      let key = result[index].agent ?? ""
+      let step = seq[key, default: 0]
+      seq[key] = step + 1
+      result[index].cacheBand = cacheBandIndex(seqIndex: step, request: result[index])
+    }
+    return result
+  }
+
   /// Whole percentages that sum to 100 (largest remainder); all zero without a positive total.
   static func percents(_ values: [Double]) -> [Int] {
     let total = values.reduce(0, +)
@@ -91,13 +109,14 @@ enum AISessionLimitsMath {
     id: String, cli: String, title: String, requests: [AILimitRequest], emphasized: Bool = false,
     sessionID: String? = nil, note: String = ""
   ) -> AILimitListRow {
-    let sorted = ordered(requests)
+    let sorted = withCacheBands(requests)
     let latest = sorted.last(where: \.isMain) ?? sorted.last
     var row = AILimitListRow(
       id: id, cli: cli, title: title, model: latest?.model ?? "", effort: latest?.effort ?? "")
     row.emphasized = emphasized
     row.sessionID = sessionID
     row.lines = latest?.lines
+    row.subagents = Set(sorted.compactMap(\.agent)).count
     var counts: [String: Int] = [:]
     var over: [Sample] = []
     var rest: [Sample] = []
@@ -111,12 +130,17 @@ enum AISessionLimitsMath {
       counts[request.model, default: 0] += 1
       let index = bandIndex(request.context, limit: limit)
       row.bands[index].requests += 1
+      let cb = min(2, max(0, request.cacheBand))
+      row.cacheBands[cb].requests += 1
       guard let official = request.official?.total, let channel = request.channel?.total else {
         row.unpriced += 1
         continue
       }
-      row.bands[index].money.add(.init(official: official, channel: channel))
+      let money = AILimitMoney(official: official, channel: channel)
+      row.bands[index].money.add(money)
       row.bands[index].pricedRequests += 1
+      row.cacheBands[cb].money.add(money)
+      row.cacheBands[cb].pricedRequests += 1
       guard let limit else { continue }
       hasLimit = true
       let sample = Sample(official: official, channel: channel, baseline: limit.baseline)
@@ -140,7 +164,7 @@ enum AISessionLimitsMath {
         limit: lines.flatLimit, requests: flatRequests, cost: flatCost,
         overSpend: judge(over: flatOver, rest: flatRest).1)
     }
-    row.percents = percents(row.bands.map(\.money.official))
+    row.percents = percents(row.cacheBands.map(\.money.official))
     if counts.count > 1 {
       row.modelLines = counts.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map {
         .init(model: $0.key, limit: AIModelLimit.preset(for: $0.key), requests: $0.value)
@@ -209,7 +233,7 @@ enum AISessionLimitsMath {
   }
 
   static func trend(_ requests: [AILimitRequest]) -> AILimitTrend {
-    let main = ordered(requests.filter(\.isMain))
+    let main = withCacheBands(requests.filter(\.isMain))
     let latest = main.last?.lines
     // Lines and tints appear only once the session has come near the limit.
     let drawn = latest.flatMap { limit in

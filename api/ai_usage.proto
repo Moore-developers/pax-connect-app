@@ -224,6 +224,10 @@ message AIUsageLimitRow {
  optional int64 session_count=16;
  // Raw catalog title and provenance; title remains the legacy display fallback.
  string title_source=17; string raw_title=18;
+ repeated AIUsageLimitBand cache_bands=19; int64 subagents=20;
+}
+message AIUsageLimitClientSummary {
+ string cli=1; repeated AIUsageLimitBand cache_bands=2; int64 sessions=3; AIUsageLimitMoney input=4;
 }
 message AIUsageLimitCurrent {
  int64 context=1; optional int64 limit=2; int32 band=3;
@@ -243,6 +247,9 @@ message AIUsageLimitSummary {
  AIUsageLimitComparison comparison=15;
  // Total input tokens include cache reads/writes once, including unpriced requests.
  optional int64 input_tokens=16;
+ repeated AIUsageLimitBand cache_bands=17;
+ repeated AIUsageLimitClientSummary clients=18;
+ int64 problem_sessions=19;
 }
 message AIUsageLimitDay {
  int64 at_ms=1; int64 sessions=2; AIUsageLimitMoney input=3;
@@ -257,6 +264,7 @@ message AIUsageLimitComparison {
 }
 message AIUsageLimitRequest {
  AIUsageAnalysisRow request=1; AIUsageModelLimit lines=2; int32 band=3; optional int64 turn_number=4;
+ int32 cache_band=5; bool compressed=6;
 }
 message AIUsageLimitSwitch {
  int64 index=1; string kind=2; string from=3; string to=4;

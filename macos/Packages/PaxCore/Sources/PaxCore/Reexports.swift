@@ -68,6 +68,7 @@ public typealias RouteAlertProgress = PaxClient.RouteAlertProgress
 public typealias RouteAlertWindow = PaxClient.RouteAlertWindow
 public typealias RouteUsagePage = PaxClient.RouteUsagePage
 public typealias RouteUsageSummary = PaxClient.RouteUsageSummary
+public typealias RouteUsageDomainRank = PaxClient.RouteUsageDomainRank
 public typealias RouteUsageRank = PaxClient.RouteUsageRank
 public typealias RouteUsageBucket = PaxClient.RouteUsageBucket
 

@@ -2962,8 +2962,10 @@ type AIUsageLimitRow struct {
 	// Distinct sessions in an all-session model row; absent in legacy replies and other row kinds.
 	SessionCount *int64 `protobuf:"varint,16,opt,name=session_count,json=sessionCount,proto3,oneof" json:"session_count,omitempty"`
 	// Raw catalog title and provenance; title remains the legacy display fallback.
-	TitleSource   string `protobuf:"bytes,17,opt,name=title_source,json=titleSource,proto3" json:"title_source,omitempty"`
-	RawTitle      string `protobuf:"bytes,18,opt,name=raw_title,json=rawTitle,proto3" json:"raw_title,omitempty"`
+	TitleSource   string              `protobuf:"bytes,17,opt,name=title_source,json=titleSource,proto3" json:"title_source,omitempty"`
+	RawTitle      string              `protobuf:"bytes,18,opt,name=raw_title,json=rawTitle,proto3" json:"raw_title,omitempty"`
+	CacheBands    []*AIUsageLimitBand `protobuf:"bytes,19,rep,name=cache_bands,json=cacheBands,proto3" json:"cache_bands,omitempty"`
+	Subagents     int64               `protobuf:"varint,20,opt,name=subagents,proto3" json:"subagents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3124,6 +3126,88 @@ func (x *AIUsageLimitRow) GetRawTitle() string {
 	return ""
 }
 
+func (x *AIUsageLimitRow) GetCacheBands() []*AIUsageLimitBand {
+	if x != nil {
+		return x.CacheBands
+	}
+	return nil
+}
+
+func (x *AIUsageLimitRow) GetSubagents() int64 {
+	if x != nil {
+		return x.Subagents
+	}
+	return 0
+}
+
+type AIUsageLimitClientSummary struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cli           string                 `protobuf:"bytes,1,opt,name=cli,proto3" json:"cli,omitempty"`
+	CacheBands    []*AIUsageLimitBand    `protobuf:"bytes,2,rep,name=cache_bands,json=cacheBands,proto3" json:"cache_bands,omitempty"`
+	Sessions      int64                  `protobuf:"varint,3,opt,name=sessions,proto3" json:"sessions,omitempty"`
+	Input         *AIUsageLimitMoney     `protobuf:"bytes,4,opt,name=input,proto3" json:"input,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AIUsageLimitClientSummary) Reset() {
+	*x = AIUsageLimitClientSummary{}
+	mi := &file_ai_usage_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AIUsageLimitClientSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AIUsageLimitClientSummary) ProtoMessage() {}
+
+func (x *AIUsageLimitClientSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_ai_usage_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AIUsageLimitClientSummary.ProtoReflect.Descriptor instead.
+func (*AIUsageLimitClientSummary) Descriptor() ([]byte, []int) {
+	return file_ai_usage_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *AIUsageLimitClientSummary) GetCli() string {
+	if x != nil {
+		return x.Cli
+	}
+	return ""
+}
+
+func (x *AIUsageLimitClientSummary) GetCacheBands() []*AIUsageLimitBand {
+	if x != nil {
+		return x.CacheBands
+	}
+	return nil
+}
+
+func (x *AIUsageLimitClientSummary) GetSessions() int64 {
+	if x != nil {
+		return x.Sessions
+	}
+	return 0
+}
+
+func (x *AIUsageLimitClientSummary) GetInput() *AIUsageLimitMoney {
+	if x != nil {
+		return x.Input
+	}
+	return nil
+}
+
 type AIUsageLimitCurrent struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Context int64                  `protobuf:"varint,1,opt,name=context,proto3" json:"context,omitempty"`
@@ -3137,7 +3221,7 @@ type AIUsageLimitCurrent struct {
 
 func (x *AIUsageLimitCurrent) Reset() {
 	*x = AIUsageLimitCurrent{}
-	mi := &file_ai_usage_proto_msgTypes[34]
+	mi := &file_ai_usage_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3149,7 +3233,7 @@ func (x *AIUsageLimitCurrent) String() string {
 func (*AIUsageLimitCurrent) ProtoMessage() {}
 
 func (x *AIUsageLimitCurrent) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_usage_proto_msgTypes[34]
+	mi := &file_ai_usage_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3162,7 +3246,7 @@ func (x *AIUsageLimitCurrent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIUsageLimitCurrent.ProtoReflect.Descriptor instead.
 func (*AIUsageLimitCurrent) Descriptor() ([]byte, []int) {
-	return file_ai_usage_proto_rawDescGZIP(), []int{34}
+	return file_ai_usage_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *AIUsageLimitCurrent) GetContext() int64 {
@@ -3213,14 +3297,17 @@ type AIUsageLimitSummary struct {
 	ObservedThroughMs int64                   `protobuf:"varint,14,opt,name=observed_through_ms,json=observedThroughMs,proto3" json:"observed_through_ms,omitempty"`
 	Comparison        *AIUsageLimitComparison `protobuf:"bytes,15,opt,name=comparison,proto3" json:"comparison,omitempty"`
 	// Total input tokens include cache reads/writes once, including unpriced requests.
-	InputTokens   *int64 `protobuf:"varint,16,opt,name=input_tokens,json=inputTokens,proto3,oneof" json:"input_tokens,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	InputTokens     *int64                       `protobuf:"varint,16,opt,name=input_tokens,json=inputTokens,proto3,oneof" json:"input_tokens,omitempty"`
+	CacheBands      []*AIUsageLimitBand          `protobuf:"bytes,17,rep,name=cache_bands,json=cacheBands,proto3" json:"cache_bands,omitempty"`
+	Clients         []*AIUsageLimitClientSummary `protobuf:"bytes,18,rep,name=clients,proto3" json:"clients,omitempty"`
+	ProblemSessions int64                        `protobuf:"varint,19,opt,name=problem_sessions,json=problemSessions,proto3" json:"problem_sessions,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AIUsageLimitSummary) Reset() {
 	*x = AIUsageLimitSummary{}
-	mi := &file_ai_usage_proto_msgTypes[35]
+	mi := &file_ai_usage_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3232,7 +3319,7 @@ func (x *AIUsageLimitSummary) String() string {
 func (*AIUsageLimitSummary) ProtoMessage() {}
 
 func (x *AIUsageLimitSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_usage_proto_msgTypes[35]
+	mi := &file_ai_usage_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3245,7 +3332,7 @@ func (x *AIUsageLimitSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIUsageLimitSummary.ProtoReflect.Descriptor instead.
 func (*AIUsageLimitSummary) Descriptor() ([]byte, []int) {
-	return file_ai_usage_proto_rawDescGZIP(), []int{35}
+	return file_ai_usage_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *AIUsageLimitSummary) GetInput() *AIUsageLimitMoney {
@@ -3360,6 +3447,27 @@ func (x *AIUsageLimitSummary) GetInputTokens() int64 {
 	return 0
 }
 
+func (x *AIUsageLimitSummary) GetCacheBands() []*AIUsageLimitBand {
+	if x != nil {
+		return x.CacheBands
+	}
+	return nil
+}
+
+func (x *AIUsageLimitSummary) GetClients() []*AIUsageLimitClientSummary {
+	if x != nil {
+		return x.Clients
+	}
+	return nil
+}
+
+func (x *AIUsageLimitSummary) GetProblemSessions() int64 {
+	if x != nil {
+		return x.ProblemSessions
+	}
+	return 0
+}
+
 type AIUsageLimitDay struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	AtMs           int64                  `protobuf:"varint,1,opt,name=at_ms,json=atMs,proto3" json:"at_ms,omitempty"`
@@ -3376,7 +3484,7 @@ type AIUsageLimitDay struct {
 
 func (x *AIUsageLimitDay) Reset() {
 	*x = AIUsageLimitDay{}
-	mi := &file_ai_usage_proto_msgTypes[36]
+	mi := &file_ai_usage_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3388,7 +3496,7 @@ func (x *AIUsageLimitDay) String() string {
 func (*AIUsageLimitDay) ProtoMessage() {}
 
 func (x *AIUsageLimitDay) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_usage_proto_msgTypes[36]
+	mi := &file_ai_usage_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3401,7 +3509,7 @@ func (x *AIUsageLimitDay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIUsageLimitDay.ProtoReflect.Descriptor instead.
 func (*AIUsageLimitDay) Descriptor() ([]byte, []int) {
-	return file_ai_usage_proto_rawDescGZIP(), []int{36}
+	return file_ai_usage_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *AIUsageLimitDay) GetAtMs() int64 {
@@ -3466,7 +3574,7 @@ type AIUsageLimitComparison struct {
 
 func (x *AIUsageLimitComparison) Reset() {
 	*x = AIUsageLimitComparison{}
-	mi := &file_ai_usage_proto_msgTypes[37]
+	mi := &file_ai_usage_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3478,7 +3586,7 @@ func (x *AIUsageLimitComparison) String() string {
 func (*AIUsageLimitComparison) ProtoMessage() {}
 
 func (x *AIUsageLimitComparison) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_usage_proto_msgTypes[37]
+	mi := &file_ai_usage_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3491,7 +3599,7 @@ func (x *AIUsageLimitComparison) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIUsageLimitComparison.ProtoReflect.Descriptor instead.
 func (*AIUsageLimitComparison) Descriptor() ([]byte, []int) {
-	return file_ai_usage_proto_rawDescGZIP(), []int{37}
+	return file_ai_usage_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *AIUsageLimitComparison) GetInput() *AIUsageLimitMoney {
@@ -3535,13 +3643,15 @@ type AIUsageLimitRequest struct {
 	Lines         *AIUsageModelLimit     `protobuf:"bytes,2,opt,name=lines,proto3" json:"lines,omitempty"`
 	Band          int32                  `protobuf:"varint,3,opt,name=band,proto3" json:"band,omitempty"`
 	TurnNumber    *int64                 `protobuf:"varint,4,opt,name=turn_number,json=turnNumber,proto3,oneof" json:"turn_number,omitempty"`
+	CacheBand     int32                  `protobuf:"varint,5,opt,name=cache_band,json=cacheBand,proto3" json:"cache_band,omitempty"`
+	Compressed    bool                   `protobuf:"varint,6,opt,name=compressed,proto3" json:"compressed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AIUsageLimitRequest) Reset() {
 	*x = AIUsageLimitRequest{}
-	mi := &file_ai_usage_proto_msgTypes[38]
+	mi := &file_ai_usage_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3553,7 +3663,7 @@ func (x *AIUsageLimitRequest) String() string {
 func (*AIUsageLimitRequest) ProtoMessage() {}
 
 func (x *AIUsageLimitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_usage_proto_msgTypes[38]
+	mi := &file_ai_usage_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3566,7 +3676,7 @@ func (x *AIUsageLimitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIUsageLimitRequest.ProtoReflect.Descriptor instead.
 func (*AIUsageLimitRequest) Descriptor() ([]byte, []int) {
-	return file_ai_usage_proto_rawDescGZIP(), []int{38}
+	return file_ai_usage_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *AIUsageLimitRequest) GetRequest() *AIUsageAnalysisRow {
@@ -3597,6 +3707,20 @@ func (x *AIUsageLimitRequest) GetTurnNumber() int64 {
 	return 0
 }
 
+func (x *AIUsageLimitRequest) GetCacheBand() int32 {
+	if x != nil {
+		return x.CacheBand
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRequest) GetCompressed() bool {
+	if x != nil {
+		return x.Compressed
+	}
+	return false
+}
+
 type AIUsageLimitSwitch struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Index             int64                  `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
@@ -3611,7 +3735,7 @@ type AIUsageLimitSwitch struct {
 
 func (x *AIUsageLimitSwitch) Reset() {
 	*x = AIUsageLimitSwitch{}
-	mi := &file_ai_usage_proto_msgTypes[39]
+	mi := &file_ai_usage_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3623,7 +3747,7 @@ func (x *AIUsageLimitSwitch) String() string {
 func (*AIUsageLimitSwitch) ProtoMessage() {}
 
 func (x *AIUsageLimitSwitch) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_usage_proto_msgTypes[39]
+	mi := &file_ai_usage_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3636,7 +3760,7 @@ func (x *AIUsageLimitSwitch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIUsageLimitSwitch.ProtoReflect.Descriptor instead.
 func (*AIUsageLimitSwitch) Descriptor() ([]byte, []int) {
-	return file_ai_usage_proto_rawDescGZIP(), []int{39}
+	return file_ai_usage_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *AIUsageLimitSwitch) GetIndex() int64 {
@@ -3695,7 +3819,7 @@ type AIUsageLimitTrend struct {
 
 func (x *AIUsageLimitTrend) Reset() {
 	*x = AIUsageLimitTrend{}
-	mi := &file_ai_usage_proto_msgTypes[40]
+	mi := &file_ai_usage_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3707,7 +3831,7 @@ func (x *AIUsageLimitTrend) String() string {
 func (*AIUsageLimitTrend) ProtoMessage() {}
 
 func (x *AIUsageLimitTrend) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_usage_proto_msgTypes[40]
+	mi := &file_ai_usage_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3720,7 +3844,7 @@ func (x *AIUsageLimitTrend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIUsageLimitTrend.ProtoReflect.Descriptor instead.
 func (*AIUsageLimitTrend) Descriptor() ([]byte, []int) {
-	return file_ai_usage_proto_rawDescGZIP(), []int{40}
+	return file_ai_usage_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *AIUsageLimitTrend) GetRequests() []*AIUsageLimitRequest {
@@ -3779,7 +3903,7 @@ type AIUsageSessionLimits struct {
 
 func (x *AIUsageSessionLimits) Reset() {
 	*x = AIUsageSessionLimits{}
-	mi := &file_ai_usage_proto_msgTypes[41]
+	mi := &file_ai_usage_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3791,7 +3915,7 @@ func (x *AIUsageSessionLimits) String() string {
 func (*AIUsageSessionLimits) ProtoMessage() {}
 
 func (x *AIUsageSessionLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_usage_proto_msgTypes[41]
+	mi := &file_ai_usage_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3804,7 +3928,7 @@ func (x *AIUsageSessionLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIUsageSessionLimits.ProtoReflect.Descriptor instead.
 func (*AIUsageSessionLimits) Descriptor() ([]byte, []int) {
-	return file_ai_usage_proto_rawDescGZIP(), []int{41}
+	return file_ai_usage_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *AIUsageSessionLimits) GetSummary() *AIUsageLimitSummary {
@@ -4151,7 +4275,7 @@ const file_ai_usage_proto_rawDesc = "" +
 	"\brequests\x18\x02 \x01(\x03R\brequests\x12-\n" +
 	"\x04cost\x18\x03 \x01(\v2\x19.pax.v1.AIUsageLimitMoneyR\x04cost\x128\n" +
 	"\n" +
-	"over_spend\x18\x04 \x01(\v2\x19.pax.v1.AIUsageLimitMoneyR\toverSpend\"\x99\x05\n" +
+	"over_spend\x18\x04 \x01(\v2\x19.pax.v1.AIUsageLimitMoneyR\toverSpend\"\xf2\x05\n" +
 	"\x0fAIUsageLimitRow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03cli\x18\x02 \x01(\tR\x03cli\x12\x1d\n" +
@@ -4176,16 +4300,25 @@ const file_ai_usage_proto_rawDesc = "" +
 	"\bunpriced\x18\x0f \x01(\x03R\bunpriced\x12(\n" +
 	"\rsession_count\x18\x10 \x01(\x03H\x01R\fsessionCount\x88\x01\x01\x12!\n" +
 	"\ftitle_source\x18\x11 \x01(\tR\vtitleSource\x12\x1b\n" +
-	"\traw_title\x18\x12 \x01(\tR\brawTitleB\v\n" +
+	"\traw_title\x18\x12 \x01(\tR\brawTitle\x129\n" +
+	"\vcache_bands\x18\x13 \x03(\v2\x18.pax.v1.AIUsageLimitBandR\n" +
+	"cacheBands\x12\x1c\n" +
+	"\tsubagents\x18\x14 \x01(\x03R\tsubagentsB\v\n" +
 	"\t_multipleB\x10\n" +
-	"\x0e_session_count\"\xb8\x01\n" +
+	"\x0e_session_count\"\xb5\x01\n" +
+	"\x19AIUsageLimitClientSummary\x12\x10\n" +
+	"\x03cli\x18\x01 \x01(\tR\x03cli\x129\n" +
+	"\vcache_bands\x18\x02 \x03(\v2\x18.pax.v1.AIUsageLimitBandR\n" +
+	"cacheBands\x12\x1a\n" +
+	"\bsessions\x18\x03 \x01(\x03R\bsessions\x12/\n" +
+	"\x05input\x18\x04 \x01(\v2\x19.pax.v1.AIUsageLimitMoneyR\x05input\"\xb8\x01\n" +
 	"\x13AIUsageLimitCurrent\x12\x18\n" +
 	"\acontext\x18\x01 \x01(\x03R\acontext\x12\x19\n" +
 	"\x05limit\x18\x02 \x01(\x03H\x00R\x05limit\x88\x01\x01\x12\x12\n" +
 	"\x04band\x18\x03 \x01(\x05R\x04band\x125\n" +
 	"\x14native_context_limit\x18\x04 \x01(\x03H\x01R\x12nativeContextLimit\x88\x01\x01B\b\n" +
 	"\x06_limitB\x17\n" +
-	"\x15_native_context_limit\"\xb9\x05\n" +
+	"\x15_native_context_limit\"\xdc\x06\n" +
 	"\x13AIUsageLimitSummary\x12/\n" +
 	"\x05input\x18\x01 \x01(\v2\x19.pax.v1.AIUsageLimitMoneyR\x05input\x128\n" +
 	"\n" +
@@ -4206,7 +4339,11 @@ const file_ai_usage_proto_rawDesc = "" +
 	"\n" +
 	"comparison\x18\x0f \x01(\v2\x1e.pax.v1.AIUsageLimitComparisonR\n" +
 	"comparison\x12&\n" +
-	"\finput_tokens\x18\x10 \x01(\x03H\x01R\vinputTokens\x88\x01\x01B\v\n" +
+	"\finput_tokens\x18\x10 \x01(\x03H\x01R\vinputTokens\x88\x01\x01\x129\n" +
+	"\vcache_bands\x18\x11 \x03(\v2\x18.pax.v1.AIUsageLimitBandR\n" +
+	"cacheBands\x12;\n" +
+	"\aclients\x18\x12 \x03(\v2!.pax.v1.AIUsageLimitClientSummaryR\aclients\x12)\n" +
+	"\x10problem_sessions\x18\x13 \x01(\x03R\x0fproblemSessionsB\v\n" +
 	"\t_multipleB\x0f\n" +
 	"\r_input_tokens\"\x8f\x02\n" +
 	"\x0fAIUsageLimitDay\x12\x13\n" +
@@ -4224,13 +4361,18 @@ const file_ai_usage_proto_rawDesc = "" +
 	"\afrom_ms\x18\x03 \x01(\x03R\x06fromMs\x12\x13\n" +
 	"\x05to_ms\x18\x04 \x01(\x03R\x04toMs\x12&\n" +
 	"\finput_tokens\x18\x05 \x01(\x03H\x00R\vinputTokens\x88\x01\x01B\x0f\n" +
-	"\r_input_tokens\"\xc6\x01\n" +
+	"\r_input_tokens\"\x85\x02\n" +
 	"\x13AIUsageLimitRequest\x124\n" +
 	"\arequest\x18\x01 \x01(\v2\x1a.pax.v1.AIUsageAnalysisRowR\arequest\x12/\n" +
 	"\x05lines\x18\x02 \x01(\v2\x19.pax.v1.AIUsageModelLimitR\x05lines\x12\x12\n" +
 	"\x04band\x18\x03 \x01(\x05R\x04band\x12$\n" +
 	"\vturn_number\x18\x04 \x01(\x03H\x00R\n" +
-	"turnNumber\x88\x01\x01B\x0e\n" +
+	"turnNumber\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"cache_band\x18\x05 \x01(\x05R\tcacheBand\x12\x1e\n" +
+	"\n" +
+	"compressed\x18\x06 \x01(\bR\n" +
+	"compressedB\x0e\n" +
 	"\f_turn_number\"\xeb\x01\n" +
 	"\x12AIUsageLimitSwitch\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x03R\x05index\x12\x12\n" +
@@ -4279,50 +4421,51 @@ func file_ai_usage_proto_rawDescGZIP() []byte {
 	return file_ai_usage_proto_rawDescData
 }
 
-var file_ai_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
+var file_ai_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
 var file_ai_usage_proto_goTypes = []any{
-	(*AntigravityModelsQuery)(nil), // 0: pax.v1.AntigravityModelsQuery
-	(*AntigravityModels)(nil),      // 1: pax.v1.AntigravityModels
-	(*AntigravityModel)(nil),       // 2: pax.v1.AntigravityModel
-	(*AntigravityRate)(nil),        // 3: pax.v1.AntigravityRate
-	(*AIUsageState)(nil),           // 4: pax.v1.AIUsageState
-	(*AIUsageQuery)(nil),           // 5: pax.v1.AIUsageQuery
-	(*AIUsageSummaryQuery)(nil),    // 6: pax.v1.AIUsageSummaryQuery
-	(*AIUsageTotals)(nil),          // 7: pax.v1.AIUsageTotals
-	(*AIUsageBucket)(nil),          // 8: pax.v1.AIUsageBucket
-	(*AIUsageLastUsed)(nil),        // 9: pax.v1.AIUsageLastUsed
-	(*AIUsageBuckets)(nil),         // 10: pax.v1.AIUsageBuckets
-	(*AIUsageLogQuery)(nil),        // 11: pax.v1.AIUsageLogQuery
-	(*AIUsageUnitPrice)(nil),       // 12: pax.v1.AIUsageUnitPrice
-	(*AIUsageRequest)(nil),         // 13: pax.v1.AIUsageRequest
-	(*AIUsageLogs)(nil),            // 14: pax.v1.AIUsageLogs
-	(*RepriceAIUsageRequest)(nil),  // 15: pax.v1.RepriceAIUsageRequest
-	(*RepriceAIUsageResult)(nil),   // 16: pax.v1.RepriceAIUsageResult
-	(*AIUsageAnalysisQuery)(nil),   // 17: pax.v1.AIUsageAnalysisQuery
-	(*AIUsageSessionKey)(nil),      // 18: pax.v1.AIUsageSessionKey
-	(*AISessionCatalogQuery)(nil),  // 19: pax.v1.AISessionCatalogQuery
-	(*AISessionCatalogEntry)(nil),  // 20: pax.v1.AISessionCatalogEntry
-	(*AISessionCatalogCount)(nil),  // 21: pax.v1.AISessionCatalogCount
-	(*AISessionCatalogSource)(nil), // 22: pax.v1.AISessionCatalogSource
-	(*AISessionCatalogPage)(nil),   // 23: pax.v1.AISessionCatalogPage
-	(*AIUsageAnalysisRow)(nil),     // 24: pax.v1.AIUsageAnalysisRow
-	(*AIUsageAnalysis)(nil),        // 25: pax.v1.AIUsageAnalysis
-	(*AIUsageContextUsage)(nil),    // 26: pax.v1.AIUsageContextUsage
-	(*AIUsageContextBand)(nil),     // 27: pax.v1.AIUsageContextBand
-	(*AIUsageLimitMoney)(nil),      // 28: pax.v1.AIUsageLimitMoney
-	(*AIUsageModelLimit)(nil),      // 29: pax.v1.AIUsageModelLimit
-	(*AIUsageLimitBand)(nil),       // 30: pax.v1.AIUsageLimitBand
-	(*AIUsageLimitModelLine)(nil),  // 31: pax.v1.AIUsageLimitModelLine
-	(*AIUsageLimitFlat)(nil),       // 32: pax.v1.AIUsageLimitFlat
-	(*AIUsageLimitRow)(nil),        // 33: pax.v1.AIUsageLimitRow
-	(*AIUsageLimitCurrent)(nil),    // 34: pax.v1.AIUsageLimitCurrent
-	(*AIUsageLimitSummary)(nil),    // 35: pax.v1.AIUsageLimitSummary
-	(*AIUsageLimitDay)(nil),        // 36: pax.v1.AIUsageLimitDay
-	(*AIUsageLimitComparison)(nil), // 37: pax.v1.AIUsageLimitComparison
-	(*AIUsageLimitRequest)(nil),    // 38: pax.v1.AIUsageLimitRequest
-	(*AIUsageLimitSwitch)(nil),     // 39: pax.v1.AIUsageLimitSwitch
-	(*AIUsageLimitTrend)(nil),      // 40: pax.v1.AIUsageLimitTrend
-	(*AIUsageSessionLimits)(nil),   // 41: pax.v1.AIUsageSessionLimits
+	(*AntigravityModelsQuery)(nil),    // 0: pax.v1.AntigravityModelsQuery
+	(*AntigravityModels)(nil),         // 1: pax.v1.AntigravityModels
+	(*AntigravityModel)(nil),          // 2: pax.v1.AntigravityModel
+	(*AntigravityRate)(nil),           // 3: pax.v1.AntigravityRate
+	(*AIUsageState)(nil),              // 4: pax.v1.AIUsageState
+	(*AIUsageQuery)(nil),              // 5: pax.v1.AIUsageQuery
+	(*AIUsageSummaryQuery)(nil),       // 6: pax.v1.AIUsageSummaryQuery
+	(*AIUsageTotals)(nil),             // 7: pax.v1.AIUsageTotals
+	(*AIUsageBucket)(nil),             // 8: pax.v1.AIUsageBucket
+	(*AIUsageLastUsed)(nil),           // 9: pax.v1.AIUsageLastUsed
+	(*AIUsageBuckets)(nil),            // 10: pax.v1.AIUsageBuckets
+	(*AIUsageLogQuery)(nil),           // 11: pax.v1.AIUsageLogQuery
+	(*AIUsageUnitPrice)(nil),          // 12: pax.v1.AIUsageUnitPrice
+	(*AIUsageRequest)(nil),            // 13: pax.v1.AIUsageRequest
+	(*AIUsageLogs)(nil),               // 14: pax.v1.AIUsageLogs
+	(*RepriceAIUsageRequest)(nil),     // 15: pax.v1.RepriceAIUsageRequest
+	(*RepriceAIUsageResult)(nil),      // 16: pax.v1.RepriceAIUsageResult
+	(*AIUsageAnalysisQuery)(nil),      // 17: pax.v1.AIUsageAnalysisQuery
+	(*AIUsageSessionKey)(nil),         // 18: pax.v1.AIUsageSessionKey
+	(*AISessionCatalogQuery)(nil),     // 19: pax.v1.AISessionCatalogQuery
+	(*AISessionCatalogEntry)(nil),     // 20: pax.v1.AISessionCatalogEntry
+	(*AISessionCatalogCount)(nil),     // 21: pax.v1.AISessionCatalogCount
+	(*AISessionCatalogSource)(nil),    // 22: pax.v1.AISessionCatalogSource
+	(*AISessionCatalogPage)(nil),      // 23: pax.v1.AISessionCatalogPage
+	(*AIUsageAnalysisRow)(nil),        // 24: pax.v1.AIUsageAnalysisRow
+	(*AIUsageAnalysis)(nil),           // 25: pax.v1.AIUsageAnalysis
+	(*AIUsageContextUsage)(nil),       // 26: pax.v1.AIUsageContextUsage
+	(*AIUsageContextBand)(nil),        // 27: pax.v1.AIUsageContextBand
+	(*AIUsageLimitMoney)(nil),         // 28: pax.v1.AIUsageLimitMoney
+	(*AIUsageModelLimit)(nil),         // 29: pax.v1.AIUsageModelLimit
+	(*AIUsageLimitBand)(nil),          // 30: pax.v1.AIUsageLimitBand
+	(*AIUsageLimitModelLine)(nil),     // 31: pax.v1.AIUsageLimitModelLine
+	(*AIUsageLimitFlat)(nil),          // 32: pax.v1.AIUsageLimitFlat
+	(*AIUsageLimitRow)(nil),           // 33: pax.v1.AIUsageLimitRow
+	(*AIUsageLimitClientSummary)(nil), // 34: pax.v1.AIUsageLimitClientSummary
+	(*AIUsageLimitCurrent)(nil),       // 35: pax.v1.AIUsageLimitCurrent
+	(*AIUsageLimitSummary)(nil),       // 36: pax.v1.AIUsageLimitSummary
+	(*AIUsageLimitDay)(nil),           // 37: pax.v1.AIUsageLimitDay
+	(*AIUsageLimitComparison)(nil),    // 38: pax.v1.AIUsageLimitComparison
+	(*AIUsageLimitRequest)(nil),       // 39: pax.v1.AIUsageLimitRequest
+	(*AIUsageLimitSwitch)(nil),        // 40: pax.v1.AIUsageLimitSwitch
+	(*AIUsageLimitTrend)(nil),         // 41: pax.v1.AIUsageLimitTrend
+	(*AIUsageSessionLimits)(nil),      // 42: pax.v1.AIUsageSessionLimits
 }
 var file_ai_usage_proto_depIdxs = []int32{
 	2,  // 0: pax.v1.AntigravityModels.models:type_name -> pax.v1.AntigravityModel
@@ -4348,7 +4491,7 @@ var file_ai_usage_proto_depIdxs = []int32{
 	4,  // 20: pax.v1.AIUsageAnalysis.state:type_name -> pax.v1.AIUsageState
 	24, // 21: pax.v1.AIUsageAnalysis.requests:type_name -> pax.v1.AIUsageAnalysisRow
 	26, // 22: pax.v1.AIUsageAnalysis.context_usage:type_name -> pax.v1.AIUsageContextUsage
-	41, // 23: pax.v1.AIUsageAnalysis.limits:type_name -> pax.v1.AIUsageSessionLimits
+	42, // 23: pax.v1.AIUsageAnalysis.limits:type_name -> pax.v1.AIUsageSessionLimits
 	27, // 24: pax.v1.AIUsageContextUsage.bands:type_name -> pax.v1.AIUsageContextBand
 	27, // 25: pax.v1.AIUsageContextUsage.subagent_bands:type_name -> pax.v1.AIUsageContextBand
 	28, // 26: pax.v1.AIUsageLimitBand.money:type_name -> pax.v1.AIUsageLimitMoney
@@ -4360,42 +4503,47 @@ var file_ai_usage_proto_depIdxs = []int32{
 	31, // 32: pax.v1.AIUsageLimitRow.model_lines:type_name -> pax.v1.AIUsageLimitModelLine
 	28, // 33: pax.v1.AIUsageLimitRow.over_spend:type_name -> pax.v1.AIUsageLimitMoney
 	32, // 34: pax.v1.AIUsageLimitRow.flat:type_name -> pax.v1.AIUsageLimitFlat
-	28, // 35: pax.v1.AIUsageLimitSummary.input:type_name -> pax.v1.AIUsageLimitMoney
-	28, // 36: pax.v1.AIUsageLimitSummary.over_spend:type_name -> pax.v1.AIUsageLimitMoney
-	34, // 37: pax.v1.AIUsageLimitSummary.current:type_name -> pax.v1.AIUsageLimitCurrent
-	30, // 38: pax.v1.AIUsageLimitSummary.bands:type_name -> pax.v1.AIUsageLimitBand
-	36, // 39: pax.v1.AIUsageLimitSummary.days:type_name -> pax.v1.AIUsageLimitDay
-	37, // 40: pax.v1.AIUsageLimitSummary.comparison:type_name -> pax.v1.AIUsageLimitComparison
-	28, // 41: pax.v1.AIUsageLimitDay.input:type_name -> pax.v1.AIUsageLimitMoney
-	28, // 42: pax.v1.AIUsageLimitComparison.input:type_name -> pax.v1.AIUsageLimitMoney
-	24, // 43: pax.v1.AIUsageLimitRequest.request:type_name -> pax.v1.AIUsageAnalysisRow
-	29, // 44: pax.v1.AIUsageLimitRequest.lines:type_name -> pax.v1.AIUsageModelLimit
-	38, // 45: pax.v1.AIUsageLimitTrend.requests:type_name -> pax.v1.AIUsageLimitRequest
-	29, // 46: pax.v1.AIUsageLimitTrend.lines:type_name -> pax.v1.AIUsageModelLimit
-	39, // 47: pax.v1.AIUsageLimitTrend.switches:type_name -> pax.v1.AIUsageLimitSwitch
-	35, // 48: pax.v1.AIUsageSessionLimits.summary:type_name -> pax.v1.AIUsageLimitSummary
-	33, // 49: pax.v1.AIUsageSessionLimits.primary:type_name -> pax.v1.AIUsageLimitRow
-	33, // 50: pax.v1.AIUsageSessionLimits.secondary:type_name -> pax.v1.AIUsageLimitRow
-	40, // 51: pax.v1.AIUsageSessionLimits.trend:type_name -> pax.v1.AIUsageLimitTrend
-	19, // 52: pax.v1.AIUsageService.ListAISessions:input_type -> pax.v1.AISessionCatalogQuery
-	17, // 53: pax.v1.AIUsageService.QueryAIUsageAnalysis:input_type -> pax.v1.AIUsageAnalysisQuery
-	5,  // 54: pax.v1.AIUsageService.QueryAIUsageBuckets:input_type -> pax.v1.AIUsageQuery
-	6,  // 55: pax.v1.AIUsageService.SummarizeAIUsage:input_type -> pax.v1.AIUsageSummaryQuery
-	0,  // 56: pax.v1.AIUsageService.ListAntigravityModels:input_type -> pax.v1.AntigravityModelsQuery
-	11, // 57: pax.v1.AIUsageService.ListAIUsageLogs:input_type -> pax.v1.AIUsageLogQuery
-	15, // 58: pax.v1.AIUsageService.RepriceAIUsage:input_type -> pax.v1.RepriceAIUsageRequest
-	23, // 59: pax.v1.AIUsageService.ListAISessions:output_type -> pax.v1.AISessionCatalogPage
-	25, // 60: pax.v1.AIUsageService.QueryAIUsageAnalysis:output_type -> pax.v1.AIUsageAnalysis
-	10, // 61: pax.v1.AIUsageService.QueryAIUsageBuckets:output_type -> pax.v1.AIUsageBuckets
-	10, // 62: pax.v1.AIUsageService.SummarizeAIUsage:output_type -> pax.v1.AIUsageBuckets
-	1,  // 63: pax.v1.AIUsageService.ListAntigravityModels:output_type -> pax.v1.AntigravityModels
-	14, // 64: pax.v1.AIUsageService.ListAIUsageLogs:output_type -> pax.v1.AIUsageLogs
-	16, // 65: pax.v1.AIUsageService.RepriceAIUsage:output_type -> pax.v1.RepriceAIUsageResult
-	59, // [59:66] is the sub-list for method output_type
-	52, // [52:59] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	30, // 35: pax.v1.AIUsageLimitRow.cache_bands:type_name -> pax.v1.AIUsageLimitBand
+	30, // 36: pax.v1.AIUsageLimitClientSummary.cache_bands:type_name -> pax.v1.AIUsageLimitBand
+	28, // 37: pax.v1.AIUsageLimitClientSummary.input:type_name -> pax.v1.AIUsageLimitMoney
+	28, // 38: pax.v1.AIUsageLimitSummary.input:type_name -> pax.v1.AIUsageLimitMoney
+	28, // 39: pax.v1.AIUsageLimitSummary.over_spend:type_name -> pax.v1.AIUsageLimitMoney
+	35, // 40: pax.v1.AIUsageLimitSummary.current:type_name -> pax.v1.AIUsageLimitCurrent
+	30, // 41: pax.v1.AIUsageLimitSummary.bands:type_name -> pax.v1.AIUsageLimitBand
+	37, // 42: pax.v1.AIUsageLimitSummary.days:type_name -> pax.v1.AIUsageLimitDay
+	38, // 43: pax.v1.AIUsageLimitSummary.comparison:type_name -> pax.v1.AIUsageLimitComparison
+	30, // 44: pax.v1.AIUsageLimitSummary.cache_bands:type_name -> pax.v1.AIUsageLimitBand
+	34, // 45: pax.v1.AIUsageLimitSummary.clients:type_name -> pax.v1.AIUsageLimitClientSummary
+	28, // 46: pax.v1.AIUsageLimitDay.input:type_name -> pax.v1.AIUsageLimitMoney
+	28, // 47: pax.v1.AIUsageLimitComparison.input:type_name -> pax.v1.AIUsageLimitMoney
+	24, // 48: pax.v1.AIUsageLimitRequest.request:type_name -> pax.v1.AIUsageAnalysisRow
+	29, // 49: pax.v1.AIUsageLimitRequest.lines:type_name -> pax.v1.AIUsageModelLimit
+	39, // 50: pax.v1.AIUsageLimitTrend.requests:type_name -> pax.v1.AIUsageLimitRequest
+	29, // 51: pax.v1.AIUsageLimitTrend.lines:type_name -> pax.v1.AIUsageModelLimit
+	40, // 52: pax.v1.AIUsageLimitTrend.switches:type_name -> pax.v1.AIUsageLimitSwitch
+	36, // 53: pax.v1.AIUsageSessionLimits.summary:type_name -> pax.v1.AIUsageLimitSummary
+	33, // 54: pax.v1.AIUsageSessionLimits.primary:type_name -> pax.v1.AIUsageLimitRow
+	33, // 55: pax.v1.AIUsageSessionLimits.secondary:type_name -> pax.v1.AIUsageLimitRow
+	41, // 56: pax.v1.AIUsageSessionLimits.trend:type_name -> pax.v1.AIUsageLimitTrend
+	19, // 57: pax.v1.AIUsageService.ListAISessions:input_type -> pax.v1.AISessionCatalogQuery
+	17, // 58: pax.v1.AIUsageService.QueryAIUsageAnalysis:input_type -> pax.v1.AIUsageAnalysisQuery
+	5,  // 59: pax.v1.AIUsageService.QueryAIUsageBuckets:input_type -> pax.v1.AIUsageQuery
+	6,  // 60: pax.v1.AIUsageService.SummarizeAIUsage:input_type -> pax.v1.AIUsageSummaryQuery
+	0,  // 61: pax.v1.AIUsageService.ListAntigravityModels:input_type -> pax.v1.AntigravityModelsQuery
+	11, // 62: pax.v1.AIUsageService.ListAIUsageLogs:input_type -> pax.v1.AIUsageLogQuery
+	15, // 63: pax.v1.AIUsageService.RepriceAIUsage:input_type -> pax.v1.RepriceAIUsageRequest
+	23, // 64: pax.v1.AIUsageService.ListAISessions:output_type -> pax.v1.AISessionCatalogPage
+	25, // 65: pax.v1.AIUsageService.QueryAIUsageAnalysis:output_type -> pax.v1.AIUsageAnalysis
+	10, // 66: pax.v1.AIUsageService.QueryAIUsageBuckets:output_type -> pax.v1.AIUsageBuckets
+	10, // 67: pax.v1.AIUsageService.SummarizeAIUsage:output_type -> pax.v1.AIUsageBuckets
+	1,  // 68: pax.v1.AIUsageService.ListAntigravityModels:output_type -> pax.v1.AntigravityModels
+	14, // 69: pax.v1.AIUsageService.ListAIUsageLogs:output_type -> pax.v1.AIUsageLogs
+	16, // 70: pax.v1.AIUsageService.RepriceAIUsage:output_type -> pax.v1.RepriceAIUsageResult
+	64, // [64:71] is the sub-list for method output_type
+	57, // [57:64] is the sub-list for method input_type
+	57, // [57:57] is the sub-list for extension type_name
+	57, // [57:57] is the sub-list for extension extendee
+	0,  // [0:57] is the sub-list for field type_name
 }
 
 func init() { file_ai_usage_proto_init() }
@@ -4412,20 +4560,20 @@ func file_ai_usage_proto_init() {
 	file_ai_usage_proto_msgTypes[17].OneofWrappers = []any{}
 	file_ai_usage_proto_msgTypes[29].OneofWrappers = []any{}
 	file_ai_usage_proto_msgTypes[33].OneofWrappers = []any{}
-	file_ai_usage_proto_msgTypes[34].OneofWrappers = []any{}
 	file_ai_usage_proto_msgTypes[35].OneofWrappers = []any{}
 	file_ai_usage_proto_msgTypes[36].OneofWrappers = []any{}
 	file_ai_usage_proto_msgTypes[37].OneofWrappers = []any{}
 	file_ai_usage_proto_msgTypes[38].OneofWrappers = []any{}
 	file_ai_usage_proto_msgTypes[39].OneofWrappers = []any{}
 	file_ai_usage_proto_msgTypes[40].OneofWrappers = []any{}
+	file_ai_usage_proto_msgTypes[41].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ai_usage_proto_rawDesc), len(file_ai_usage_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   42,
+			NumMessages:   43,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

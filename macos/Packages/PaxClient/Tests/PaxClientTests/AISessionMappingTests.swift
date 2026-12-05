@@ -100,6 +100,82 @@ import Testing
     #expect(analysis.limits?.trend?.requests.first?.request.totals.costs[2] == 0.000003)
     #expect(AISessionAnalysis(.init()).limits == nil)
   }
+
+  @Test func limitsMapCacheBandsClientsProblemSessionsAndTrendFlags() {
+    let sampleBands: [Pax_V1_AIUsageLimitBand] = [
+      .with {
+        $0.requests = 5
+        $0.pricedRequests = 5
+        $0.money.official = 1.2
+      },
+      .with {
+        $0.requests = 2
+        $0.pricedRequests = 2
+        $0.money.official = 0.4
+      },
+      .with {
+        $0.requests = 1
+        $0.pricedRequests = 1
+        $0.money.official = 0.6
+      },
+    ]
+    let analysis = AISessionAnalysis(
+      .with {
+        $0.limits = .with {
+          $0.summary.problemSessions = 2
+          $0.summary.cacheBands = sampleBands
+          $0.summary.clients = [
+            .with {
+              $0.cli = "codex"
+              $0.sessions = 3
+              $0.input.official = 2.2
+              $0.cacheBands = sampleBands
+            }
+          ]
+          $0.primary = [
+            .with {
+              $0.id = "s:codex:r1"
+              $0.cli = "codex"
+              $0.sessionID = "r1"
+              $0.subagents = 2
+              $0.cacheBands = [
+                .with {
+                  $0.requests = 1
+                  $0.money.official = 0.2
+                },
+                .with {
+                  $0.requests = 1
+                  $0.money.official = 0.3
+                },
+                .with {
+                  $0.requests = 1
+                  $0.money.official = 0.5
+                },
+              ]
+            }
+          ]
+          $0.trend = .with {
+            $0.requests = [
+              .with {
+                $0.cacheBand = 1
+                $0.compressed = true
+              }
+            ]
+          }
+        }
+      })
+    let limits = analysis.limits
+    #expect(limits?.summary.problemSessions == 2)
+    #expect(limits?.summary.cacheBands.count == 3)
+    #expect(limits?.summary.cacheBands[1].money.official == 0.4)
+    #expect(limits?.summary.clients.first?.cli == "codex")
+    #expect(limits?.summary.clients.first?.sessions == 3)
+    #expect(limits?.summary.clients.first?.cacheBands.count == 3)
+    #expect(limits?.primary.first?.subagents == 2)
+    #expect(limits?.primary.first?.cacheBands.count == 3)
+    #expect(limits?.trend?.requests.first?.cacheBand == 1)
+    #expect(limits?.trend?.requests.first?.compressed == true)
+  }
   @Test func nativeDirectoryMapsEmptyUsageIdentityAndSourceStates() {
     let entry = Pax_V1_AISessionCatalogEntry.with {
       $0.key = .with {

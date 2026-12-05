@@ -9,14 +9,15 @@ import (
 )
 
 const (
-	trafficRetention       = 30 * 24 * time.Hour
-	trafficRecentRetention = 20 * time.Minute
-	trafficClosedMarkAge   = 10 * time.Minute
-	trafficOpenMarkAge     = 24 * time.Hour
-	trafficMaintainRows    = 2000
-	trafficMaintainTime    = 100 * time.Millisecond
-	trafficIdleVacuumGap   = time.Minute
-	trafficVacuumPages     = 64
+	trafficRetention          = 30 * 24 * time.Hour
+	trafficRecentRetention    = 20 * time.Minute
+	trafficAppDomainRetention = 26 * time.Hour
+	trafficClosedMarkAge      = 10 * time.Minute
+	trafficOpenMarkAge        = 24 * time.Hour
+	trafficMaintainRows       = 2000
+	trafficMaintainTime       = 100 * time.Millisecond
+	trafficIdleVacuumGap      = time.Minute
+	trafficVacuumPages        = 64
 )
 
 // maintain prunes by retention and, only when the backlog is clear, returns free
@@ -48,6 +49,7 @@ func (t *historyTraffic) maintain(ctx context.Context) time.Duration {
 		return 0
 	}
 	cutoffs.Aggregates = time.Time{}
+	cutoffs.AppDomains = now.Add(-trafficAppDomainRetention)
 	pruned, err := t.store.Prune(ctx, cutoffs, limits)
 	if err != nil {
 		return t.fail(ctx, "history_traffic_maintain_failed")

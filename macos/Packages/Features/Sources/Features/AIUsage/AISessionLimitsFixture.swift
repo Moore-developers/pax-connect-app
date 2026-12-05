@@ -193,9 +193,13 @@ enum AISessionLimitsFixture {
     return result
   }
 
+  private static let dayOffsets = [0, 0, 0, 1, 1, 2, 2, 2, 3, 4, 4, 5, 6]
+
   private static func requests(_ plan: Plan, seed: Int, slot: Int) -> [AILimitRequest] {
     var random = Generator(state: UInt64(seed + 1) * 7919)
-    let finish = Date(timeIntervalSince1970: 1_794_200_000 - Double(slot) * 5_400)
+    let dayBack = dayOffsets[slot % dayOffsets.count]
+    let finish = Date(
+      timeIntervalSince1970: 1_794_200_000 - Double(dayBack) * 86_400 - Double(slot % 3) * 5_400)
     var cursor = finish.addingTimeInterval(-Double(plan.count) * 95)
     var previous = 0
     var result: [AILimitRequest] = []
@@ -223,10 +227,11 @@ enum AISessionLimitsFixture {
         read = 0
       }
       let turn: Int? = index < plan.unknownTurns ? nil : index / 6
-      result.append(
-        request(
-          plan: plan, at: cursor, turn: turn, phase: phase, fresh: fresh, read: read,
-          write: write, priced: !plan.unpriced.contains(index)))
+      var item = request(
+        plan: plan, at: cursor, turn: turn, phase: phase, fresh: fresh, read: read,
+        write: write, priced: !plan.unpriced.contains(index))
+      if plan.count >= 120, index == plan.count * 2 / 3 { item.compressed = true }
+      result.append(item)
       if let every = plan.subagentEvery, index % every == 2 {
         let size = 15_000 + Int(random.next() * 25_000)
         result.append(

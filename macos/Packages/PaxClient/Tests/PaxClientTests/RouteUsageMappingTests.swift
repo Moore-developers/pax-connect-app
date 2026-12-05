@@ -12,6 +12,22 @@ extension RouteUsageMappingTests {
       .with {
         $0.alertProgress.monitorState = "partial"
         $0.alertProgress.settings = settings.proto
+        $0.alertProgress.focusSeconds = 7200
+        $0.alertProgress.focusDirection = "download"
+        $0.alertProgress.focusApplications = [
+          .with {
+            $0.id = "app:example"
+            $0.name = "Example"
+            $0.download = 700
+            $0.domains = [
+              .with {
+                $0.id = "example.com"
+                $0.name = "example.com"
+                $0.download = 500
+              }
+            ]
+          }
+        ]
         $0.alertProgress.windows = [
           .with {
             $0.seconds = 7200
@@ -26,6 +42,9 @@ extension RouteUsageMappingTests {
     #expect(page.alertProgress?.windows.first?.partial == true)
     #expect(page.alertProgress?.windows.first?.download == 700)
     #expect(page.alertProgress?.windows.first?.until.timeIntervalSince1970 == 12345)
+    #expect(page.alertProgress?.focusSeconds == 7200)
+    #expect(page.alertProgress?.focusDirection == "download")
+    #expect(page.alertProgress?.focusApplications.first?.domains.first?.name == "example.com")
     #expect(RouteUsagePage(.init()).alertProgress == nil)
   }
   @Test func batchAndRanksPreserveBytesAndIdentity() {
@@ -35,6 +54,10 @@ extension RouteUsageMappingTests {
           $0.routeID = "a"
           $0.todayUpload = 42
           $0.hourDownload = 1_100_000_000
+          $0.peakFraction = 1.42
+          $0.peakWindowSeconds = 300
+          $0.peakOverBytes = 105_000_000
+          $0.peakDirection = "download"
         }
       ]
       $0.hourFrom.seconds = 100
@@ -43,6 +66,13 @@ extension RouteUsageMappingTests {
           $0.id = "app:one"
           $0.name = "Downloader"
           $0.download = 1_100_000_000
+          $0.domains = [
+            .with {
+              $0.id = "jjdsn.com"
+              $0.name = "jjdsn.com"
+              $0.download = 900_000_000
+            }
+          ]
         }
       ]
       $0.domains = [
@@ -64,8 +94,13 @@ extension RouteUsageMappingTests {
     #expect(page.routes.first?.routeID == "a")
     #expect(page.routes.first?.todayUpload == 42)
     #expect(page.routes.first?.hourDownload == 1_100_000_000)
+    #expect(page.routes.first?.peakFraction == 1.42)
+    #expect(page.routes.first?.peakWindowSeconds == 300)
+    #expect(page.routes.first?.peakOverBytes == 105_000_000)
+    #expect(page.routes.first?.peakDirection == "download")
     #expect(page.hourFrom?.timeIntervalSince1970 == 100)
     #expect(page.applications.first?.download == 1_100_000_000)
+    #expect(page.applications.first?.domains.first?.download == 900_000_000)
     #expect(page.domains.first?.upload == 42)
     #expect(page.ips.first?.download == 7)
   }

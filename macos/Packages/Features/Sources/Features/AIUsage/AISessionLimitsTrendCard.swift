@@ -2,89 +2,274 @@ import AppKit
 import PaxCore
 import PaxUI
 
-/// Trend analysis of P07d-ai-session-limits §4.3 for one session's main-line requests: context
-/// layers over a request index above, single-request input cost below. This card turns trend
-/// rows into display data; `PaxContextTrendChart` only draws it.
+/// Right detail panel of v6: title + identity metadata, dedicated official-basis metric ribbon with
+/// 1-line diagnosis, minimal context legend, and the untouched native `PaxContextTrendChart`.
 @MainActor final class AILimitTrendCard {
   let interfaceCopy: InterfaceCopyBindings
   var context: PresentationContext { interfaceCopy.context }
 
   let view: NSView
   private let options: AISessionOptions
-  private let basis: PaxTabs
-  private let referenceBasis: NSTextField
-  private let chart = PaxContextTrendChart(frame: .zero)
-  private let layerLegend = PaxSeriesLegend()
-  private let bandLegend = PaxSeriesLegend()
-  private var trend: AILimitTrend?
+  private let readout: AILimitReadout
 
-  init(options: AISessionOptions, interfaceCopy: InterfaceCopyBindings = InterfaceCopyBindings()) {
+  var onExpandList: (() -> Void)?
+  var onStepSession: ((Int) -> Void)?
+
+  private var collapsedList = false
+  private var currentRow: AILimitListRow?
+  private var currentTrend: AILimitTrend?
+  private var currentSubagents = 0
+  private var visibleSessionCount = 0
+  private var loading = false
+
+  private let expandButton: AILimitSidebarToggle
+  private let expandDivider = NSView()
+  private let iconHost = NSView()
+  private let titleLabel = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 15, weight: .medium))
+  private let titleHost: PaxHoverReadoutHost
+  private let statusHost = NSView()
+  private let identityLabel = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 11.5), secondary: true)
+  private let prevButton: PaxCompactButton
+  private let nextButton: PaxCompactButton
+  private let metricRibbon = AILimitMetricRibbon()
+  private let chartHintLabel: NSTextField
+  private let layerLegend = PaxSeriesLegend()
+  private let chart = PaxContextTrendChart(frame: .zero)
+  private let emptyLabel = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
+  private let card: PaxCard
+  private let bodySlot: AILimitLoadingSlot
+
+  init(
+    options: AISessionOptions, readout: AILimitReadout,
+    interfaceCopy: InterfaceCopyBindings = InterfaceCopyBindings()
+  ) {
+    self.options = options
+    self.readout = readout
     self.interfaceCopy = interfaceCopy
-    referenceBasis = interfaceCopy.usageLabel(
-      "session_limits.antigravity_reference", secondary: true)
-    referenceBasis.isHidden = true
     let context = interfaceCopy.context
-    basis = PaxTabs([
-      context.text("session_limits.c0b69a3163"), context.text("session_limits.4d14ea51f5"),
+
+    expandButton = AILimitSidebarToggle(
+      tooltip: context.text("session_limits.v6.list.expand", ["count": "0"]), target: nil,
+      action: nil)
+    expandButton.isHidden = true
+    expandButton.setAccessibilityIdentifier("ai-session-list-expand")
+
+    expandDivider.wantsLayer = true
+    expandDivider.layer?.backgroundColor = PaxTheme.Color.cardBorder.cgColor
+    expandDivider.isHidden = true
+    expandDivider.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      expandDivider.widthAnchor.constraint(equalToConstant: 1),
+      expandDivider.heightAnchor.constraint(equalToConstant: 16),
     ])
+
+    titleLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.maximumNumberOfLines = 1
+    titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    prevButton = PaxCompactButton("↑", style: .bordered, target: nil, action: nil)
+    nextButton = PaxCompactButton("↓", style: .bordered, target: nil, action: nil)
+    for btn in [prevButton, nextButton] {
+      btn.widthAnchor.constraint(equalToConstant: 26).isActive = true
+      btn.heightAnchor.constraint(equalToConstant: 24).isActive = true
+    }
+    prevButton.setAccessibilityIdentifier("ai-session-prev")
+    nextButton.setAccessibilityIdentifier("ai-session-next")
+
+    identityLabel.lineBreakMode = .byTruncatingTail
+    identityLabel.maximumNumberOfLines = 1
+    identityLabel.setContentCompressionResistancePriority(.init(200), for: .horizontal)
+
+    chartHintLabel = PaxText.label(
+      context.text("session_limits.v6.trend.chart_hint"),
+      font: PaxTheme.Typography.label(size: 11), secondary: true)
+    chartHintLabel.lineBreakMode = .byTruncatingTail
+    chartHintLabel.maximumNumberOfLines = 1
+    chartHintLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
     chart.tokenTitle = context.text("session_chart.context_title")
     chart.costTitle = context.text("session_chart.cost_title")
     chart.emptyMessage = context.text("session_chart.empty")
-
-    self.options = options
-    let note = interfaceCopy.bind(
-      PaxFeatureTag(
-        context.text("session_limits.265751ff1a"), tone: .red, foregroundColor: PaxTheme.Color.text),
-      key: "session_limits.265751ff1a"
-    ) { $0.applyTitle($1) }
-    note.toolTip = context.text("session_limits.1a959ea681")
-    let header = AIUsageLayout.stack(
-      [
-        interfaceCopy.usageHeading("session_limits.95b0287904"), note, NSView(), basis,
-        referenceBasis,
-      ], vertical: false)
-    header.spacing = PaxTheme.Spacing.tight
-    basis.setAccessibilityIdentifier("ai-session-trend-basis")
-    bandLegend.items = zip(AILimitStyle.bandNames(context: context), AILimitStyle.bandColors).map {
-      .init($0, color: $1)
-    }
-    let card = AIUsageLayout.card(
-      AIUsageLayout.stack([
-        AIUsageLayout.stack([layerLegend, NSView(), bandLegend], vertical: false),
-        chart,
-      ]))
-    view = AIUsageLayout.stack([header, card])
-    view.setAccessibilityIdentifier("ai-session-trend-section")
-    chart.heightAnchor.constraint(equalToConstant: PaxContextTrendChart.preferredHeight)
-      .isActive = true
     chart.tokenFormat = AILimitStyle.axisTokens
     chart.costFormat = AILimitStyle.axisCost
-    basis.onSelect = { [weak self] index in
-      self?.options.cacheChannel = index == 1
-      if let trend = self?.trend { self?.apply(trend) }
+    chart.setContentHuggingPriority(.init(1), for: .vertical)
+    chart.setContentHuggingPriority(.init(1), for: .horizontal)
+
+    emptyLabel.alignment = .center
+    emptyLabel.isHidden = true
+
+    var capturedTitle: (() -> (String, String)?)?
+    titleHost = PaxHoverReadoutHost(titleLabel, readout: readout.hover) {
+      guard let info = capturedTitle?() else { return nil }
+      return AILimitReadout.explanation(info.0, info.1)
     }
+    titleHost.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    let topSpacer = NSView()
+    topSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+    topSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    let leftHead = AIUsageLayout.stack(
+      [expandButton, expandDivider, iconHost, titleHost, statusHost, identityLabel],
+      vertical: false)
+    leftHead.spacing = 8
+    let stepControls = AIUsageLayout.stack([prevButton, nextButton], vertical: false)
+    stepControls.spacing = 6
+    let topRow = AIUsageLayout.stack([leftHead, topSpacer, stepControls], vertical: false)
+    topRow.spacing = 8
+
+    let legendSpacer = NSView()
+    legendSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+    legendSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    let legendRow = AIUsageLayout.stack(
+      [chartHintLabel, legendSpacer, layerLegend], vertical: false)
+    legendRow.spacing = 8
+
+    let chartContainer = NSView()
+    chartContainer.setContentHuggingPriority(.init(1), for: .vertical)
+    chartContainer.setContentHuggingPriority(.init(1), for: .horizontal)
+    chart.translatesAutoresizingMaskIntoConstraints = false
+    emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+    chartContainer.addSubview(chart)
+    chartContainer.addSubview(emptyLabel)
+    NSLayoutConstraint.activate([
+      chart.leadingAnchor.constraint(equalTo: chartContainer.leadingAnchor),
+      chart.trailingAnchor.constraint(equalTo: chartContainer.trailingAnchor),
+      chart.topAnchor.constraint(equalTo: chartContainer.topAnchor),
+      chart.bottomAnchor.constraint(equalTo: chartContainer.bottomAnchor),
+      chartContainer.heightAnchor.constraint(greaterThanOrEqualToConstant: 276),
+      emptyLabel.centerXAnchor.constraint(equalTo: chartContainer.centerXAnchor),
+      emptyLabel.centerYAnchor.constraint(equalTo: chartContainer.centerYAnchor),
+    ])
+
+    let column = AIUsageLayout.stack([topRow, metricRibbon, legendRow, chartContainer])
+    column.spacing = 8
+    card = PaxCard(insets: .init(top: 12, left: 16, bottom: 12, right: 16))
+    card.contentView = column
+    card.heightAnchor.constraint(equalTo: column.heightAnchor, constant: 24).isActive = true
+
+    bodySlot = AILimitLoadingSlot(
+      card, placeholder: AIUsageLayout.card(NSView()), height: 472)
+    view = bodySlot
+    view.setAccessibilityIdentifier("ai-session-trend-section")
+
+    capturedTitle = { [weak self] in
+      guard let row = self?.currentRow else { return nil }
+      return (row.title, "\(AIClientMark.shortName(row.cli)) · \(row.sessionID ?? row.id)")
+    }
+
+    expandButton.target = self
+    expandButton.action = #selector(expandClicked)
+    prevButton.target = self
+    prevButton.action = #selector(prevClicked)
+    nextButton.target = self
+    nextButton.action = #selector(nextClicked)
   }
 
   func invalidateLanguage() {
     chart.tokenTitle = context.text("session_chart.context_title")
     chart.costTitle = context.text("session_chart.cost_title")
-    chart.emptyMessage = context.text("session_chart.empty")
-    basis.apply(labels: [
-      context.text("session_limits.c0b69a3163"), context.text("session_limits.4d14ea51f5"),
-    ])
-    bandLegend.items = zip(AILimitStyle.bandNames(context: context), AILimitStyle.bandColors).map {
-      .init($0, color: $1)
-    }
-    if let trend { apply(trend) }
+    chartHintLabel.stringValue = context.text("session_limits.v6.trend.chart_hint")
+    render()
   }
-  func apply(_ trend: AILimitTrend) {
-    self.trend = trend
-    let useChannel = !trend.officialOnly && options.cacheChannel
-    basis.isHidden = trend.officialOnly
-    referenceBasis.isHidden = !trend.officialOnly
+
+  func setListCollapsed(_ collapsed: Bool, totalCount: Int) {
+    collapsedList = collapsed
+    visibleSessionCount = totalCount
+    expandButton.isHidden = !collapsed
+    expandDivider.isHidden = !collapsed
+    expandButton.badgeText = "\(totalCount)"
+    let tip = context.text("session_limits.v6.list.expand", ["count": String(totalCount)])
+    expandButton.toolTip = tip
+    expandButton.setAccessibilityLabel(tip)
+    prevButton.isEnabled = !loading && totalCount > 1
+    nextButton.isEnabled = !loading && totalCount > 1
+  }
+
+  func setLoading(_ loading: Bool) {
+    self.loading = loading
+    bodySlot.setLoading(loading)
+    prevButton.isEnabled = !loading && visibleSessionCount > 1
+    nextButton.isEnabled = !loading && visibleSessionCount > 1
+  }
+
+  func apply(row: AILimitListRow?, trend: AILimitTrend?, subagents: Int) {
+    currentRow = row
+    currentTrend = trend
+    currentSubagents = max(subagents, row?.subagents ?? 0)
+    render()
+  }
+
+  private func render() {
+    guard let row = currentRow else {
+      titleLabel.stringValue = context.text("session_limits.v6.trend.select_hint")
+      identityLabel.stringValue = ""
+      metricRibbon.clear(context: context)
+      for child in iconHost.subviews { child.removeFromSuperview() }
+      for child in statusHost.subviews { child.removeFromSuperview() }
+      chart.content = .init()
+      emptyLabel.stringValue = context.text("session_limits.v6.trend.select_hint")
+      emptyLabel.isHidden = false
+      return
+    }
+
+    for child in iconHost.subviews { child.removeFromSuperview() }
+    let icon = AIClientMark.icon(row.cli, size: 18)
+    icon.translatesAutoresizingMaskIntoConstraints = false
+    iconHost.addSubview(icon)
+    NSLayoutConstraint.activate([
+      icon.leadingAnchor.constraint(equalTo: iconHost.leadingAnchor),
+      icon.trailingAnchor.constraint(equalTo: iconHost.trailingAnchor),
+      icon.topAnchor.constraint(equalTo: iconHost.topAnchor),
+      icon.bottomAnchor.constraint(equalTo: iconHost.bottomAnchor),
+    ])
+
+    titleLabel.stringValue = row.title
+    for child in statusHost.subviews { child.removeFromSuperview() }
+    let statusTag = AILimitRowView.statusTag(row.status, context: context)
+    statusTag.translatesAutoresizingMaskIntoConstraints = false
+    statusHost.addSubview(statusTag)
+    NSLayoutConstraint.activate([
+      statusTag.leadingAnchor.constraint(equalTo: statusHost.leadingAnchor),
+      statusTag.trailingAnchor.constraint(equalTo: statusHost.trailingAnchor),
+      statusTag.topAnchor.constraint(equalTo: statusHost.topAnchor),
+      statusTag.bottomAnchor.constraint(equalTo: statusHost.bottomAnchor),
+    ])
+
+    var identity = row.model.isEmpty ? "—" : row.model
+    if currentSubagents > 0 {
+      identity += context.text(
+        "session_limits.v6.trend.subagents_short", ["count": String(currentSubagents)])
+    }
+    identityLabel.stringValue = identity
+
+    let cb = row.cacheBands
+    let diagnosis = Self.diagnosisText(trend: currentTrend, context: context)
+    metricRibbon.apply(
+      priced: row.input.official > 0, total: row.input.official, normalPercent: row.percents[0],
+      rewrite: cb[1].money.official, over: cb[2].money.official, diagnosis: diagnosis,
+      context: context)
+
+    guard let trend = currentTrend else {
+      chart.content = .init()
+      emptyLabel.isHidden = true
+      return
+    }
+
     let rows = trend.requests
+    if rows.isEmpty {
+      chart.content = .init()
+      emptyLabel.stringValue = context.text("session_chart.empty")
+      emptyLabel.isHidden = false
+      layerLegend.items = []
+      return
+    }
+    emptyLabel.isHidden = true
+
     let write = trend.hasWriteLayer
-    let switches = Dictionary(trend.switches.map { ($0.index, $0) }, uniquingKeysWith: { $1 })
+    let switchByIdx = Dictionary(trend.switches.map { ($0.index, $0) }, uniquingKeysWith: { $1 })
+
     var layers: [(String, NSColor, (AILimitRequest) -> Int)] = [
       (context.text("session_limits.1ded6559f6"), AILimitStyle.cacheRead, \.read)
     ]
@@ -92,55 +277,116 @@ import PaxUI
       layers.append((context.text("session_limits.6078a681a3"), AILimitStyle.cacheWrite, \.write))
     }
     layers.append((context.text("session_limits.faa58c14d8"), AILimitStyle.fresh, \.fresh))
+
     var content = PaxContextTrendChart.Content(
       layers: layers.map { name, color, tokens in
-        // Tokens are known even when unpriced; only the cost panel breaks (hollow circle).
         .init(name: name, color: color, values: rows.map { Double(tokens($0)) })
       },
       lines: lines(trend),
-      costs: rows.map { row in
+      costs: rows.map { pt in
         .init(
-          value: row.costs(channel: useChannel)?.total,
-          color: AISessionLimitsMath.pointBand(row).map { AILimitStyle.bandColors[$0.band] }
-            ?? AILimitStyle.neutral)
+          value: pt.costs(channel: false)?.total,
+          color: AILimitStyle.bandColors[min(2, max(0, pt.cacheBand))])
       })
+
     if let limit = trend.limit {
       content.danger = .init(start: Double(limit.limit), color: AILimitStyle.limitLine)
-    }
-    if let start = trend.overStart {
-      content.firstOver = .init(
-        index: start,
-        text: context.text("session_limits.6e7d5e2572", ["arg0": String(describing: start + 1)]),
-        color: AILimitStyle.bandLabels[2])
-    }
-    content.markers = trend.switches.map { marker in
-      switch marker.kind {
-      case .model:
-        let row = rows[marker.index]
-        return .init(
-          index: marker.index,
-          kind: .label(
-            title: row.model,
-            annotation: row.effort.isEmpty ? context.text("session_limits.7450cc5b16") : row.effort,
-            color: AILimitStyle.effortTone(row.effort).color,
-            details: Self.comparisons(marker, compact: true, context: context)))
-      case .effort(let from, let to):
-        return .init(index: marker.index, kind: .tick("\(from)→\(to)"))
+      if let firstOverIdx = rows.firstIndex(where: { r in
+        r.lines.map { r.context > $0.limit } ?? false
+      }) {
+        content.firstOver = .init(
+          index: firstOverIdx,
+          text: context.text("session_limits.6e7d5e2572", ["arg0": String(firstOverIdx + 1)]),
+          color: AILimitStyle.bandLabels[2])
       }
     }
-    content.hovers = rows.indices.map {
-      hover(rows[$0], index: $0, marker: switches[$0], write: write, channel: useChannel)
+
+    var markers: [PaxContextTrendChart.Marker] = []
+    for marker in trend.switches where marker.index < rows.count {
+      switch marker.kind {
+      case .model:
+        let r = rows[marker.index]
+        markers.append(
+          .init(
+            index: marker.index,
+            kind: .label(
+              title: r.model,
+              annotation: r.effort.isEmpty ? context.text("session_limits.7450cc5b16") : r.effort,
+              color: AILimitStyle.effortTone(r.effort).color,
+              details: AILimitTrendHoverBuilder.comparisons(
+                marker, compact: true, context: context))))
+      case .effort(let from, let to):
+        markers.append(.init(index: marker.index, kind: .tick("\(from)→\(to)")))
+      }
     }
-    basis.selectedIndex = useChannel ? 1 : 0
+    for (idx, pt) in rows.enumerated() where pt.compressed {
+      let prevCompressed = idx > 0 && rows[idx - 1].compressed
+      let sameTurn = idx > 0 && rows[idx - 1].turn == pt.turn
+      if !(prevCompressed && sameTurn) {
+        markers.append(.init(index: idx, kind: .tick("✂")))
+      }
+    }
+    content.markers = markers
+    content.hovers = rows.enumerated().map { idx, pt in
+      AILimitTrendHoverBuilder.hover(
+        pt, origIndex: idx, marker: switchByIdx[idx], write: write, channel: false,
+        context: context)
+    }
+
     layerLegend.items = layers.map { .init($0.0, color: $0.1) }
     chart.content = content
     chart.setAccessibilityLabel(
-      context.text("session_limits.c051957f0d", ["arg0": String(describing: rows.count)]))
+      context.text("session_limits.c051957f0d", ["arg0": String(rows.count)]))
   }
 
-  /// Warning line orange, limit line Coral; the flat-case limit one step darker.
+  private static func diagnosisText(
+    trend: AILimitTrend?, context: PresentationContext
+  ) -> NSAttributedString {
+    guard let trend, !trend.requests.isEmpty else { return NSAttributedString() }
+    let total = trend.requests.count
+    let baseAttrs: [NSAttributedString.Key: Any] = [
+      .font: PaxTheme.Typography.label(size: 11.5),
+      .foregroundColor: PaxTheme.Color.textSecondary,
+    ]
+    let out = NSMutableAttributedString(
+      string: context.text("session_limits.v6.ribbon.steps", ["count": String(total)]),
+      attributes: baseAttrs)
+    if let firstOver = trend.requests.firstIndex(where: { r in
+      r.lines.map { r.context > $0.limit } ?? false
+    }) {
+      out.append(NSAttributedString(string: " · ", attributes: baseAttrs))
+      out.append(
+        NSAttributedString(
+          string: context.text("session_limits.6e7d5e2572", ["arg0": String(firstOver + 1)]),
+          attributes: [
+            .font: PaxTheme.Typography.label(size: 11.5, weight: .medium),
+            .foregroundColor: PaxTheme.DashboardColor.redLabel,
+          ]))
+    } else {
+      let rewrites = trend.requests.filter { $0.cacheBand == 1 }.count
+      out.append(NSAttributedString(string: " · ", attributes: baseAttrs))
+      if rewrites > 0 {
+        out.append(
+          NSAttributedString(
+            string: context.text("session_limits.v6.ribbon.rewrites", ["count": String(rewrites)]),
+            attributes: [
+              .font: PaxTheme.Typography.label(size: 11.5, weight: .medium),
+              .foregroundColor: PaxTheme.Color.amberLabel,
+            ]))
+      } else {
+        out.append(
+          NSAttributedString(
+            string: context.text("session_limits.v6.ribbon.all_normal"),
+            attributes: [
+              .font: PaxTheme.Typography.label(size: 11.5, weight: .medium),
+              .foregroundColor: PaxTheme.DashboardColor.greenLabel,
+            ]))
+      }
+    }
+    return out
+  }
+
   private func lines(_ trend: AILimitTrend) -> [PaxContextTrendChart.Line] {
-    // Lines appear only once the session has come near the limit.
     guard let limit = trend.limit else { return [] }
     var lines: [PaxContextTrendChart.Line] = [
       .init(
@@ -162,154 +408,7 @@ import PaxUI
     return lines
   }
 
-  /// Both ratios use official prices. Describe the change, rather than the resulting ratio:
-  /// 9.9 times the previous cost is an increase of 890%, not 990%.
-  private static func comparisons(
-    _ marker: AILimitSwitch, compact: Bool = false, context: PresentationContext = .chinese
-  ) -> [PaxContextTrendChart.Marker.Detail] {
-    [
-      change(
-        compact
-          ? context.text("session_limits.ee9c090242") : context.text("session_limits.c12ee2cd8c"),
-        ratio: marker.turnMultiple, compact: compact, context: context),
-      change(
-        compact
-          ? context.text("session_limits.e0b6229b64") : context.text("session_limits.6ea649f731"),
-        ratio: marker.afterReadMultiple, compact: compact, context: context),
-    ]
-  }
-
-  private static func change(
-    _ name: String, ratio: Double?, compact: Bool, context: PresentationContext = .chinese
-  ) -> PaxContextTrendChart.Marker.Detail {
-    guard let ratio else {
-      return .init(name + (compact ? " —" : context.text("session_limits.8c7e743590")))
-    }
-    guard ratio != 1 else {
-      return .init(
-        name
-          + (compact
-            ? context.text("session_limits.91eccfe04c") : context.text("session_limits.494bdd740c"))
-      )
-    }
-    let increase = ratio > 1
-    let difference = abs(ratio - 1)
-    let percentage = AIUsageFormatting.percent(difference)
-    let value =
-      percentage == "0.0%" ? "<0.1%" : percentage.replacingOccurrences(of: ".0%", with: "%")
-    let direction = increase ? "↑" : "↓"
-    return .init(
-      name
-        + (compact
-          ? " "
-          : (increase
-            ? context.text("session_limits.86f79ba47b") : context.text("session_limits.108946e20c"))),
-      value: (compact ? direction : "") + value,
-      color: increase ? PaxTheme.DashboardColor.redLabel : PaxTheme.DashboardColor.greenLabel)
-  }
-
-  private func hover(
-    _ row: AILimitRequest, index: Int, marker: AILimitSwitch?, write: Bool, channel: Bool
-  ) -> PaxAnalysisChart.Hover {
-    let costs = row.costs(channel: channel)
-    let other = row.costs(channel: !channel)
-    var breakdown: [PaxAnalysisChart.Hover.Breakdown] = []
-    if let costs, costs.total > 0 {
-      var parts: [(NSColor, String, Double)] = [
-        (AILimitStyle.cacheRead, context.text("session_limits.1ded6559f6"), costs.read)
-      ]
-      if write {
-        parts.append(
-          (AILimitStyle.cacheWrite, context.text("session_limits.6078a681a3"), costs.write))
-      }
-      parts.append((AILimitStyle.fresh, context.text("session_limits.faa58c14d8"), costs.fresh))
-      breakdown = parts.map { color, name, amount in
-        .init(
-          color: color, name: name, amount: AILimitStyle.money(amount),
-          share: AIUsageFormatting.percent(amount / costs.total), weight: amount)
-      }
-    }
-    var tag: PaxAnalysisChart.Hover.Tag?
-    var gauge: PaxAnalysisChart.Hover.Gauge?
-    if let limit = row.lines,
-      let point = AISessionLimitsMath.pointBand(row)
-    {
-      let color = AILimitStyle.bandLabels[point.band]
-      tag = .init(AILimitStyle.bandNames(context: context)[point.band], color: color)
-      var ticks: [PaxAnalysisChart.Hover.Gauge.Tick] = [
-        .init(Double(limit.warn), color: AILimitStyle.warnLine),
-        .init(Double(limit.limit), color: AILimitStyle.limitLine),
-      ]
-      if limit.hasSecondLimit {
-        ticks.append(.init(Double(limit.flatLimit), color: AILimitStyle.flatLine))
-      }
-      let total = Double(limit.hasSecondLimit ? limit.flatLimit : limit.limit) * 1.2
-      gauge = .init(
-        value: Double(row.context), total: max(total, Double(row.context)), ticks: ticks,
-        color: AILimitStyle.bandColors[point.band],
-        label: context.text("session_limits.47f7f8fd52") + AILimitStyle.k(row.context) + " / "
-          + AILimitStyle.k(point.limit))
-    }
-    var footer: [String] = []
-    if let other {
-      footer.append(
-        (channel
-          ? context.text("session_limits.5aee18ffc3") : context.text("session_limits.06b07fb548"))
-          + AILimitStyle.money(other.total))
-    }
-    if row.context > 0 {
-      footer.append(
-        context.text("session_limits.62efe36d50")
-          + AIUsageFormatting.percent(Double(row.read) / Double(row.context)))
-    }
-    var details: [(label: String, value: String)] = []
-    if let marker {
-      switch marker.kind {
-      case .model(let from, let to):
-        details.append(
-          (
-            context.text(
-              "session_limits.25e0b56eef",
-              ["arg0": String(describing: from), "arg1": String(describing: to)]), ""
-          ))
-        details += Self.comparisons(marker, context: context).map {
-          (label: $0.text, value: $0.value)
-        }
-        details.append((context.text("session_limits.35c7450883"), ""))
-        details.append((context.text("session_limits.ee90c55bb6"), ""))
-      case .effort(let from, let to):
-        details.append(
-          (
-            context.text(
-              "session_limits.8508a18362",
-              ["arg0": String(describing: from), "arg1": String(describing: to)]), ""
-          ))
-      }
-    }
-    return .init(
-      title: context.text("session_limits.9b25a9939f", ["arg0": String(describing: index + 1)])
-        + (row.turn.map {
-          context.text("session_limits.d4e2849875", ["arg0": String(describing: $0 + 1)])
-        } ?? ""),
-      subtitle: AIUsageFormatting.date(row.at, time: true),
-      summary: [
-        (
-          costs == nil
-            ? context.text("session_limits.d8d0854706")
-            : context.text("session_limits.6953d04809")
-              + (channel
-                ? context.text("session_limits.4d14ea51f5")
-                : context.text("session_limits.c0b69a3163")),
-          costs.map { AILimitStyle.money($0.total) } ?? context.text("session_limits.b769180d02")
-        )
-      ],
-      proportion: nil, proportionLabel: "", proportionValue: "", details: details,
-      context: footer.joined(separator: " · "),
-      badges: [
-        .init(row.model, color: PaxFeatureTag.Tone.purple.color),
-        .init(
-          row.effort.isEmpty ? context.text("session_limits.7450cc5b16") : row.effort,
-          color: AILimitStyle.effortTone(row.effort).color),
-      ], tag: tag, gauge: gauge, breakdown: breakdown)
-  }
+  @objc private func expandClicked() { onExpandList?() }
+  @objc private func prevClicked() { onStepSession?(-1) }
+  @objc private func nextClicked() { onStepSession?(1) }
 }

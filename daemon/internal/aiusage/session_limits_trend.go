@@ -8,11 +8,12 @@ func limitRatio(value, base float64) *float64 {
 	return &v
 }
 func limitTrend(facts []limitFact) LimitTrend {
+	assignCacheBands(facts)
 	out := LimitTrend{}
 	turns := map[string]int64{}
 	var peak int64
 	for i, f := range facts {
-		r := LimitRequest{Request: f.row, Lines: f.lines, Band: limitBand(f.row.Input, f.lines)}
+		r := LimitRequest{Request: f.row, Lines: f.lines, Band: limitBand(f.row.Input, f.lines), CacheBand: f.cacheBand, Compressed: f.row.Compressed}
 		if f.row.Turn != "" {
 			n, ok := turns[f.row.Turn]
 			if !ok {

@@ -187,5 +187,8 @@ func (t *historyTraffic) applyObservation(ctx context.Context, b *trafficBatch, 
 			}
 		}
 	}
+	if err = b.mergeAppDomain(ctx, f, o); err != nil {
+		return err
+	}
 	return nil
 }

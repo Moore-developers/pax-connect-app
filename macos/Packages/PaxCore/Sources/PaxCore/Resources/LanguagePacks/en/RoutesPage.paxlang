@@ -56,6 +56,14 @@
     "routes.usage_partial": "Some periods were not recorded",
     "routes.usage_failed": "Usage could not be read: {error}",
     "routes.usage_empty": "No recorded traffic in this window",
-    "routes.usage_updated": "Updated {time}"
+    "routes.usage_updated": "Updated {time}",
+    "routes.usage_drivers_window": "Top drivers · {window}",
+    "routes.usage_drivers_today": "Top usage · Today",
+    "routes.usage_scope_short.300": "Past 5m",
+    "routes.usage_scope_short.3600": "Past 1h",
+    "routes.usage_scope_short.7200": "Past 2h",
+    "routes.usage_scope_short.86400": "Past 24h",
+    "routes.usage_scope_today": "Today",
+    "routes.usage_target_unknown": "Target unavailable"
   }
 }

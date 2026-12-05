@@ -74,6 +74,9 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 	sessions := map[SessionKey][]limitFact{}
 	turns := map[contextTurn]bool{}
 	agents := map[string][]limitFact{}
+	subagentsByRoot := map[SessionKey]map[string]bool{}
+	cliClients := map[string]*LimitClientSummary{}
+	cliSessions := map[string]map[SessionKey]bool{}
 	var scoped, main []limitFact
 	var safeSamples, overSamples []limitSample
 	for _, f := range facts {
@@ -86,15 +89,34 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 		if selected != nil && source == *selected && source.CLI != "claude" {
 			f.agent = ""
 		}
-		sessions[f.root] = append(sessions[f.root], f)
 		scoped = append(scoped, f)
+	}
+	assignCacheBands(scoped)
+	for _, f := range scoped {
+		sessions[f.root] = append(sessions[f.root], f)
 		if f.agent != "" {
 			agents[f.agent] = append(agents[f.agent], f)
+			if subagentsByRoot[f.root] == nil {
+				subagentsByRoot[f.root] = map[string]bool{}
+			}
+			subagentsByRoot[f.root][f.agent] = true
 		} else {
 			main = append(main, f)
 		}
+		client := cliClients[f.row.CLI]
+		if client == nil {
+			client = &LimitClientSummary{CLI: f.row.CLI}
+			cliClients[f.row.CLI] = client
+		}
+		if cliSessions[f.row.CLI] == nil {
+			cliSessions[f.row.CLI] = map[SessionKey]bool{}
+		}
+		cliSessions[f.row.CLI][f.root] = true
 		out.Summary.Requests++
 		out.Summary.InputTokens += f.row.Input
+		cb := max(int32(0), min(int32(2), f.cacheBand))
+		out.Summary.CacheBands[cb].Requests++
+		client.CacheBands[cb].Requests++
 		if f.lines != nil {
 			band := &out.Summary.Bands[limitBand(f.row.Input, f.lines)]
 			band.Requests++
@@ -120,8 +142,24 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 			money := f.money()
 			out.Summary.Input.add(money)
 			out.Summary.Curve = append(out.Summary.Curve, money.Official)
+			out.Summary.CacheBands[cb].PricedRequests++
+			out.Summary.CacheBands[cb].Money.add(money)
+			client.CacheBands[cb].PricedRequests++
+			client.CacheBands[cb].Money.add(money)
+			client.Input.add(money)
 		}
 	}
+	for cli, item := range cliClients {
+		item.Sessions = int64(len(cliSessions[cli]))
+		out.Summary.Clients = append(out.Summary.Clients, *item)
+	}
+	sort.Slice(out.Summary.Clients, func(i, j int) bool {
+		a, b := out.Summary.Clients[i], out.Summary.Clients[j]
+		if a.Input.Official != b.Input.Official {
+			return a.Input.Official > b.Input.Official
+		}
+		return a.CLI < b.CLI
+	})
 	out.Summary.Multiple, _ = judgeLimits(overSamples, safeSamples)
 	out.Summary.Turns = int64(len(turns))
 	out.Summary.Sessions = int64(len(sessions))
@@ -140,6 +178,10 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 		if row.Bands[2].Requests > 0 {
 			out.Summary.OverSessions++
 		}
+		total := row.CacheBands[0].Money.Official + row.CacheBands[1].Money.Official + row.CacheBands[2].Money.Official
+		if total > 0 && row.CacheBands[0].Money.Official/total < 0.80 {
+			out.Summary.ProblemSessions++
+		}
 		if row.OverSpend != nil {
 			out.Summary.OverSpend.add(*row.OverSpend)
 		}
@@ -150,9 +192,10 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 		if !ok {
 			continue
 		}
+		owners := g.owners(a)
 		included := selected == nil
 		if selected != nil {
-			for _, owner := range g.owners(a) {
+			for _, owner := range owners {
 				if owner == *selected {
 					included = true
 					break
@@ -169,17 +212,34 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 		if _, ok := agents[id]; !ok {
 			agents[id] = nil
 		}
+		if selected == nil && len(owners) > 0 {
+			root := owners[len(owners)-1]
+			if subagentsByRoot[root] == nil {
+				subagentsByRoot[root] = map[string]bool{}
+			}
+			subagentsByRoot[root][id] = true
+		}
 		out.AgentsIncomplete = out.AgentsIncomplete || g.incomplete(a)
 	}
 	out.Summary.Subagents = int64(len(agents))
 	if selected == nil {
+		for i := range totalRows {
+			r := &totalRows[i]
+			r.Subagents = int64(len(subagentsByRoot[SessionKey{r.CLI, r.Session}]))
+		}
 		out.Primary = totalRows
 		activity := g.lastActivity()
 		for _, fact := range scoped {
 			activity[fact.root] = max(activity[fact.root], fact.row.At)
 		}
+		problemSpend := func(r LimitRow) float64 {
+			return r.CacheBands[1].Money.Official + r.CacheBands[2].Money.Official
+		}
 		sort.Slice(out.Primary, func(i, j int) bool {
 			a, b := out.Primary[i], out.Primary[j]
+			if pa, pb := problemSpend(a), problemSpend(b); pa != pb {
+				return pa > pb
+			}
 			at, bt := activity[SessionKey{a.CLI, a.Session}], activity[SessionKey{b.CLI, b.Session}]
 			if at != bt {
 				return at > bt
@@ -194,6 +254,7 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 	}
 	total := limitRow("main", selected.CLI, "", "主线路", main)
 	total.Emphasized = true
+	total.Subagents = out.Summary.Subagents
 	out.Primary = []LimitRow{total}
 	models := limitModelRows(main, "main:")
 	if len(models) > 1 {

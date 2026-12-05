@@ -30,14 +30,27 @@ enum AIClientMark {
     return NSImage(contentsOf: url)
       ?? NSImage(systemSymbolName: client.symbol, accessibilityDescription: client.rawValue)
   }
-  static func view(_ client: AIClient) -> NSView {
+  static func client(for code: String) -> AIClient? {
+    switch code {
+    case "claude": .claude
+    case "codex": .codex
+    case "dsh": .harness
+    case "antigravity": .antigravity
+    default: nil
+    }
+  }
+  static func icon(_ code: String, size: CGFloat = 16) -> NSView {
     let image = NSImageView()
-    image.image = self.image(client)
+    if let client = client(for: code) {
+      image.image = self.image(client)
+    }
     image.imageScaling = .scaleProportionallyUpOrDown
-    let side = brandIcon
-    image.widthAnchor.constraint(equalToConstant: side).isActive = true
-    image.heightAnchor.constraint(equalToConstant: side).isActive = true
+    image.widthAnchor.constraint(equalToConstant: size).isActive = true
+    image.heightAnchor.constraint(equalToConstant: size).isActive = true
     image.setAccessibilityElement(false)
     return image
+  }
+  static func view(_ client: AIClient) -> NSView {
+    icon(client.code, size: brandIcon)
   }
 }

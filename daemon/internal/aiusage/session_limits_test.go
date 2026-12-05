@@ -190,10 +190,11 @@ func TestLimitsClaudeAgentLabelChangesWithoutRecountingLedger(t *testing.T) {
 	}
 }
 
-func TestLimitsSessionOrderUsesRecentNativeActivityInsteadOfCost(t *testing.T) {
+func TestLimitsSessionOrderPrioritizesProblemSpendThenRecentActivity(t *testing.T) {
 	root := SessionKey{"codex", "root"}
 	child := SessionKey{"codex", "child"}
 	older := SessionKey{"codex", "expensive"}
+	rewrite := SessionKey{"claude", "rewrite"}
 	same := SessionKey{"claude", "same-time"}
 	g := agentGraph{
 		Catalog: map[SessionKey]SessionCatalogEntry{
@@ -201,13 +202,18 @@ func TestLimitsSessionOrderUsesRecentNativeActivityInsteadOfCost(t *testing.T) {
 		},
 		Sessions: map[SessionKey]nativeAgent{child: {Parent: "root"}},
 	}
-	fact := func(k SessionKey, at, cost int64) limitFact {
-		return limitFact{root: k, lines: modelLimit("gpt-6.1-sol"), row: AnalysisRow{CLI: k.CLI, Session: k.Session, At: at, Model: "gpt-6.1-sol", PricedRequests: 1, Summary: Summary{Input: 300000, Costs: [4]int64{cost}}}}
+	fact := func(k SessionKey, at, input, read, cost int64) limitFact {
+		return limitFact{root: k, lines: modelLimit("gpt-6.1-sol"), row: AnalysisRow{CLI: k.CLI, Session: k.Session, At: at, Model: "gpt-6.1-sol", PricedRequests: 1, Summary: Summary{Input: input, Read: read, Costs: [4]int64{cost}}}}
 	}
 	rows := assembleLimits([]limitFact{
-		fact(older, 200, 900000), fact(root, 100, 1000), fact(same, 100, 500), fact(SessionKey{"dsh", "no-catalog"}, 300, 100),
+		fact(older, 200, 300000, 290000, 900000),
+		fact(rewrite, 50, 100000, 95000, 10000),
+		fact(rewrite, 60, 100000, 50000, 600000),
+		fact(root, 100, 100000, 95000, 1000),
+		fact(same, 100, 100000, 95000, 500),
+		fact(SessionKey{"dsh", "no-catalog"}, 300, 100000, 95000, 100),
 	}, g, nil, nil).Primary
-	want := []SessionKey{same, root, {"dsh", "no-catalog"}, older}
+	want := []SessionKey{older, rewrite, same, root, {"dsh", "no-catalog"}}
 	if len(rows) != len(want) {
 		t.Fatalf("rows: %+v", rows)
 	}

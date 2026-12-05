@@ -13,7 +13,7 @@ import (
 
 func (c *Controller) trafficRouteUsage(ctx context.Context, q *pb.RouteHistoryRequest) (*pb.RouteUsageResponse, error) {
 	var proof *coverageSpan
-	if q.Window == "today" && q.RouteId != "" && c.ingest != nil {
+	if q.Window == "today" && c.ingest != nil {
 		// A successful poll publishes its live rows before publishing the proof.
 		proof = c.ingest.coverage.Load()
 	}
@@ -141,13 +141,26 @@ func (c *Controller) trafficRouteUsage(ctx context.Context, q *pb.RouteHistoryRe
 		}
 		out.HourFrom = overview.HourFrom
 		out.Partial = out.Partial || overview.Partial
+		if q.RouteId == "" {
+			c.populateOverviewAlerts(ctx, snap, proof, overview)
+		}
 		for _, summary := range overview.Routes {
 			if q.RouteId == "" || summary.RouteId == q.RouteId {
 				out.Routes = append(out.Routes, summary)
 			}
 		}
 		if q.RouteId != "" {
-			out.AlertProgress = c.routeAlertProgress(ctx, snap, proof, q.RouteId)
+			progress, focus := c.routeAlertProgress(ctx, snap, proof, q.RouteId)
+			if focus != nil && progress != nil {
+				apps, err := routeUsageWindowApps(
+					ctx, snap, q.RouteId, focus.period.from, focus.period.sample.Until.AsTime(),
+					focus.period.sample.Seconds == 300, focus.direction)
+				if err != nil {
+					return nil, err
+				}
+				progress.FocusApplications = apps
+			}
+			out.AlertProgress = progress
 			if err := routeUsageRanks(ctx, snap, q.RouteId, from, at, out); err != nil {
 				return nil, err
 			}

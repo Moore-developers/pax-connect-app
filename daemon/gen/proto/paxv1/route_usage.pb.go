@@ -118,14 +118,18 @@ func (x *RouteUsageBucket) GetConnections() uint64 {
 // Batch overview: actual outbound bytes, decimal units. Hour starts at the first
 // full five-minute bucket inside the rolling hour; includes the current tail.
 type RouteUsageSummary struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RouteId       string                 `protobuf:"bytes,1,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
-	TodayUpload   uint64                 `protobuf:"varint,2,opt,name=today_upload,json=todayUpload,proto3" json:"today_upload,omitempty"`
-	TodayDownload uint64                 `protobuf:"varint,3,opt,name=today_download,json=todayDownload,proto3" json:"today_download,omitempty"`
-	HourUpload    uint64                 `protobuf:"varint,4,opt,name=hour_upload,json=hourUpload,proto3" json:"hour_upload,omitempty"`
-	HourDownload  uint64                 `protobuf:"varint,5,opt,name=hour_download,json=hourDownload,proto3" json:"hour_download,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	RouteId           string                 `protobuf:"bytes,1,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
+	TodayUpload       uint64                 `protobuf:"varint,2,opt,name=today_upload,json=todayUpload,proto3" json:"today_upload,omitempty"`
+	TodayDownload     uint64                 `protobuf:"varint,3,opt,name=today_download,json=todayDownload,proto3" json:"today_download,omitempty"`
+	HourUpload        uint64                 `protobuf:"varint,4,opt,name=hour_upload,json=hourUpload,proto3" json:"hour_upload,omitempty"`
+	HourDownload      uint64                 `protobuf:"varint,5,opt,name=hour_download,json=hourDownload,proto3" json:"hour_download,omitempty"`
+	PeakFraction      float64                `protobuf:"fixed64,6,opt,name=peak_fraction,json=peakFraction,proto3" json:"peak_fraction,omitempty"`
+	PeakWindowSeconds uint32                 `protobuf:"varint,7,opt,name=peak_window_seconds,json=peakWindowSeconds,proto3" json:"peak_window_seconds,omitempty"`
+	PeakOverBytes     uint64                 `protobuf:"varint,8,opt,name=peak_over_bytes,json=peakOverBytes,proto3" json:"peak_over_bytes,omitempty"`
+	PeakDirection     string                 `protobuf:"bytes,9,opt,name=peak_direction,json=peakDirection,proto3" json:"peak_direction,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RouteUsageSummary) Reset() {
@@ -193,7 +197,35 @@ func (x *RouteUsageSummary) GetHourDownload() uint64 {
 	return 0
 }
 
-type RouteUsageRank struct {
+func (x *RouteUsageSummary) GetPeakFraction() float64 {
+	if x != nil {
+		return x.PeakFraction
+	}
+	return 0
+}
+
+func (x *RouteUsageSummary) GetPeakWindowSeconds() uint32 {
+	if x != nil {
+		return x.PeakWindowSeconds
+	}
+	return 0
+}
+
+func (x *RouteUsageSummary) GetPeakOverBytes() uint64 {
+	if x != nil {
+		return x.PeakOverBytes
+	}
+	return 0
+}
+
+func (x *RouteUsageSummary) GetPeakDirection() string {
+	if x != nil {
+		return x.PeakDirection
+	}
+	return ""
+}
+
+type RouteUsageDomainRank struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
@@ -203,9 +235,78 @@ type RouteUsageRank struct {
 	sizeCache     protoimpl.SizeCache
 }
 
+func (x *RouteUsageDomainRank) Reset() {
+	*x = RouteUsageDomainRank{}
+	mi := &file_route_usage_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RouteUsageDomainRank) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RouteUsageDomainRank) ProtoMessage() {}
+
+func (x *RouteUsageDomainRank) ProtoReflect() protoreflect.Message {
+	mi := &file_route_usage_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RouteUsageDomainRank.ProtoReflect.Descriptor instead.
+func (*RouteUsageDomainRank) Descriptor() ([]byte, []int) {
+	return file_route_usage_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *RouteUsageDomainRank) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RouteUsageDomainRank) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RouteUsageDomainRank) GetUpload() uint64 {
+	if x != nil {
+		return x.Upload
+	}
+	return 0
+}
+
+func (x *RouteUsageDomainRank) GetDownload() uint64 {
+	if x != nil {
+		return x.Download
+	}
+	return 0
+}
+
+type RouteUsageRank struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Id            string                  `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                  `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Upload        uint64                  `protobuf:"varint,3,opt,name=upload,proto3" json:"upload,omitempty"`
+	Download      uint64                  `protobuf:"varint,4,opt,name=download,proto3" json:"download,omitempty"`
+	Domains       []*RouteUsageDomainRank `protobuf:"bytes,5,rep,name=domains,proto3" json:"domains,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
 func (x *RouteUsageRank) Reset() {
 	*x = RouteUsageRank{}
-	mi := &file_route_usage_proto_msgTypes[2]
+	mi := &file_route_usage_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -217,7 +318,7 @@ func (x *RouteUsageRank) String() string {
 func (*RouteUsageRank) ProtoMessage() {}
 
 func (x *RouteUsageRank) ProtoReflect() protoreflect.Message {
-	mi := &file_route_usage_proto_msgTypes[2]
+	mi := &file_route_usage_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -230,7 +331,7 @@ func (x *RouteUsageRank) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteUsageRank.ProtoReflect.Descriptor instead.
 func (*RouteUsageRank) Descriptor() ([]byte, []int) {
-	return file_route_usage_proto_rawDescGZIP(), []int{2}
+	return file_route_usage_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *RouteUsageRank) GetId() string {
@@ -261,19 +362,29 @@ func (x *RouteUsageRank) GetDownload() uint64 {
 	return 0
 }
 
+func (x *RouteUsageRank) GetDomains() []*RouteUsageDomainRank {
+	if x != nil {
+		return x.Domains
+	}
+	return nil
+}
+
 // Frozen sample from the latest evaluation. Totals include only the requested actual route.
 type RouteAlertProgress struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MonitorState  string                 `protobuf:"bytes,1,opt,name=monitor_state,json=monitorState,proto3" json:"monitor_state,omitempty"`
-	Settings      *TrafficAlertSettings  `protobuf:"bytes,2,opt,name=settings,proto3" json:"settings,omitempty"`
-	Windows       []*RouteAlertWindow    `protobuf:"bytes,3,rep,name=windows,proto3" json:"windows,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	MonitorState      string                 `protobuf:"bytes,1,opt,name=monitor_state,json=monitorState,proto3" json:"monitor_state,omitempty"`
+	Settings          *TrafficAlertSettings  `protobuf:"bytes,2,opt,name=settings,proto3" json:"settings,omitempty"`
+	Windows           []*RouteAlertWindow    `protobuf:"bytes,3,rep,name=windows,proto3" json:"windows,omitempty"`
+	FocusSeconds      uint32                 `protobuf:"varint,4,opt,name=focus_seconds,json=focusSeconds,proto3" json:"focus_seconds,omitempty"`
+	FocusDirection    string                 `protobuf:"bytes,5,opt,name=focus_direction,json=focusDirection,proto3" json:"focus_direction,omitempty"`
+	FocusApplications []*RouteUsageRank      `protobuf:"bytes,6,rep,name=focus_applications,json=focusApplications,proto3" json:"focus_applications,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RouteAlertProgress) Reset() {
 	*x = RouteAlertProgress{}
-	mi := &file_route_usage_proto_msgTypes[3]
+	mi := &file_route_usage_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -285,7 +396,7 @@ func (x *RouteAlertProgress) String() string {
 func (*RouteAlertProgress) ProtoMessage() {}
 
 func (x *RouteAlertProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_route_usage_proto_msgTypes[3]
+	mi := &file_route_usage_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -298,7 +409,7 @@ func (x *RouteAlertProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteAlertProgress.ProtoReflect.Descriptor instead.
 func (*RouteAlertProgress) Descriptor() ([]byte, []int) {
-	return file_route_usage_proto_rawDescGZIP(), []int{3}
+	return file_route_usage_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RouteAlertProgress) GetMonitorState() string {
@@ -322,6 +433,27 @@ func (x *RouteAlertProgress) GetWindows() []*RouteAlertWindow {
 	return nil
 }
 
+func (x *RouteAlertProgress) GetFocusSeconds() uint32 {
+	if x != nil {
+		return x.FocusSeconds
+	}
+	return 0
+}
+
+func (x *RouteAlertProgress) GetFocusDirection() string {
+	if x != nil {
+		return x.FocusDirection
+	}
+	return ""
+}
+
+func (x *RouteAlertProgress) GetFocusApplications() []*RouteUsageRank {
+	if x != nil {
+		return x.FocusApplications
+	}
+	return nil
+}
+
 type RouteAlertWindow struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Seconds       uint32                 `protobuf:"varint,1,opt,name=seconds,proto3" json:"seconds,omitempty"`
@@ -335,7 +467,7 @@ type RouteAlertWindow struct {
 
 func (x *RouteAlertWindow) Reset() {
 	*x = RouteAlertWindow{}
-	mi := &file_route_usage_proto_msgTypes[4]
+	mi := &file_route_usage_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -347,7 +479,7 @@ func (x *RouteAlertWindow) String() string {
 func (*RouteAlertWindow) ProtoMessage() {}
 
 func (x *RouteAlertWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_route_usage_proto_msgTypes[4]
+	mi := &file_route_usage_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -360,7 +492,7 @@ func (x *RouteAlertWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteAlertWindow.ProtoReflect.Descriptor instead.
 func (*RouteAlertWindow) Descriptor() ([]byte, []int) {
-	return file_route_usage_proto_rawDescGZIP(), []int{4}
+	return file_route_usage_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RouteAlertWindow) GetSeconds() uint32 {
@@ -410,23 +542,36 @@ const file_route_usage_proto_rawDesc = "" +
 	"\x03gap\x18\x04 \x01(\bR\x03gap\x12\x18\n" +
 	"\aseconds\x18\x05 \x01(\rR\aseconds\x12\x18\n" +
 	"\apartial\x18\x06 \x01(\bR\apartial\x12 \n" +
-	"\vconnections\x18\a \x01(\x04R\vconnections\"\xbe\x01\n" +
+	"\vconnections\x18\a \x01(\x04R\vconnections\"\xe2\x02\n" +
 	"\x11RouteUsageSummary\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x12!\n" +
 	"\ftoday_upload\x18\x02 \x01(\x04R\vtodayUpload\x12%\n" +
 	"\x0etoday_download\x18\x03 \x01(\x04R\rtodayDownload\x12\x1f\n" +
 	"\vhour_upload\x18\x04 \x01(\x04R\n" +
 	"hourUpload\x12#\n" +
-	"\rhour_download\x18\x05 \x01(\x04R\fhourDownload\"h\n" +
+	"\rhour_download\x18\x05 \x01(\x04R\fhourDownload\x12#\n" +
+	"\rpeak_fraction\x18\x06 \x01(\x01R\fpeakFraction\x12.\n" +
+	"\x13peak_window_seconds\x18\a \x01(\rR\x11peakWindowSeconds\x12&\n" +
+	"\x0fpeak_over_bytes\x18\b \x01(\x04R\rpeakOverBytes\x12%\n" +
+	"\x0epeak_direction\x18\t \x01(\tR\rpeakDirection\"n\n" +
+	"\x14RouteUsageDomainRank\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06upload\x18\x03 \x01(\x04R\x06upload\x12\x1a\n" +
+	"\bdownload\x18\x04 \x01(\x04R\bdownload\"\xa0\x01\n" +
 	"\x0eRouteUsageRank\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06upload\x18\x03 \x01(\x04R\x06upload\x12\x1a\n" +
-	"\bdownload\x18\x04 \x01(\x04R\bdownload\"\xa7\x01\n" +
+	"\bdownload\x18\x04 \x01(\x04R\bdownload\x126\n" +
+	"\adomains\x18\x05 \x03(\v2\x1c.pax.v1.RouteUsageDomainRankR\adomains\"\xbc\x02\n" +
 	"\x12RouteAlertProgress\x12#\n" +
 	"\rmonitor_state\x18\x01 \x01(\tR\fmonitorState\x128\n" +
 	"\bsettings\x18\x02 \x01(\v2\x1c.pax.v1.TrafficAlertSettingsR\bsettings\x122\n" +
-	"\awindows\x18\x03 \x03(\v2\x18.pax.v1.RouteAlertWindowR\awindows\"\xac\x01\n" +
+	"\awindows\x18\x03 \x03(\v2\x18.pax.v1.RouteAlertWindowR\awindows\x12#\n" +
+	"\rfocus_seconds\x18\x04 \x01(\rR\ffocusSeconds\x12'\n" +
+	"\x0ffocus_direction\x18\x05 \x01(\tR\x0efocusDirection\x12E\n" +
+	"\x12focus_applications\x18\x06 \x03(\v2\x16.pax.v1.RouteUsageRankR\x11focusApplications\"\xac\x01\n" +
 	"\x10RouteAlertWindow\x12\x18\n" +
 	"\aseconds\x18\x01 \x01(\rR\aseconds\x12\x16\n" +
 	"\x06upload\x18\x02 \x01(\x04R\x06upload\x12\x1a\n" +
@@ -446,26 +591,29 @@ func file_route_usage_proto_rawDescGZIP() []byte {
 	return file_route_usage_proto_rawDescData
 }
 
-var file_route_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_route_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_route_usage_proto_goTypes = []any{
 	(*RouteUsageBucket)(nil),      // 0: pax.v1.RouteUsageBucket
 	(*RouteUsageSummary)(nil),     // 1: pax.v1.RouteUsageSummary
-	(*RouteUsageRank)(nil),        // 2: pax.v1.RouteUsageRank
-	(*RouteAlertProgress)(nil),    // 3: pax.v1.RouteAlertProgress
-	(*RouteAlertWindow)(nil),      // 4: pax.v1.RouteAlertWindow
-	(*timestamppb.Timestamp)(nil), // 5: google.protobuf.Timestamp
-	(*TrafficAlertSettings)(nil),  // 6: pax.v1.TrafficAlertSettings
+	(*RouteUsageDomainRank)(nil),  // 2: pax.v1.RouteUsageDomainRank
+	(*RouteUsageRank)(nil),        // 3: pax.v1.RouteUsageRank
+	(*RouteAlertProgress)(nil),    // 4: pax.v1.RouteAlertProgress
+	(*RouteAlertWindow)(nil),      // 5: pax.v1.RouteAlertWindow
+	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
+	(*TrafficAlertSettings)(nil),  // 7: pax.v1.TrafficAlertSettings
 }
 var file_route_usage_proto_depIdxs = []int32{
-	5, // 0: pax.v1.RouteUsageBucket.at:type_name -> google.protobuf.Timestamp
-	6, // 1: pax.v1.RouteAlertProgress.settings:type_name -> pax.v1.TrafficAlertSettings
-	4, // 2: pax.v1.RouteAlertProgress.windows:type_name -> pax.v1.RouteAlertWindow
-	5, // 3: pax.v1.RouteAlertWindow.until:type_name -> google.protobuf.Timestamp
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	6, // 0: pax.v1.RouteUsageBucket.at:type_name -> google.protobuf.Timestamp
+	2, // 1: pax.v1.RouteUsageRank.domains:type_name -> pax.v1.RouteUsageDomainRank
+	7, // 2: pax.v1.RouteAlertProgress.settings:type_name -> pax.v1.TrafficAlertSettings
+	5, // 3: pax.v1.RouteAlertProgress.windows:type_name -> pax.v1.RouteAlertWindow
+	3, // 4: pax.v1.RouteAlertProgress.focus_applications:type_name -> pax.v1.RouteUsageRank
+	6, // 5: pax.v1.RouteAlertWindow.until:type_name -> google.protobuf.Timestamp
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_route_usage_proto_init() }
@@ -480,7 +628,7 @@ func file_route_usage_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_route_usage_proto_rawDesc), len(file_route_usage_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -319,7 +319,13 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
           row.downloadText = TrafficFormatting.compactBytes(summary.todayDownload)
           row.upload = Double(summary.todayUpload)
           row.download = Double(summary.todayDownload)
-
+          if summary.peakFraction >= 0.75 {
+            let pct = summary.peakFraction.formatted(.percent.precision(.fractionLength(0)))
+            row.usageWarningCritical = summary.peakFraction >= 1.0
+            row.usageWarning = interfaceCopy.text(
+              row.usageWarningCritical ? "route_progress.table_over" : "route_progress.table_warn",
+              ["percent": pct])
+          }
         }
         return row
       }, resetScroll: displayedGroup != store.selectedGroup)

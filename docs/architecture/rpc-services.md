@@ -10,6 +10,7 @@
 
 | 族 | 主要 RPC | 能力前缀 | 合同 |
 |---|---|---|---|
+| 会话分析 / 上限 / 目录 | QueryAIUsageAnalysis、QueryAISessionCatalog | `ai.usage.sessions.v1`、`ai.usage.limits.*`（含 `cache_bands.v1`）、`ai.sessions.catalog.*` | [P07d](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-session-limits.md) |
 | 握手 / 快照 / 事件 | Hello、GetSnapshot、Watch、SetViewVisibility（可见页面集合，§4.2 R7） | `proxy.*`、`paxd.user` | 本文 §4 |
 | 开关 / 选路 / 电源 | SetProxyEnabled、SelectRoute、CancelOperation、NotifyPowerEvent；ReconnectProxy 仅留 wire 兼容（返回 Unimplemented，不通告） | `proxy.core`、`proxy.power_events`、`routes.select.*` | [runtime.md](runtime.md) §2.1 |
 | 线路目录 / 编辑 / 组合 | PreviewRoutes、ConfirmImportRoutes、Add / Update / DeleteRoute、GetRouteEditor、SaveRouteGroups、SaveChainRoute、UpdateRouteTLS、ConfirmRouteTLSBatch | `routes.catalog` / `.import` / `.groups` / `.chains` / `.tls.batch` | [spec D-02](../changes/pax-connect-network-control-plane/spec.md#d-02-最小协议增量r-001r-041)、[node-tls-verification](../changes/pax-connect-network-control-plane/decisions/node-tls-verification.md) |
@@ -28,4 +29,6 @@
 应用排行可用 `TrafficQuery.group_applications` 按应用身份跨去向合并，作用域绑定读令牌。合并行的 `blocked_count` 是 `failed_count` 的子集。最近匹配及详情依据附实际方向，语义见[最近命中](../changes/pax-connect-network-control-plane/latest-routing-match.md)。近期响应见[统一延迟](../changes/pax-connect-network-control-plane/traffic-system-latency.md)。
 
 网络诊断提供者证据见`api/network_diagnostics.proto`：NetworkDiagnosticProvider保留确切查询IP/地址族、已返回能力、逐源状态/错误/HTTP/耗时/时间与备用能力/原因；source/fact以provider_id归因获取渠道。旧报告缺providers不冒充直接请求；provider_error只表示整体无可用资料，不能遮住部分成功。补充原因independent_coverage_missing兼容原备用历史；实际来源及预算以[诊断合同](../changes/pax-connect-network-control-plane/network-diagnostics.md#独立资料来源票1572026-11-09用户批准)为准。
+
+`routes.usage.overview.v1`（字段见 `api/route_usage.proto`）：批量今日概览 `RouteUsageSummary` 返回今日/一小时字节及开启提醒时的峰值负荷（`peak_fraction`、`peak_window_seconds`、`peak_over_bytes`、`peak_direction`）；单线路今日查询附 `alert_progress`（`focus_seconds`、`focus_direction`、对齐该瓶颈窗的 `focus_applications`，及各窗截止、覆盖、双向字节及设置；总开关关闭且采集中时按参考阈值返回 `disabled` 下的窗口样本），`RouteUsageRank.domains` 附每来源 Top 2 目标归属，口径见[线路用量](../changes/pax-connect-network-control-plane/route-usage-alerts.md)。
 

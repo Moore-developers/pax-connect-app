@@ -102,3 +102,93 @@ func TestRouteUsageHourDoesNotResetAtMidnight(t *testing.T) {
 		t.Fatalf("midnight split: %v", got)
 	}
 }
+
+func TestRouteUsageFocusAlignsWindowAppDomainsAndOverviewPeak(t *testing.T) {
+	h := newTrafficHarness(t)
+	h.clock = trafficEpoch.Add(4 * time.Hour)
+	end := h.clock.Truncate(5 * time.Second)
+	shortStart := end.Add(-5 * time.Minute)
+	add := func(key, route, app, domain string, at time.Time, up, down uint64) config.Observation {
+		f := trafficFlow("s/"+key, func(f *config.FlowFact) {
+			f.RouteID, f.RouteName, f.ApplicationID, f.Application = route, route, app, app
+			f.Domain, f.IP = domain, "198.51.100.1"
+		})
+		o := h.obs(0, "sample", f, up, down)
+		o.At = at
+		return o
+	}
+	// Chrome used 2.4 GB earlier today (outside 5m and 1h), while Antigravity burst 312 MB in 5m.
+	h.append(h.clock, true,
+		add("morning-chrome", "r1", "Chrome", "video.youtube.com", end.Add(-2*time.Hour), 5_000_000, 2_400_000_000),
+		add("burst-ag-1", "r1", "Antigravity", "generativelanguage.googleapis.com", shortStart.Add(10*time.Second), 1_000_000, 290_000_000),
+		add("burst-ag-2", "r1", "Antigravity", "api.github.com", shortStart.Add(20*time.Second), 500_000, 22_000_000),
+		add("burst-ip-only", "r1", "ToolApp", "", shortStart.Add(30*time.Second), 0, 10_000_000),
+		add("warn-route", "r2", "Xcode", "developer.apple.com", shortStart.Add(15*time.Second), 0, 215_000_000))
+	h.settle()
+
+	c := New("test", "test")
+	c.traffic = h.tr
+	c.history = &historyOwner{clock: func() time.Time { return h.clock }}
+	c.ingest = &historyIngest{}
+	c.ingest.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: end.Add(-25 * time.Hour), last: end})
+	c.current.Status = pb.ProtectionStatus_PROTECTION_STATUS_PROTECTED
+
+	// 1. Disabled alerts still expose reference baselines and aligned focus drivers.
+	p := config.DefaultTrafficAlertSettings()
+	p.Enabled = false
+	c.trafficAlerts = &trafficAlertOwner{settings: p}
+
+	disabledOverview, err := c.QueryRouteUsage(context.Background(), &pb.RouteHistoryRequest{Window: "today"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range disabledOverview.Routes {
+		if s.PeakFraction != 0 {
+			t.Fatalf("disabled overview exposed warning badge: %+v", s)
+		}
+	}
+	disabledPage, err := c.QueryRouteUsage(context.Background(), &pb.RouteHistoryRequest{Window: "today", RouteId: "r1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dp := disabledPage.GetAlertProgress()
+	if dp.GetMonitorState() != "disabled" || dp.GetFocusSeconds() != 300 || dp.GetFocusDirection() != "download" {
+		t.Fatalf("disabled progress: %+v", dp)
+	}
+	if len(dp.GetFocusApplications()) == 0 || dp.FocusApplications[0].Name != "Antigravity" {
+		t.Fatalf("focus window did not isolate 5m burst culprit: %+v", dp.GetFocusApplications())
+	}
+	if len(dp.FocusApplications[0].Domains) != 2 || dp.FocusApplications[0].Domains[0].Name != "generativelanguage.googleapis.com" {
+		t.Fatalf("focus domains mismatch: %+v", dp.FocusApplications[0].Domains)
+	}
+	if disabledPage.Applications[0].Name != "Chrome" || len(disabledPage.Applications[0].Domains) == 0 || disabledPage.Applications[0].Domains[0].Name != "youtube.com" {
+		t.Fatalf("today ranks did not keep Chrome + youtube.com: %+v", disabledPage.Applications)
+	}
+
+	// 2. Enabled alerts populate batch peak summary on overview rows.
+	p.Enabled = true
+	c.trafficAlerts = &trafficAlertOwner{settings: p}
+	live := newLiveState()
+	live.seeded = true
+	c.liveView.Store(live)
+	h.tr.live = c.liveView.Load
+	live.apply(config.ObservationBatch{Session: "s", Collecting: true, Records: []config.Observation{
+		add("pending-ag", "r1", "Antigravity", "generativelanguage.googleapis.com", end.Add(-2*time.Second), 0, 50_000_000),
+	}}, h.clock)
+
+	enabledOverview, err := c.QueryRouteUsage(context.Background(), &pb.RouteHistoryRequest{Window: "today"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byRoute := map[string]*pb.RouteUsageSummary{}
+	for _, s := range enabledOverview.Routes {
+		byRoute[s.RouteId] = s
+	}
+	r1, r2 := byRoute["r1"], byRoute["r2"]
+	if r1 == nil || r1.PeakWindowSeconds != 300 || r1.PeakDirection != "download" || r1.PeakFraction <= 1.4 || r1.PeakOverBytes != 122_000_000 {
+		t.Fatalf("r1 peak summary mismatch: %+v", r1)
+	}
+	if r2 == nil || r2.PeakWindowSeconds != 300 || r2.PeakFraction < 0.85 || r2.PeakOverBytes != 0 {
+		t.Fatalf("r2 warn summary mismatch: %+v", r2)
+	}
+}

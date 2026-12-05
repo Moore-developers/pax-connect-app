@@ -5,12 +5,54 @@ import (
 	"strings"
 )
 
+const cacheRewriteRatioThreshold = 0.30
+
 type limitFact struct {
 	row                AnalysisRow
 	agent, agentTitle  string
 	root               SessionKey
 	lines              *ModelLimit
 	nativeContextLimit *int64
+	cacheBand          int32
+}
+
+// classifyCacheBand splits each chain request into 0 normal cache, 1 cache rewrite, or 2 over limit.
+func classifyCacheBand(seqIdx int, input, read int64, lines *ModelLimit) int32 {
+	if lines != nil && input > lines.Limit {
+		return 2
+	}
+	if seqIdx > 0 && input > 0 && float64(input-read)/float64(input) >= cacheRewriteRatioThreshold {
+		return 1
+	}
+	return 0
+}
+
+func assignCacheBands(facts []limitFact) {
+	if len(facts) == 0 {
+		return
+	}
+	order := make([]int, len(facts))
+	for i := range facts {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := facts[order[i]].row, facts[order[j]].row
+		if a.At != b.At {
+			return a.At < b.At
+		}
+		if a.CLI != b.CLI {
+			return a.CLI < b.CLI
+		}
+		return a.RequestID < b.RequestID
+	})
+	seq := map[string]int{}
+	for _, idx := range order {
+		f := &facts[idx]
+		chain := f.row.CLI + "\x1f" + f.row.Session + "\x1f" + f.agent
+		step := seq[chain]
+		seq[chain] = step + 1
+		f.cacheBand = classifyCacheBand(step, f.row.Input, f.row.Read, f.lines)
+	}
 }
 
 func (f limitFact) money() LimitMoney {
@@ -98,6 +140,8 @@ func limitRow(id, cli, session, title string, facts []limitFact) LimitRow {
 		lineMap[f.row.Model] = f.lines
 		band := limitBand(f.row.Input, f.lines)
 		v.Bands[band].Requests++
+		cb := max(int32(0), min(int32(2), f.cacheBand))
+		v.CacheBands[cb].Requests++
 		if f.row.PricedRequests == 0 {
 			v.Unpriced++
 			continue
@@ -105,6 +149,8 @@ func limitRow(id, cli, session, title string, facts []limitFact) LimitRow {
 		money := f.money()
 		v.Bands[band].PricedRequests++
 		v.Bands[band].Money.add(money)
+		v.CacheBands[cb].PricedRequests++
+		v.CacheBands[cb].Money.add(money)
 		if f.lines == nil {
 			continue
 		}

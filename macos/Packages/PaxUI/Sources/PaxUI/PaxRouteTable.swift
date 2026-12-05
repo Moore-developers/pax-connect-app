@@ -21,6 +21,7 @@ public struct PaxRouteTableRow: Equatable {
   public var upload: Double = 0
   public var download: Double = 0
   public var usageWarning: String? = nil
+  public var usageWarningCritical: Bool = false
   public let speed: String
   public let latencyColor: NSColor
   public init(
@@ -161,6 +162,7 @@ public final class PaxRouteTable: NSView {
       old.uploadText = row.uploadText
       old.downloadText = row.downloadText
       old.usageWarning = row.usageWarning
+      old.usageWarningCritical = row.usageWarningCritical
       if old == row {
         usageChanges[row.id] = IndexSet(integer: 6)
       } else {
@@ -311,7 +313,9 @@ public final class PaxRouteTable: NSView {
   }
 
   private func usageLabel(_ item: PaxRouteTableRow) -> String {
-    item.name + " · " + item.uploadText + " / " + item.downloadText
+    let base = item.name + " · " + item.uploadText + " / " + item.downloadText
+    guard let warning = item.usageWarning, !warning.isEmpty else { return base }
+    return base + " · " + warning
   }
 
   private func usageCell(_ item: PaxRouteTableRow) -> NSView {
@@ -326,7 +330,7 @@ public final class PaxRouteTable: NSView {
     transfer.heightAnchor.constraint(equalToConstant: PaxTheme.Table.row / 2).isActive = true
     if let warning = item.usageWarning {
       let label = PaxText.label(warning, font: PaxTheme.Typography.caption())
-      label.textColor = PaxTheme.Color.warning
+      label.textColor = item.usageWarningCritical ? PaxTheme.Color.error : PaxTheme.Color.warning
       stack.addArrangedSubview(label)
     }
     return stack

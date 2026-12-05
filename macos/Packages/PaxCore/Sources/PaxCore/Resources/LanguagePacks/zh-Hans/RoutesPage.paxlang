@@ -55,6 +55,14 @@
     "routes.usage_partial": "部分时段未记录",
     "routes.usage_failed": "用量读取失败：{error}",
     "routes.usage_empty": "此时间内暂无已记录流量",
-    "routes.usage_updated": "更新于 {time}"
+    "routes.usage_updated": "更新于 {time}",
+    "routes.usage_drivers_window": "{window}谁导致的",
+    "routes.usage_drivers_today": "今日(0点起)谁用最多",
+    "routes.usage_scope_short.300": "近5分钟",
+    "routes.usage_scope_short.3600": "近1小时",
+    "routes.usage_scope_short.7200": "近2小时",
+    "routes.usage_scope_short.86400": "近24小时",
+    "routes.usage_scope_today": "今日",
+    "routes.usage_target_unknown": "目标未采集"
   }
 }

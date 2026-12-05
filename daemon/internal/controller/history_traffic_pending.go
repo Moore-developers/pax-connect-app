@@ -1,8 +1,10 @@
 package controller
 
 import (
-	"pax-connect/daemon/internal/config"
 	"time"
+
+	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/historystore"
 )
 
 // pendingAttributed applies the same commit-boundary identity policy as trafficObservations.
@@ -63,6 +65,24 @@ func pendingBuckets(entries []pendingEntry, from, until time.Time) []aggregateBu
 			}
 			out = append(out, v)
 		}
+	}
+	return out
+}
+
+func pendingAppDomains(entries []pendingEntry, route string, from, until time.Time) []historystore.AppDomainRow {
+	var out []historystore.AppDomainRow
+	for _, e := range entries {
+		if e.fact == nil || e.at.Before(from) || !e.at.Before(until) || (e.up == 0 && e.down == 0) {
+			continue
+		}
+		key, targetName, ok := appDomainKey(*e.fact, e.at.Truncate(trafficBucket5s))
+		if !ok || (route != "" && key.Route != route) {
+			continue
+		}
+		out = append(out, historystore.AppDomainRow{
+			AppDomainKey: key, TargetName: targetName,
+			UpBytes: int64(e.up), DownBytes: int64(e.down),
+		})
 	}
 	return out
 }

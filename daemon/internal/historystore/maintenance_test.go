@@ -139,6 +139,28 @@ func TestTrafficPruneByTable(t *testing.T) {
 	if n := count(t, tr.Reader(), "SELECT count(*) FROM coverage_5m"); n != 2000 {
 		t.Fatalf("coverage after prune: %d", n)
 	}
+	if err := tr.Update(ctx, func(tx *TrafficTx) error {
+		for _, ms := range []int64{1000, 5000} {
+			if e := tx.PutAppDomain5m(ctx, AppDomainRow{AppDomainKey: AppDomainKey{BucketMs: ms, Route: "r", Source: "app:a", Target: "a.com"}, TargetName: "a.com", DownBytes: 10}); e != nil {
+				return e
+			}
+			if e := tx.PutAppDomainCut(ctx, AppDomainRow{AppDomainKey: AppDomainKey{BucketMs: ms, Route: "r", Source: "app:a", Target: "a.com"}, TargetName: "a.com", DownBytes: 10}); e != nil {
+				return e
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tr.Prune(ctx, TrafficCutoffs{Recent: time.UnixMilli(2000), AppDomains: time.UnixMilli(2000)}, Limits{Rows: 100, Duration: time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, tr.Reader(), "SELECT count(*) FROM app_domain_5m"); n != 1 {
+		t.Fatalf("app_domain_5m after prune: %d", n)
+	}
+	if n := count(t, tr.Reader(), "SELECT count(*) FROM app_domain_cuts"); n != 1 {
+		t.Fatalf("app_domain_cuts after prune: %d", n)
+	}
 }
 
 func TestLogRemovalBoundPersistsWithoutAdvancingOnEmptyPrune(t *testing.T) {

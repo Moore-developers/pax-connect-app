@@ -2,69 +2,55 @@ import AppKit
 
 extension PaxTheme {
   public enum UsageReadout {
-    public static let width = TrafficDetail.hoverWidth
+    public static let width: CGFloat = 416
     public static let mainNumber: CGFloat = 31
     static let surface = PaxTheme.Color.adaptive("PaxUsageSurface", light: 0xffffff, dark: 0x292a2d)
     static let border = PaxTheme.Color.adaptive("PaxUsageBorder", light: 0xd5dcd5, dark: 0x3c3e43)
-    static let uploadBand = Color.adaptive("PaxUsageUploadBand", light: 0xf7f3ea, dark: 0x352f25)
-    static let downloadBand = Color.adaptive(
-      "PaxUsageDownloadBand", light: 0xebf4ee, dark: 0x23372e)
-    static let uploadInk = Color.adaptive("PaxUsageUploadInk", light: 0x8b642d, dark: 0xeac489)
-    static let downloadInk = Color.adaptive("PaxUsageDownloadInk", light: 0x326f5c, dark: 0x8dd6b8)
     static let detailInk = Color.adaptive("PaxUsageDetailInk", light: 0x616b65, dark: 0xbac4bd)
-    static let bandValueSize: CGFloat = 16
     static let detailSize: CGFloat = 11
-    static let directionWidth: CGFloat = 72
-    static let rulerHeight: CGFloat = 16
-    public static let rankRow: CGFloat = 38
-    public static let rankHeader: CGFloat = 32
-    public static let columnShares: [CGFloat] = [0.38, 0.18, 0.18, 0.26]
+    static let rulerHeight: CGFloat = 12
     public static let trafficColumn: CGFloat = 184
   }
 }
 
-/// Value-only usage readout: one surface, a primary metric and ranked evidence.
+/// Minimal Sentinel route usage popover: one primary load readout and causal app -> domain drivers.
 public final class PaxUsageReadout: NSView {
   public struct Rank {
-    public var id: String
-    public var name: String
-    public var upload: String
-    public var download: String
-    public var total: String
-    public init(id: String, name: String, upload: String, download: String, total: String) {
+    public let id: String
+    public let name: String
+    public let bytes: String
+    public let share: String
+    public let shareFraction: Double
+    public let domainsText: String
+    public let domainsTooltip: String
+    public let accentTone: PaxRouteAlertReadout.Tone
+
+    public init(
+      id: String, name: String, bytes: String, share: String, shareFraction: Double,
+      domainsText: String, domainsTooltip: String, accentTone: PaxRouteAlertReadout.Tone
+    ) {
       self.id = id
       self.name = name
-      self.upload = upload
-      self.download = download
-      self.total = total
+      self.bytes = bytes
+      self.share = share
+      self.shareFraction = shareFraction
+      self.domainsText = domainsText
+      self.domainsTooltip = domainsTooltip
+      self.accentTone = accentTone
     }
   }
-  public var onSelect: ((Int) -> Void)?
+
+  public var onSelectScope: ((Int) -> Void)?
+  private let timestamp = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
+  private let sectionTitle = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: PaxTheme.Routes.nameFont, weight: .semibold))
+  private let scopeTabs = PaxTabs(["", ""], style: .tabs)
+  private let rowsStack = NSStackView()
   private let status = PaxText.label(
     "", font: PaxTheme.Typography.caption(), secondary: true, wrapping: true)
-  private let tabs: PaxTabs
-  private var ranks: [String: Rank] = [:]
-  private let timestamp = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
-  private let table: PaxDataTable
-  private let tableHeight: NSLayoutConstraint
-  public init(
-    title: String, updated: String, scope: String, progress: NSView, ranking: String,
-    dimensions: [String], columns: [String]
-  ) {
+
+  public init(title: String, progress: NSView) {
     let theme = PaxTheme.UsageReadout.self
-    tabs = PaxTabs(dimensions, style: .tabs)
-    table = PaxDataTable(
-      columns: columns.enumerated().map { index, title in
-        .init(
-          title, width: theme.width * theme.columnShares[index], numeric: index > 0,
-          growth: theme.columnShares[index], alignment: index == 0 ? .left : .right,
-          inset: index == 0 ? 0 : PaxTheme.Spacing.xs, sortable: false)
-      },
-      metrics: .init(
-        rowHeight: theme.rankRow, headerHeight: theme.rankHeader,
-        rounded: false, background: theme.surface, headerBackground: theme.surface),
-      selection: .none)
-    tableHeight = table.heightAnchor.constraint(equalToConstant: theme.rankHeader + theme.rankRow)
     super.init(frame: .zero)
 
     let name = PaxText.label(
@@ -73,14 +59,20 @@ public final class PaxUsageReadout: NSView {
     name.lineBreakMode = .byTruncatingTail
     name.toolTip = title
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    timestamp.stringValue = updated
     timestamp.alignment = .right
     let heading = row([name, NSView(), timestamp])
-    let route = column([heading, note(scope)], gap: PaxTheme.Spacing.xs)
-    let rankingHeading = row([sectionTitle(ranking), NSView(), tabs])
-    let rankingSection = column([rankingHeading, table], gap: PaxTheme.Spacing.tight)
+
+    sectionTitle.lineBreakMode = .byTruncatingTail
+    sectionTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let rankingHeading = row([sectionTitle, NSView(), scopeTabs])
+
+    rowsStack.orientation = .vertical
+    rowsStack.alignment = .leading
+    rowsStack.spacing = PaxTheme.Spacing.medium
+
+    let rankingSection = column([rankingHeading, rowsStack], gap: PaxTheme.Spacing.medium)
     let stack = column(
-      [route, separator(), progress, separator(), rankingSection, status],
+      [heading, separator(), progress, separator(), rankingSection, status],
       gap: PaxTheme.Spacing.medium)
     stack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(stack)
@@ -90,69 +82,121 @@ public final class PaxUsageReadout: NSView {
       stack.trailingAnchor.constraint(equalTo: trailingAnchor),
       stack.topAnchor.constraint(equalTo: topAnchor),
       stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-      tableHeight,
     ])
-    table.cellProvider = { [weak self] id, index in self?.rankCell(id, column: index) }
-    tabs.onSelect = { [weak self] in self?.onSelect?($0) }
+    scopeTabs.onSelect = { [weak self] in self?.onSelectScope?($0) }
   }
   @available(*, unavailable) public required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  public func apply(updated: String, status: String, rows: [Rank], emptyText: String) {
-    let theme = PaxTheme.UsageReadout.self
-    tableHeight.constant = theme.rankHeader + theme.rankRow * CGFloat(max(1, rows.count))
+  public func apply(
+    updated: String, rankingTitle: String, scopes: [String], selectedScope: Int,
+    rows: [Rank], emptyText: String, status: String
+  ) {
     timestamp.stringValue = updated
+    sectionTitle.stringValue = rankingTitle
     self.status.stringValue = status
-    ranks = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
-    table.apply(
-      rows: rows.map { .init(id: $0.id, values: [$0.name, $0.upload, $0.download, $0.total]) },
-      emptyMessage: emptyText)
+    self.status.isHidden = status.isEmpty
+    if scopes.count == 2 {
+      scopeTabs.isHidden = false
+      scopeTabs.apply(labels: scopes)
+      scopeTabs.selectedIndex = min(max(selectedScope, 0), 1)
+    } else {
+      scopeTabs.isHidden = true
+    }
+
+    for child in rowsStack.arrangedSubviews { child.removeFromSuperview() }
+    if rows.isEmpty {
+      let empty = PaxText.label(
+        emptyText, font: PaxTheme.Typography.caption(), secondary: true, wrapping: true)
+      rowsStack.addArrangedSubview(empty)
+      empty.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
+    } else {
+      for (index, rank) in rows.enumerated() {
+        let item = rankRow(index: index, rank: rank)
+        rowsStack.addArrangedSubview(item)
+        item.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
+      }
+    }
+    invalidateIntrinsicContentSize()
   }
 
-  private func rankCell(_ id: String, column index: Int) -> NSView? {
-    guard let rank = ranks[id] else { return nil }
-    let text = [rank.name, rank.upload, rank.download, rank.total][index]
-    if index != 3 {
-      let label = PaxText.label(
-        text,
-        font: index == 0
-          ? PaxTheme.Typography.label(size: PaxTheme.Table.font)
-          : PaxTheme.Typography.metric(size: PaxTheme.Table.font))
-      label.alignment = index == 0 ? .left : .right
-      label.lineBreakMode = .byTruncatingTail
-      label.toolTip = text
-      return label
+  private func rankRow(index: Int, rank: Rank) -> NSView {
+    let ordinal = PaxText.label(
+      "\(index + 1)", font: PaxTheme.Typography.metric(size: PaxTheme.Table.font), secondary: true)
+    let name = PaxText.label(
+      rank.name, font: PaxTheme.Typography.label(size: PaxTheme.Table.font, weight: .medium))
+    name.lineBreakMode = .byTruncatingTail
+    name.toolTip = rank.name
+    name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    let bytes = PaxText.label(
+      rank.bytes, font: PaxTheme.Typography.metric(size: PaxTheme.Table.font, weight: .medium))
+    bytes.alignment = .right
+    bytes.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    let share = PaxText.label(
+      rank.share, font: PaxTheme.Typography.metric(size: PaxTheme.UsageReadout.detailSize),
+      secondary: true)
+    share.alignment = .right
+    share.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    let top = row([ordinal, name, NSView(), bytes, share])
+    top.spacing = PaxTheme.Spacing.xs * 1.5
+
+    var lines: [NSView] = [top]
+    let indent: CGFloat = 16
+    if !rank.domainsText.isEmpty {
+      let domains = PaxText.label(
+        "↳ " + rank.domainsText,
+        font: PaxTheme.Typography.label(size: PaxTheme.UsageReadout.detailSize), secondary: true)
+      domains.lineBreakMode = .byTruncatingTail
+      domains.toolTip = rank.domainsTooltip
+      domains.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      let wrap = insetRow(domains, leading: indent)
+      lines.append(wrap)
     }
-    let labels = text.components(separatedBy: "\n").enumerated().map { index, value in
-      let label = PaxText.label(
-        value,
-        font: index == 0
-          ? PaxTheme.Typography.metric(size: PaxTheme.Table.font, weight: .medium)
-          : PaxTheme.Typography.caption(), secondary: index > 0)
-      label.alignment = .right
-      return label
-    }
-    let stack = column(labels, gap: PaxTheme.Spacing.xs / 2)
-    stack.alignment = .trailing
+    let barColor =
+      index == 0
+      ? PaxRouteAlertReadout.toneBarInk(rank.accentTone).withAlphaComponent(0.75)
+      : PaxTheme.Color.textSecondary.withAlphaComponent(0.35)
+    let shareBar = insetRow(
+      ShareLineView(fraction: rank.shareFraction, fill: barColor), leading: indent)
+    lines.append(shareBar)
+
+    let stack = column(lines, gap: PaxTheme.Spacing.xs)
+    stack.setAccessibilityElement(true)
+    stack.setAccessibilityRole(.staticText)
+    stack.setAccessibilityLabel(
+      [rank.name, rank.bytes, rank.share, rank.domainsTooltip].filter { !$0.isEmpty }.joined(
+        separator: " · "))
     return stack
   }
-  private func sectionTitle(_ text: String) -> NSTextField {
-    PaxText.label(
-      text, font: PaxTheme.Typography.label(size: PaxTheme.Routes.nameFont, weight: .medium))
+
+  private func insetRow(_ view: NSView, leading: CGFloat) -> NSView {
+    let box = NSView()
+    view.translatesAutoresizingMaskIntoConstraints = false
+    box.addSubview(view)
+    NSLayoutConstraint.activate([
+      view.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: leading),
+      view.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+      view.topAnchor.constraint(equalTo: box.topAnchor),
+      view.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+    ])
+    return box
   }
-  private func note(_ text: String) -> NSTextField {
-    PaxText.label(text, font: PaxTheme.Typography.caption(), secondary: true)
-  }
+
   private func separator() -> NSView {
     let line = NSBox()
     line.boxType = .separator
     return line
   }
+
   private func row(_ views: [NSView]) -> NSStackView {
     let stack = NSStackView(views: views)
     stack.alignment = .centerY
     stack.spacing = PaxTheme.Spacing.tight
     return stack
   }
+
   private func column(_ views: [NSView], gap: CGFloat) -> NSStackView {
     let stack = NSStackView(views: views)
     stack.orientation = .vertical
@@ -160,5 +204,33 @@ public final class PaxUsageReadout: NSView {
     stack.spacing = gap
     for view in views { view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
     return stack
+  }
+}
+
+private final class ShareLineView: NSView {
+  private let fraction: CGFloat
+  private let fill: NSColor
+
+  init(fraction: Double, fill: NSColor) {
+    self.fraction = min(max(fraction, 0), 1)
+    self.fill = fill
+    super.init(frame: .zero)
+    heightAnchor.constraint(equalToConstant: 2.5).isActive = true
+    setAccessibilityElement(false)
+  }
+  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let radius = bounds.height / 2
+    PaxTheme.TrafficDetail.hoverSubtleFill.setFill()
+    NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    let width = bounds.width * fraction
+    if width > 0 {
+      fill.setFill()
+      NSBezierPath(
+        roundedRect: NSRect(x: 0, y: 0, width: width, height: bounds.height),
+        xRadius: radius, yRadius: radius
+      ).fill()
+    }
   }
 }

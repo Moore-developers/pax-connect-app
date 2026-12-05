@@ -2,7 +2,7 @@
 
 ## 4. IPC 与协议
 
-`routes.usage.overview.v1` 单线路今日查询可附 `alert_progress`（截止、覆盖、双向字节及设置）。`traffic.alerts.v1`见[合同](../changes/pax-connect-network-control-plane/traffic-alerts.md)。
+`routes.usage.overview.v1`见[线路用量](../changes/pax-connect-network-control-plane/route-usage-alerts.md)。`traffic.alerts.v1`见[合同](../changes/pax-connect-network-control-plane/traffic-alerts.md)。
 
 明细见[合同](../changes/pax-connect-network-control-plane/connection-target-details-1121.md)。
 
@@ -65,7 +65,7 @@ Socket及身份见[runtime](runtime.md)§17；仅限本机UDS。
 - 快照版本在 T2 为一致快照覆盖的事件高水位；读取/订阅不产生版本变化。Watch 首帧提供当前一致快照确认订阅，客户端此后才显示已连接；daemon 新实例从0开始，客户端新会话重置游标。具体截止、去重和恢复契约见变更 spec 的 T2 节。
 - 大列表（日志页、分流页）走 `Query*` 分页，不从 stream 里全量拿。何时推送、何时变号、App 何时拉取见 §4.2。
 
-`ai.usage.limits.summary.v1`：汇总/日桶/同期追加可选input_tokens，缺失为未知，口径见P07d §4.1。[合同](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-session-limits.md)。上限查询可成对给`comparison_from_ms/to_ms`指定上一完整日历周期；须为正数、跨度≤367天且结束不晚于当前起点。daemon按本机日历映射当前已过天数与时刻，超过上期末则不比较；未给则等长回移。任一期过期、截断、缺样本或未定价，不回同期比较。
+`ai.usage.limits.summary.v1`/`cache_bands.v1`：汇总/日桶/同期含`input_tokens`，`cache_bands`/`clients`/`problem_sessions`/`subagents`/`compressed`见P07d。[合同](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-session-limits.md)。对比可给`comparison_from_ms/to_ms`（正数、跨度≤367天且结束≤起点）；按本机日历映射已过时刻，超过上期末、未给自动回移或任一期过期/截断/缺样本/未定价时不比较。
 
 会话分析与目录合同见[P07d](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-sessions.md)及[本机目录](../changes/pax-connect-network-control-plane/native-session-catalog.md)。`ai.usage.session_agents.v1`门控父子聚合与代理摘要，`ai.sessions.catalog.activity.v1`门控含请求的日期候选和目录/用量双版本分页。代理元数据只推进catalog_revision，经AIUsageState失效会话页；追加字段见api/ai_usage.proto。
 

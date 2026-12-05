@@ -71,6 +71,32 @@ public nonisolated struct Pax_V1_RouteUsageSummary: Sendable {
 
   public var hourDownload: UInt64 = 0
 
+  public var peakFraction: Double = 0
+
+  public var peakWindowSeconds: UInt32 = 0
+
+  public var peakOverBytes: UInt64 = 0
+
+  public var peakDirection: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Pax_V1_RouteUsageDomainRank: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var name: String = String()
+
+  public var upload: UInt64 = 0
+
+  public var download: UInt64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -88,6 +114,8 @@ public nonisolated struct Pax_V1_RouteUsageRank: Sendable {
   public var upload: UInt64 = 0
 
   public var download: UInt64 = 0
+
+  public var domains: [Pax_V1_RouteUsageDomainRank] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -117,6 +145,21 @@ public nonisolated struct Pax_V1_RouteAlertProgress: @unchecked Sendable {
   public var windows: [Pax_V1_RouteAlertWindow] {
     get {_storage._windows}
     set {_uniqueStorage()._windows = newValue}
+  }
+
+  public var focusSeconds: UInt32 {
+    get {_storage._focusSeconds}
+    set {_uniqueStorage()._focusSeconds = newValue}
+  }
+
+  public var focusDirection: String {
+    get {_storage._focusDirection}
+    set {_uniqueStorage()._focusDirection = newValue}
+  }
+
+  public var focusApplications: [Pax_V1_RouteUsageRank] {
+    get {_storage._focusApplications}
+    set {_uniqueStorage()._focusApplications = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -225,7 +268,7 @@ nonisolated extension Pax_V1_RouteUsageBucket: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Pax_V1_RouteUsageSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RouteUsageSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}route_id\0\u{3}today_upload\0\u{3}today_download\0\u{3}hour_upload\0\u{3}hour_download\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}route_id\0\u{3}today_upload\0\u{3}today_download\0\u{3}hour_upload\0\u{3}hour_download\0\u{3}peak_fraction\0\u{3}peak_window_seconds\0\u{3}peak_over_bytes\0\u{3}peak_direction\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -238,6 +281,10 @@ nonisolated extension Pax_V1_RouteUsageSummary: SwiftProtobuf.Message, SwiftProt
       case 3: try { try decoder.decodeSingularUInt64Field(value: &self.todayDownload) }()
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self.hourUpload) }()
       case 5: try { try decoder.decodeSingularUInt64Field(value: &self.hourDownload) }()
+      case 6: try { try decoder.decodeSingularDoubleField(value: &self.peakFraction) }()
+      case 7: try { try decoder.decodeSingularUInt32Field(value: &self.peakWindowSeconds) }()
+      case 8: try { try decoder.decodeSingularUInt64Field(value: &self.peakOverBytes) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.peakDirection) }()
       default: break
       }
     }
@@ -259,6 +306,18 @@ nonisolated extension Pax_V1_RouteUsageSummary: SwiftProtobuf.Message, SwiftProt
     if self.hourDownload != 0 {
       try visitor.visitSingularUInt64Field(value: self.hourDownload, fieldNumber: 5)
     }
+    if self.peakFraction.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.peakFraction, fieldNumber: 6)
+    }
+    if self.peakWindowSeconds != 0 {
+      try visitor.visitSingularUInt32Field(value: self.peakWindowSeconds, fieldNumber: 7)
+    }
+    if self.peakOverBytes != 0 {
+      try visitor.visitSingularUInt64Field(value: self.peakOverBytes, fieldNumber: 8)
+    }
+    if !self.peakDirection.isEmpty {
+      try visitor.visitSingularStringField(value: self.peakDirection, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -268,13 +327,17 @@ nonisolated extension Pax_V1_RouteUsageSummary: SwiftProtobuf.Message, SwiftProt
     if lhs.todayDownload != rhs.todayDownload {return false}
     if lhs.hourUpload != rhs.hourUpload {return false}
     if lhs.hourDownload != rhs.hourDownload {return false}
+    if lhs.peakFraction != rhs.peakFraction {return false}
+    if lhs.peakWindowSeconds != rhs.peakWindowSeconds {return false}
+    if lhs.peakOverBytes != rhs.peakOverBytes {return false}
+    if lhs.peakDirection != rhs.peakDirection {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
-nonisolated extension Pax_V1_RouteUsageRank: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".RouteUsageRank"
+nonisolated extension Pax_V1_RouteUsageDomainRank: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RouteUsageDomainRank"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}upload\0\u{1}download\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
@@ -308,7 +371,7 @@ nonisolated extension Pax_V1_RouteUsageRank: SwiftProtobuf.Message, SwiftProtobu
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: Pax_V1_RouteUsageRank, rhs: Pax_V1_RouteUsageRank) -> Bool {
+  public static func ==(lhs: Pax_V1_RouteUsageDomainRank, rhs: Pax_V1_RouteUsageDomainRank) -> Bool {
     if lhs.id != rhs.id {return false}
     if lhs.name != rhs.name {return false}
     if lhs.upload != rhs.upload {return false}
@@ -318,14 +381,67 @@ nonisolated extension Pax_V1_RouteUsageRank: SwiftProtobuf.Message, SwiftProtobu
   }
 }
 
+nonisolated extension Pax_V1_RouteUsageRank: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RouteUsageRank"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}upload\0\u{1}download\0\u{1}domains\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.upload) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.download) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.domains) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    if self.upload != 0 {
+      try visitor.visitSingularUInt64Field(value: self.upload, fieldNumber: 3)
+    }
+    if self.download != 0 {
+      try visitor.visitSingularUInt64Field(value: self.download, fieldNumber: 4)
+    }
+    if !self.domains.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.domains, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_RouteUsageRank, rhs: Pax_V1_RouteUsageRank) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.upload != rhs.upload {return false}
+    if lhs.download != rhs.download {return false}
+    if lhs.domains != rhs.domains {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Pax_V1_RouteAlertProgress: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RouteAlertProgress"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}monitor_state\0\u{1}settings\0\u{1}windows\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}monitor_state\0\u{1}settings\0\u{1}windows\0\u{3}focus_seconds\0\u{3}focus_direction\0\u{3}focus_applications\0")
 
   fileprivate class _StorageClass {
     var _monitorState: String = String()
     var _settings: Pax_V1_TrafficAlertSettings? = nil
     var _windows: [Pax_V1_RouteAlertWindow] = []
+    var _focusSeconds: UInt32 = 0
+    var _focusDirection: String = String()
+    var _focusApplications: [Pax_V1_RouteUsageRank] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -339,6 +455,9 @@ nonisolated extension Pax_V1_RouteAlertProgress: SwiftProtobuf.Message, SwiftPro
       _monitorState = source._monitorState
       _settings = source._settings
       _windows = source._windows
+      _focusSeconds = source._focusSeconds
+      _focusDirection = source._focusDirection
+      _focusApplications = source._focusApplications
     }
   }
 
@@ -360,6 +479,9 @@ nonisolated extension Pax_V1_RouteAlertProgress: SwiftProtobuf.Message, SwiftPro
         case 1: try { try decoder.decodeSingularStringField(value: &_storage._monitorState) }()
         case 2: try { try decoder.decodeSingularMessageField(value: &_storage._settings) }()
         case 3: try { try decoder.decodeRepeatedMessageField(value: &_storage._windows) }()
+        case 4: try { try decoder.decodeSingularUInt32Field(value: &_storage._focusSeconds) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._focusDirection) }()
+        case 6: try { try decoder.decodeRepeatedMessageField(value: &_storage._focusApplications) }()
         default: break
         }
       }
@@ -381,6 +503,15 @@ nonisolated extension Pax_V1_RouteAlertProgress: SwiftProtobuf.Message, SwiftPro
       if !_storage._windows.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._windows, fieldNumber: 3)
       }
+      if _storage._focusSeconds != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._focusSeconds, fieldNumber: 4)
+      }
+      if !_storage._focusDirection.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._focusDirection, fieldNumber: 5)
+      }
+      if !_storage._focusApplications.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._focusApplications, fieldNumber: 6)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -393,6 +524,9 @@ nonisolated extension Pax_V1_RouteAlertProgress: SwiftProtobuf.Message, SwiftPro
         if _storage._monitorState != rhs_storage._monitorState {return false}
         if _storage._settings != rhs_storage._settings {return false}
         if _storage._windows != rhs_storage._windows {return false}
+        if _storage._focusSeconds != rhs_storage._focusSeconds {return false}
+        if _storage._focusDirection != rhs_storage._focusDirection {return false}
+        if _storage._focusApplications != rhs_storage._focusApplications {return false}
         return true
       }
       if !storagesAreEqual {return false}
