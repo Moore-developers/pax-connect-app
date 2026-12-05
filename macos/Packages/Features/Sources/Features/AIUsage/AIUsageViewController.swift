@@ -228,13 +228,6 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
         store.data?.sessions?.error, store.data?.sessions?.loading,
         store.data?.sessions?.limitsSupported
       )
-      _ = (
-        store.data?.sessions?.catalog.items, store.data?.sessions?.catalog.selected,
-        store.data?.sessions?.catalog.counts, store.data?.sessions?.catalog.sourceErrors,
-        store.data?.sessions?.catalog.loading, store.data?.sessions?.catalog.ready,
-        store.data?.sessions?.catalog.error, store.data?.sessions?.catalog.hasMore,
-        store.data?.sessions?.catalog.total, store.data?.sessions?.catalog.collectionError
-      )
       _ = connection?.connection
       mode.selectedIndex = (connection?.proxyEnabled ?? session?.isRunning ?? false) ? 0 : 1
       mode.isEnabled = connection != nil || session != nil

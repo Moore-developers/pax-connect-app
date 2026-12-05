@@ -25,12 +25,56 @@ extension PaxContextTrendChart {
     drawText(costTitle, x: g.left + 4, centerY: g.top2 + 8)
   }
 
+  /// Downsample very dense runs to ~1.5pt horizontal buckets while preserving peaks and endpoints.
+  private func sampledRun(_ run: [Int], width: CGFloat) -> [Int] {
+    let maxBuckets = max(240, Int(width / 1.5))
+    guard run.count > maxBuckets * 2 else { return run }
+    var out: [Int] = []
+    out.reserveCapacity(maxBuckets * 2 + 2)
+    out.append(run[0])
+    let innerCount = run.count - 2
+    for b in 0..<maxBuckets {
+      let lo = 1 + (b * innerCount) / maxBuckets
+      let hi = 1 + ((b + 1) * innerCount) / maxBuckets
+      guard lo < hi else { continue }
+      var minIdx = run[lo]
+      var maxIdx = run[lo]
+      var minVal = stack(at: minIdx)?.last ?? 0
+      var maxVal = minVal
+      for pos in (lo + 1)..<hi {
+        let idx = run[pos]
+        let val = stack(at: idx)?.last ?? 0
+        if val < minVal {
+          minVal = val
+          minIdx = idx
+        }
+        if val > maxVal {
+          maxVal = val
+          maxIdx = idx
+        }
+      }
+      if minIdx == maxIdx {
+        out.append(maxIdx)
+      } else if minIdx < maxIdx {
+        out.append(minIdx)
+        out.append(maxIdx)
+      } else {
+        out.append(maxIdx)
+        out.append(minIdx)
+      }
+    }
+    out.append(run[run.count - 1])
+    return out
+  }
+
   /// Each layer is a 14% fill with a 2pt top line on its cumulative height; every unbroken run
   /// of requests is one smooth curve and a lone request is a dot.
   func drawLayers(_ g: Geometry) {
     let height = g.bottom1 - g.top1
+    let plotWidth = max(1, g.right - g.left)
     var strokes: [(NSBezierPath, NSColor)] = []
-    for run in runs() {
+    for rawRun in runs() {
+      let run = sampledRun(rawRun, width: plotWidth)
       var lower = run.map { NSPoint(x: g.x($0), y: g.bottom1) }
       for layer in content.layers {
         let upper = run.enumerated().map { offset, index in
@@ -90,26 +134,57 @@ extension PaxContextTrendChart {
   /// crosses a label; labels never overlap each other.
   func drawCosts(_ g: Geometry) {
     var capped: [(text: String, x: CGFloat, color: NSColor)] = []
-    for (index, cost) in content.costs.enumerated() where index < g.count {
-      let x = g.x(index)
-      guard let value = cost.value else {
-        let ring = NSBezierPath(
-          ovalIn: .init(x: x - 2.5, y: g.bottom2 - 6.5, width: 5, height: 5))
-        PaxTheme.Color.textSecondary.setStroke()
-        ring.lineWidth = 1
-        ring.stroke()
-        continue
+    let drawDots = g.step >= 3.5
+    let stickWidth: CGFloat = g.step >= 2.0 ? 2 : max(1.0, g.step)
+    let limit = min(content.costs.count, g.count)
+    if g.step < 1.2 {
+      // High-density sessions (>1 point per pt): keep the tallest priced stick per pixel column.
+      let cols = max(1, Int(ceil(g.right - g.left)))
+      var bestIdx = [Int](repeating: -1, count: cols)
+      var bestVal = [Double](repeating: -1, count: cols)
+      for index in 0..<limit {
+        let col = min(cols - 1, max(0, Int(g.x(index) - g.left)))
+        let val = content.costs[index].value ?? -0.5
+        if bestIdx[col] == -1 || val > bestVal[col] {
+          bestIdx[col] = index
+          bestVal[col] = val
+        }
       }
-      let y = max(g.top2, g.costY(value))
-      stroke(.init(x: x, y: y), .init(x: x, y: g.bottom2), color: cost.color, width: 2)
-      let dot = NSBezierPath(ovalIn: .init(x: x - 2.8, y: y - 2.8, width: 5.6, height: 5.6))
-      cost.color.setFill()
-      dot.fill()
-      PaxTheme.Color.card.setStroke()
-      dot.lineWidth = 1
-      dot.stroke()
-      if value > g.costs.max * 1.0001 {
-        capped.append(("↑" + Self.cappedCost(value), x, cost.color))
+      for index in bestIdx where index >= 0 {
+        let cost = content.costs[index]
+        let x = g.x(index)
+        guard let value = cost.value else { continue }
+        let y = max(g.top2, g.costY(value))
+        stroke(.init(x: x, y: y), .init(x: x, y: g.bottom2), color: cost.color, width: stickWidth)
+        if value > g.costs.max * 1.0001 {
+          capped.append(("↑" + Self.cappedCost(value), x, cost.color))
+        }
+      }
+    } else {
+      for index in 0..<limit {
+        let cost = content.costs[index]
+        let x = g.x(index)
+        guard let value = cost.value else {
+          let ring = NSBezierPath(
+            ovalIn: .init(x: x - 2.5, y: g.bottom2 - 6.5, width: 5, height: 5))
+          PaxTheme.Color.textSecondary.setStroke()
+          ring.lineWidth = 1
+          ring.stroke()
+          continue
+        }
+        let y = max(g.top2, g.costY(value))
+        stroke(.init(x: x, y: y), .init(x: x, y: g.bottom2), color: cost.color, width: stickWidth)
+        if drawDots {
+          let dot = NSBezierPath(ovalIn: .init(x: x - 2.8, y: y - 2.8, width: 5.6, height: 5.6))
+          cost.color.setFill()
+          dot.fill()
+          PaxTheme.Color.card.setStroke()
+          dot.lineWidth = 1
+          dot.stroke()
+        }
+        if value > g.costs.max * 1.0001 {
+          capped.append(("↑" + Self.cappedCost(value), x, cost.color))
+        }
       }
     }
     var used: [NSRect] = []

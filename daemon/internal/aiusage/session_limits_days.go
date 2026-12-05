@@ -1,8 +1,6 @@
 package aiusage
 
 import (
-	"context"
-	"database/sql"
 	"time"
 )
 
@@ -13,18 +11,33 @@ func limitDayStart(at int64, location *time.Location) time.Time {
 
 func limitDays(facts []limitFact, graph agentGraph, selected *SessionKey, from, to, observed, retained int64, partial bool, location *time.Location) []LimitDay {
 	var days []LimitDay
+	var dayStarts, dayEnds []int64
 	indexes := map[int64]int{}
 	for day := limitDayStart(from, location); day.UnixMilli() < to; day = day.AddDate(0, 0, 1) {
 		at := day.UnixMilli()
+		next := day.AddDate(0, 0, 1).UnixMilli()
 		indexes[at] = len(days)
+		dayStarts = append(dayStarts, at)
+		dayEnds = append(dayEnds, next)
 		days = append(days, LimitDay{At: at, Available: !partial && max(at, from) >= retained && max(at, from) < observed})
 	}
 	sessions := make([]map[SessionKey]bool, len(days))
+	cachedIdx := -1
+	var cachedStart, cachedEnd int64
 	for _, fact := range facts {
 		if fact.row.At < from || fact.row.At >= observed || !limitFactInScope(fact, graph, selected) {
 			continue
 		}
-		index, found := indexes[limitDayStart(fact.row.At, location).UnixMilli()]
+		var index int
+		var found bool
+		if cachedIdx >= 0 && fact.row.At >= cachedStart && fact.row.At < cachedEnd {
+			index, found = cachedIdx, true
+		} else {
+			index, found = indexes[limitDayStart(fact.row.At, location).UnixMilli()]
+			if found {
+				cachedIdx, cachedStart, cachedEnd = index, dayStarts[index], dayEnds[index]
+			}
+		}
 		if !found || !days[index].Available {
 			continue
 		}
@@ -78,48 +91,49 @@ func limitComparisonRange(from, to, observed int64, location *time.Location, com
 	return start.AddDate(0, 0, -days).UnixMilli(), time.UnixMilli(observed).In(location).AddDate(0, 0, -days).UnixMilli()
 }
 
-func readLimitComparison(ctx context.Context, tx *sql.Tx, graph agentGraph, lines map[string]*ModelLimit, selected *SessionKey, from, to, observed, retained int64, current []LimitDay, partial bool, location *time.Location, comparison ...LimitComparisonRange) (*LimitComparison, error) {
+func computeLimitComparison(snap *limitsSnapshot, lines map[string]*ModelLimit, selected *SessionKey, from, to, observed, retained int64, current []LimitDay, partial bool, location *time.Location, comparison ...LimitComparisonRange) *LimitComparison {
 	if partial || from < retained || observed <= from {
-		return nil, nil
+		return nil
 	}
 	var priced int64
 	for _, day := range current {
 		if day.PricedRequests < day.Requests {
-			return nil, nil
+			return nil
 		}
 		priced += day.PricedRequests
 	}
 	if priced == 0 {
-		return nil, nil
+		return nil
 	}
 	previousFrom, previousTo := limitComparisonRange(from, to, observed, location, comparison...)
 	if previousFrom < retained || previousTo <= previousFrom {
-		return nil, nil
+		return nil
 	}
-	facts, truncated, err := readLimitFacts(ctx, tx, graph, lines, "r.at>=? AND r.at<?", []any{previousFrom, previousTo}, 100000)
-	if err != nil || truncated {
-		return nil, err
+	var facts []limitFact
+	var truncated bool
+	if selected != nil {
+		facts, truncated = snap.sliceSessionFacts(*selected, previousFrom, previousTo, lines, 100000)
+	} else {
+		facts, truncated = snap.sliceFacts(previousFrom, previousTo, lines, 100000)
+	}
+	if truncated {
+		return nil
 	}
 	result := &LimitComparison{From: previousFrom, To: previousTo}
 	sessions := map[SessionKey]bool{}
 	priced = 0
 	for _, fact := range facts {
-		if !limitFactInScope(fact, graph, selected) {
-			continue
-		}
 		if fact.row.PricedRequests == 0 {
-			return nil, nil
+			return nil
 		}
 		sessions[fact.root] = true
 		result.InputTokens += fact.row.Input
-		if fact.row.PricedRequests > 0 {
-			priced++
-			result.Input.add(fact.money())
-		}
+		priced++
+		result.Input.add(fact.money())
 	}
 	if priced == 0 {
-		return nil, nil
+		return nil
 	}
 	result.Sessions = int64(len(sessions))
-	return result, nil
+	return result
 }

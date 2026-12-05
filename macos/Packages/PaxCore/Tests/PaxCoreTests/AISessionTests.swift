@@ -405,4 +405,29 @@ private actor SessionQueryCalls {
     #expect(store.selected.isEmpty && store.detail == nil)
     store.setActive(false)
   }
+
+  @Test func selectingSessionWithLoadedSummaryFetchesOnlyDetail() async throws {
+    let calls = SessionQueryCalls()
+    let store = AISessionStore(
+      query: { _, _, keys, comparison in await calls.read(keys, comparison: comparison) },
+      catalog: AISessionCatalogStore(query: { _, _, _, _, _, _ in .init() }),
+      usesCatalog: false)
+    store.select(range: Date(timeIntervalSince1970: 1000)..<Date(timeIntervalSince1970: 2000))
+    store.setActive(true)
+    for _ in 0..<100 where store.current == nil { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await calls.total() == 1)
+
+    store.choose([.init(cli: "codex", session: "s1")])
+    for _ in 0..<100 where store.detail == nil { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await calls.total() == 2)
+
+    store.choose([.init(cli: "codex", session: "s2")])
+    for _ in 0..<100 where store.detail == nil { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await calls.total() == 3)
+
+    store.choose([])
+    #expect(store.detail == nil)
+    #expect(await calls.total() == 3)
+    store.setActive(false)
+  }
 }

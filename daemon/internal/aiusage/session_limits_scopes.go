@@ -21,6 +21,15 @@ func limitTitle(g agentGraph, k SessionKey) string {
 }
 func limitSessionRow(g agentGraph, k SessionKey, facts []limitFact) LimitRow {
 	row := limitRow("s:"+sessionLimitID(k), k.CLI, k.Session, limitTitle(g, k), facts)
+	return applySessionTitleMeta(row, g, k)
+}
+
+func limitSessionRowIndices(g agentGraph, k SessionKey, facts []limitFact, indices []int) LimitRow {
+	row := limitRowIndices("s:"+sessionLimitID(k), k.CLI, k.Session, limitTitle(g, k), facts, indices)
+	return applySessionTitleMeta(row, g, k)
+}
+
+func applySessionTitleMeta(row LimitRow, g agentGraph, k SessionKey) LimitRow {
 	catalog := g.Catalog[k]
 	row.TitleSource, row.RawTitle = catalog.TitleSource, catalog.Title
 	if catalog.Title == "" {
@@ -34,19 +43,37 @@ func limitSessionRow(g agentGraph, k SessionKey, facts []limitFact) LimitRow {
 }
 
 func limitModelRows(facts []limitFact, prefix string) []LimitRow {
-	groups := map[string][]limitFact{}
+	return limitModelRowsIndices(facts, nil, prefix)
+}
+
+func limitModelRowsIndices(facts []limitFact, indices []int, prefix string) []LimitRow {
+	groups := map[string][]int{}
 	sessions := map[string]map[SessionKey]bool{}
-	for _, f := range facts {
-		k := f.row.Model + "\x1f" + f.row.Effort
-		groups[k] = append(groups[k], f)
-		if sessions[k] == nil {
-			sessions[k] = map[SessionKey]bool{}
+	if indices == nil {
+		for i := range facts {
+			f := &facts[i]
+			k := f.row.Model + "\x1f" + f.row.Effort
+			groups[k] = append(groups[k], i)
+			if sessions[k] == nil {
+				sessions[k] = map[SessionKey]bool{}
+			}
+			sessions[k][f.root] = true
 		}
-		sessions[k][f.root] = true
+	} else {
+		for _, i := range indices {
+			f := &facts[i]
+			k := f.row.Model + "\x1f" + f.row.Effort
+			groups[k] = append(groups[k], i)
+			if sessions[k] == nil {
+				sessions[k] = map[SessionKey]bool{}
+			}
+			sessions[k][f.root] = true
+		}
 	}
 	var rows []LimitRow
-	for k, fs := range groups {
-		v := limitRow(prefix+k, fs[0].row.CLI, "", fs[0].row.Model, fs)
+	for k, idxs := range groups {
+		first := &facts[idxs[0]]
+		v := limitRowIndices(prefix+k, first.row.CLI, "", first.row.Model, facts, idxs)
 		if prefix == "m:" {
 			v.Note = fmt.Sprintf("%d 个会话", len(sessions[k]))
 			count := int64(len(sessions[k]))
@@ -61,47 +88,54 @@ func limitFactInScope(f limitFact, g agentGraph, selected *SessionKey) bool {
 	if selected == nil {
 		return true
 	}
-	for _, key := range g.scopes(SessionKey{f.row.CLI, f.row.Session}) {
-		if key == *selected {
-			return true
-		}
-	}
-	return false
+	return g.inScope(SessionKey{f.row.CLI, f.row.Session}, *selected)
 }
 func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, selected *SessionKey) *SessionLimits {
 	out := &SessionLimits{AgentsIncomplete: g.Incomplete}
 	out.Summary.TurnsComplete = true
-	sessions := map[SessionKey][]limitFact{}
+	sessions := map[SessionKey][]int{}
 	turns := map[contextTurn]bool{}
-	agents := map[string][]limitFact{}
+	agents := map[string][]int{}
 	subagentsByRoot := map[SessionKey]map[string]bool{}
 	cliClients := map[string]*LimitClientSummary{}
 	cliSessions := map[string]map[SessionKey]bool{}
-	var scoped, main []limitFact
+	var scoped []limitFact
+	var mainIdx []int
 	var safeSamples, overSamples []limitSample
-	for _, f := range facts {
-		source := SessionKey{f.row.CLI, f.row.Session}
-		if !limitFactInScope(f, g, selected) {
-			continue
+	if selected == nil {
+		scoped = facts
+	} else {
+		for _, f := range facts {
+			source := SessionKey{f.row.CLI, f.row.Session}
+			if !limitFactInScope(f, g, selected) {
+				continue
+			}
+			// A directly selected native child is its own main line. Only its descendants
+			// remain subagents; Claude's same-session request mapping still applies.
+			if source == *selected && source.CLI != "claude" {
+				f.agent = ""
+			}
+			scoped = append(scoped, f)
 		}
-		// A directly selected native child is its own main line. Only its descendants
-		// remain subagents; Claude's same-session request mapping still applies.
-		if selected != nil && source == *selected && source.CLI != "claude" {
-			f.agent = ""
-		}
-		scoped = append(scoped, f)
 	}
 	assignCacheBands(scoped)
-	for _, f := range scoped {
-		sessions[f.root] = append(sessions[f.root], f)
+	for i := range scoped {
+		f := &scoped[i]
+		if selected == nil {
+			sessions[f.root] = append(sessions[f.root], i)
+		}
 		if f.agent != "" {
-			agents[f.agent] = append(agents[f.agent], f)
+			if selected != nil {
+				agents[f.agent] = append(agents[f.agent], i)
+			} else {
+				agents[f.agent] = nil
+			}
 			if subagentsByRoot[f.root] == nil {
 				subagentsByRoot[f.root] = map[string]bool{}
 			}
 			subagentsByRoot[f.root][f.agent] = true
-		} else {
-			main = append(main, f)
+		} else if selected != nil {
+			mainIdx = append(mainIdx, i)
 		}
 		client := cliClients[f.row.CLI]
 		if client == nil {
@@ -118,18 +152,20 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 		out.Summary.CacheBands[cb].Requests++
 		client.CacheBands[cb].Requests++
 		if f.lines != nil {
-			band := &out.Summary.Bands[limitBand(f.row.Input, f.lines)]
+			bandIdx := limitBand(f.row.Input, f.lines)
+			band := &out.Summary.Bands[bandIdx]
 			band.Requests++
 			if f.row.PricedRequests > 0 {
 				band.PricedRequests++
 				band.Money.add(f.money())
-				sample := f.sample()
-				sample.baseline = nil // Summary compares observed safe samples only.
-				switch limitBand(f.row.Input, f.lines) {
-				case 0:
-					safeSamples = append(safeSamples, sample)
-				case 2:
-					overSamples = append(overSamples, sample)
+				if bandIdx == 0 || bandIdx == 2 {
+					sample := f.sample()
+					sample.baseline = nil // Summary compares observed safe samples only.
+					if bandIdx == 0 {
+						safeSamples = append(safeSamples, sample)
+					} else {
+						overSamples = append(overSamples, sample)
+					}
 				}
 			}
 		}
@@ -141,7 +177,6 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 		if f.row.PricedRequests > 0 {
 			money := f.money()
 			out.Summary.Input.add(money)
-			out.Summary.Curve = append(out.Summary.Curve, money.Official)
 			out.Summary.CacheBands[cb].PricedRequests++
 			out.Summary.CacheBands[cb].Money.add(money)
 			client.CacheBands[cb].PricedRequests++
@@ -164,11 +199,13 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 	out.Summary.Turns = int64(len(turns))
 	out.Summary.Sessions = int64(len(sessions))
 	var totalRows []LimitRow
-	for k, fs := range sessions {
-		v := limitSessionRow(g, k, fs)
-		totalRows = append(totalRows, v)
-	}
-	if selected != nil {
+	if selected == nil {
+		totalRows = make([]LimitRow, 0, len(sessions))
+		for k, idxs := range sessions {
+			v := limitSessionRowIndices(g, k, scoped, idxs)
+			totalRows = append(totalRows, v)
+		}
+	} else {
 		totalRows = []LimitRow{limitSessionRow(g, *selected, scoped)}
 		if len(scoped) > 0 {
 			out.Summary.Sessions = 1
@@ -229,7 +266,8 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 		}
 		out.Primary = totalRows
 		activity := g.lastActivity()
-		for _, fact := range scoped {
+		for i := range scoped {
+			fact := &scoped[i]
 			activity[fact.root] = max(activity[fact.root], fact.row.At)
 		}
 		problemSpend := func(r LimitRow) float64 {
@@ -249,21 +287,21 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 			}
 			return a.Session < b.Session
 		})
-		out.Secondary = limitModelRows(scoped, "m:")
+		out.Secondary = limitModelRowsIndices(scoped, nil, "m:")
 		return out
 	}
-	total := limitRow("main", selected.CLI, "", "主线路", main)
+	total := limitRowIndices("main", selected.CLI, "", "主线路", scoped, mainIdx)
 	total.Emphasized = true
 	total.Subagents = out.Summary.Subagents
 	out.Primary = []LimitRow{total}
-	models := limitModelRows(main, "main:")
+	models := limitModelRowsIndices(scoped, mainIdx, "main:")
 	if len(models) > 1 {
 		out.Primary = append(out.Primary, models...)
 	}
-	for id, fs := range agents {
+	for id, idxs := range agents {
 		title := id
-		if len(fs) > 0 {
-			title = fs[len(fs)-1].agentTitle
+		if len(idxs) > 0 {
+			title = scoped[idxs[len(idxs)-1]].agentTitle
 		} else {
 			for k := range active {
 				if id == k.CLI+":"+k.Session || id == k.CLI+":"+k.Session+":"+k.ID {
@@ -278,7 +316,7 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 				}
 			}
 		}
-		v := limitRow("a:"+id, selected.CLI, "", title, fs)
+		v := limitRowIndices("a:"+id, selected.CLI, "", title, scoped, idxs)
 		out.Secondary = append(out.Secondary, v)
 	}
 	sortLimitRows(out.Secondary)

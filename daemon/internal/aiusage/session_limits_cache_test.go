@@ -87,3 +87,50 @@ func TestCacheBandsRootRowSubagentsAndAgentChains(t *testing.T) {
 		t.Fatalf("row subagents %+v", got)
 	}
 }
+
+func TestLimitsCacheIncrementalAndInvalidation(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	s := openAt(t, home(t), &now, nil)
+	defer func() { _ = s.Close(ctx) }()
+	from := now.Add(-2 * time.Hour).UnixMilli()
+	to := now.Add(time.Hour).UnixMilli()
+	price := 2.0
+
+	// Initial commit + cold load
+	r1 := Request{CLI: "codex", Key: "k1", Session: "s1", Model: "gpt-6.1-sol", At: from + 1000, Input: 100000, Read: 0, Costs: [4]int64{10000, 0, 0, 0}, Details: Details{Prices: [4]*float64{&price}}}
+	if err := s.commit(ctx, []Request{r1}, cursor{Path: "inc-1"}); err != nil {
+		t.Fatal(err)
+	}
+	a1, err := s.AnalyzeLimits(ctx, from, to, nil)
+	if err != nil || a1.Limits.Summary.Requests != 1 {
+		t.Fatalf("initial %+v %v", a1.Limits, err)
+	}
+	snap1 := s.limitsCache.snap
+	if snap1 == nil {
+		t.Fatal("expected populated cache snapshot")
+	}
+
+	// Second read with no writes hits exact same snapshot pointer
+	a1b, err := s.AnalyzeLimits(ctx, from, to, []SessionKey{{"codex", "s1"}})
+	if err != nil || len(a1b.Limits.Trend.Requests) != 1 || s.limitsCache.snap != snap1 {
+		t.Fatalf("expected cache hit for detail query")
+	}
+
+	// Incremental commit appends a new request and updates snapshot without stale reads
+	r2 := Request{CLI: "codex", Key: "k2", Session: "s2", Model: "gpt-6.1-sol", At: from + 2000, Input: 280000, Read: 250000, Costs: [4]int64{50000, 0, 0, 0}, Details: Details{Prices: [4]*float64{&price}}}
+	if err := s.commit(ctx, []Request{r2}, cursor{Path: "inc-2"}); err != nil {
+		t.Fatal(err)
+	}
+	a2, err := s.AnalyzeLimits(ctx, from, to, nil)
+	if err != nil || a2.Limits.Summary.Requests != 2 || a2.Limits.Summary.Sessions != 2 {
+		t.Fatalf("after incremental commit %+v %v", a2.Limits, err)
+	}
+	if a2.Limits.Summary.Curve != nil {
+		t.Fatalf("unused curve should stay empty, got %d", len(a2.Limits.Summary.Curve))
+	}
+	detail2, err := s.AnalyzeLimits(ctx, from, to, []SessionKey{{"codex", "s2"}})
+	if err != nil || len(detail2.Limits.Trend.Requests) != 1 || detail2.Limits.Summary.Requests != 1 {
+		t.Fatalf("detail s2 %+v %v", detail2.Limits, err)
+	}
+}

@@ -23,8 +23,10 @@ import PaxUI
   private let slots = (0..<4).map { _ in Slot() }
   private let diagnosisLabel = PaxText.label(
     "", font: PaxTheme.Typography.label(size: 11.5), secondary: true)
+  private let diagnosisChevron = NSImageView()
+  var diagnosisPopover: (() -> NSView?)?
 
-  init() {
+  init(readout: AILimitReadout? = nil) {
     super.init(frame: .zero)
     wantsLayer = true
 
@@ -33,6 +35,12 @@ import PaxUI
     diagnosisLabel.maximumNumberOfLines = 1
     diagnosisLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
     diagnosisLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    diagnosisChevron.image = PaxIcon.image("chevron.down", size: 9, weight: .semibold)
+    diagnosisChevron.contentTintColor = PaxTheme.Color.textSecondary
+    diagnosisChevron.isHidden = true
+    diagnosisChevron.setContentHuggingPriority(.required, for: .horizontal)
+    diagnosisChevron.setContentCompressionResistancePriority(.required, for: .horizontal)
 
     var metricItems: [NSView] = []
     for (idx, slot) in slots.enumerated() {
@@ -47,7 +55,26 @@ import PaxUI
     spacer.setContentHuggingPriority(.init(1), for: .horizontal)
     spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
-    let outer = AIUsageLayout.stack([metricsRow, spacer, diagnosisLabel], vertical: false)
+    let diagnosisGroup = AIUsageLayout.stack([diagnosisLabel, diagnosisChevron], vertical: false)
+    diagnosisGroup.spacing = 4
+    diagnosisGroup.alignment = .centerY
+    diagnosisGroup.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+    diagnosisGroup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    var capturedPopover: (() -> NSView?)?
+    let diagnosisView: NSView
+    if let readout {
+      let host = PaxHoverReadoutHost(diagnosisGroup, readout: readout.hover) {
+        capturedPopover?()
+      }
+      host.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+      host.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      diagnosisView = host
+    } else {
+      diagnosisView = diagnosisGroup
+    }
+
+    let outer = AIUsageLayout.stack([metricsRow, spacer, diagnosisView], vertical: false)
     outer.spacing = 12
     outer.alignment = .centerY
     outer.translatesAutoresizingMaskIntoConstraints = false
@@ -58,12 +85,13 @@ import PaxUI
       outer.topAnchor.constraint(equalTo: topAnchor, constant: 8),
       outer.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
     ])
+    capturedPopover = { [weak self] in self?.diagnosisPopover?() }
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
   func apply(
     priced: Bool, total: Double, normalPercent: Int, rewrite: Double, over: Double,
-    diagnosis: NSAttributedString, context: PresentationContext
+    diagnosis: NSAttributedString, hasPopover: Bool = false, context: PresentationContext
   ) {
     slots[0].title.stringValue = context.text("session_limits.v6.ribbon.input_clean")
     slots[0].value.stringValue = priced ? AILimitStyle.money(total, precision: 2) : "—"
@@ -85,12 +113,14 @@ import PaxUI
       priced && over > 0.0001 ? PaxTheme.DashboardColor.redLabel : PaxTheme.Color.textSecondary
 
     diagnosisLabel.attributedStringValue = diagnosis
+    diagnosisChevron.isHidden = !hasPopover
   }
 
   func clear(context: PresentationContext) {
+    diagnosisPopover = nil
     apply(
       priced: false, total: 0, normalPercent: 0, rewrite: 0, over: 0,
-      diagnosis: NSAttributedString(), context: context)
+      diagnosis: NSAttributedString(), hasPopover: false, context: context)
   }
 
   override func draw(_ dirtyRect: NSRect) {

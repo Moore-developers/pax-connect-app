@@ -150,6 +150,18 @@ func (s *Store) commit(ctx context.Context, rows []Request, c cursor, attributio
 		return ErrUnavailable
 	}
 	if inserted > 0 {
+		var minAt int64
+		full := invalidated
+		for _, r := range rows {
+			if r.analysis != nil && r.analysis.Compressed {
+				full = true
+				break
+			}
+			if r.At > 0 && (minAt == 0 || r.At < minAt) {
+				minAt = r.At
+			}
+		}
+		s.limitsCache.noteCommit(minAt, full)
 		s.mutate(func(st *State) {
 			st.Revision++
 			if invalidated {

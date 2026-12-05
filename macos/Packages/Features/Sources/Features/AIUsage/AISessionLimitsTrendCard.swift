@@ -33,7 +33,7 @@ import PaxUI
     "", font: PaxTheme.Typography.label(size: 11.5), secondary: true)
   private let prevButton: PaxCompactButton
   private let nextButton: PaxCompactButton
-  private let metricRibbon = AILimitMetricRibbon()
+  private let metricRibbon: AILimitMetricRibbon
   private let chartHintLabel: NSTextField
   private let layerLegend = PaxSeriesLegend()
   private let chart = PaxContextTrendChart(frame: .zero)
@@ -48,6 +48,7 @@ import PaxUI
     self.options = options
     self.readout = readout
     self.interfaceCopy = interfaceCopy
+    metricRibbon = AILimitMetricRibbon(readout: readout)
     let context = interfaceCopy.context
 
     expandButton = AILimitSidebarToggle(
@@ -245,11 +246,23 @@ import PaxUI
     identityLabel.stringValue = identity
 
     let cb = row.cacheBands
-    let diagnosis = Self.diagnosisText(trend: currentTrend, context: context)
+    let switchByIdx = Dictionary(
+      (currentTrend?.switches ?? []).map { ($0.index, $0) }, uniquingKeysWith: { $1 })
+    let diagnosisSummary = currentTrend.map {
+      AISessionLimitsDiagnosis.analyze(trend: $0, switchByIdx: switchByIdx)
+    }
+    let diagnosis = AISessionLimitsDiagnosis.ribbonText(summary: diagnosisSummary, context: context)
+    let hasPopover = diagnosisSummary.map { !$0.buckets.isEmpty } ?? false
     metricRibbon.apply(
       priced: row.input.official > 0, total: row.input.official, normalPercent: row.percents[0],
       rewrite: cb[1].money.official, over: cb[2].money.official, diagnosis: diagnosis,
-      context: context)
+      hasPopover: hasPopover, context: context)
+    let diagContext = context
+    metricRibbon.diagnosisPopover = {
+      guard let diagnosisSummary else { return nil }
+      return AISessionLimitsDiagnosis.breakdownPopover(
+        summary: diagnosisSummary, context: diagContext)
+    }
 
     guard let trend = currentTrend else {
       chart.content = .init()
@@ -268,7 +281,6 @@ import PaxUI
     emptyLabel.isHidden = true
 
     let write = trend.hasWriteLayer
-    let switchByIdx = Dictionary(trend.switches.map { ($0.index, $0) }, uniquingKeysWith: { $1 })
 
     var layers: [(String, NSColor, (AILimitRequest) -> Int)] = [
       (context.text("session_limits.1ded6559f6"), AILimitStyle.cacheRead, \.read)
@@ -327,63 +339,20 @@ import PaxUI
       }
     }
     content.markers = markers
-    content.hovers = rows.enumerated().map { idx, pt in
-      AILimitTrendHoverBuilder.hover(
-        pt, origIndex: idx, marker: switchByIdx[idx], write: write, channel: false,
-        context: context)
+    let hoverContext = context
+    content.hoverProvider = { idx in
+      guard rows.indices.contains(idx) else { return nil }
+      let cause = AISessionLimitsDiagnosis.classifyStep(
+        rows: rows, index: idx, switchByIdx: switchByIdx, summary: diagnosisSummary)
+      return AILimitTrendHoverBuilder.hover(
+        rows[idx], origIndex: idx, marker: switchByIdx[idx], cause: cause, write: write,
+        channel: false, context: hoverContext)
     }
 
     layerLegend.items = layers.map { .init($0.0, color: $0.1) }
     chart.content = content
     chart.setAccessibilityLabel(
       context.text("session_limits.c051957f0d", ["arg0": String(rows.count)]))
-  }
-
-  private static func diagnosisText(
-    trend: AILimitTrend?, context: PresentationContext
-  ) -> NSAttributedString {
-    guard let trend, !trend.requests.isEmpty else { return NSAttributedString() }
-    let total = trend.requests.count
-    let baseAttrs: [NSAttributedString.Key: Any] = [
-      .font: PaxTheme.Typography.label(size: 11.5),
-      .foregroundColor: PaxTheme.Color.textSecondary,
-    ]
-    let out = NSMutableAttributedString(
-      string: context.text("session_limits.v6.ribbon.steps", ["count": String(total)]),
-      attributes: baseAttrs)
-    if let firstOver = trend.requests.firstIndex(where: { r in
-      r.lines.map { r.context > $0.limit } ?? false
-    }) {
-      out.append(NSAttributedString(string: " · ", attributes: baseAttrs))
-      out.append(
-        NSAttributedString(
-          string: context.text("session_limits.6e7d5e2572", ["arg0": String(firstOver + 1)]),
-          attributes: [
-            .font: PaxTheme.Typography.label(size: 11.5, weight: .medium),
-            .foregroundColor: PaxTheme.DashboardColor.redLabel,
-          ]))
-    } else {
-      let rewrites = trend.requests.filter { $0.cacheBand == 1 }.count
-      out.append(NSAttributedString(string: " · ", attributes: baseAttrs))
-      if rewrites > 0 {
-        out.append(
-          NSAttributedString(
-            string: context.text("session_limits.v6.ribbon.rewrites", ["count": String(rewrites)]),
-            attributes: [
-              .font: PaxTheme.Typography.label(size: 11.5, weight: .medium),
-              .foregroundColor: PaxTheme.Color.amberLabel,
-            ]))
-      } else {
-        out.append(
-          NSAttributedString(
-            string: context.text("session_limits.v6.ribbon.all_normal"),
-            attributes: [
-              .font: PaxTheme.Typography.label(size: 11.5, weight: .medium),
-              .foregroundColor: PaxTheme.DashboardColor.greenLabel,
-            ]))
-      }
-    }
-    return out
   }
 
   private func lines(_ trend: AILimitTrend) -> [PaxContextTrendChart.Line] {

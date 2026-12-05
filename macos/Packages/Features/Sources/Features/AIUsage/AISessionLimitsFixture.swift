@@ -1,7 +1,9 @@
 import Foundation
 
 /// In-memory sessions for the demo entry only. Per-request rows are generated deterministically
-/// from the plans below; every number shown by the limits view derives from them.
+/// from the plans below so every diagnosis scenario (over-limit, channel rotation, TTL wake-up,
+/// repeated compaction, high-waterline model switch, bulk input, benign compaction, healthy)
+/// can be inspected interactively.
 enum AISessionLimitsFixture {
   private struct Price {
     var fresh: Double
@@ -39,14 +41,22 @@ enum AISessionLimitsFixture {
     var end: Int
     var phases: [Phase]
     var writes = false
-    /// The last N requests miss the cache almost entirely (cost-limit scenario).
-    var missTail = 0
+    /// Explicit step indices with long idle TTL gaps (seconds) and cache misses.
+    var ttlGaps: [Int: TimeInterval] = [:]
+    /// Explicit step indices with short-gap (12-25s) unexpected cache misses.
+    var channelMisses: Set<Int> = []
+    /// Explicit step indices with `compressed = true` (context drops cleanly + 1x rebuild).
+    var compressAt: Set<Int> = []
+    /// Explicit step indices injecting large fresh token deltas (+delta uncached).
+    var largeInputs: [Int: Int] = [:]
+    /// Explicit step indices that drop context to a fixed level (e.g. historical over-limit recovery).
+    var contextDrops: [Int: Int] = [:]
+    /// Explicit step indices where model/effort switches also break cache prefix.
+    var switchMisses: Set<Int> = []
     var subagentEvery: Int?
     var unpriced: Range<Int> = 0..<0
-    /// Independent child session (Codex, DeepSeek): folds into `parent` as sub-agent `agent`.
     var parent: String?
     var agent: String?
-    /// The first N requests carry no native turn.
     var unknownTurns = 0
   }
 
@@ -62,97 +72,104 @@ enum AISessionLimitsFixture {
   }
 
   private static let plans: [Plan] = [
+    // 1. Live over-limit (still over 272k at latest step)
     .init(
-      id: "codex-route", cli: "codex", title: "重构 daemon 路由链路", count: 360, start: 30_000,
-      end: 384_000,
+      id: "demo-over-live", cli: "codex", title: "重构路由热切状态机（当前超限）", count: 84,
+      start: 35_000, end: 325_000,
+      phases: [.init(from: 0, model: "gpt-6.1-sol", effort: "high")],
+      subagentEvery: 18),
+    // 2. Past over-limit + frequent short-gap channel misses (multi-prescription showcase)
+    .init(
+      id: "demo-over-past", cli: "claude", title: "全量账单核对（历史超限 + 渠道轮询）", count: 96,
+      start: 45_000, end: 238_000,
+      phases: [.init(from: 0, model: "claude-opus-5-5", effort: "high")],
+      writes: true,
+      channelMisses: [18, 32, 33, 34, 48, 82],
+      compressAt: [72],
+      contextDrops: [72: 118_000],
+      subagentEvery: 15),
+    // 3. Channel rotation severe (consecutive short-gap misses)
+    .init(
+      id: "demo-channel-rot", cli: "codex", title: "中转多号轮询失缓存排查", count: 68,
+      start: 40_000, end: 165_000,
+      phases: [.init(from: 0, model: "gpt-6-astra", effort: "high")],
+      channelMisses: [22, 23, 24, 25, 44, 56]),
+    // 4. High-waterline TTL expired wake-ups (>5m idle above 80k)
+    .init(
+      id: "demo-ttl-wake", cli: "claude", title: "长会话久停唤醒重构测试", count: 72,
+      start: 55_000, end: 172_000,
+      phases: [.init(from: 0, model: "claude-opus-5-5", effort: "medium")],
+      writes: true,
+      ttlGaps: [26: 1_080, 41: 1_920, 55: 2_700, 64: 900]),
+    // 5. Repeated compaction (>= 3 compactions -> upgraded to severe)
+    .init(
+      id: "demo-rep-compact", cli: "claude", title: "跨阶段需求开发（反复压缩）", count: 92,
+      start: 40_000, end: 188_000,
+      phases: [.init(from: 0, model: "claude-fable-5-2", effort: "high")],
+      writes: true,
+      compressAt: [24, 46, 66, 82],
+      contextDrops: [24: 75_000, 46: 82_000, 66: 88_000, 82: 90_000]),
+    // 6. High-waterline model switch (>= 80k switch Sonnet -> Opus)
+    .init(
+      id: "demo-high-switch", cli: "claude", title: "高水位原地切 Opus 深度审查", count: 64,
+      start: 45_000, end: 168_000,
       phases: [
-        .init(from: 0, model: "gpt-6.1-sol", effort: "high"),
-        .init(from: 60, model: "gpt-6.1-sol", effort: "medium"),
-        .init(from: 120, model: "gpt-6.1-sol", effort: "high"),
-        .init(from: 190, model: "gpt-6.1-sol", effort: "medium"),
-        .init(from: 230, model: "gpt-6.1-sol", effort: "high"),
-        .init(from: 275, model: "gpt-6.1-terra", effort: "high"),
-        .init(from: 300, model: "gpt-6.1-terra", effort: "medium"),
-      ], unpriced: 210..<213),
+        .init(from: 0, model: "claude-sonnet-5-5", effort: "medium"),
+        .init(from: 34, model: "claude-opus-5-5", effort: "high"),
+        .init(from: 50, model: "claude-sonnet-5-5", effort: "high"),
+      ],
+      writes: true,
+      switchMisses: [34, 50]),
+    // 7. Bulk single-step fresh log input (>= 2 times +55k uncached)
     .init(
-      id: "codex-tests", cli: "codex", title: "补全用量采集测试", count: 120, start: 20_000,
-      end: 288_000,
-      phases: [
-        .init(from: 0, model: "gpt-6.1-terra", effort: "high"),
-        .init(from: 60, model: "gpt-6.1-sol", effort: "xhigh"),
-      ]),
+      id: "demo-bulk-log", cli: "codex", title: "贴入全量构建日志定位报错", count: 52,
+      start: 28_000, end: 178_000,
+      phases: [.init(from: 0, model: "gpt-6.1-sol", effort: "medium")],
+      largeInputs: [16: 54_000, 34: 62_000]),
+    // 8. Mild sporadic short-gap miss (2 isolated misses -> check MCP / history)
     .init(
-      id: "codex-ledger", cli: "codex", title: "批量迁移历史账本脚本", count: 90, start: 40_000,
-      end: 118_000, phases: [.init(from: 0, model: "gpt-6-astra", effort: "high")], missTail: 12),
+      id: "demo-channel-mild", cli: "dsh", title: "DeepSeek 调试（偶发失缓存）", count: 54,
+      start: 30_000, end: 112_000,
+      phases: [.init(from: 0, model: "deepseek-v4", effort: "")],
+      channelMisses: [19, 38],
+      unknownTurns: 6),
+    // 9. Benign single compaction (1x compaction -> healthy, no alarm)
     .init(
-      id: "codex-channel", cli: "codex", title: "探索新渠道计价", count: 80, start: 30_000,
-      end: 258_000, phases: [.init(from: 0, model: "gpt-6.2-nova", effort: "medium")]),
+      id: "demo-benign-compact", cli: "claude", title: "单次压缩正常减压示例", count: 58,
+      start: 32_000, end: 148_000,
+      phases: [.init(from: 0, model: "claude-sonnet-5-5", effort: "medium")],
+      writes: true,
+      compressAt: [36],
+      contextDrops: [36: 74_000]),
+    // 10. Completely healthy session (0 rewrites, 0 over-limit -> green all normal)
     .init(
-      id: "claude-audit", cli: "claude", title: "审计会话分析口径", count: 150, start: 25_000,
-      end: 172_000,
-      phases: [
-        .init(from: 0, model: "claude-opus-5-5", effort: "medium"),
-        .init(from: 80, model: "claude-opus-5-5", effort: "high"),
-      ], writes: true, subagentEvery: 5),
-    .init(
-      id: "claude-docs", cli: "claude", title: "整理接入文档", count: 100, start: 20_000,
-      end: 64_000, phases: [.init(from: 0, model: "claude-sonnet-5-5", effort: "medium")],
+      id: "demo-healthy", cli: "claude", title: "健康会话基准（全部正常）", count: 46,
+      start: 20_000, end: 88_000,
+      phases: [.init(from: 0, model: "claude-sonnet-5-5", effort: "medium")],
       writes: true),
+    // Child subagent session for codex over-live
     .init(
-      id: "claude-notes", cli: "claude", title: "生成发布说明", count: 60, start: 10_000,
-      end: 38_000, phases: [.init(from: 0, model: "claude-haiku-5-5", effort: "low")],
-      writes: true),
-    .init(
-      id: "claude-trial", cli: "claude", title: "试验新模型", count: 50, start: 20_000,
-      end: 232_000, phases: [.init(from: 0, model: "claude-opus-5-6", effort: "high")],
-      writes: true),
-    .init(
-      id: "dsh-debug", cli: "dsh", title: "DeepSeek 排查", count: 70, start: 20_000,
-      end: 45_000, phases: [.init(from: 0, model: "deepseek-v4", effort: "")],
-      unknownTurns: 12),
-    .init(
-      id: "codex-astra", cli: "codex", title: "全量回放账单核对", count: 100, start: 40_000,
-      end: 232_000, phases: [.init(from: 0, model: "gpt-6-astra", effort: "high")]),
-    .init(
-      id: "claude-fable", cli: "claude", title: "评审新计价方案", count: 80, start: 25_000,
-      end: 214_000, phases: [.init(from: 0, model: "claude-fable-5-2", effort: "high")],
-      writes: true),
-    .init(
-      id: "claude-long", cli: "claude", title: "整理长文档上下文", count: 70, start: 30_000,
-      end: 268_000, phases: [.init(from: 0, model: "claude-sonnet-5-5", effort: "medium")],
-      writes: true),
-    .init(
-      id: "codex-docs", cli: "codex", title: "更新使用说明", count: 50, start: 15_000,
-      end: 92_000, phases: [.init(from: 0, model: "gpt-6.1-sol", effort: "low")]),
-    .init(
-      id: "codex-tests-explorer", cli: "codex", title: "explorer", count: 24, start: 14_000,
-      end: 52_000, phases: [.init(from: 0, model: "gpt-6.1-terra", effort: "medium")],
-      parent: "codex-tests", agent: "explorer"),
-    .init(
-      id: "codex-route-worker", cli: "codex", title: "worker", count: 30, start: 20_000,
-      end: 140_000, phases: [.init(from: 0, model: "gpt-6.1-sol", effort: "medium")],
-      parent: "codex-route", agent: "worker"),
+      id: "demo-over-live-worker", cli: "codex", title: "worker", count: 22,
+      start: 18_000, end: 76_000,
+      phases: [.init(from: 0, model: "gpt-6.1-terra", effort: "medium")],
+      parent: "demo-over-live", agent: "worker"),
   ]
 
   private static let englishTitles: [String: String] = [
-    "codex-route": "Refactor daemon routing chain",
-    "codex-tests": "Backfill usage collector tests",
-    "codex-ledger": "Migrate historical ledger script",
-    "codex-channel": "Explore relay tariff pricing",
-    "claude-audit": "Audit session analysis metrics",
-    "claude-docs": "Organize integration docs",
-    "claude-notes": "Generate release notes",
-    "claude-trial": "Evaluate new model pricing",
-    "dsh-debug": "Debug DeepSeek usage collector",
-    "codex-astra": "Replay billing reconciliation",
-    "claude-fable": "Review new pricing tiers",
-    "claude-long": "Organize long-context notes",
-    "codex-docs": "Update user documentation",
+    "demo-over-live": "Refactor route state machine (live over-limit)",
+    "demo-over-past": "Billing reconciliation (over-limit + rotation)",
+    "demo-channel-rot": "Diagnose relay multi-account cache misses",
+    "demo-ttl-wake": "Long-session idle TTL wake-up refactor",
+    "demo-rep-compact": "Multi-phase feature work (repeated compaction)",
+    "demo-high-switch": "Mid-session switch to Opus at high context",
+    "demo-bulk-log": "Paste full build logs to trace failure",
+    "demo-channel-mild": "DeepSeek debug (isolated cache misses)",
+    "demo-benign-compact": "Single compaction healthy recovery",
+    "demo-healthy": "Healthy session baseline (all normal)",
   ]
 
   static func sessions(english: Bool = false) -> [AILimitSessionInput] {
     plans.enumerated().map { offset, plan in
-      // A child session ends when its parent does.
       let slot = plan.parent.flatMap { id in plans.firstIndex { $0.id == id } } ?? offset
       let title = english ? (englishTitles[plan.id] ?? plan.title) : plan.title
       return .init(
@@ -193,54 +210,74 @@ enum AISessionLimitsFixture {
     return result
   }
 
-  private static let dayOffsets = [0, 0, 0, 1, 1, 2, 2, 2, 3, 4, 4, 5, 6]
+  private static let dayOffsets = [0, 0, 0, 1, 1, 2, 2, 3, 4, 5]
 
   private static func requests(_ plan: Plan, seed: Int, slot: Int) -> [AILimitRequest] {
     var random = Generator(state: UInt64(seed + 1) * 7919)
     let dayBack = dayOffsets[slot % dayOffsets.count]
     let finish = Date(
       timeIntervalSince1970: 1_794_200_000 - Double(dayBack) * 86_400 - Double(slot % 3) * 5_400)
-    var cursor = finish.addingTimeInterval(-Double(plan.count) * 95)
-    var previous = 0
+    var cursor = finish.addingTimeInterval(-Double(plan.count) * 45)
+    var previous = plan.start
     var result: [AILimitRequest] = []
+    let baseStep = Double(max(1_000, plan.end - plan.start)) / Double(max(1, plan.count - 1))
+
     for index in 0..<plan.count {
-      cursor.addTimeInterval(45 + random.next() * 100)
-      let progress = Double(index) / Double(max(1, plan.count - 1))
-      let noise = 1 + (random.next() - 0.5) * 0.03
-      let context = max(
-        previous, Int(Double(plan.start) + Double(plan.end - plan.start) * progress * noise))
-      let phase = plan.phases.last { $0.from <= index } ?? plan.phases[0]
-      let increment = max(300, context - previous)
-      var fresh = plan.writes ? 200 + Int(random.next() * 1_300) : min(context, increment)
-      // Real Claude data: cache writes are 65%-78% of an opus request's input cost, so they are
-      // about 15%-21% of the context in tokens (write price is 12.5x the read price).
-      let share = 0.15 + random.next() * 0.06
-      var write = plan.writes ? min(context - fresh, Int(Double(context) * share)) : 0
-      var read = context - fresh - write
-      if index >= plan.count - plan.missTail {
-        fresh = Int(Double(context) * 0.88)
-        read = context - fresh
-      } else if index == 0 || random.next() < 0.04 {
-        // A cache miss: nothing is read, the whole context is written or billed as fresh input.
-        fresh = plan.writes ? min(fresh, 1_500) : context
-        write = plan.writes ? context - fresh : 0
-        read = 0
+      if let ttlGap = plan.ttlGaps[index] {
+        cursor.addTimeInterval(ttlGap)
+      } else if plan.channelMisses.contains(index) {
+        cursor.addTimeInterval(12 + random.next() * 14)
+      } else {
+        cursor.addTimeInterval(18 + random.next() * 32)
       }
-      let turn: Int? = index < plan.unknownTurns ? nil : index / 6
+
+      var context: Int
+      if index == 0 {
+        context = plan.start
+      } else if let dropped = plan.contextDrops[index] {
+        context = dropped
+      } else if let delta = plan.largeInputs[index] {
+        context = previous + delta
+      } else {
+        let jitter = Int(baseStep * (0.75 + random.next() * 0.5))
+        context = previous + max(600, jitter)
+      }
+
+      let phase = plan.phases.last { $0.from <= index } ?? plan.phases[0]
+      let increment = max(400, context - previous)
+      var fresh = plan.writes ? 300 + Int(random.next() * 1_100) : min(context, increment)
+      let writeShare = 0.08 + random.next() * 0.05
+      var write = plan.writes ? min(context - fresh, Int(Double(context) * writeShare)) : 0
+      var read = max(0, context - fresh - write)
+
+      let isFullMiss =
+        index == 0 || plan.ttlGaps[index] != nil || plan.channelMisses.contains(index)
+        || plan.compressAt.contains(index) || plan.switchMisses.contains(index)
+      if isFullMiss {
+        fresh = plan.writes ? min(context, 1_800) : context
+        write = plan.writes ? max(0, context - fresh) : 0
+        read = 0
+      } else if let delta = plan.largeInputs[index] {
+        fresh = plan.writes ? min(delta, 2_000) : delta
+        write = plan.writes ? max(0, delta - fresh) : 0
+        read = max(0, context - fresh - write)
+      }
+
+      let turn: Int? = index < plan.unknownTurns ? nil : index / 5
       var item = request(
         plan: plan, at: cursor, turn: turn, phase: phase, fresh: fresh, read: read,
         write: write, priced: !plan.unpriced.contains(index))
-      if plan.count >= 120, index == plan.count * 2 / 3 { item.compressed = true }
+      if plan.compressAt.contains(index) { item.compressed = true }
       result.append(item)
-      if let every = plan.subagentEvery, index % every == 2 {
-        let size = 15_000 + Int(random.next() * 25_000)
+
+      if let every = plan.subagentEvery, index % every == 3 {
+        let size = 18_000 + Int(random.next() * 22_000)
         result.append(
           request(
             plan: plan, at: cursor.addingTimeInterval(1), turn: turn,
             phase: .init(from: 0, model: "claude-haiku-5-5", effort: ""),
             agent: ["Explore", "code-reviewer", "general-purpose"][index / every % 3], fresh: 900,
-            read: size - 7_000,
-            write: 6_100))
+            read: size - 4_000, write: 3_100))
       }
       previous = context
     }

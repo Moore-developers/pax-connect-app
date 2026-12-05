@@ -1,8 +1,6 @@
 package aiusage
 
 import (
-	"context"
-	"database/sql"
 	"strings"
 )
 
@@ -56,48 +54,6 @@ func limitBand(input int64, line *ModelLimit) int32 {
 		return 1
 	}
 	return 2
-}
-func readLimitBaselines(ctx context.Context, tx *sql.Tx, retained int64) (map[string]*ModelLimit, error) {
-	lines := map[string]*ModelLimit{}
-	// DeepSeek timestamps are grouped in Go through the same peak/holiday rule as pricing.
-	rows, err := tx.QueryContext(ctx, `SELECT model,CASE WHEN model LIKE 'deepseek%' THEN at ELSE 0 END,count(*),sum(c0+c1+c2)/1000000.0 FROM requests WHERE at>=? AND input<=CASE WHEN model='claude-haiku-5-5' THEN 100000 ELSE 150000 END AND json_extract(details,'$.Prices[0]') IS NOT NULL AND model<>'unknown' GROUP BY model,CASE WHEN model LIKE 'deepseek%' THEN at ELSE 0 END`, retained)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	type total struct {
-		count int64
-		money float64
-		model string
-	}
-	totals := map[string]total{}
-	for rows.Next() {
-		var model string
-		var at, n int64
-		var money float64
-		if err = rows.Scan(&model, &at, &n, &money); err != nil {
-			return nil, err
-		}
-		key := limitBaselineKey(model, at)
-		v := totals[key]
-		v.count += n
-		v.money += money
-		v.model = model
-		totals[key] = v
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	for key, v := range totals {
-		if line := modelLimit(v.model); line != nil {
-			if v.count >= 50 {
-				mean := v.money / float64(v.count)
-				line.Baseline = &mean
-			}
-			lines[key] = line
-		}
-	}
-	return lines, nil
 }
 
 func limitBaselineKey(model string, at int64) string {

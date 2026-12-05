@@ -49,7 +49,8 @@ import PaxUI
   }
 
   static func hover(
-    _ row: AILimitRequest, origIndex: Int, marker: AILimitSwitch?, write: Bool, channel: Bool,
+    _ row: AILimitRequest, origIndex: Int, marker: AILimitSwitch?,
+    cause: AISessionLimitsDiagnosis.StepCause? = nil, write: Bool, channel: Bool,
     context: PresentationContext
   ) -> PaxAnalysisChart.Hover {
     let costs = row.costs(channel: channel)
@@ -102,10 +103,12 @@ import PaxUI
           + AIUsageFormatting.percent(Double(row.read) / Double(row.context)))
     }
     var details: [(label: String, value: String)] = []
-    if row.cacheBand == 1 {
+    if let cause {
+      details.append(contentsOf: AISessionLimitsDiagnosis.stepHoverDetails(cause, context: context))
+    } else if row.cacheBand == 1 {
       details.append((context.text("session_limits.v6.hover.rewrite_note"), ""))
     }
-    if row.compressed {
+    if row.compressed, cause?.rawKind != .compression, cause?.rawKind != .repeatedCompression {
       details.append((context.text("session_limits.v6.hover.compressed_note"), ""))
     }
     if let marker {

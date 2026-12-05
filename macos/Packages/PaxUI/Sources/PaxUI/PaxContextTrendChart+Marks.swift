@@ -108,10 +108,14 @@ extension PaxContextTrendChart {
         dot.stroke()
       }
     }
-    if content.hovers.indices.contains(index) {
+    let hover =
+      content.hovers.indices.contains(index)
+      ? content.hovers[index]
+      : content.hoverProvider?(index)
+    if let hover {
       let plot = NSRect(
         x: g.left, y: g.top1, width: g.right - g.left, height: g.bottom2 - g.top1)
-      PaxAnalysisHoverCard.draw(content.hovers[index], anchorX: x, anchorY: hoverY, in: plot)
+      PaxAnalysisHoverCard.draw(hover, anchorX: x, anchorY: hoverY, in: plot)
     }
   }
 }

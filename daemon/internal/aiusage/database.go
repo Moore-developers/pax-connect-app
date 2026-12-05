@@ -17,20 +17,21 @@ import (
 
 // Store owns one writer, a small read pool and the bounded collector lifecycle.
 type Store struct {
-	w, r       *sql.DB
-	options    Options
-	mu         sync.Mutex
-	scanMu     sync.Mutex
-	state      State
-	foreground func() bool
-	wake       chan struct{}
-	changed    chan struct{}
-	scanned    bool
-	lastPrune  time.Time // guarded by scanMu
-	stamps     map[string]stamp
-	stampMu    sync.Mutex
-	cancel     context.CancelFunc
-	done       chan struct{}
+	w, r        *sql.DB
+	options     Options
+	mu          sync.Mutex
+	scanMu      sync.Mutex
+	state       State
+	foreground  func() bool
+	wake        chan struct{}
+	changed     chan struct{}
+	scanned     bool
+	lastPrune   time.Time // guarded by scanMu
+	stamps      map[string]stamp
+	stampMu     sync.Mutex
+	limitsCache *limitsCache
+	cancel      context.CancelFunc
+	done        chan struct{}
 }
 
 // schemaVersion is PRAGMA user_version. A database from before version 5 is never migrated
@@ -98,7 +99,7 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 		return nil, ErrUnavailable
 	}
 	w.SetMaxOpenConns(1)
-	s := &Store{w: w, options: o, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1), stamps: map[string]stamp{}}
+	s := &Store{w: w, options: o, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1), stamps: map[string]stamp{}, limitsCache: newLimitsCache()}
 	fail := func() (*Store, error) { _ = w.Close(); return nil, ErrUnavailable }
 	var v int
 	if e = w.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); e != nil || v < 0 || v > schemaVersion {
@@ -231,6 +232,7 @@ func (s *Store) Close(ctx context.Context) error {
 	if s.RebuildRequired() {
 		return nil
 	}
+	s.limitsCache.close()
 	return errors.Join(s.r.Close(), s.w.Close())
 }
 

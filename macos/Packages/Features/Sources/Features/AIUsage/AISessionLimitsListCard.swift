@@ -2,13 +2,9 @@ import AppKit
 import PaxCore
 import PaxUI
 
-private final class AILimitFlippedDocument: NSView {
-  override var isFlipped: Bool { true }
-}
-
 /// Left collapsible Master List panel of v6: header + count + collapse toggle, search,
-/// 4-state filter tabs (All / Over / Rewrite / Normal), and independently scrollable session cards.
-@MainActor final class AILimitListCard {
+/// 4-state filter tabs (All / Over / Rewrite / Normal), and virtualized NSTableView session cards.
+@MainActor final class AILimitListCard: NSObject, NSTableViewDataSource, NSTableViewDelegate {
   enum Filter: Int, CaseIterable {
     case all = 0
     case over = 1
@@ -17,6 +13,8 @@ private final class AILimitFlippedDocument: NSView {
   }
 
   static let panelWidth: CGFloat = 296
+  private static let cellID = NSUserInterfaceItemIdentifier("ai-limit-session-row")
+  private static let columnID = NSUserInterfaceItemIdentifier("session")
   let interfaceCopy: InterfaceCopyBindings
   var context: PresentationContext { interfaceCopy.context }
 
@@ -30,7 +28,6 @@ private final class AILimitFlippedDocument: NSView {
   private(set) var visibleRows: [AILimitListRow] = []
   private var filter: Filter = .all
   private var selectedID: String?
-  private var rowsByID: [String: AILimitRowView] = [:]
   private var renderedIDs: [String] = []
   private var loading = false
 
@@ -41,8 +38,7 @@ private final class AILimitFlippedDocument: NSView {
   private let search = PaxRouteSearchField()
   private let filterTabs: PaxTabs
   private let scroll = NSScrollView()
-  private let document = AILimitFlippedDocument()
-  private let listStack = NSStackView()
+  private let table = NSTableView()
   private let emptyLabel = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let card: PaxCard
   private let placeholder = AIUsageLayout.card(NSView())
@@ -71,39 +67,50 @@ private final class AILimitFlippedDocument: NSView {
     search.setAccessibilityIdentifier("ai-session-list-search")
     search.sendsSearchStringImmediately = true
 
-    listStack.orientation = .vertical
-    listStack.alignment = .leading
-    listStack.spacing = 2
-    listStack.edgeInsets = NSEdgeInsets(top: 2, left: 0, bottom: 6, right: 0)
+    let column = NSTableColumn(identifier: Self.columnID)
+    column.resizingMask = .autoresizingMask
+    table.addTableColumn(column)
+    table.headerView = nil
+    table.backgroundColor = .clear
+    table.intercellSpacing = NSSize(width: 0, height: 2)
+    table.rowHeight = 70
+    table.usesAutomaticRowHeights = false
+    table.selectionHighlightStyle = .none
+    table.style = .plain
+    table.focusRingType = .none
+    table.allowsEmptySelection = true
+    table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
 
     scroll.drawsBackground = false
     scroll.automaticallyAdjustsContentInsets = false
-    scroll.contentInsets = NSEdgeInsets()
+    scroll.contentInsets = NSEdgeInsets(top: 2, left: 0, bottom: 6, right: 0)
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true
     scroll.scrollerStyle = .overlay
     scroll.setContentHuggingPriority(.init(1), for: .vertical)
     scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
-    scroll.documentView = document
-    document.translatesAutoresizingMaskIntoConstraints = false
-    listStack.translatesAutoresizingMaskIntoConstraints = false
+    scroll.documentView = table
+
+    let listContainer = NSView()
+    listContainer.setContentHuggingPriority(.init(1), for: .vertical)
+    listContainer.setContentCompressionResistancePriority(.init(1), for: .vertical)
+    scroll.translatesAutoresizingMaskIntoConstraints = false
     emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-    document.addSubview(listStack)
-    document.addSubview(emptyLabel)
+    listContainer.addSubview(scroll)
+    listContainer.addSubview(emptyLabel)
     NSLayoutConstraint.activate([
-      document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
-      listStack.topAnchor.constraint(equalTo: document.topAnchor),
-      listStack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-      listStack.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -10),
-      listStack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-      emptyLabel.centerXAnchor.constraint(equalTo: scroll.contentView.centerXAnchor),
-      emptyLabel.topAnchor.constraint(equalTo: document.topAnchor, constant: 24),
+      scroll.leadingAnchor.constraint(equalTo: listContainer.leadingAnchor),
+      scroll.trailingAnchor.constraint(equalTo: listContainer.trailingAnchor),
+      scroll.topAnchor.constraint(equalTo: listContainer.topAnchor),
+      scroll.bottomAnchor.constraint(equalTo: listContainer.bottomAnchor),
+      emptyLabel.centerXAnchor.constraint(equalTo: listContainer.centerXAnchor),
+      emptyLabel.topAnchor.constraint(equalTo: listContainer.topAnchor, constant: 24),
     ])
 
     let header = AIUsageLayout.stack(
       [titleLabel, countLabel, NSView(), collapseButton], vertical: false)
     header.spacing = 6
-    let content = AIUsageLayout.stack([header, search, filterTabs, scroll])
+    let content = AIUsageLayout.stack([header, search, filterTabs, listContainer])
     content.spacing = 8
     search.heightAnchor.constraint(equalToConstant: PaxTheme.Control.filterHeight).isActive = true
     filterTabs.heightAnchor.constraint(equalToConstant: PaxTheme.Dashboard.tabHeight).isActive =
@@ -118,6 +125,10 @@ private final class AILimitFlippedDocument: NSView {
     bodySlot = AILimitLoadingSlot(card, placeholder: placeholder, height: 472)
     view = bodySlot
     view.setAccessibilityIdentifier("ai-session-limits-list")
+
+    super.init()
+    table.dataSource = self
+    table.delegate = self
 
     collapseButton.target = self
     collapseButton.action = #selector(collapseClicked)
@@ -148,7 +159,14 @@ private final class AILimitFlippedDocument: NSView {
     search.placeholderString = context.text("session_limits.v6.list.search")
     search.setAccessibilityLabel(context.text("session_limits.v6.list.search"))
     filterTabs.apply(labels: Self.filterLabels(context))
-    for item in rowsByID.values { item.invalidateLanguage() }
+    let range = table.rows(in: table.visibleRect)
+    if range.length > 0 {
+      for idx in range.location..<(range.location + range.length) {
+        if let cell = table.view(atColumn: 0, row: idx, makeIfNecessary: false) as? AILimitRowView {
+          cell.invalidateLanguage()
+        }
+      }
+    }
     renderedIDs = []
   }
 
@@ -159,12 +177,11 @@ private final class AILimitFlippedDocument: NSView {
   }
 
   func resetScroll() {
-    document.layoutSubtreeIfNeeded()
     scroll.contentView.scroll(to: .zero)
     scroll.reflectScrolledClipView(scroll.contentView)
   }
 
-  /// Filter raw period session rows and reconcile cards cleanly while preserving scroll offset.
+  /// Filter raw period session rows and update only visible NSTableView cells in O(1).
   func apply(allRows: [AILimitListRow], selectedID: String?) {
     self.selectedID = selectedID
     let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -190,53 +207,56 @@ private final class AILimitFlippedDocument: NSView {
 
     let desiredIDs = matched.map(\.id)
     if desiredIDs == renderedIDs {
-      for (idx, row) in matched.enumerated() {
-        let isSel = row.sessionID == selectedID
-        let nextSel = idx + 1 < matched.count && matched[idx + 1].sessionID == selectedID
-        rowsByID[row.id]?.apply(
-          row, selected: isSel, showDivider: idx < matched.count - 1 && !isSel && !nextSel)
+      let range = table.rows(in: table.visibleRect)
+      if range.length > 0 {
+        for idx in range.location..<(range.location + range.length) where idx < matched.count {
+          if let cell = table.view(atColumn: 0, row: idx, makeIfNecessary: false) as? AILimitRowView
+          {
+            configure(cell, at: idx)
+          }
+        }
       }
       return
     }
     renderedIDs = desiredIDs
-    var retained: [String: AILimitRowView] = [:]
-    var desiredViews: [NSView] = []
-    for (idx, row) in matched.enumerated() {
-      let isSel = row.sessionID == selectedID
-      let nextSel = idx + 1 < matched.count && matched[idx + 1].sessionID == selectedID
-      let showDivider = idx < matched.count - 1 && !isSel && !nextSel
-      let item: AILimitRowView
-      if let existing = rowsByID[row.id] {
-        item = existing
-        item.apply(row, selected: isSel, showDivider: showDivider)
-      } else {
-        item = AILimitRowView(row: row, interfaceCopy: interfaceCopy)
-        item.onSelect = { [weak self] id in self?.onSelect?(id) }
-        item.apply(row, selected: isSel, showDivider: showDivider)
-      }
-      retained[row.id] = item
-      desiredViews.append(item)
-    }
-    rowsByID = retained
-    for existing in listStack.arrangedSubviews {
-      listStack.removeArrangedSubview(existing)
-      existing.removeFromSuperview()
-    }
-    for item in desiredViews {
-      listStack.addArrangedSubview(item)
-      item.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
-    }
-    Task { @MainActor [weak self] in
-      self?.resetScroll()
-    }
+    table.reloadData()
+    resetScroll()
   }
 
   func scrollToSelected() {
     guard let selectedID,
-      let item = rowsByID.values.first(where: { $0.row.sessionID == selectedID })
+      let idx = visibleRows.firstIndex(where: { $0.sessionID == selectedID })
     else { return }
-    document.layoutSubtreeIfNeeded()
-    item.scrollToVisible(item.bounds)
+    table.scrollRowToVisible(idx)
+  }
+
+  private func configure(_ cell: AILimitRowView, at idx: Int) {
+    let row = visibleRows[idx]
+    let isSel = row.sessionID == selectedID
+    let nextSel = idx + 1 < visibleRows.count && visibleRows[idx + 1].sessionID == selectedID
+    cell.apply(row, selected: isSel, showDivider: idx < visibleRows.count - 1 && !isSel && !nextSel)
+  }
+
+  // MARK: NSTableViewDataSource & NSTableViewDelegate
+
+  func numberOfRows(in tableView: NSTableView) -> Int {
+    visibleRows.count
+  }
+
+  func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row idx: Int)
+    -> NSView?
+  {
+    guard idx >= 0, idx < visibleRows.count else { return nil }
+    let cell: AILimitRowView
+    if let reused = tableView.makeView(withIdentifier: Self.cellID, owner: nil) as? AILimitRowView {
+      cell = reused
+    } else {
+      cell = AILimitRowView(row: visibleRows[idx], interfaceCopy: interfaceCopy)
+      cell.identifier = Self.cellID
+      cell.onSelect = { [weak self] id in self?.onSelect?(id) }
+    }
+    configure(cell, at: idx)
+    return cell
   }
 
   @objc private func collapseClicked() { onCollapse?() }

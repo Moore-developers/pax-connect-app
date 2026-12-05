@@ -58,7 +58,7 @@ import PaxClient
         catalog: AISessionCatalogStore(query: {
           try await connection.aiSessionCatalog(
             from: $0, to: $1, cli: $2, query: $3, pageToken: $4, selected: $5)
-        })),
+        }), usesCatalog: false),
       antigravityModels: { try await connection.antigravityModels() },
       reprice: {
         try await connection.repriceAIUsage(profileID: $0, model: $1, range: $2, dryRun: $3)

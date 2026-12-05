@@ -172,11 +172,12 @@ type agentGraph struct {
 	Agents     map[agentKey]nativeAgent
 	Sessions   map[SessionKey]nativeAgent
 	Catalog    map[SessionKey]SessionCatalogEntry
+	Children   map[SessionKey][]SessionKey
 	Incomplete bool
 }
 
 func readAgentGraph(ctx context.Context, tx *sql.Tx) (agentGraph, error) {
-	g := agentGraph{Agents: map[agentKey]nativeAgent{}, Sessions: map[SessionKey]nativeAgent{}, Catalog: map[SessionKey]SessionCatalogEntry{}}
+	g := agentGraph{Agents: map[agentKey]nativeAgent{}, Sessions: map[SessionKey]nativeAgent{}, Catalog: map[SessionKey]SessionCatalogEntry{}, Children: map[SessionKey][]SessionKey{}}
 	rows, err := tx.QueryContext(ctx, `SELECT cli,session,title,title_source,title_status,last_activity,is_child FROM session_catalog`)
 	if err != nil {
 		return g, err
@@ -221,7 +222,67 @@ func readAgentGraph(ctx context.Context, tx *sql.Tx) (agentGraph, error) {
 		return g, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT (SELECT value=0 FROM meta WHERE key='catalog_ready') OR EXISTS(SELECT 1 FROM session_catalog_status WHERE error<>'')`).Scan(&g.Incomplete)
-	return g, err
+	if err != nil {
+		return g, err
+	}
+	for child, a := range g.Sessions {
+		if a.Parent == "" {
+			continue
+		}
+		parent := SessionKey{child.CLI, a.Parent}
+		if _, ok := g.Catalog[parent]; ok {
+			g.Children[parent] = append(g.Children[parent], child)
+		}
+	}
+	return g, nil
+}
+
+// root returns the outermost non-cyclic ancestor session key without allocating for root sessions.
+func (g agentGraph) root(k SessionKey) SessionKey {
+	a, ok := g.Sessions[k]
+	if !ok || a.Parent == "" {
+		return k
+	}
+	scopes := g.scopes(k)
+	return scopes[len(scopes)-1]
+}
+
+// inScope reports whether k equals selected or has selected as a non-cyclic ancestor.
+func (g agentGraph) inScope(k, selected SessionKey) bool {
+	if k == selected {
+		return true
+	}
+	a, ok := g.Sessions[k]
+	if !ok || a.Parent == "" {
+		return false
+	}
+	for _, key := range g.scopes(k) {
+		if key == selected {
+			return true
+		}
+	}
+	return false
+}
+
+// descendants returns selected followed by all sessions whose non-cyclic scope chain contains selected.
+func (g agentGraph) descendants(selected SessionKey) []SessionKey {
+	out := []SessionKey{selected}
+	if len(g.Children[selected]) == 0 {
+		return out
+	}
+	seen := map[SessionKey]bool{selected: true}
+	for i := 0; i < len(out); i++ {
+		for _, child := range g.Children[out[i]] {
+			if seen[child] {
+				continue
+			}
+			if g.inScope(child, selected) {
+				seen[child] = true
+				out = append(out, child)
+			}
+		}
+	}
+	return out
 }
 
 // Ancestors include the native session itself; broken/cyclic relationships stop here.

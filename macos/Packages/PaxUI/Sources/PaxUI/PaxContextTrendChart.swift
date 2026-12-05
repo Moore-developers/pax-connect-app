@@ -96,10 +96,12 @@ import AppKit
     public var costs: [Cost] = []
     public var markers: [Marker] = []
     public var hovers: [PaxAnalysisChart.Hover] = []
+    public var hoverProvider: ((Int) -> PaxAnalysisChart.Hover?)?
     public init(
       layers: [Layer] = [], lines: [Line] = [], danger: Danger? = nil,
       firstOver: FirstOver? = nil, costs: [Cost] = [], markers: [Marker] = [],
-      hovers: [PaxAnalysisChart.Hover] = []
+      hovers: [PaxAnalysisChart.Hover] = [],
+      hoverProvider: ((Int) -> PaxAnalysisChart.Hover?)? = nil
     ) {
       self.layers = layers
       self.lines = lines
@@ -108,6 +110,7 @@ import AppKit
       self.costs = costs
       self.markers = markers
       self.hovers = hovers
+      self.hoverProvider = hoverProvider
     }
   }
 
@@ -116,19 +119,35 @@ import AppKit
   public var content = Content() {
     didSet {
       hoveredIndex = nil
+      invalidateStaticCache()
       needsDisplay = true
     }
   }
   public var tokenFormat: (Double) -> String = { String(Int($0)) }
   public var costFormat: (Double) -> String = { String($0) }
-  public var tokenTitle = "上下文 token"
-  public var costTitle = "单次输入费用"
-  public var emptyMessage = "没有已记录的请求数据"
+  public var tokenTitle = "上下文 token" { didSet { invalidateStaticCache() } }
+  public var costTitle = "单次输入费用" { didSet { invalidateStaticCache() } }
+  public var emptyMessage = "没有已记录的请求数据" { didSet { invalidateStaticCache() } }
   var hoveredIndex: Int? {
     didSet { if hoveredIndex != oldValue { needsDisplay = true } }
   }
   var hoverY: CGFloat = 0
   private var tracking: NSTrackingArea?
+  private var cachedGeometry: Geometry?
+  private var cachedBaseImage: NSImage?
+  private var cachedBounds: NSSize = .zero
+  private var cachedAppearance: NSAppearance.Name?
+
+  private func invalidateStaticCache() {
+    cachedGeometry = nil
+    cachedBaseImage = nil
+  }
+
+  public override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    invalidateStaticCache()
+    needsDisplay = true
+  }
 
   public override var isFlipped: Bool { true }
   public override var intrinsicContentSize: NSSize {
@@ -337,21 +356,44 @@ import AppKit
   }
 
   public override func draw(_ dirtyRect: NSRect) {
-    guard let g = geometry() else {
+    let appearance = effectiveAppearance.name
+    if cachedBounds != bounds.size || cachedAppearance != appearance {
+      invalidateStaticCache()
+      cachedBounds = bounds.size
+      cachedAppearance = appearance
+    }
+    let g: Geometry
+    if let cached = cachedGeometry {
+      g = cached
+    } else if let computed = geometry() {
+      g = computed
+      cachedGeometry = computed
+    } else {
       drawText(
         emptyMessage, x: bounds.midX, centerY: bounds.midY, font: NSFont.systemFont(ofSize: 12),
         align: .center)
       return
     }
-    drawDanger(g)
-    drawGrid(g)
-    drawLayers(g)
-    drawLines(g)
-    drawFirstOver(g)
-    drawCosts(g)
-    drawXAxis(g)
-    drawMarkers(g)
-    drawPills(g)
+    if cachedBaseImage == nil, bounds.width > 0, bounds.height > 0 {
+      let currentAppearance = effectiveAppearance
+      let image = NSImage(size: bounds.size, flipped: true) { [weak self] _ in
+        guard let self else { return false }
+        currentAppearance.performAsCurrentDrawingAppearance {
+          self.drawDanger(g)
+          self.drawGrid(g)
+          self.drawLayers(g)
+          self.drawLines(g)
+          self.drawFirstOver(g)
+          self.drawCosts(g)
+          self.drawXAxis(g)
+          self.drawMarkers(g)
+          self.drawPills(g)
+        }
+        return true
+      }
+      cachedBaseImage = image
+    }
+    cachedBaseImage?.draw(in: bounds)
     drawHoverOverlay(g)
   }
 
@@ -368,7 +410,7 @@ import AppKit
   }
 
   public override func mouseMoved(with event: NSEvent) {
-    guard let geometry = geometry() else { return }
+    guard let geometry = cachedGeometry ?? geometry() else { return }
     let point = convert(event.locationInWindow, from: nil)
     guard point.x >= geometry.left, point.x <= geometry.right, point.y >= geometry.top1,
       point.y <= geometry.bottom2

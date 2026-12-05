@@ -18,23 +18,27 @@ import PaxClient
   public private(set) var contextSupported = true
   public private(set) var catalogSupported = true
   public let catalog: AISessionCatalogStore
+  private let usesCatalog: Bool
   private let query: Query
   private var active = false
   private var connected = true
   private var range: Range<Date>?
   private var comparisonRange: Range<Date>?
   private var task: Task<Void, Never>?
+  private var detailTask: Task<Void, Never>?
   private var token = 0
+  private var detailToken = 0
   private var observed = AIUsageCollectionState()
-  public init(query: @escaping Query, catalog: AISessionCatalogStore) {
+  public init(query: @escaping Query, catalog: AISessionCatalogStore, usesCatalog: Bool = true) {
     self.query = query
     self.catalog = catalog
+    self.usesCatalog = usesCatalog
   }
   public func select(range: Range<Date>, comparison: Range<Date>? = nil) {
     guard self.range != range || comparisonRange != comparison else { return }
     self.range = range
     comparisonRange = comparison
-    catalog.select(range: range)
+    if usesCatalog { catalog.select(range: range) }
     current = nil
     detail = nil
     if active { refresh() }
@@ -42,18 +46,27 @@ import PaxClient
   public func choose(_ keys: [AISessionKey]) {
     guard keys != selected, keys.count <= 1 else { return }
     selected = keys
-    catalog.select(keys.first)
+    if usesCatalog { catalog.select(keys.first) }
     detail = nil
-    if active { refresh() }
+    detailToken += 1
+    detailTask?.cancel()
+    guard active else { return }
+    if current == nil {
+      refresh()
+    } else if !keys.isEmpty {
+      refreshDetail()
+    }
   }
   public func setActive(_ value: Bool, fetchNow: Bool = true) {
     guard active != value else { return }
     active = value
-    catalog.setActive(value && connected && catalogSupported)
+    if usesCatalog { catalog.setActive(value && connected && catalogSupported) }
     if value && fetchNow { refresh() }
     if !value {
       token += 1
+      detailToken += 1
       task?.cancel()
+      detailTask?.cancel()
       loading = false
     }
   }
@@ -75,10 +88,12 @@ import PaxClient
         && hello.capabilities.contains("ai.sessions.catalog.activity.v1")
       clear()
       observed = snapshot.aiUsage ?? .init()
-      catalog.observe(
-        revision: observed.catalogRevision, usageRevision: observed.revision,
-        error: observed.catalogError, reset: true)
-      catalog.setActive(active && catalogSupported)
+      if usesCatalog {
+        catalog.observe(
+          revision: observed.catalogRevision, usageRevision: observed.revision,
+          error: observed.catalogError, reset: true)
+        catalog.setActive(active && catalogSupported)
+      }
     case .events(let events):
       for event in events {
         switch event {
@@ -89,9 +104,11 @@ import PaxClient
       }
     case .connecting, .retrying, .failed, .disconnected:
       connected = false
-      catalog.setActive(false)
+      if usesCatalog { catalog.setActive(false) }
       token += 1
+      detailToken += 1
       task?.cancel()
+      detailTask?.cancel()
       loading = false
     }
   }
@@ -101,12 +118,16 @@ import PaxClient
     }
     if state.generation != observed.generation { clear() }
     observed = state
-    catalog.observe(
-      revision: state.catalogRevision, usageRevision: state.revision, error: state.catalogError)
+    if usesCatalog {
+      catalog.observe(
+        revision: state.catalogRevision, usageRevision: state.revision, error: state.catalogError)
+    }
   }
   private func clear() {
     token += 1
+    detailToken += 1
     task?.cancel()
+    detailTask?.cancel()
     current = nil
     detail = nil
     loading = false
@@ -121,13 +142,15 @@ import PaxClient
       error = "后台不支持会话分析，请更新后台"
       return
     }
-    if catalogSupported { catalog.refresh() }
+    if usesCatalog && catalogSupported { catalog.refresh() }
     guard catalogSupported else {
       error = "后台不支持原生会话目录，请更新后台"
       return
     }
     token += 1
+    detailToken += 1
     task?.cancel()
+    detailTask?.cancel()
     let ticket = token
     loading = current == nil
     error = nil
@@ -137,11 +160,18 @@ import PaxClient
       guard let self else { return }
       defer { if self.token == ticket { self.loading = false } }
       do {
-        let now = try await self.query(range.lowerBound, range.upperBound, [], comparison)
-        let keys = selected
-        let full =
-          keys.isEmpty
-          ? nil : try await self.query(range.lowerBound, range.upperBound, keys, comparison)
+        let now: AISessionAnalysis
+        let full: AISessionAnalysis?
+        if selected.isEmpty {
+          now = try await self.query(range.lowerBound, range.upperBound, [], comparison)
+          full = nil
+        } else {
+          async let summaryRead = self.query(range.lowerBound, range.upperBound, [], comparison)
+          async let detailRead = self.query(
+            range.lowerBound, range.upperBound, selected, comparison)
+          now = try await summaryRead
+          full = try await detailRead
+        }
         guard !Task.isCancelled, self.active, self.token == ticket else { return }
         // Watch invalidates for the next scheduled read; it may lead this consistent
         // snapshot. Only a generation change makes the returned data unsafe to retain.
@@ -152,10 +182,39 @@ import PaxClient
         }
         self.current = now
         self.detail = full
-        self.selected = keys
+        self.selected = selected
         self.error = now.state.errorCode.isEmpty ? nil : "本地用量采集不可用"
       } catch {
         guard self.token == ticket, !Task.isCancelled else { return }
+        self.error = "会话分析读取失败，请重试"
+      }
+    }
+  }
+  private func refreshDetail() {
+    guard active, connected, let range, limitsSupported, supported, catalogSupported else { return }
+    let keys = self.selected
+    guard !keys.isEmpty else { return }
+    detailToken += 1
+    detailTask?.cancel()
+    let ticket = detailToken
+    let comparison = comparisonRange
+    detailTask = Task { [weak self] in
+      guard let self else { return }
+      do {
+        let full = try await self.query(range.lowerBound, range.upperBound, keys, comparison)
+        guard !Task.isCancelled, self.active, self.detailToken == ticket, self.selected == keys
+        else { return }
+        if let cur = self.current, full.state.generation != cur.state.generation {
+          self.refresh()
+          return
+        }
+        guard full.state.generation >= self.observed.generation else {
+          throw ClientError.unavailable
+        }
+        self.detail = full
+        self.error = full.state.errorCode.isEmpty ? nil : "本地用量采集不可用"
+      } catch {
+        guard self.detailToken == ticket, !Task.isCancelled else { return }
         self.error = "会话分析读取失败，请重试"
       }
     }

@@ -299,6 +299,7 @@ func (s *Store) Reprice(ctx context.Context, q RepriceQuery) (RepriceResult, err
 		return res, ErrUnavailable
 	}
 	if changed {
+		s.limitsCache.invalidateFull()
 		s.mutate(func(st *State) { st.Revision++ })
 	}
 	res.Revision = s.State().Revision

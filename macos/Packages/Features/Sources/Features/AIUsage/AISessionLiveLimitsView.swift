@@ -15,6 +15,7 @@ import PaxUI
   private let limits: AISessionLimitsView
   private var renderedDetail: AISessionLimits?
   private var renderedAll: AISessionLimits?
+  private var cachedAllScope: AILimitScope = AISessionLiveLimitsView.empty
   private var renderedTitle = ""
   private var renderedRange: Range<Date>?
   private var renderedKey: AISessionKey?
@@ -73,6 +74,7 @@ import PaxUI
   func invalidateLanguage() {
     renderedDetail = nil
     renderedAll = nil
+    cachedAllScope = Self.empty
     limits.invalidateLanguage()
     refresh()
   }
@@ -139,13 +141,16 @@ import PaxUI
     if renderedDetail != detailLimits || renderedAll != all || renderedKey != key
       || renderedTitle != (name ?? "")
     {
+      if renderedAll != all {
+        renderedAll = all
+        cachedAllScope =
+          all.map { AISessionLimitsMapping.scope($0, selected: false, context: context) }
+          ?? Self.empty
+      }
       renderedDetail = detailLimits
-      renderedAll = all
       renderedKey = key
       renderedTitle = name ?? ""
-      let allScope =
-        all.map { AISessionLimitsMapping.scope($0, selected: false, context: context) }
-        ?? Self.empty
+      let allScope = cachedAllScope
       let detailScope =
         key == nil
         ? allScope

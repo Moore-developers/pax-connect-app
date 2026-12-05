@@ -16,8 +16,8 @@ import PaxUI
   private var showDivider = true
   private var tracking: NSTrackingArea?
 
-  private var icon: NSView
-  private var renderedCLI: String
+  private let iconHost = NSView()
+  private var renderedCLI = ""
   private let titleLabel = PaxText.label(
     "", font: PaxTheme.Typography.label(size: 12.5, weight: .semibold))
   private let tagHost = NSView()
@@ -27,6 +27,7 @@ import PaxUI
   private let costLabel = PaxText.label("", font: PaxTheme.Typography.time)
   private let barHost = NSView()
   private var renderedPercents: [Int] = []
+  private var renderedBandCosts: [Double] = []
   private let normalLabel = PaxText.label(
     "", font: PaxTheme.Typography.label(size: 11), secondary: true)
 
@@ -35,8 +36,6 @@ import PaxUI
   ) {
     self.row = row
     self.interfaceCopy = interfaceCopy
-    renderedCLI = row.cli
-    icon = AIClientMark.icon(row.cli, size: 16)
     super.init(frame: .zero)
     wantsLayer = true
     setAccessibilityElement(true)
@@ -45,41 +44,68 @@ import PaxUI
     titleLabel.lineBreakMode = .byTruncatingTail
     titleLabel.maximumNumberOfLines = 1
     titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
     modelLabel.lineBreakMode = .byTruncatingTail
     modelLabel.maximumNumberOfLines = 1
     modelLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    modelLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
     costLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+    costLabel.setContentHuggingPriority(.required, for: .horizontal)
     normalLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+    normalLabel.setContentHuggingPriority(.required, for: .horizontal)
+    tagHost.setContentCompressionResistancePriority(.required, for: .horizontal)
+    tagHost.setContentHuggingPriority(.required, for: .horizontal)
 
-    let topRow = AIUsageLayout.stack([icon, titleLabel, NSView(), tagHost], vertical: false)
-    topRow.spacing = 6
-    let midRow = AIUsageLayout.stack([modelLabel, NSView(), costLabel], vertical: false)
-    midRow.spacing = 6
-    let botRow = AIUsageLayout.stack([barHost, normalLabel], vertical: false)
-    botRow.spacing = 8
-    barHost.heightAnchor.constraint(equalToConstant: 5).isActive = true
-
-    let column = AIUsageLayout.stack([topRow, midRow, botRow])
-    column.spacing = 5
-    column.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(column)
+    for sub in [iconHost, titleLabel, tagHost, modelLabel, costLabel, barHost, normalLabel] {
+      sub.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(sub)
+    }
     NSLayoutConstraint.activate([
-      heightAnchor.constraint(equalToConstant: 70),
-      column.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-      column.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-      column.centerYAnchor.constraint(equalTo: centerYAnchor),
+      iconHost.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+      iconHost.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+      iconHost.widthAnchor.constraint(equalToConstant: 16),
+      iconHost.heightAnchor.constraint(equalToConstant: 16),
+
+      titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+      titleLabel.leadingAnchor.constraint(equalTo: iconHost.trailingAnchor, constant: 6),
+      titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: tagHost.leadingAnchor, constant: -6),
+
+      tagHost.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+      tagHost.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+
+      modelLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
+      modelLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+      modelLabel.trailingAnchor.constraint(
+        lessThanOrEqualTo: costLabel.leadingAnchor, constant: -6),
+
+      costLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+      costLabel.centerYAnchor.constraint(equalTo: modelLabel.centerYAnchor),
+
+      barHost.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+      barHost.trailingAnchor.constraint(equalTo: normalLabel.leadingAnchor, constant: -8),
+      barHost.centerYAnchor.constraint(equalTo: normalLabel.centerYAnchor),
+      barHost.heightAnchor.constraint(equalToConstant: 5),
+
+      normalLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+      normalLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
     ])
 
     let click = NSClickGestureRecognizer(target: self, action: #selector(clicked))
     addGestureRecognizer(click)
-    apply(row, selected: false)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+
+  override func prepareForReuse() {
+    super.prepareForReuse()
+    hovered = false
+    needsDisplay = true
+  }
 
   func invalidateLanguage() {
     renderedStatus = nil
     renderedPercents = []
-    apply(row, selected: selected)
+    renderedBandCosts = []
+    apply(row, selected: selected, showDivider: showDivider)
   }
 
   func apply(_ row: AILimitListRow, selected: Bool, showDivider: Bool = true) {
@@ -91,11 +117,16 @@ import PaxUI
 
     if row.cli != renderedCLI {
       renderedCLI = row.cli
-      if let top = icon.superview as? NSStackView {
-        let replacement = AIClientMark.icon(row.cli, size: 16)
-        top.replaceSubview(icon, with: replacement)
-        icon = replacement
-      }
+      for child in iconHost.subviews { child.removeFromSuperview() }
+      let icon = AIClientMark.icon(row.cli, size: 16)
+      icon.translatesAutoresizingMaskIntoConstraints = false
+      iconHost.addSubview(icon)
+      NSLayoutConstraint.activate([
+        icon.leadingAnchor.constraint(equalTo: iconHost.leadingAnchor),
+        icon.trailingAnchor.constraint(equalTo: iconHost.trailingAnchor),
+        icon.topAnchor.constraint(equalTo: iconHost.topAnchor),
+        icon.bottomAnchor.constraint(equalTo: iconHost.bottomAnchor),
+      ])
     }
 
     titleLabel.stringValue = row.title
@@ -124,14 +155,18 @@ import PaxUI
       ])
     }
 
-    if renderedPercents != row.percents || (barHost.subviews.isEmpty) {
+    let bandCosts = (0..<3).map { row.cacheBands[$0].money.official }
+    if renderedPercents != row.percents || renderedBandCosts != bandCosts
+      || barHost.subviews.isEmpty
+    {
       renderedPercents = row.percents
+      renderedBandCosts = bandCosts
       for child in barHost.subviews { child.removeFromSuperview() }
       let bar = PaxShareBar(
         segments: (0..<3).map {
           .init(
             AILimitStyle.bandShortNames(context: context)[$0],
-            value: row.cacheBands[$0].money.official)
+            value: bandCosts[$0])
         },
         colors: AILimitStyle.bandColors, striped: [])
       bar.translatesAutoresizingMaskIntoConstraints = false

@@ -181,6 +181,7 @@ final class AIUsageStore {
     switch intent {
     case .page(let value): page = value
     case .period(let value):
+      if value != period, page == .sessions { data?.sessions?.choose([]) }
       period = value
       logPage = 0
     case .dates(let from, let to):
@@ -196,6 +197,7 @@ final class AIUsageStore {
         error = "自定义范围最多31天（含首尾）"
         return
       }
+      if page == .sessions { data?.sessions?.choose([]) }
       logPage = 0
       start = from
       end = to

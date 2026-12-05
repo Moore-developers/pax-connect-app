@@ -27,8 +27,29 @@ func classifyCacheBand(seqIdx int, input, read int64, lines *ModelLimit) int32 {
 	return 0
 }
 
+type cacheChainKey struct{ cli, session, agent string }
+
 func assignCacheBands(facts []limitFact) {
 	if len(facts) == 0 {
+		return
+	}
+	sorted := true
+	for i := 1; i < len(facts); i++ {
+		a, b := &facts[i-1].row, &facts[i].row
+		if a.At > b.At || (a.At == b.At && (a.CLI > b.CLI || (a.CLI == b.CLI && a.RequestID > b.RequestID))) {
+			sorted = false
+			break
+		}
+	}
+	seq := map[cacheChainKey]int{}
+	if sorted {
+		for i := range facts {
+			f := &facts[i]
+			chain := cacheChainKey{f.row.CLI, f.row.Session, f.agent}
+			step := seq[chain]
+			seq[chain] = step + 1
+			f.cacheBand = classifyCacheBand(step, f.row.Input, f.row.Read, f.lines)
+		}
 		return
 	}
 	order := make([]int, len(facts))
@@ -45,10 +66,9 @@ func assignCacheBands(facts []limitFact) {
 		}
 		return a.RequestID < b.RequestID
 	})
-	seq := map[string]int{}
 	for _, idx := range order {
 		f := &facts[idx]
-		chain := f.row.CLI + "\x1f" + f.row.Session + "\x1f" + f.agent
+		chain := cacheChainKey{f.row.CLI, f.row.Session, f.agent}
 		step := seq[chain]
 		seq[chain] = step + 1
 		f.cacheBand = classifyCacheBand(step, f.row.Input, f.row.Read, f.lines)
@@ -116,14 +136,25 @@ func judgeLimits(over, rest []limitSample) (*float64, *LimitMoney) {
 	return &multiple, &spend
 }
 func limitRow(id, cli, session, title string, facts []limitFact) LimitRow {
-	v := LimitRow{ID: id, CLI: cli, Session: session, Title: title}
 	if len(facts) == 0 {
+		return LimitRow{ID: id, CLI: cli, Session: session, Title: title}
+	}
+	indices := make([]int, len(facts))
+	for i := range facts {
+		indices[i] = i
+	}
+	return limitRowIndices(id, cli, session, title, facts, indices)
+}
+
+func limitRowIndices(id, cli, session, title string, facts []limitFact, indices []int) LimitRow {
+	v := LimitRow{ID: id, CLI: cli, Session: session, Title: title}
+	if len(indices) == 0 {
 		return v
 	}
-	latest := facts[len(facts)-1]
-	for i := len(facts) - 1; i >= 0; i-- {
-		if facts[i].agent == "" {
-			latest = facts[i]
+	latest := &facts[indices[len(indices)-1]]
+	for i := len(indices) - 1; i >= 0; i-- {
+		if facts[indices[i]].agent == "" {
+			latest = &facts[indices[i]]
 			break
 		}
 	}
@@ -135,7 +166,8 @@ func limitRow(id, cli, session, title string, facts []limitFact) LimitRow {
 	var flatN int64
 	hasLimit := false
 	hasFlat := false
-	for _, f := range facts {
+	for _, idx := range indices {
+		f := &facts[idx]
 		counts[f.row.Model]++
 		lineMap[f.row.Model] = f.lines
 		band := limitBand(f.row.Input, f.lines)

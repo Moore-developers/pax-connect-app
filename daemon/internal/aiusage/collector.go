@@ -310,6 +310,7 @@ func (s *Store) prune(ctx context.Context) error {
 	s.mutate(func(st *State) { st.CatalogRevision = catalogRevision })
 	s.lastPrune = now
 	if n > 0 {
+		s.limitsCache.invalidateFull()
 		s.mutate(func(st *State) { st.Revision++; st.Generation++ })
 	}
 	return nil
