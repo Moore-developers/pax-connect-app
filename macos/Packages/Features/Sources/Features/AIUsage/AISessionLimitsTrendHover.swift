@@ -50,7 +50,8 @@ import PaxUI
 
   static func hover(
     _ row: AILimitRequest, origIndex: Int, marker: AILimitSwitch?,
-    cause: AISessionLimitsDiagnosis.StepCause? = nil, write: Bool, channel: Bool,
+    cause: AISessionLimitsDiagnosis.StepCause? = nil,
+    readStats: AISessionLimitsDiagnosis.TurnReadStats? = nil, write: Bool, channel: Bool,
     context: PresentationContext
   ) -> PaxAnalysisChart.Hover {
     let costs = row.costs(channel: channel)
@@ -91,18 +92,34 @@ import PaxUI
           + AILimitStyle.k(limit.limit))
     }
     var footer: [String] = []
+    if let rs = readStats {
+      footer.append(
+        context.text(
+          "session_limits.v6.hover.anchor_short", ["anchor": AILimitStyle.compactMoney(rs.anchor)]))
+    }
     if let other {
       footer.append(
         (channel
           ? context.text("session_limits.5aee18ffc3") : context.text("session_limits.06b07fb548"))
-          + AILimitStyle.money(other.total))
+          + AILimitStyle.compactMoney(other.total))
     }
     if row.context > 0 {
+      let hitKey =
+        readStats != nil ? "session_limits.v6.hover.hit_short" : "session_limits.62efe36d50"
       footer.append(
-        context.text("session_limits.62efe36d50")
-          + AIUsageFormatting.percent(Double(row.read) / Double(row.context)))
+        context.text(hitKey) + AIUsageFormatting.percent(Double(row.read) / Double(row.context)))
     }
     var details: [(label: String, value: String)] = []
+    if let rs = readStats {
+      let labelKey =
+        rs.isTurn && rs.count >= 3
+        ? "session_limits.v6.hover.turn_read_label"
+        : "session_limits.v6.hover.step_read_label"
+      let arrow = rs.ratio < 0.85 ? "↓" : ""
+      let val =
+        "\(AILimitStyle.compactMoney(rs.trimmedMean)) · \(arrow)\(String(format: "%.1f×", rs.ratio))"
+      details.append((context.text(labelKey), val))
+    }
     if let cause {
       details.append(contentsOf: AISessionLimitsDiagnosis.stepHoverDetails(cause, context: context))
     } else if row.cacheBand == 1 {

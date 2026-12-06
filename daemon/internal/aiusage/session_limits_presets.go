@@ -7,26 +7,36 @@ import (
 // Presets live beside prices.go. Changes require user approval (limits spec §3).
 func modelLimit(model string) *ModelLimit {
 	v := &ModelLimit{Model: model}
-	var base float64
+	var base, readBase float64
 	switch model {
 	case "gpt-6.1-sol":
-		v.Limit, v.Warn, v.FlatLimit, v.FlatWarn, base = 272000, 250000, 350000, 300000, .023
+		v.Limit, v.Warn, v.FlatLimit, v.FlatWarn, base, readBase = 272000, 250000, 350000, 300000, .023, .010
+	case "gpt-6.2-sol":
+		v.Limit, v.Warn, v.FlatLimit, v.FlatWarn, readBase = 272000, 250000, 350000, 300000, .010
 	case "gpt-6.1-terra":
-		v.Limit, v.Warn, v.FlatLimit, v.FlatWarn, base = 272000, 250000, 350000, 300000, .009
+		v.Limit, v.Warn, v.FlatLimit, v.FlatWarn, base, readBase = 272000, 250000, 350000, 300000, .009, .005
+	case "gpt-6.2-astra":
+		v.Limit, v.Warn, readBase = 272000, 250000, .040
 	case "gpt-6-astra":
-		v.Limit, v.Warn, base = 200000, 150000, .137
+		v.Limit, v.Warn, base, readBase = 272000, 250000, .137, .100
 	case "claude-opus-5-5":
-		v.Limit, v.Warn, base = 200000, 150000, .069
+		v.Limit, v.Warn, base, readBase = 200000, 150000, .069, .020
 	case "claude-fable-5-2":
-		v.Limit, v.Warn, base = 200000, 150000, .12
+		v.Limit, v.Warn, base, readBase = 200000, 150000, .12, .020
 	case "claude-sonnet-5-5":
-		v.Limit, v.Warn, base = 250000, 200000, .025
+		v.Limit, v.Warn, base, readBase = 250000, 200000, .025, .010
+	case "claude-sonnet-5":
+		v.Limit, v.Warn, readBase = 250000, 200000, .020
 	case "claude-haiku-5-5":
-		v.Limit, v.Warn, base = 100000, 80000, .0011
+		v.Limit, v.Warn, base, readBase = 100000, 80000, .0011, .001
 	case "deepseek-flash":
-		v.Limit, v.Warn = 300000, 250000
+		v.Limit, v.Warn, readBase = 300000, 250000, .0003
 	case "gemini-4-neon":
-		v.Limit, v.Warn, base = 350000, 300000, .034625
+		v.Limit, v.Warn, base, readBase = 350000, 300000, .034625, .015
+	case "gemini-4-hydrogen":
+		v.Limit, v.Warn, readBase = 350000, 300000, .0075
+	case "gemini-4-carbon", "gemini-4-argon":
+		v.Limit, v.Warn, readBase = 350000, 300000, .020
 	default:
 		if strings.HasPrefix(model, "gpt-") {
 			v.Limit, v.Warn = 272000, 250000
@@ -34,6 +44,8 @@ func modelLimit(model string) *ModelLimit {
 			v.Limit, v.Warn = 200000, 150000
 		} else if strings.HasPrefix(model, "deepseek") {
 			v.Limit, v.Warn = 300000, 250000
+		} else if strings.HasPrefix(model, "gemini-4-") {
+			v.Limit, v.Warn = 350000, 300000
 		} else {
 			return nil
 		}
@@ -43,6 +55,9 @@ func modelLimit(model string) *ModelLimit {
 	}
 	if base > 0 {
 		v.Baseline = &base
+	}
+	if readBase > 0 {
+		v.ReadBaseline = &readBase
 	}
 	return v
 }

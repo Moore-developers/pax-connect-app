@@ -9,10 +9,12 @@ import PaxUI
   private var realHeight: NSLayoutConstraint?
   private var reservedHeight: NSLayoutConstraint?
   private var loading = false
+  private let fillsHeight: Bool
 
-  init(_ content: NSView, placeholder: NSView, height: CGFloat) {
+  init(_ content: NSView, placeholder: NSView, height: CGFloat, fillsHeight: Bool = false) {
     self.content = content
     self.placeholder = placeholder
+    self.fillsHeight = fillsHeight
     super.init(frame: .zero)
     for child in [content, placeholder] {
       child.translatesAutoresizingMaskIntoConstraints = false
@@ -25,11 +27,17 @@ import PaxUI
     }
     placeholder.bottomAnchor.constraint(equalTo: bottomAnchor).isActive = true
     placeholder.isHidden = true
-    realHeight = heightAnchor.constraint(equalTo: content.heightAnchor)
-    reservedHeight = heightAnchor.constraint(equalToConstant: height)
-    realHeight?.priority = .defaultHigh
-    reservedHeight?.priority = .defaultHigh
-    realHeight?.isActive = true
+    if fillsHeight {
+      content.bottomAnchor.constraint(equalTo: bottomAnchor).isActive = true
+      heightAnchor.constraint(greaterThanOrEqualToConstant: height).isActive = true
+      setContentHuggingPriority(.init(1), for: .vertical)
+    } else {
+      realHeight = heightAnchor.constraint(equalTo: content.heightAnchor)
+      reservedHeight = heightAnchor.constraint(equalToConstant: height)
+      realHeight?.priority = .defaultHigh
+      reservedHeight?.priority = .defaultHigh
+      realHeight?.isActive = true
+    }
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
@@ -37,12 +45,14 @@ import PaxUI
     if let height { reservedHeight?.constant = height }
     guard loading != value else { return }
     loading = value
-    if value {
-      realHeight?.isActive = false
-      reservedHeight?.isActive = true
-    } else {
-      reservedHeight?.isActive = false
-      realHeight?.isActive = true
+    if !fillsHeight {
+      if value {
+        realHeight?.isActive = false
+        reservedHeight?.isActive = true
+      } else {
+        reservedHeight?.isActive = false
+        realHeight?.isActive = true
+      }
     }
     content.isHidden = value
     placeholder.isHidden = !value

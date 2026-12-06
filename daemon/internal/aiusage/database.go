@@ -17,27 +17,29 @@ import (
 
 // Store owns one writer, a small read pool and the bounded collector lifecycle.
 type Store struct {
-	w, r        *sql.DB
-	options     Options
-	mu          sync.Mutex
-	scanMu      sync.Mutex
-	state       State
-	foreground  func() bool
-	wake        chan struct{}
-	changed     chan struct{}
-	scanned     bool
-	lastPrune   time.Time // guarded by scanMu
-	stamps      map[string]stamp
-	stampMu     sync.Mutex
-	limitsCache *limitsCache
-	cancel      context.CancelFunc
-	done        chan struct{}
+	w, r         *sql.DB
+	options      Options
+	mu           sync.Mutex
+	scanMu       sync.Mutex
+	state        State
+	foreground   func() bool
+	monitoring   func() bool
+	lastActivity time.Time
+	wake         chan struct{}
+	changed      chan struct{}
+	scanned      bool
+	lastPrune    time.Time // guarded by scanMu
+	stamps       map[string]stamp
+	stampMu      sync.Mutex
+	limitsCache  *limitsCache
+	cancel       context.CancelFunc
+	done         chan struct{}
 }
 
 // schemaVersion is PRAGMA user_version. A database from before version 5 is never migrated
 // by the daemon: it reports ErrRebuildCode until `make ai-usage-rebuild` runs.
 // Versions 5–7 gain additive tables/indexes atomically; analysis enrichment uses its own cursor flag.
-const schemaVersion = 12
+const schemaVersion = 13
 
 const hourlySchema = `CREATE TABLE IF NOT EXISTS usage_hourly(hour INTEGER NOT NULL,cli TEXT NOT NULL,profile_id TEXT NOT NULL,model TEXT NOT NULL,profile_name TEXT NOT NULL,count INTEGER NOT NULL,success INTEGER NOT NULL,input INTEGER NOT NULL,read INTEGER NOT NULL,write INTEGER NOT NULL,output INTEGER NOT NULL,c0 INTEGER NOT NULL,c1 INTEGER NOT NULL,c2 INTEGER NOT NULL,c3 INTEGER NOT NULL,cost INTEGER NOT NULL,tps_sum REAL NOT NULL,elapsed_sum REAL NOT NULL,tps_count INTEGER NOT NULL,elapsed_count INTEGER NOT NULL,b0 INTEGER NOT NULL,b1 INTEGER NOT NULL,b2 INTEGER NOT NULL,b3 INTEGER NOT NULL,service_source TEXT NOT NULL DEFAULT '',unconfirmed_channel INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(hour,cli,profile_id,model,service_source));`
 
@@ -61,7 +63,7 @@ CREATE INDEX IF NOT EXISTS reprice_profile ON reprice_overrides(profile_id,id);
 ` + analysisSchema + `
 ` + sessionCatalogSchema + `
 ` + sessionAgentSchema + `
-PRAGMA user_version=12;`
+PRAGMA user_version=13;`
 
 // Open validates private storage and schema without starting background collection.
 // An older schema opens in a rebuild-required state: nothing is read, written or migrated.
@@ -135,6 +137,19 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 			return fail()
 		}
 	}
+	if v >= 9 && v < 13 {
+		hasCol, colErr := tableHasColumn(ctx, tx, "session_catalog", "project_name")
+		if colErr != nil {
+			_ = tx.Rollback()
+			return fail()
+		}
+		if !hasCol {
+			if _, e = tx.ExecContext(ctx, `ALTER TABLE session_catalog ADD COLUMN project_name TEXT NOT NULL DEFAULT ''; DELETE FROM session_catalog_files; UPDATE meta SET value=0 WHERE key='catalog_ready'; UPDATE meta SET value=value+1 WHERE key='catalog_revision';`); e != nil {
+				_ = tx.Rollback()
+				return fail()
+			}
+		}
+	}
 	if v >= 5 && v < 11 {
 		if _, e = tx.ExecContext(ctx, `DELETE FROM session_catalog_files; UPDATE meta SET value=0 WHERE key='catalog_ready'; UPDATE meta SET value=value+1 WHERE key='catalog_revision';`); e != nil {
 			_ = tx.Rollback()
@@ -169,6 +184,27 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 	return s, nil
 }
 
+func tableHasColumn(ctx context.Context, tx *sql.Tx, table, column string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, "PRAGMA table_info("+table+")")
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err = rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
 // RebuildRequired reports a database from an older schema, which only the rebuild
 // program may replace.
 func (s *Store) RebuildRequired() bool { return s.w == nil }
@@ -185,6 +221,14 @@ func (s *Store) State() State {
 func (s *Store) SetForeground(f func() bool) {
 	s.mu.Lock()
 	s.foreground = f
+	s.mu.Unlock()
+}
+
+// SetMonitoring installs the background session-context monitor probe so scans run on an
+// activity-adaptive cadence even when the main window is closed.
+func (s *Store) SetMonitoring(f func() bool) {
+	s.mu.Lock()
+	s.monitoring = f
 	s.mu.Unlock()
 }
 

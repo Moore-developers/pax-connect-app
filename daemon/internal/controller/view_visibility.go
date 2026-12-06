@@ -11,7 +11,7 @@ import (
 )
 
 // viewIDs are the App pages a Watch subscriber may report as visible (protocol.md §4.2 R7).
-var viewIDs = map[string]bool{"dashboard": true, "traffic": true, "logs": true, "ai_sessions": true, "ai_overview": true, "ai_logs": true, "ai_profiles": true}
+var viewIDs = map[string]bool{"dashboard": true, "traffic": true, "logs": true, "ai_sessions": true, "ai_overview": true, "ai_logs": true, "ai_profiles": true, "ai_context_monitor": true}
 
 // SetViewVisibility replaces the reported visible page set. With no Watch subscriber the set
 // is treated as empty; the last subscriber leaving clears it. The AI usage cadence reads it

@@ -77,6 +77,7 @@ extension AppDelegate {
     telemetry.consume(update)
     aiUsageStore.consume(update)
     aiProfilesStore.consume(update)
+    aiContextMonitorStore.consume(update)
     switch update {
     case .retrying, .failed, .disconnected:
       authorizationTask?.cancel()

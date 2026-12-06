@@ -100,6 +100,7 @@ enum AISessionLimitsMapping {
       .init(model: $0.model, limit: $0.lines.map(AIModelLimit.init), requests: $0.requests)
     }
     row.multiple = value.multiple.map { .value($0) } ?? .dash
+    row.readMultiple = value.readMultiple
     row.overSpend = value.overSpend.map(money)
     row.flat = value.flat.map {
       .init(

@@ -9,7 +9,7 @@ import (
 )
 
 func catalogEntry(v aiusage.SessionCatalogEntry) *pb.AISessionCatalogEntry {
-	return &pb.AISessionCatalogEntry{Key: &pb.AIUsageSessionKey{Cli: v.Key.CLI, SessionId: v.Key.Session}, Title: v.Title, TitleSource: v.TitleSource, TitleStatus: v.Status, LastActivityMs: v.LastActivity, UnlinkedChild: v.Unlinked}
+	return &pb.AISessionCatalogEntry{Key: &pb.AIUsageSessionKey{Cli: v.Key.CLI, SessionId: v.Key.Session}, Title: v.Title, TitleSource: v.TitleSource, TitleStatus: v.Status, LastActivityMs: v.LastActivity, UnlinkedChild: v.Unlinked, ProjectName: v.ProjectName}
 }
 
 // ListAISessions filters indexed native activity before counting and pagination.

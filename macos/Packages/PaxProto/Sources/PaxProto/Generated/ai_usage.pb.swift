@@ -840,6 +840,9 @@ public nonisolated struct Pax_V1_AISessionCatalogEntry: Sendable {
   /// Confirmed child without a selectable parent; retained as a standalone candidate.
   public var unlinkedChild: Bool = false
 
+  /// Working-directory basename only; never stores full local paths or prompt text.
+  public var projectName: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -875,44 +878,71 @@ public nonisolated struct Pax_V1_AISessionCatalogSource: Sendable {
   public init() {}
 }
 
-public nonisolated struct Pax_V1_AISessionCatalogPage: Sendable {
+public nonisolated struct Pax_V1_AISessionCatalogPage: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var items: [Pax_V1_AISessionCatalogEntry] = []
+  public var items: [Pax_V1_AISessionCatalogEntry] {
+    get {_storage._items}
+    set {_uniqueStorage()._items = newValue}
+  }
 
-  public var revision: UInt64 = 0
+  public var revision: UInt64 {
+    get {_storage._revision}
+    set {_uniqueStorage()._revision = newValue}
+  }
 
-  public var ready: Bool = false
+  public var ready: Bool {
+    get {_storage._ready}
+    set {_uniqueStorage()._ready = newValue}
+  }
 
-  public var total: Int64 = 0
+  public var total: Int64 {
+    get {_storage._total}
+    set {_uniqueStorage()._total = newValue}
+  }
 
-  public var nextPageToken: String = String()
+  public var nextPageToken: String {
+    get {_storage._nextPageToken}
+    set {_uniqueStorage()._nextPageToken = newValue}
+  }
 
-  public var resetRequired: Bool = false
+  public var resetRequired: Bool {
+    get {_storage._resetRequired}
+    set {_uniqueStorage()._resetRequired = newValue}
+  }
 
-  public var counts: [Pax_V1_AISessionCatalogCount] = []
+  public var counts: [Pax_V1_AISessionCatalogCount] {
+    get {_storage._counts}
+    set {_uniqueStorage()._counts = newValue}
+  }
 
-  public var sources: [Pax_V1_AISessionCatalogSource] = []
+  public var sources: [Pax_V1_AISessionCatalogSource] {
+    get {_storage._sources}
+    set {_uniqueStorage()._sources = newValue}
+  }
 
   public var selected: Pax_V1_AISessionCatalogEntry {
-    get {_selected ?? Pax_V1_AISessionCatalogEntry()}
-    set {_selected = newValue}
+    get {_storage._selected ?? Pax_V1_AISessionCatalogEntry()}
+    set {_uniqueStorage()._selected = newValue}
   }
   /// Returns true if `selected` has been explicitly set.
-  public var hasSelected: Bool {self._selected != nil}
+  public var hasSelected: Bool {_storage._selected != nil}
   /// Clears the value of `selected`. Subsequent reads from it will return its default value.
-  public mutating func clearSelected() {self._selected = nil}
+  public mutating func clearSelected() {_uniqueStorage()._selected = nil}
 
   /// Request presence also affects date candidates and pagination.
-  public var usageRevision: UInt64 = 0
+  public var usageRevision: UInt64 {
+    get {_storage._usageRevision}
+    set {_uniqueStorage()._usageRevision = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _selected: Pax_V1_AISessionCatalogEntry? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Pax_V1_AIUsageAnalysisRow: @unchecked Sendable {
@@ -1180,11 +1210,21 @@ public nonisolated struct Pax_V1_AIUsageModelLimit: Sendable {
   /// Clears the value of `baseline`. Subsequent reads from it will return its default value.
   public mutating func clearBaseline() {self._baseline = nil}
 
+  public var readBaseline: Double {
+    get {_readBaseline ?? 0}
+    set {_readBaseline = newValue}
+  }
+  /// Returns true if `readBaseline` has been explicitly set.
+  public var hasReadBaseline: Bool {self._readBaseline != nil}
+  /// Clears the value of `readBaseline`. Subsequent reads from it will return its default value.
+  public mutating func clearReadBaseline() {self._readBaseline = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _baseline: Double? = nil
+  fileprivate var _readBaseline: Double? = nil
 }
 
 public nonisolated struct Pax_V1_AIUsageLimitBand: Sendable {
@@ -1398,6 +1438,120 @@ public nonisolated struct Pax_V1_AIUsageLimitRow: @unchecked Sendable {
     get {_storage._subagents}
     set {_uniqueStorage()._subagents = newValue}
   }
+
+  public var readMultiple: Double {
+    get {_storage._readMultiple ?? 0}
+    set {_uniqueStorage()._readMultiple = newValue}
+  }
+  /// Returns true if `readMultiple` has been explicitly set.
+  public var hasReadMultiple: Bool {_storage._readMultiple != nil}
+  /// Clears the value of `readMultiple`. Subsequent reads from it will return its default value.
+  public mutating func clearReadMultiple() {_uniqueStorage()._readMultiple = nil}
+
+  /// Latest main-line request state for consistent list/detail display without pre-click guessing.
+  public var latestContext: Int64 {
+    get {_storage._latestContext ?? 0}
+    set {_uniqueStorage()._latestContext = newValue}
+  }
+  /// Returns true if `latestContext` has been explicitly set.
+  public var hasLatestContext: Bool {_storage._latestContext != nil}
+  /// Clears the value of `latestContext`. Subsequent reads from it will return its default value.
+  public mutating func clearLatestContext() {_uniqueStorage()._latestContext = nil}
+
+  public var latestStepCost: Double {
+    get {_storage._latestStepCost ?? 0}
+    set {_uniqueStorage()._latestStepCost = newValue}
+  }
+  /// Returns true if `latestStepCost` has been explicitly set.
+  public var hasLatestStepCost: Bool {_storage._latestStepCost != nil}
+  /// Clears the value of `latestStepCost`. Subsequent reads from it will return its default value.
+  public mutating func clearLatestStepCost() {_uniqueStorage()._latestStepCost = nil}
+
+  public var baselineStepCost: Double {
+    get {_storage._baselineStepCost ?? 0}
+    set {_uniqueStorage()._baselineStepCost = newValue}
+  }
+  /// Returns true if `baselineStepCost` has been explicitly set.
+  public var hasBaselineStepCost: Bool {_storage._baselineStepCost != nil}
+  /// Clears the value of `baselineStepCost`. Subsequent reads from it will return its default value.
+  public mutating func clearBaselineStepCost() {_uniqueStorage()._baselineStepCost = nil}
+
+  public var latestAtMs: Int64 {
+    get {_storage._latestAtMs ?? 0}
+    set {_uniqueStorage()._latestAtMs = newValue}
+  }
+  /// Returns true if `latestAtMs` has been explicitly set.
+  public var hasLatestAtMs: Bool {_storage._latestAtMs != nil}
+  /// Clears the value of `latestAtMs`. Subsequent reads from it will return its default value.
+  public mutating func clearLatestAtMs() {_uniqueStorage()._latestAtMs = nil}
+
+  /// Full official spend including output tokens (USD), realized savings, and Claude rewrite pause.
+  public var totalSpend: Double {
+    get {_storage._totalSpend ?? 0}
+    set {_uniqueStorage()._totalSpend = newValue}
+  }
+  /// Returns true if `totalSpend` has been explicitly set.
+  public var hasTotalSpend: Bool {_storage._totalSpend != nil}
+  /// Clears the value of `totalSpend`. Subsequent reads from it will return its default value.
+  public mutating func clearTotalSpend() {_uniqueStorage()._totalSpend = nil}
+
+  public var savedCompactUsd: Double {
+    get {_storage._savedCompactUsd ?? 0}
+    set {_uniqueStorage()._savedCompactUsd = newValue}
+  }
+  /// Returns true if `savedCompactUsd` has been explicitly set.
+  public var hasSavedCompactUsd: Bool {_storage._savedCompactUsd != nil}
+  /// Clears the value of `savedCompactUsd`. Subsequent reads from it will return its default value.
+  public mutating func clearSavedCompactUsd() {_uniqueStorage()._savedCompactUsd = nil}
+
+  public var savedCompactOps: Int32 {
+    get {_storage._savedCompactOps}
+    set {_uniqueStorage()._savedCompactOps = newValue}
+  }
+
+  public var savedSwitchUsd: Double {
+    get {_storage._savedSwitchUsd ?? 0}
+    set {_uniqueStorage()._savedSwitchUsd = newValue}
+  }
+  /// Returns true if `savedSwitchUsd` has been explicitly set.
+  public var hasSavedSwitchUsd: Bool {_storage._savedSwitchUsd != nil}
+  /// Clears the value of `savedSwitchUsd`. Subsequent reads from it will return its default value.
+  public mutating func clearSavedSwitchUsd() {_uniqueStorage()._savedSwitchUsd = nil}
+
+  public var savedSwitchOps: Int32 {
+    get {_storage._savedSwitchOps}
+    set {_uniqueStorage()._savedSwitchOps = newValue}
+  }
+
+  public var claudePauseMin: Int32 {
+    get {_storage._claudePauseMin ?? 0}
+    set {_uniqueStorage()._claudePauseMin = newValue}
+  }
+  /// Returns true if `claudePauseMin` has been explicitly set.
+  public var hasClaudePauseMin: Bool {_storage._claudePauseMin != nil}
+  /// Clears the value of `claudePauseMin`. Subsequent reads from it will return its default value.
+  public mutating func clearClaudePauseMin() {_uniqueStorage()._claudePauseMin = nil}
+
+  /// Working-directory basename from native session metadata when available.
+  public var projectName: String {
+    get {_storage._projectName}
+    set {_uniqueStorage()._projectName = newValue}
+  }
+
+  /// All detected context compactions in the session and their estimated/rebuilt USD spend.
+  public var compactCount: Int32 {
+    get {_storage._compactCount}
+    set {_uniqueStorage()._compactCount = newValue}
+  }
+
+  public var compactCostUsd: Double {
+    get {_storage._compactCostUsd ?? 0}
+    set {_uniqueStorage()._compactCostUsd = newValue}
+  }
+  /// Returns true if `compactCostUsd` has been explicitly set.
+  public var hasCompactCostUsd: Bool {_storage._compactCostUsd != nil}
+  /// Clears the value of `compactCostUsd`. Subsequent reads from it will return its default value.
+  public mutating func clearCompactCostUsd() {_uniqueStorage()._compactCostUsd = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3236,7 +3390,7 @@ nonisolated extension Pax_V1_AISessionCatalogQuery: SwiftProtobuf.Message, Swift
 
 nonisolated extension Pax_V1_AISessionCatalogEntry: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AISessionCatalogEntry"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}title\0\u{3}title_source\0\u{3}title_status\0\u{3}last_activity_ms\0\u{3}unlinked_child\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}title\0\u{3}title_source\0\u{3}title_status\0\u{3}last_activity_ms\0\u{3}unlinked_child\0\u{3}project_name\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3250,6 +3404,7 @@ nonisolated extension Pax_V1_AISessionCatalogEntry: SwiftProtobuf.Message, Swift
       case 4: try { try decoder.decodeSingularStringField(value: &self.titleStatus) }()
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.lastActivityMs) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.unlinkedChild) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.projectName) }()
       default: break
       }
     }
@@ -3278,6 +3433,9 @@ nonisolated extension Pax_V1_AISessionCatalogEntry: SwiftProtobuf.Message, Swift
     if self.unlinkedChild != false {
       try visitor.visitSingularBoolField(value: self.unlinkedChild, fieldNumber: 6)
     }
+    if !self.projectName.isEmpty {
+      try visitor.visitSingularStringField(value: self.projectName, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3288,6 +3446,7 @@ nonisolated extension Pax_V1_AISessionCatalogEntry: SwiftProtobuf.Message, Swift
     if lhs.titleStatus != rhs.titleStatus {return false}
     if lhs.lastActivityMs != rhs.lastActivityMs {return false}
     if lhs.unlinkedChild != rhs.unlinkedChild {return false}
+    if lhs.projectName != rhs.projectName {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3367,76 +3526,130 @@ nonisolated extension Pax_V1_AISessionCatalogPage: SwiftProtobuf.Message, SwiftP
   public static let protoMessageName: String = _protobuf_package + ".AISessionCatalogPage"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}items\0\u{1}revision\0\u{1}ready\0\u{1}total\0\u{3}next_page_token\0\u{3}reset_required\0\u{1}counts\0\u{1}sources\0\u{1}selected\0\u{3}usage_revision\0")
 
+  fileprivate class _StorageClass {
+    var _items: [Pax_V1_AISessionCatalogEntry] = []
+    var _revision: UInt64 = 0
+    var _ready: Bool = false
+    var _total: Int64 = 0
+    var _nextPageToken: String = String()
+    var _resetRequired: Bool = false
+    var _counts: [Pax_V1_AISessionCatalogCount] = []
+    var _sources: [Pax_V1_AISessionCatalogSource] = []
+    var _selected: Pax_V1_AISessionCatalogEntry? = nil
+    var _usageRevision: UInt64 = 0
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _items = source._items
+      _revision = source._revision
+      _ready = source._ready
+      _total = source._total
+      _nextPageToken = source._nextPageToken
+      _resetRequired = source._resetRequired
+      _counts = source._counts
+      _sources = source._sources
+      _selected = source._selected
+      _usageRevision = source._usageRevision
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.items) }()
-      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.revision) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self.ready) }()
-      case 4: try { try decoder.decodeSingularInt64Field(value: &self.total) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.nextPageToken) }()
-      case 6: try { try decoder.decodeSingularBoolField(value: &self.resetRequired) }()
-      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.counts) }()
-      case 8: try { try decoder.decodeRepeatedMessageField(value: &self.sources) }()
-      case 9: try { try decoder.decodeSingularMessageField(value: &self._selected) }()
-      case 10: try { try decoder.decodeSingularUInt64Field(value: &self.usageRevision) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeRepeatedMessageField(value: &_storage._items) }()
+        case 2: try { try decoder.decodeSingularUInt64Field(value: &_storage._revision) }()
+        case 3: try { try decoder.decodeSingularBoolField(value: &_storage._ready) }()
+        case 4: try { try decoder.decodeSingularInt64Field(value: &_storage._total) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._nextPageToken) }()
+        case 6: try { try decoder.decodeSingularBoolField(value: &_storage._resetRequired) }()
+        case 7: try { try decoder.decodeRepeatedMessageField(value: &_storage._counts) }()
+        case 8: try { try decoder.decodeRepeatedMessageField(value: &_storage._sources) }()
+        case 9: try { try decoder.decodeSingularMessageField(value: &_storage._selected) }()
+        case 10: try { try decoder.decodeSingularUInt64Field(value: &_storage._usageRevision) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.items.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.items, fieldNumber: 1)
-    }
-    if self.revision != 0 {
-      try visitor.visitSingularUInt64Field(value: self.revision, fieldNumber: 2)
-    }
-    if self.ready != false {
-      try visitor.visitSingularBoolField(value: self.ready, fieldNumber: 3)
-    }
-    if self.total != 0 {
-      try visitor.visitSingularInt64Field(value: self.total, fieldNumber: 4)
-    }
-    if !self.nextPageToken.isEmpty {
-      try visitor.visitSingularStringField(value: self.nextPageToken, fieldNumber: 5)
-    }
-    if self.resetRequired != false {
-      try visitor.visitSingularBoolField(value: self.resetRequired, fieldNumber: 6)
-    }
-    if !self.counts.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.counts, fieldNumber: 7)
-    }
-    if !self.sources.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.sources, fieldNumber: 8)
-    }
-    try { if let v = self._selected {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
-    } }()
-    if self.usageRevision != 0 {
-      try visitor.visitSingularUInt64Field(value: self.usageRevision, fieldNumber: 10)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._items.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._items, fieldNumber: 1)
+      }
+      if _storage._revision != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._revision, fieldNumber: 2)
+      }
+      if _storage._ready != false {
+        try visitor.visitSingularBoolField(value: _storage._ready, fieldNumber: 3)
+      }
+      if _storage._total != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._total, fieldNumber: 4)
+      }
+      if !_storage._nextPageToken.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._nextPageToken, fieldNumber: 5)
+      }
+      if _storage._resetRequired != false {
+        try visitor.visitSingularBoolField(value: _storage._resetRequired, fieldNumber: 6)
+      }
+      if !_storage._counts.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._counts, fieldNumber: 7)
+      }
+      if !_storage._sources.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._sources, fieldNumber: 8)
+      }
+      try { if let v = _storage._selected {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+      } }()
+      if _storage._usageRevision != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._usageRevision, fieldNumber: 10)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Pax_V1_AISessionCatalogPage, rhs: Pax_V1_AISessionCatalogPage) -> Bool {
-    if lhs.items != rhs.items {return false}
-    if lhs.revision != rhs.revision {return false}
-    if lhs.ready != rhs.ready {return false}
-    if lhs.total != rhs.total {return false}
-    if lhs.nextPageToken != rhs.nextPageToken {return false}
-    if lhs.resetRequired != rhs.resetRequired {return false}
-    if lhs.counts != rhs.counts {return false}
-    if lhs.sources != rhs.sources {return false}
-    if lhs._selected != rhs._selected {return false}
-    if lhs.usageRevision != rhs.usageRevision {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._items != rhs_storage._items {return false}
+        if _storage._revision != rhs_storage._revision {return false}
+        if _storage._ready != rhs_storage._ready {return false}
+        if _storage._total != rhs_storage._total {return false}
+        if _storage._nextPageToken != rhs_storage._nextPageToken {return false}
+        if _storage._resetRequired != rhs_storage._resetRequired {return false}
+        if _storage._counts != rhs_storage._counts {return false}
+        if _storage._sources != rhs_storage._sources {return false}
+        if _storage._selected != rhs_storage._selected {return false}
+        if _storage._usageRevision != rhs_storage._usageRevision {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3920,7 +4133,7 @@ nonisolated extension Pax_V1_AIUsageLimitMoney: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Pax_V1_AIUsageModelLimit: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AIUsageModelLimit"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}model\0\u{1}limit\0\u{1}warn\0\u{3}flat_limit\0\u{3}flat_warn\0\u{1}baseline\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}model\0\u{1}limit\0\u{1}warn\0\u{3}flat_limit\0\u{3}flat_warn\0\u{1}baseline\0\u{3}read_baseline\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3934,6 +4147,7 @@ nonisolated extension Pax_V1_AIUsageModelLimit: SwiftProtobuf.Message, SwiftProt
       case 4: try { try decoder.decodeSingularInt64Field(value: &self.flatLimit) }()
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.flatWarn) }()
       case 6: try { try decoder.decodeSingularDoubleField(value: &self._baseline) }()
+      case 7: try { try decoder.decodeSingularDoubleField(value: &self._readBaseline) }()
       default: break
       }
     }
@@ -3962,6 +4176,9 @@ nonisolated extension Pax_V1_AIUsageModelLimit: SwiftProtobuf.Message, SwiftProt
     try { if let v = self._baseline {
       try visitor.visitSingularDoubleField(value: v, fieldNumber: 6)
     } }()
+    try { if let v = self._readBaseline {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3972,6 +4189,7 @@ nonisolated extension Pax_V1_AIUsageModelLimit: SwiftProtobuf.Message, SwiftProt
     if lhs.flatLimit != rhs.flatLimit {return false}
     if lhs.flatWarn != rhs.flatWarn {return false}
     if lhs._baseline != rhs._baseline {return false}
+    if lhs._readBaseline != rhs._readBaseline {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -4116,7 +4334,7 @@ nonisolated extension Pax_V1_AIUsageLimitFlat: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AIUsageLimitRow"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}cli\0\u{3}session_id\0\u{1}title\0\u{1}model\0\u{1}effort\0\u{1}emphasized\0\u{1}note\0\u{1}bands\0\u{1}lines\0\u{3}model_lines\0\u{1}multiple\0\u{3}over_spend\0\u{1}flat\0\u{1}unpriced\0\u{3}session_count\0\u{3}title_source\0\u{3}raw_title\0\u{3}cache_bands\0\u{1}subagents\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}cli\0\u{3}session_id\0\u{1}title\0\u{1}model\0\u{1}effort\0\u{1}emphasized\0\u{1}note\0\u{1}bands\0\u{1}lines\0\u{3}model_lines\0\u{1}multiple\0\u{3}over_spend\0\u{1}flat\0\u{1}unpriced\0\u{3}session_count\0\u{3}title_source\0\u{3}raw_title\0\u{3}cache_bands\0\u{1}subagents\0\u{3}read_multiple\0\u{3}latest_context\0\u{3}latest_step_cost\0\u{3}baseline_step_cost\0\u{3}latest_at_ms\0\u{3}total_spend\0\u{3}saved_compact_usd\0\u{3}saved_compact_ops\0\u{3}saved_switch_usd\0\u{3}saved_switch_ops\0\u{3}claude_pause_min\0\u{3}project_name\0\u{3}compact_count\0\u{3}compact_cost_usd\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -4139,6 +4357,20 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
     var _rawTitle: String = String()
     var _cacheBands: [Pax_V1_AIUsageLimitBand] = []
     var _subagents: Int64 = 0
+    var _readMultiple: Double? = nil
+    var _latestContext: Int64? = nil
+    var _latestStepCost: Double? = nil
+    var _baselineStepCost: Double? = nil
+    var _latestAtMs: Int64? = nil
+    var _totalSpend: Double? = nil
+    var _savedCompactUsd: Double? = nil
+    var _savedCompactOps: Int32 = 0
+    var _savedSwitchUsd: Double? = nil
+    var _savedSwitchOps: Int32 = 0
+    var _claudePauseMin: Int32? = nil
+    var _projectName: String = String()
+    var _compactCount: Int32 = 0
+    var _compactCostUsd: Double? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4169,6 +4401,20 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
       _rawTitle = source._rawTitle
       _cacheBands = source._cacheBands
       _subagents = source._subagents
+      _readMultiple = source._readMultiple
+      _latestContext = source._latestContext
+      _latestStepCost = source._latestStepCost
+      _baselineStepCost = source._baselineStepCost
+      _latestAtMs = source._latestAtMs
+      _totalSpend = source._totalSpend
+      _savedCompactUsd = source._savedCompactUsd
+      _savedCompactOps = source._savedCompactOps
+      _savedSwitchUsd = source._savedSwitchUsd
+      _savedSwitchOps = source._savedSwitchOps
+      _claudePauseMin = source._claudePauseMin
+      _projectName = source._projectName
+      _compactCount = source._compactCount
+      _compactCostUsd = source._compactCostUsd
     }
   }
 
@@ -4207,6 +4453,20 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._rawTitle) }()
         case 19: try { try decoder.decodeRepeatedMessageField(value: &_storage._cacheBands) }()
         case 20: try { try decoder.decodeSingularInt64Field(value: &_storage._subagents) }()
+        case 21: try { try decoder.decodeSingularDoubleField(value: &_storage._readMultiple) }()
+        case 22: try { try decoder.decodeSingularInt64Field(value: &_storage._latestContext) }()
+        case 23: try { try decoder.decodeSingularDoubleField(value: &_storage._latestStepCost) }()
+        case 24: try { try decoder.decodeSingularDoubleField(value: &_storage._baselineStepCost) }()
+        case 25: try { try decoder.decodeSingularInt64Field(value: &_storage._latestAtMs) }()
+        case 26: try { try decoder.decodeSingularDoubleField(value: &_storage._totalSpend) }()
+        case 27: try { try decoder.decodeSingularDoubleField(value: &_storage._savedCompactUsd) }()
+        case 28: try { try decoder.decodeSingularInt32Field(value: &_storage._savedCompactOps) }()
+        case 29: try { try decoder.decodeSingularDoubleField(value: &_storage._savedSwitchUsd) }()
+        case 30: try { try decoder.decodeSingularInt32Field(value: &_storage._savedSwitchOps) }()
+        case 31: try { try decoder.decodeSingularInt32Field(value: &_storage._claudePauseMin) }()
+        case 32: try { try decoder.decodeSingularStringField(value: &_storage._projectName) }()
+        case 33: try { try decoder.decodeSingularInt32Field(value: &_storage._compactCount) }()
+        case 34: try { try decoder.decodeSingularDoubleField(value: &_storage._compactCostUsd) }()
         default: break
         }
       }
@@ -4279,6 +4539,48 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
       if _storage._subagents != 0 {
         try visitor.visitSingularInt64Field(value: _storage._subagents, fieldNumber: 20)
       }
+      try { if let v = _storage._readMultiple {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 21)
+      } }()
+      try { if let v = _storage._latestContext {
+        try visitor.visitSingularInt64Field(value: v, fieldNumber: 22)
+      } }()
+      try { if let v = _storage._latestStepCost {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 23)
+      } }()
+      try { if let v = _storage._baselineStepCost {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 24)
+      } }()
+      try { if let v = _storage._latestAtMs {
+        try visitor.visitSingularInt64Field(value: v, fieldNumber: 25)
+      } }()
+      try { if let v = _storage._totalSpend {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 26)
+      } }()
+      try { if let v = _storage._savedCompactUsd {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 27)
+      } }()
+      if _storage._savedCompactOps != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._savedCompactOps, fieldNumber: 28)
+      }
+      try { if let v = _storage._savedSwitchUsd {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 29)
+      } }()
+      if _storage._savedSwitchOps != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._savedSwitchOps, fieldNumber: 30)
+      }
+      try { if let v = _storage._claudePauseMin {
+        try visitor.visitSingularInt32Field(value: v, fieldNumber: 31)
+      } }()
+      if !_storage._projectName.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._projectName, fieldNumber: 32)
+      }
+      if _storage._compactCount != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._compactCount, fieldNumber: 33)
+      }
+      try { if let v = _storage._compactCostUsd {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 34)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4308,6 +4610,20 @@ nonisolated extension Pax_V1_AIUsageLimitRow: SwiftProtobuf.Message, SwiftProtob
         if _storage._rawTitle != rhs_storage._rawTitle {return false}
         if _storage._cacheBands != rhs_storage._cacheBands {return false}
         if _storage._subagents != rhs_storage._subagents {return false}
+        if _storage._readMultiple != rhs_storage._readMultiple {return false}
+        if _storage._latestContext != rhs_storage._latestContext {return false}
+        if _storage._latestStepCost != rhs_storage._latestStepCost {return false}
+        if _storage._baselineStepCost != rhs_storage._baselineStepCost {return false}
+        if _storage._latestAtMs != rhs_storage._latestAtMs {return false}
+        if _storage._totalSpend != rhs_storage._totalSpend {return false}
+        if _storage._savedCompactUsd != rhs_storage._savedCompactUsd {return false}
+        if _storage._savedCompactOps != rhs_storage._savedCompactOps {return false}
+        if _storage._savedSwitchUsd != rhs_storage._savedSwitchUsd {return false}
+        if _storage._savedSwitchOps != rhs_storage._savedSwitchOps {return false}
+        if _storage._claudePauseMin != rhs_storage._claudePauseMin {return false}
+        if _storage._projectName != rhs_storage._projectName {return false}
+        if _storage._compactCount != rhs_storage._compactCount {return false}
+        if _storage._compactCostUsd != rhs_storage._compactCostUsd {return false}
         return true
       }
       if !storagesAreEqual {return false}

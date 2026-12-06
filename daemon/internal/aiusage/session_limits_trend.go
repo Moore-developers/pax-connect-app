@@ -73,6 +73,26 @@ func limitTrend(facts []limitFact) LimitTrend {
 		line := facts[len(facts)-1].lines
 		if line != nil && peak >= line.Warn {
 			out.Lines = line
+		} else {
+			// Fallback for mixed-model sessions: retain the reference line of the latest model
+			// that actually exceeded its limit (or warning line) so threshold markers don't vanish.
+			var warnFallback *ModelLimit
+			for i := len(facts) - 1; i >= 0; i-- {
+				fl := facts[i].lines
+				if fl == nil {
+					continue
+				}
+				if facts[i].row.Input > fl.Limit {
+					out.Lines = fl
+					break
+				}
+				if warnFallback == nil && facts[i].row.Input >= fl.Warn {
+					warnFallback = fl
+				}
+			}
+			if out.Lines == nil && warnFallback != nil {
+				out.Lines = warnFallback
+			}
 		}
 	}
 	if out.Lines == nil {

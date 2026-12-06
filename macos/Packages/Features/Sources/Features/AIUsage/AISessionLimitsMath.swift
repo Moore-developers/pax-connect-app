@@ -159,6 +159,7 @@ enum AISessionLimitsMath {
       }
     }
     if hasLimit { (row.multiple, row.overSpend) = judge(over: over, rest: rest) }
+    row.readMultiple = sessionReadMultiple(sorted)
     if let lines = row.lines, lines.hasSecondLimit {
       row.flat = .init(
         limit: lines.flatLimit, requests: flatRequests, cost: flatCost,
@@ -232,12 +233,89 @@ enum AISessionLimitsMath {
     return ratio(after, before)
   }
 
+  private static func trimmedMean(_ values: [Double]) -> Double? {
+    let n = values.count
+    guard n > 0 else { return nil }
+    let sorted = values.sorted()
+    if n <= 2 { return sorted.reduce(0, +) / Double(n) }
+    let trim = min((n - 1) / 2, max(1, Int(Double(n) * 0.10)))
+    let slice = sorted[trim..<(n - trim)]
+    return slice.reduce(0, +) / Double(slice.count)
+  }
+
+  /// Peak per-turn (or 10-step block) trimmed-mean cache-read cost over the session's initial anchor.
+  private static func sessionReadMultiple(_ requests: [AILimitRequest]) -> Double? {
+    let main = requests.filter(\.isMain)
+    let use = main.isEmpty ? requests : main
+    var anchor: Double?
+    for req in use where req.priced {
+      if let rb = req.lines?.readBaseline, rb > 0 {
+        anchor = rb
+        break
+      }
+      if req.read > 0, let readCost = req.official?.read, readCost > 0 {
+        var rate = readCost / Double(req.read)
+        if req.model.hasPrefix("gpt-"), req.context > 272_000 {
+          rate /= 2
+        } else if req.model == "claude-haiku-5-5", req.context > 100_000 {
+          rate /= 5
+        }
+        anchor = rate * 100_000.0
+        break
+      }
+    }
+    guard let anchor, anchor > 0 else { return nil }
+    var peak = 0.0
+    var block: [Double] = []
+    var curTurn: Int?
+    var hasTurn = false
+    var unturned = 0
+    func flush() {
+      if let mean = trimmedMean(block), mean > 0 {
+        peak = max(peak, mean / anchor)
+      }
+      block.removeAll(keepingCapacity: true)
+    }
+    for req in use where req.priced && req.read > 0 {
+      guard let readCost = req.official?.read, readCost > 0 else { continue }
+      if let t = req.turn {
+        if !block.isEmpty && (!hasTurn || curTurn != t) { flush() }
+        curTurn = t
+        hasTurn = true
+        unturned = 0
+      } else {
+        if !block.isEmpty && (hasTurn || unturned >= 10) {
+          flush()
+          unturned = 0
+        }
+        curTurn = nil
+        hasTurn = false
+        unturned += 1
+      }
+      block.append(readCost)
+    }
+    flush()
+    return peak > 0 ? peak : nil
+  }
+
   static func trend(_ requests: [AILimitRequest]) -> AILimitTrend {
     let main = withCacheBands(requests.filter(\.isMain))
+    let peak = main.map(\.context).max() ?? 0
     let latest = main.last?.lines
-    // Lines and tints appear only once the session has come near the limit.
-    let drawn = latest.flatMap { limit in
-      (main.map(\.context).max() ?? 0) >= limit.warn ? limit : nil
+    // Lines and tints appear once the session reaches the warning line; fall back to the latest
+    // configured model that crossed its limit/warn when a mixed session ends on another model.
+    var drawn = latest.flatMap { peak >= $0.warn ? $0 : nil }
+    if drawn == nil {
+      var warnFallback: AIModelLimit?
+      for req in main.reversed() {
+        guard let fl = req.lines else { continue }
+        if req.context > fl.limit {
+          drawn = fl
+          break
+        }
+        if warnFallback == nil, req.context >= fl.warn { warnFallback = fl }
+      }
+      drawn = drawn ?? warnFallback
     }
     var overStart: Int?
     var flatStart: Int?

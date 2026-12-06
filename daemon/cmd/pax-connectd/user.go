@@ -11,6 +11,12 @@ import (
 )
 
 func userDataDirectory() (string, error) {
+	if custom := os.Getenv("PAX_DATA_DIR"); custom != "" {
+		if !filepath.IsAbs(custom) {
+			return "", errors.New("invalid_user_home")
+		}
+		return filepath.Clean(custom), nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err

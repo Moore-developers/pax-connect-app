@@ -11,7 +11,7 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   let content = NSStackView()
   weak var profileTable: PaxDataTable?
   var sessionContent: AISessionLiveLimitsView?
-  private weak var demoSessionContent: AISessionLimitsView?
+  private weak var demoSessionContent: AISessionAdvisorView?
   var logContent: AIUsageLogView?
   var refreshMeasuresOnly = false
   var contentRefreshers: [() -> Void] = []
@@ -22,6 +22,7 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   var trendModelWidth: NSLayoutConstraint?
   var trendMetaLabel: NSTextField?
   private let scroll = NSScrollView()
+  private var sessionViewportHeight: NSLayoutConstraint?
   private let tabs = PaxTabBar(style: .detail)
   private let mode = PaxTabs(["代理", "直连"], style: .mode)
   private let session: WorkbenchDemoStore?
@@ -101,12 +102,7 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
       })
     logContent?.invalidateLanguage()
     sessionContent?.invalidateLanguage()
-    if let demoSessionContent {
-      demoSessionContent.apply(
-        model: AISessionLimitsFixture.model(english: interfaceCopy.context.language == .english),
-        selection: nil)
-      demoSessionContent.invalidateLanguage()
-    }
+    demoSessionContent?.invalidateLanguage()
     render()
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
@@ -178,6 +174,8 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
       content.topAnchor.constraint(equalTo: document.topAnchor),
       content.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -inset),
     ])
+    sessionViewportHeight = document.heightAnchor.constraint(
+      greaterThanOrEqualTo: scroll.contentView.heightAnchor)
     observe()
   }
   override func viewDidAppear() {
@@ -224,7 +222,8 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
         store.data?.costRangeSupported, store.data?.antigravityModelsSupported,
         store.data?.error, store.data?.loading, store.data?.lastUsed,
         store.data?.bucketsLoaded, store.data?.lifetimeLoaded,
-        store.data?.sessions?.current, store.data?.sessions?.detail, store.data?.sessions?.selected,
+        store.data?.sessions?.current, store.data?.sessions?.detail,
+        store.data?.sessions?.fullRetained, store.data?.sessions?.selected,
         store.data?.sessions?.error, store.data?.sessions?.loading,
         store.data?.sessions?.limitsSupported
       )
@@ -268,6 +267,7 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
       for refresh in contentRefreshers { refresh() }
       logContent?.refresh()
       sessionContent?.refresh()
+      demoSessionContent?.apply(period: store.period)
       return
     }
     renderedPage = store.page
@@ -293,14 +293,14 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
       // The notice sits directly above the page body instead of a full section gap.
       if store.page != .profiles { content.setCustomSpacing(PaxTheme.Spacing.tight, after: item) }
     }
+    sessionViewportHeight?.isActive = store.page == .sessions
     switch store.page {
     case .sessions where store.preview:
-      // Demo entry only: the limits design runs on in-memory data (P07d-ai-session-limits).
-      let previewLimits = AISessionLimitsView(
-        model: AISessionLimitsFixture.model(english: interfaceCopy.context.language == .english),
-        options: store.sessionOptions, interfaceCopy: interfaceCopy)
-      demoSessionContent = previewLimits
-      add(previewLimits)
+      // Demo entry: Style-3 savings advisor on comprehensive 11-scenario demo data.
+      let previewAdvisor = AISessionAdvisorView(
+        period: store.period, demoMode: true, interfaceCopy: interfaceCopy)
+      demoSessionContent = previewAdvisor
+      add(previewAdvisor)
     case .sessions:
       let analysis = AISessionLiveLimitsView(store: store, interfaceCopy: interfaceCopy)
       sessionContent = analysis

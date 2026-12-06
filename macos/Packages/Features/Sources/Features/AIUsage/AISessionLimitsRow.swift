@@ -22,6 +22,7 @@ import PaxUI
     "", font: PaxTheme.Typography.label(size: 12.5, weight: .semibold))
   private let tagHost = NSView()
   private var renderedStatus: AILimitRowStatus?
+  private var renderedTagText = ""
   private let modelLabel = PaxText.label(
     "", font: PaxTheme.Typography.label(size: 11), secondary: true)
   private let costLabel = PaxText.label("", font: PaxTheme.Typography.time)
@@ -103,6 +104,7 @@ import PaxUI
 
   func invalidateLanguage() {
     renderedStatus = nil
+    renderedTagText = ""
     renderedPercents = []
     renderedBandCosts = []
     apply(row, selected: selected, showDivider: showDivider)
@@ -141,10 +143,12 @@ import PaxUI
     costLabel.textColor = priced ? PaxTheme.Color.text : PaxTheme.Color.textSecondary
 
     let status = row.status
-    if renderedStatus != status {
+    let tagText = Self.statusTagText(status, readMultiple: row.readMultiple, context: context)
+    if renderedStatus != status || renderedTagText != tagText {
       renderedStatus = status
+      renderedTagText = tagText
       for child in tagHost.subviews { child.removeFromSuperview() }
-      let tag = Self.statusTag(status, context: context)
+      let tag = Self.statusTag(status, readMultiple: row.readMultiple, context: context)
       tag.translatesAutoresizingMaskIntoConstraints = false
       tagHost.addSubview(tag)
       NSLayoutConstraint.activate([
@@ -192,16 +196,38 @@ import PaxUI
     setAccessibilityValue("\(row.model) \(costLabel.stringValue) \(normalLabel.stringValue)")
   }
 
-  static func statusTag(_ status: AILimitRowStatus, context: PresentationContext) -> PaxFeatureTag {
+  static func statusTagText(
+    _ status: AILimitRowStatus, readMultiple: Double? = nil, context: PresentationContext
+  ) -> String {
     switch status {
     case .over:
-      PaxFeatureTag(context.text("session_limits.v6.status.over"), tone: .red)
+      let base = context.text("session_limits.v6.status.over")
+      if let m = readMultiple, m >= 1.5 {
+        return "\(base) \(String(format: "%.1f×", m))"
+      }
+      return base
     case .rewrite:
-      PaxFeatureTag(context.text("session_limits.v6.status.rewrite"), tone: .amber)
+      return context.text("session_limits.v6.status.rewrite")
     case .normal:
-      PaxFeatureTag(context.text("session_limits.v6.status.normal"), tone: .green)
+      return context.text("session_limits.v6.status.normal")
     case .unpriced:
-      PaxFeatureTag(context.text("session_limits.v6.status.unpriced"), tone: .neutral)
+      return context.text("session_limits.v6.status.unpriced")
+    }
+  }
+
+  static func statusTag(
+    _ status: AILimitRowStatus, readMultiple: Double? = nil, context: PresentationContext
+  ) -> PaxFeatureTag {
+    let text = statusTagText(status, readMultiple: readMultiple, context: context)
+    switch status {
+    case .over:
+      return PaxFeatureTag(text, tone: .red)
+    case .rewrite:
+      return PaxFeatureTag(text, tone: .amber)
+    case .normal:
+      return PaxFeatureTag(text, tone: .green)
+    case .unpriced:
+      return PaxFeatureTag(text, tone: .neutral)
     }
   }
 

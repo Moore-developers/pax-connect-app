@@ -93,7 +93,7 @@ pax-connect/
 
 会话分析文件：aiusage/analysis{,_events,_test}.go、context_usage{,_test}.go、session_titles{,_database,_native,_test}.go、session_catalog{,_files,_scan,_query,_test,_claude_test,_preview_test}.go、session_preview.go、session_agents{,_parse,_test}.go、controller/ai_{analysis,session_catalog}.go与ai_session_preview_test.go；PaxClient/Model/AISession{Analysis,ContextUsage,Catalog}、PaxCore/AISession{Store,Metrics,CatalogStore}、Features/AIUsage/AISessionAnalysisView、AISessionContextTable、AISessionRequestChart、AISessionPickerController及PaxUI/PaxAnalysisChart{,Hover,Linked}；旧Charts/Comparison扩展已移除。合同见P07d，证据tests/ai-session-analysis；同代Watch/响应竞争回归沿AISessionTests，真实刷新验收见tests/ai-session-refresh-race。
 
-会话分析与缓存分档沿现有目录：aiusage/session_limits_{days,math,scopes,query,trend}.go 负责分档/日桶/同期聚合，session_limits_{test,summary_test,cache_test}.go 与 controller/ai_limits_test.go 覆盖口径；Features/AIUsage/AISessionLimits{Summary,Activity,ListCard,Row,Ribbon,TrendCard,TrendHover,View,LiveLimitsView} 实现 v6 顶部三卡与可折叠主从水位视图（移除 AISessionLimitsBandBar.swift 与 AISessionLimitsDetail.swift）。
+会话分析与省钱建议沿现有目录：aiusage/session_limits_{days,math,scopes,query,trend}.go 负责分档/日桶/同期、最新单步/含输出总花费与真实已节省聚合，session_limits_{test,summary_test,cache_test}.go 与 controller/ai_limits_test.go 覆盖口径；PaxCore/AISessionContext{Monitor,Evaluator,MonitorStore} 负责会话上下文活跃监控与提醒去重，Features/AIUsage/AISessionAdvisor* 与 AISessionContext{Panel,FocusCardView,RecoveryCardView,ListRowView,PanelController} 及 App/ContextMonitorStatusItem 实现主窗口分析与无焦点浮窗/按需菜单栏状态项。
 
 AIUsage 已移除质量测试专用 AIQualityController.swift、AIQualityRun.swift、AIUsageSVGFixture.swift；Profile 编辑与用量详情沿现有组件。
 

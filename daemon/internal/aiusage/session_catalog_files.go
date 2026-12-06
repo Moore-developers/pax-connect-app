@@ -80,25 +80,59 @@ func (s *catalogFileState) parse(cli string, line []byte, updates *agentUpdates)
 	s.parseAgent(cli, line, updates)
 }
 
+func cleanProjectName(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	trimmed = strings.TrimRight(trimmed, `/\`)
+	if trimmed == "" || trimmed == "." || trimmed == "~" {
+		return ""
+	}
+	if idx := strings.LastIndexAny(trimmed, `/\`); idx >= 0 {
+		trimmed = trimmed[idx+1:]
+	}
+	name := cleanSessionTitle(trimmed)
+	if name == "" || name == "." || name == ".." {
+		return ""
+	}
+	runes := []rune(name)
+	if len(runes) > 64 {
+		name = string(runes[:64])
+	}
+	return name
+}
+
+func (s *catalogFileState) setProject(raw string) {
+	if s.Entry.ProjectName != "" {
+		return
+	}
+	if name := cleanProjectName(raw); name != "" {
+		s.Entry.ProjectName = name
+	}
+}
+
 func (s *catalogFileState) parseTitle(cli string, line []byte) {
 	if cli == "claude" && s.FileAgent != "" {
 		return
 	}
-	// Once identity is known, only title and user-preview events carry directory facts.
+	// Once identity is known, only title, user-preview, and first-seen cwd events carry directory facts.
 	userMessage := cli == "claude" && bytes.Contains(line, []byte(`"user"`))
-	if s.Entry.Key.Session != "" && !userMessage && !bytes.Contains(line, []byte(`"ai-title"`)) && !bytes.Contains(line, []byte(`"custom-title"`)) && !bytes.Contains(line, []byte(`"session/title"`)) && !bytes.Contains(line, []byte(`"last-prompt"`)) {
+	needsProject := s.Entry.ProjectName == "" && bytes.Contains(line, []byte(`"cwd"`))
+	if s.Entry.Key.Session != "" && !userMessage && !needsProject && !bytes.Contains(line, []byte(`"ai-title"`)) && !bytes.Contains(line, []byte(`"custom-title"`)) && !bytes.Contains(line, []byte(`"session/title"`)) && !bytes.Contains(line, []byte(`"last-prompt"`)) {
 		return
 	}
 	var v struct {
-		Type, ID, SessionID, AITitle, CustomTitle, LastPrompt string
-		Version                                               json.RawMessage
-		IsSidechain, IsMeta                                   bool
-		Message                                               struct{ Content json.RawMessage }
-		Payload                                               struct {
+		Type, ID, SessionID, AITitle, CustomTitle, LastPrompt, Cwd string
+		Version                                                    json.RawMessage
+		IsSidechain, IsMeta                                        bool
+		Message                                                    struct{ Content json.RawMessage }
+		Payload                                                    struct {
 			ID     string
+			Cwd    string
 			Source json.RawMessage
 		}
-		Data struct{ Title string }
+		Data struct {
+			Title string
+			Cwd   string
+		}
 	}
 	if json.Unmarshal(line, &v) != nil {
 		return
@@ -108,6 +142,7 @@ func (s *catalogFileState) parseTitle(cli string, line []byte) {
 		if v.Type == "session_meta" {
 			s.Entry.Key = SessionKey{cli, v.Payload.ID}
 			s.Entry.Child = codexChildSource(string(v.Payload.Source))
+			s.setProject(v.Payload.Cwd)
 		}
 	case "claude":
 		// Sidechains reuse the parent ID; they must neither hide nor rename it.
@@ -120,6 +155,7 @@ func (s *catalogFileState) parseTitle(cli string, line []byte) {
 		if v.SessionID != s.Entry.Key.Session {
 			return
 		}
+		s.setProject(v.Cwd)
 		if v.Type == "custom-title" {
 			s.Entry.setTitle(v.CustomTitle, "claude.custom")
 		}
@@ -141,6 +177,8 @@ func (s *catalogFileState) parseTitle(cli string, line []byte) {
 	case "dsh":
 		if v.Type == "session" {
 			s.Entry.Key = SessionKey{cli, v.ID}
+			s.setProject(v.Cwd)
+			s.setProject(v.Data.Cwd)
 			// DSH uses an integer format version; Claude's version is a
 			// client release string and must not invalidate its metadata.
 			var version int
@@ -359,8 +397,8 @@ func readClaudeIndex(file *os.File, c *catalogFile) {
 	}
 	var data struct {
 		Entries []struct {
-			SessionID, CustomTitle, Summary, Modified string
-			IsSidechain                               bool
+			SessionID, CustomTitle, Summary, Modified, ProjectPath string
+			IsSidechain                                            bool
 		}
 	}
 	if json.NewDecoder(io.LimitReader(file, (8<<20)+1)).Decode(&data) != nil {
@@ -376,7 +414,7 @@ func readClaudeIndex(file *os.File, c *catalogFile) {
 		if v.IsSidechain || !validSessionKey(SessionKey{"claude", v.SessionID}) {
 			continue
 		}
-		e := SessionCatalogEntry{Key: SessionKey{"claude", v.SessionID}, Status: "untitled", LastActivity: timestamp(v.Modified), Child: v.IsSidechain}
+		e := SessionCatalogEntry{Key: SessionKey{"claude", v.SessionID}, ProjectName: cleanProjectName(v.ProjectPath), Status: "untitled", LastActivity: timestamp(v.Modified), Child: v.IsSidechain}
 		if v.Summary != "" {
 			e.setTitle(v.Summary, "claude.index.summary")
 		}

@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     expectedFingerprint: debugSocket == nil ? DaemonInstaller.fingerprint : nil)
   lazy var aiProfilesStore = AIProfilesStore(connection: commandConnection)
   lazy var aiUsageStore = AIUsageDataStore(connection: commandConnection)
+  lazy var aiContextMonitorStore = AISessionContextMonitorStore(connection: commandConnection)
   lazy var trafficAlertsStore = makeTrafficAlertsStore()
   lazy var trafficNotifications = TrafficAlertNotification(
     context: { [weak self] in self?.languageContext ?? .chinese },
@@ -159,7 +160,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let socket = ProcessInfo.processInfo.environment["PAX_SOCKET"] ?? ""
     return socket.isEmpty ? nil : socket
   }
-  private var menuBar: MenuBarController?
+  var menuBar: MenuBarController?
+  var contextStatusItem: ContextMonitorStatusItem?
+  var contextPanel: AISessionContextPanelController?
+  var contextObserveActive = false
   var languageContext: PresentationContext { language?.context ?? .chinese }
   private var language: InterfaceLanguageStore?
   var windowController: WorkbenchWindowController?
@@ -202,7 +206,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBar?.attach(
           MenuBarMenuController(
             demo: demo, language: language,
-            onNavigate: { [weak window] in window?.openMenuDestination($0) },
+            onNavigate: { [weak self, weak window] destination in
+              if case .toggleContextFloat = destination {
+                self?.contextPanel?.toggleExpanded()
+              } else {
+                window?.openMenuDestination(destination)
+              }
+            },
             onQuit: { NSApp.terminate(nil) }))
         let preview = NSMenuItem(
           title: "菜单栏快捷菜单", action: #selector(previewStatusMenu), keyEquivalent: "")
@@ -210,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu?.items.first { $0.title == "预览" }?.submenu?.addItem(preview)
       }
       window.showWindow(nil)
+      setupDemoContextMonitor(window: window)
       NSApp.activate(ignoringOtherApps: true)
       return
     }
@@ -249,13 +260,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         routes: routesStore, connection: store, language: language,
         onNavigate: { [weak self] destination in
           guard let self else { return }
-          if case .toggleProxy = destination, self.store.proxyConfirmationRoute == nil {
+          if case .toggleContextFloat = destination {
+            self.contextPanel?.toggleExpanded()
+          } else if case .toggleProxy = destination, self.store.proxyConfirmationRoute == nil {
             let enabled = !self.store.proxyEnabled
             Task { await self.store.setProxyFromWorkbench(enabled) }
           } else {
             self.windowController?.openMenuDestination(destination)
           }
         }, onQuit: { NSApp.terminate(nil) }))
+    setupContextMonitor()
     NSApp.activate(ignoringOtherApps: true)
   }
 
@@ -366,6 +380,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    contextObserveActive = false
+    contextStatusItem?.stop()
+    contextPanel?.stop()
     diagnosticBrowser.stopPreservingFocus()
     workbenchWindow?.stopDemo()
     stableBackendTask?.cancel()

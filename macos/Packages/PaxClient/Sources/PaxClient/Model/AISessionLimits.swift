@@ -19,6 +19,7 @@ public struct AISessionModelLimit: Equatable, Sendable {
   public let flatLimit: Int
   public let flatWarn: Int
   public let baseline: Double?
+  public let readBaseline: Double?
   init(_ p: Pax_V1_AIUsageModelLimit) {
     model = p.model
     limit = Int(p.limit)
@@ -26,6 +27,7 @@ public struct AISessionModelLimit: Equatable, Sendable {
     flatLimit = Int(p.flatLimit)
     flatWarn = Int(p.flatWarn)
     baseline = p.hasBaseline ? p.baseline : nil
+    readBaseline = p.hasReadBaseline ? p.readBaseline : nil
   }
 }
 public struct AISessionLimitBand: Equatable, Sendable {
@@ -71,12 +73,26 @@ public struct AISessionLimitRow: Equatable, Sendable {
   public let sessionCount: Int?
   public let titleSource: String
   public let rawTitle: String
+  public let projectName: String
   public let emphasized: Bool
   public let bands: [AISessionLimitBand]
   public let cacheBands: [AISessionLimitBand]
   public let lines: AISessionModelLimit?
   public let modelLines: [AISessionLimitModelLine]
   public let multiple: Double?
+  public let readMultiple: Double?
+  public let latestContext: Int?
+  public let latestStepCost: Double?
+  public let baselineStepCost: Double?
+  public let latestAt: Date?
+  public let totalSpend: Double?
+  public let savedCompactUSD: Double?
+  public let savedCompactOps: Int
+  public let compactCount: Int
+  public let compactCostUSD: Double?
+  public let savedSwitchUSD: Double?
+  public let savedSwitchOps: Int
+  public let claudePauseMinutes: Int?
   public let overSpend: AISessionLimitMoney?
   public let flat: AISessionLimitFlat?
   public let unpriced: Int
@@ -90,6 +106,7 @@ public struct AISessionLimitRow: Equatable, Sendable {
     effort = p.effort
     titleSource = p.titleSource
     rawTitle = p.rawTitle
+    projectName = p.projectName
     note = p.note
     sessionCount = p.hasSessionCount ? Int(p.sessionCount) : nil
     emphasized = p.emphasized
@@ -98,6 +115,19 @@ public struct AISessionLimitRow: Equatable, Sendable {
     lines = p.hasLines ? AISessionModelLimit(p.lines) : nil
     modelLines = p.modelLines.map(AISessionLimitModelLine.init)
     multiple = p.hasMultiple ? p.multiple : nil
+    readMultiple = p.hasReadMultiple ? p.readMultiple : nil
+    latestContext = p.hasLatestContext ? Int(p.latestContext) : nil
+    latestStepCost = p.hasLatestStepCost ? p.latestStepCost : nil
+    baselineStepCost = p.hasBaselineStepCost ? p.baselineStepCost : nil
+    latestAt = p.hasLatestAtMs ? Date(timeIntervalSince1970: Double(p.latestAtMs) / 1000) : nil
+    totalSpend = p.hasTotalSpend ? p.totalSpend : nil
+    savedCompactUSD = p.hasSavedCompactUsd ? p.savedCompactUsd : nil
+    savedCompactOps = Int(p.savedCompactOps)
+    compactCount = Int(p.compactCount)
+    compactCostUSD = p.hasCompactCostUsd ? p.compactCostUsd : nil
+    savedSwitchUSD = p.hasSavedSwitchUsd ? p.savedSwitchUsd : nil
+    savedSwitchOps = Int(p.savedSwitchOps)
+    claudePauseMinutes = p.hasClaudePauseMin ? Int(p.claudePauseMin) : nil
     overSpend = p.hasOverSpend ? AISessionLimitMoney(p.overSpend) : nil
     flat = p.hasFlat ? AISessionLimitFlat(p.flat) : nil
     unpriced = Int(p.unpriced)

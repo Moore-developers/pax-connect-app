@@ -45,15 +45,36 @@ extension AISessionLimitsDiagnosis {
     let evidence: String
     switch primary.kind {
     case .overLimit:
-      if summary.latestStillOver {
+      if summary.overSteps <= 5, summary.overExcessUSD < 0.30 {
+        command = context.text("session_limits.v6.cmd.over_short_tail")
+      } else if summary.latestStillOver {
         command = context.text("session_limits.v6.cmd.over_now")
       } else if let limit = summary.firstOverLimit {
-        command = context.text("session_limits.v6.cmd.over_limit", ["limit": AILimitStyle.k(limit)])
+        command = context.text(
+          summary.overCliffMultiplier > 1
+            ? "session_limits.v6.cmd.over_cliff" : "session_limits.v6.cmd.over_limit",
+          ["limit": AILimitStyle.k(limit), "mult": String(summary.overCliffMultiplier)])
       } else {
         command = context.text("session_limits.v6.cmd.over_now")
       }
-      evidence = context.text(
-        "session_limits.6e7d5e2572", ["arg0": String((summary.firstOverIndex ?? 0) + 1)])
+      var evParts: [String] = []
+      if let peak = summary.peakReadMultiple, peak >= 1.5 {
+        evParts.append(
+          context.text(
+            "session_limits.v6.ev.read_multiple", ["ratio": String(format: "%.1f", peak)]))
+      }
+      if summary.overExcessUSD >= 0.05 {
+        evParts.append(
+          context.text(
+            "session_limits.v6.ev.net_excess",
+            ["cost": AILimitStyle.money(summary.overExcessUSD, precision: 2)]))
+      }
+      if evParts.isEmpty {
+        evParts.append(
+          context.text(
+            "session_limits.6e7d5e2572", ["arg0": String((summary.firstOverIndex ?? 0) + 1)]))
+      }
+      evidence = evParts.joined(separator: context.language == .chinese ? "，" : ", ")
 
     case .repeatedCompression:
       command = context.text("session_limits.v6.cmd.repeated_compression")
@@ -107,14 +128,17 @@ extension AISessionLimitsDiagnosis {
     _ cause: StepCause, context: PresentationContext
   ) -> [(label: String, value: String)] {
     switch cause {
-    case .overLimit(let ctx, let limit):
-      let why =
-        limit.map {
-          context.text(
-            "session_limits.v6.step.why.over_limit",
-            ["ctx": AILimitStyle.k(ctx), "limit": AILimitStyle.k($0)])
-        } ?? context.text("session_limits.v6.step.why.over_nolimit")
-      return [(why, ""), (context.text("session_limits.v6.step.do.over"), "")]
+    case .overLimit(_, _, let cliff, let stepExcess):
+      let label =
+        cliff > 1
+        ? context.text("session_limits.v6.hover.cliff_label", ["mult": String(cliff)])
+        : context.text("session_limits.v6.hover.linear_label")
+      let value =
+        stepExcess >= 0.005
+        ? context.text(
+          "session_limits.v6.hover.step_extra", ["cost": AILimitStyle.compactMoney(stepExcess)])
+        : "—"
+      return [(label, value)]
 
     case .compression(let repeated):
       return [
@@ -272,12 +296,32 @@ extension AISessionLimitsDiagnosis {
   ) -> String {
     switch bucket.kind {
     case .overLimit:
-      if summary.latestStillOver {
-        return context.text("session_limits.v6.judge.over_live")
+      var parts: [String] = []
+      if summary.overCliffMultiplier > 1 {
+        parts.append(
+          context.text(
+            "session_limits.v6.judge.over_cliff",
+            ["mult": String(summary.overCliffMultiplier), "count": String(bucket.count)]))
+      } else if summary.latestStillOver {
+        parts.append(context.text("session_limits.v6.judge.over_live"))
+      } else {
+        parts.append(
+          context.text(
+            "session_limits.v6.judge.over_past",
+            ["step": String((summary.firstOverIndex ?? 0) + 1), "count": String(bucket.count)]))
       }
-      return context.text(
-        "session_limits.v6.judge.over_past",
-        ["step": String((summary.firstOverIndex ?? 0) + 1)])
+      if let peak = summary.peakReadMultiple, peak >= 1.5 {
+        parts.append(
+          context.text(
+            "session_limits.v6.ev.read_multiple", ["ratio": String(format: "%.1f", peak)]))
+      }
+      if summary.overExcessUSD >= 0.05 {
+        parts.append(
+          context.text(
+            "session_limits.v6.ev.net_excess",
+            ["cost": AILimitStyle.money(summary.overExcessUSD, precision: 2)]))
+      }
+      return parts.joined(separator: " · ")
 
     case .repeatedCompression:
       return context.text(

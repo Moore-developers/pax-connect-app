@@ -147,7 +147,7 @@ func TestAgentSummaryCountsEmptyAgentsAndOnlyInputCosts(t *testing.T) {
 func TestCatalogRequestPresenceInvalidatesOldPageWithoutMetadataChange(t *testing.T) {
 	s, from, to := agentFixture(t)
 	ctx := context.Background()
-	if _, err := s.w.Exec(`INSERT INTO session_catalog VALUES('codex','later','Later','test','named',?,0)`, to+1); err != nil {
+	if _, err := s.w.Exec(`INSERT INTO session_catalog(cli,session,title,title_source,title_status,last_activity,is_child) VALUES('codex','later','Later','test','named',?,0)`, to+1); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.ListSessions(ctx, SessionCatalogQuery{From: from, To: to, PageSize: 1})
@@ -221,7 +221,7 @@ func TestAgentSchema10MetadataReplayKeepsLedgerAndShowsMissingSource(t *testing.
 func TestUnknownAndCyclicAgentParentsRemainSelectable(t *testing.T) {
 	s, from, to := agentFixture(t)
 	ctx := context.Background()
-	if _, err := s.w.Exec(`INSERT INTO session_catalog VALUES('codex','orphan','Orphan','test','named',?,1),('codex','x','Cycle x','test','named',?,1),('codex','y','Cycle y','test','named',?,1); INSERT INTO session_agents VALUES('codex','orphan','orphan','missing',0,0,1),('codex','x','x','y',0,0,1),('codex','y','y','x',0,0,1)`, from+1, from+1, from+1); err != nil {
+	if _, err := s.w.Exec(`INSERT INTO session_catalog(cli,session,title,title_source,title_status,last_activity,is_child) VALUES('codex','orphan','Orphan','test','named',?,1),('codex','x','Cycle x','test','named',?,1),('codex','y','Cycle y','test','named',?,1); INSERT INTO session_agents VALUES('codex','orphan','orphan','missing',0,0,1),('codex','x','x','y',0,0,1),('codex','y','y','x',0,0,1)`, from+1, from+1, from+1); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.ListSessions(ctx, SessionCatalogQuery{From: from, To: to, CLI: "codex"})

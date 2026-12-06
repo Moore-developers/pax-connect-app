@@ -50,7 +50,7 @@ import PaxUI
   }
 
   enum StepCause {
-    case overLimit(context: Int, limit: Int?)
+    case overLimit(context: Int, limit: Int?, cliffMultiplier: Int, stepExcess: Double)
     case compression(repeated: Bool)
     case modelSwitch(AILimitSwitch.Kind, context: Int)
     case ttlExpired(gapSeconds: TimeInterval, context: Int)
@@ -69,6 +69,18 @@ import PaxUI
     }
   }
 
+  /// Trimmed-mean cache-read cost of one turn (or unturned 10-step block) relative to the
+  /// session's initial low-waterline cache-read anchor.
+  struct TurnReadStats {
+    let trimmedMean: Double
+    let minCost: Double
+    let maxCost: Double
+    let count: Int
+    let anchor: Double
+    let ratio: Double
+    let isTurn: Bool
+  }
+
   struct Bucket {
     let kind: CauseKind
     var severity: Severity = .mild
@@ -83,10 +95,33 @@ import PaxUI
     let firstOverIndex: Int?
     let firstOverLimit: Int?
     let latestStillOver: Bool
+    let overSteps: Int
+    let overCliffMultiplier: Int
+    let overExcessUSD: Double
+    let readAnchor: Double?
+    let peakReadMultiple: Double?
+    let peakReadIndex: Int?
+    let turnStatsByIndex: [Int: TurnReadStats]
     let compressionCount: Int
     let channelSevere: Bool
     let buckets: [Bucket]
     let primary: Bucket?
+  }
+
+  static func pricingCliffMultiplier(model: String, context: Int) -> Int {
+    if model.hasPrefix("gpt-"), context > 272_000 { return 2 }
+    if model == "claude-haiku-5-5", context > 100_000 { return 5 }
+    return 1
+  }
+
+  static func trimmedMean(_ values: [Double]) -> Double? {
+    let n = values.count
+    guard n > 0 else { return nil }
+    let sorted = values.sorted()
+    if n <= 2 { return sorted.reduce(0, +) / Double(n) }
+    let trim = min((n - 1) / 2, max(1, Int(Double(n) * 0.10)))
+    let slice = sorted[trim..<(n - trim)]
+    return slice.reduce(0, +) / Double(slice.count)
   }
 
   static func classifyStep(
@@ -96,7 +131,13 @@ import PaxUI
     guard rows.indices.contains(index) else { return nil }
     let pt = rows[index]
     if pt.cacheBand == 2 {
-      return .overLimit(context: pt.context, limit: pt.lines?.limit)
+      let cliff = pricingCliffMultiplier(model: pt.model, context: pt.context)
+      let anchor = summary?.readAnchor ?? pt.lines?.readBaseline ?? 0
+      let readCost = pt.official?.read ?? 0
+      let stepExcess = anchor > 0 ? max(0, readCost - anchor) : 0
+      return .overLimit(
+        context: pt.context, limit: pt.lines?.limit, cliffMultiplier: cliff,
+        stepExcess: stepExcess)
     }
     guard pt.cacheBand == 1 else { return nil }
     if pt.compressed {
@@ -126,14 +167,100 @@ import PaxUI
     var map: [CauseKind: Bucket] = [:]
     var firstOverIndex: Int?
     var firstOverLimit: Int?
+    var overSteps = 0
+    var overCliffMultiplier = 1
+    var overExcessUSD = 0.0
     var channelStreak = 0
     var maxChannelStreak = 0
 
+    // Resolve the session's initial low-waterline cache-read anchor.
+    var readAnchor: Double?
+    for pt in rows where pt.priced {
+      if let rb = pt.lines?.readBaseline, rb > 0 {
+        readAnchor = rb
+        break
+      }
+      if pt.read > 0, let readCost = pt.official?.read, readCost > 0 {
+        let cliff = Double(pricingCliffMultiplier(model: pt.model, context: pt.context))
+        readAnchor = (readCost / Double(pt.read)) / cliff * 100_000.0
+        break
+      }
+    }
+
+    // Group chronological requests by turn (or 10-step unturned block) for trimmed-mean read ratios.
+    var turnStatsByIndex: [Int: TurnReadStats] = [:]
+    var peakReadMultiple: Double?
+    var peakReadIndex: Int?
+    if let anchor = readAnchor, anchor > 0 {
+      var blockIndices: [Int] = []
+      var blockReads: [Double] = []
+      var curTurn: Int? = nil
+      var hasCurTurn = false
+      var unturnedCount = 0
+
+      func flushBlock() {
+        guard !blockReads.isEmpty, let mean = trimmedMean(blockReads) else {
+          blockIndices.removeAll(keepingCapacity: true)
+          blockReads.removeAll(keepingCapacity: true)
+          return
+        }
+        let ratio = mean / anchor
+        let minC = blockReads.min() ?? mean
+        let maxC = blockReads.max() ?? mean
+        let stats = TurnReadStats(
+          trimmedMean: mean, minCost: minC, maxCost: maxC, count: blockReads.count,
+          anchor: anchor, ratio: ratio, isTurn: hasCurTurn)
+        for idx in blockIndices { turnStatsByIndex[idx] = stats }
+        if peakReadMultiple == nil || ratio > (peakReadMultiple ?? 0) {
+          peakReadMultiple = ratio
+          // Anchor the visual peak badge onto the tallest cache-read stick in this peak block.
+          if let bestOffset = blockReads.indices.max(by: { blockReads[$0] < blockReads[$1] }) {
+            peakReadIndex = blockIndices[bestOffset]
+          }
+        }
+        blockIndices.removeAll(keepingCapacity: true)
+        blockReads.removeAll(keepingCapacity: true)
+      }
+
+      for idx in rows.indices {
+        let pt = rows[idx]
+        guard pt.priced, pt.read > 0, let readCost = pt.official?.read, readCost > 0 else {
+          continue
+        }
+        if let t = pt.turn {
+          if !blockIndices.isEmpty && (!hasCurTurn || curTurn != t) { flushBlock() }
+          curTurn = t
+          hasCurTurn = true
+          unturnedCount = 0
+        } else {
+          if !blockIndices.isEmpty && (hasCurTurn || unturnedCount >= 10) {
+            flushBlock()
+            unturnedCount = 0
+          }
+          curTurn = nil
+          hasCurTurn = false
+          unturnedCount += 1
+        }
+        blockIndices.append(idx)
+        blockReads.append(readCost)
+      }
+      flushBlock()
+    }
+
+    // Single-denominator excess: sum of (cache_read - anchor) over all high-waterline steps.
     for idx in rows.indices {
       let pt = rows[idx]
-      if firstOverIndex == nil, pt.cacheBand == 2 {
-        firstOverIndex = idx
-        firstOverLimit = pt.lines?.limit
+      if pt.cacheBand == 2 {
+        overSteps += 1
+        let cliff = pricingCliffMultiplier(model: pt.model, context: pt.context)
+        overCliffMultiplier = max(overCliffMultiplier, cliff)
+        if firstOverIndex == nil {
+          firstOverIndex = idx
+          firstOverLimit = pt.lines?.limit
+        }
+        if let anchor = readAnchor, anchor > 0, let readCost = pt.official?.read {
+          overExcessUSD += max(0, readCost - anchor)
+        }
       }
       guard let cause = classifyStep(rows: rows, index: idx, switchByIdx: switchByIdx) else {
         channelStreak = 0
@@ -172,7 +299,9 @@ import PaxUI
     var graded: [Bucket] = []
     for var b in map.values {
       switch b.kind {
-      case .overLimit, .repeatedCompression:
+      case .overLimit:
+        b.severity = (overSteps <= 5 && overExcessUSD < 0.30) ? .mild : .severe
+      case .repeatedCompression:
         b.severity = .severe
       case .compression:
         b.severity = .benign
@@ -195,7 +324,10 @@ import PaxUI
     }
     return Summary(
       totalSteps: rows.count, firstOverIndex: firstOverIndex, firstOverLimit: firstOverLimit,
-      latestStillOver: rows.last?.cacheBand == 2, compressionCount: compressionCount,
+      latestStillOver: rows.last?.cacheBand == 2, overSteps: overSteps,
+      overCliffMultiplier: overCliffMultiplier, overExcessUSD: overExcessUSD,
+      readAnchor: readAnchor, peakReadMultiple: peakReadMultiple, peakReadIndex: peakReadIndex,
+      turnStatsByIndex: turnStatsByIndex, compressionCount: compressionCount,
       channelSevere: channelSevere, buckets: ordered, primary: ordered.first)
   }
 }

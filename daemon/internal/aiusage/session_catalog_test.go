@@ -16,7 +16,7 @@ func TestCatalogDateRangeFiltersBeforeCountsSearchAndPagination(t *testing.T) {
 	now := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
 	s := openAt(t, home(t), &now, nil)
 	defer func() { _ = s.Close(ctx) }()
-	_, err := s.w.Exec(`INSERT INTO session_catalog VALUES
+	_, err := s.w.Exec(`INSERT INTO session_catalog(cli,session,title,title_source,title_status,last_activity,is_child) VALUES
  ('codex','before','Outside match','test','named',999,0),
  ('codex','start','Match start','test','named',1000,0),
  ('claude','middle','Match middle','test','named',1500,0),

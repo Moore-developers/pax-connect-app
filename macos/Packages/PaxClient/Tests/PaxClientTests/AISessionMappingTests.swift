@@ -71,6 +71,9 @@ import Testing
               $0.id = "s:codex:root"
               $0.cli = "codex"
               $0.sessionID = "root"
+              $0.projectName = "pax-connect"
+              $0.compactCount = 2
+              $0.compactCostUsd = 0.36
               $0.multiple = 0
               $0.lines = .with {
                 $0.limit = 272000
@@ -92,6 +95,9 @@ import Testing
       })
     #expect(analysis.limits?.summary.input.official == 0.1234567)
     #expect(analysis.limits?.primary.first?.multiple == 0)
+    #expect(analysis.limits?.primary.first?.projectName == "pax-connect")
+    #expect(analysis.limits?.primary.first?.compactCount == 2)
+    #expect(analysis.limits?.primary.first?.compactCostUSD == 0.36)
     #expect(analysis.limits?.primary.first?.overSpend == nil)
     #expect(analysis.limits?.primary.first?.lines?.baseline == nil)
     #expect(analysis.limits?.trend?.overStart == 0)
@@ -138,6 +144,13 @@ import Testing
               $0.cli = "codex"
               $0.sessionID = "r1"
               $0.subagents = 2
+              $0.readMultiple = 4.6
+              $0.lines = .with {
+                $0.model = "gemini-4-neon"
+                $0.limit = 350_000
+                $0.warn = 300_000
+                $0.readBaseline = 0.015
+              }
               $0.cacheBands = [
                 .with {
                   $0.requests = 1
@@ -172,6 +185,8 @@ import Testing
     #expect(limits?.summary.clients.first?.sessions == 3)
     #expect(limits?.summary.clients.first?.cacheBands.count == 3)
     #expect(limits?.primary.first?.subagents == 2)
+    #expect(limits?.primary.first?.readMultiple == 4.6)
+    #expect(limits?.primary.first?.lines?.readBaseline == 0.015)
     #expect(limits?.primary.first?.cacheBands.count == 3)
     #expect(limits?.trend?.requests.first?.cacheBand == 1)
     #expect(limits?.trend?.requests.first?.compressed == true)

@@ -95,6 +95,14 @@ enum AILimitStyle {
   static func money(_ value: Double?, precision: Int = 4) -> String {
     value.map { AIUsageFormatting.cost($0, precision: precision) } ?? "—"
   }
+  /// Compact currency for pills and 2-column hover values: "$0.55", "$0.015", "$0.004".
+  static func compactMoney(_ value: Double) -> String {
+    guard value > 0 else { return "$0" }
+    if value >= 1 { return String(format: "$%.2f", value) }
+    if value >= 0.05 { return String(format: "$%.2f", value) }
+    if value >= 0.005 { return "$" + trimmed(value, digits: 3, minimum: 3) }
+    return "$" + trimmed(value, digits: 4, minimum: 3)
+  }
   static func plus(_ value: Double?, precision: Int = 2) -> String {
     value.map { ($0 < 0 ? "−" : "+") + money(abs($0), precision: precision) } ?? "—"
   }

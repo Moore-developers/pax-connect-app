@@ -97,6 +97,7 @@ import PaxUI
     chart.costFormat = AILimitStyle.axisCost
     chart.setContentHuggingPriority(.init(1), for: .vertical)
     chart.setContentHuggingPriority(.init(1), for: .horizontal)
+    chart.setContentCompressionResistancePriority(.init(1), for: .vertical)
 
     emptyLabel.alignment = .center
     emptyLabel.isHidden = true
@@ -130,6 +131,7 @@ import PaxUI
     let chartContainer = NSView()
     chartContainer.setContentHuggingPriority(.init(1), for: .vertical)
     chartContainer.setContentHuggingPriority(.init(1), for: .horizontal)
+    chartContainer.setContentCompressionResistancePriority(.init(1), for: .vertical)
     chart.translatesAutoresizingMaskIntoConstraints = false
     emptyLabel.translatesAutoresizingMaskIntoConstraints = false
     chartContainer.addSubview(chart)
@@ -139,7 +141,7 @@ import PaxUI
       chart.trailingAnchor.constraint(equalTo: chartContainer.trailingAnchor),
       chart.topAnchor.constraint(equalTo: chartContainer.topAnchor),
       chart.bottomAnchor.constraint(equalTo: chartContainer.bottomAnchor),
-      chartContainer.heightAnchor.constraint(greaterThanOrEqualToConstant: 276),
+      chartContainer.heightAnchor.constraint(greaterThanOrEqualToConstant: 220),
       emptyLabel.centerXAnchor.constraint(equalTo: chartContainer.centerXAnchor),
       emptyLabel.centerYAnchor.constraint(equalTo: chartContainer.centerYAnchor),
     ])
@@ -148,10 +150,10 @@ import PaxUI
     column.spacing = 8
     card = PaxCard(insets: .init(top: 12, left: 16, bottom: 12, right: 16))
     card.contentView = column
-    card.heightAnchor.constraint(equalTo: column.heightAnchor, constant: 24).isActive = true
+    column.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12).isActive = true
 
     bodySlot = AILimitLoadingSlot(
-      card, placeholder: AIUsageLayout.card(NSView()), height: 472)
+      card, placeholder: AIUsageLayout.card(NSView()), height: 360, fillsHeight: true)
     view = bodySlot
     view.setAccessibilityIdentifier("ai-session-trend-section")
 
@@ -227,8 +229,15 @@ import PaxUI
     ])
 
     titleLabel.stringValue = row.title
+    let switchByIdx = Dictionary(
+      (currentTrend?.switches ?? []).map { ($0.index, $0) }, uniquingKeysWith: { $1 })
+    let diagnosisSummary = currentTrend.map {
+      AISessionLimitsDiagnosis.analyze(trend: $0, switchByIdx: switchByIdx)
+    }
+    let sessionMultiple = row.readMultiple ?? diagnosisSummary?.peakReadMultiple
     for child in statusHost.subviews { child.removeFromSuperview() }
-    let statusTag = AILimitRowView.statusTag(row.status, context: context)
+    let statusTag = AILimitRowView.statusTag(
+      row.status, readMultiple: sessionMultiple, context: context)
     statusTag.translatesAutoresizingMaskIntoConstraints = false
     statusHost.addSubview(statusTag)
     NSLayoutConstraint.activate([
@@ -246,11 +255,6 @@ import PaxUI
     identityLabel.stringValue = identity
 
     let cb = row.cacheBands
-    let switchByIdx = Dictionary(
-      (currentTrend?.switches ?? []).map { ($0.index, $0) }, uniquingKeysWith: { $1 })
-    let diagnosisSummary = currentTrend.map {
-      AISessionLimitsDiagnosis.analyze(trend: $0, switchByIdx: switchByIdx)
-    }
     let diagnosis = AISessionLimitsDiagnosis.ribbonText(summary: diagnosisSummary, context: context)
     let hasPopover = diagnosisSummary.map { !$0.buckets.isEmpty } ?? false
     metricRibbon.apply(
@@ -301,6 +305,22 @@ import PaxUI
           color: AILimitStyle.bandColors[min(2, max(0, pt.cacheBand))])
       })
 
+    if let anchor = diagnosisSummary?.readAnchor, anchor > 0 {
+      content.costBaseline = .init(
+        value: anchor,
+        label: context.text(
+          "session_limits.v6.chart.baseline", ["cost": AILimitStyle.compactMoney(anchor)]),
+        color: PaxTheme.Color.textSecondary.withAlphaComponent(0.65),
+        labelColor: PaxTheme.Color.textSecondary, dash: [4, 4])
+    }
+    if let peak = diagnosisSummary?.peakReadMultiple, peak >= 1.5,
+      let peakIdx = diagnosisSummary?.peakReadIndex
+    {
+      content.costPeak = .init(
+        index: peakIdx, text: String(format: "%.1f×", peak),
+        color: AILimitStyle.bandLabels[2])
+    }
+
     if let limit = trend.limit {
       content.danger = .init(start: Double(limit.limit), color: AILimitStyle.limitLine)
       if let firstOverIdx = rows.firstIndex(where: { r in
@@ -345,7 +365,8 @@ import PaxUI
       let cause = AISessionLimitsDiagnosis.classifyStep(
         rows: rows, index: idx, switchByIdx: switchByIdx, summary: diagnosisSummary)
       return AILimitTrendHoverBuilder.hover(
-        rows[idx], origIndex: idx, marker: switchByIdx[idx], cause: cause, write: write,
+        rows[idx], origIndex: idx, marker: switchByIdx[idx], cause: cause,
+        readStats: diagnosisSummary?.turnStatsByIndex[idx], write: write,
         channel: false, context: hoverContext)
     }
 

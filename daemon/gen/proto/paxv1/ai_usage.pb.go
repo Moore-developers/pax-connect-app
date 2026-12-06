@@ -1823,6 +1823,8 @@ type AISessionCatalogEntry struct {
 	LastActivityMs int64  `protobuf:"varint,5,opt,name=last_activity_ms,json=lastActivityMs,proto3" json:"last_activity_ms,omitempty"`
 	// Confirmed child without a selectable parent; retained as a standalone candidate.
 	UnlinkedChild bool `protobuf:"varint,6,opt,name=unlinked_child,json=unlinkedChild,proto3" json:"unlinked_child,omitempty"`
+	// Working-directory basename only; never stores full local paths or prompt text.
+	ProjectName   string `protobuf:"bytes,7,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1897,6 +1899,13 @@ func (x *AISessionCatalogEntry) GetUnlinkedChild() bool {
 		return x.UnlinkedChild
 	}
 	return false
+}
+
+func (x *AISessionCatalogEntry) GetProjectName() string {
+	if x != nil {
+		return x.ProjectName
+	}
+	return ""
 }
 
 type AISessionCatalogCount struct {
@@ -2678,6 +2687,7 @@ type AIUsageModelLimit struct {
 	FlatLimit     int64                  `protobuf:"varint,4,opt,name=flat_limit,json=flatLimit,proto3" json:"flat_limit,omitempty"`
 	FlatWarn      int64                  `protobuf:"varint,5,opt,name=flat_warn,json=flatWarn,proto3" json:"flat_warn,omitempty"`
 	Baseline      *float64               `protobuf:"fixed64,6,opt,name=baseline,proto3,oneof" json:"baseline,omitempty"`
+	ReadBaseline  *float64               `protobuf:"fixed64,7,opt,name=read_baseline,json=readBaseline,proto3,oneof" json:"read_baseline,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2750,6 +2760,13 @@ func (x *AIUsageModelLimit) GetFlatWarn() int64 {
 func (x *AIUsageModelLimit) GetBaseline() float64 {
 	if x != nil && x.Baseline != nil {
 		return *x.Baseline
+	}
+	return 0
+}
+
+func (x *AIUsageModelLimit) GetReadBaseline() float64 {
+	if x != nil && x.ReadBaseline != nil {
+		return *x.ReadBaseline
 	}
 	return 0
 }
@@ -2962,12 +2979,30 @@ type AIUsageLimitRow struct {
 	// Distinct sessions in an all-session model row; absent in legacy replies and other row kinds.
 	SessionCount *int64 `protobuf:"varint,16,opt,name=session_count,json=sessionCount,proto3,oneof" json:"session_count,omitempty"`
 	// Raw catalog title and provenance; title remains the legacy display fallback.
-	TitleSource   string              `protobuf:"bytes,17,opt,name=title_source,json=titleSource,proto3" json:"title_source,omitempty"`
-	RawTitle      string              `protobuf:"bytes,18,opt,name=raw_title,json=rawTitle,proto3" json:"raw_title,omitempty"`
-	CacheBands    []*AIUsageLimitBand `protobuf:"bytes,19,rep,name=cache_bands,json=cacheBands,proto3" json:"cache_bands,omitempty"`
-	Subagents     int64               `protobuf:"varint,20,opt,name=subagents,proto3" json:"subagents,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	TitleSource  string              `protobuf:"bytes,17,opt,name=title_source,json=titleSource,proto3" json:"title_source,omitempty"`
+	RawTitle     string              `protobuf:"bytes,18,opt,name=raw_title,json=rawTitle,proto3" json:"raw_title,omitempty"`
+	CacheBands   []*AIUsageLimitBand `protobuf:"bytes,19,rep,name=cache_bands,json=cacheBands,proto3" json:"cache_bands,omitempty"`
+	Subagents    int64               `protobuf:"varint,20,opt,name=subagents,proto3" json:"subagents,omitempty"`
+	ReadMultiple *float64            `protobuf:"fixed64,21,opt,name=read_multiple,json=readMultiple,proto3,oneof" json:"read_multiple,omitempty"`
+	// Latest main-line request state for consistent list/detail display without pre-click guessing.
+	LatestContext    *int64   `protobuf:"varint,22,opt,name=latest_context,json=latestContext,proto3,oneof" json:"latest_context,omitempty"`
+	LatestStepCost   *float64 `protobuf:"fixed64,23,opt,name=latest_step_cost,json=latestStepCost,proto3,oneof" json:"latest_step_cost,omitempty"`
+	BaselineStepCost *float64 `protobuf:"fixed64,24,opt,name=baseline_step_cost,json=baselineStepCost,proto3,oneof" json:"baseline_step_cost,omitempty"`
+	LatestAtMs       *int64   `protobuf:"varint,25,opt,name=latest_at_ms,json=latestAtMs,proto3,oneof" json:"latest_at_ms,omitempty"`
+	// Full official spend including output tokens (USD), realized savings, and Claude rewrite pause.
+	TotalSpend      *float64 `protobuf:"fixed64,26,opt,name=total_spend,json=totalSpend,proto3,oneof" json:"total_spend,omitempty"`
+	SavedCompactUsd *float64 `protobuf:"fixed64,27,opt,name=saved_compact_usd,json=savedCompactUsd,proto3,oneof" json:"saved_compact_usd,omitempty"`
+	SavedCompactOps int32    `protobuf:"varint,28,opt,name=saved_compact_ops,json=savedCompactOps,proto3" json:"saved_compact_ops,omitempty"`
+	SavedSwitchUsd  *float64 `protobuf:"fixed64,29,opt,name=saved_switch_usd,json=savedSwitchUsd,proto3,oneof" json:"saved_switch_usd,omitempty"`
+	SavedSwitchOps  int32    `protobuf:"varint,30,opt,name=saved_switch_ops,json=savedSwitchOps,proto3" json:"saved_switch_ops,omitempty"`
+	ClaudePauseMin  *int32   `protobuf:"varint,31,opt,name=claude_pause_min,json=claudePauseMin,proto3,oneof" json:"claude_pause_min,omitempty"`
+	// Working-directory basename from native session metadata when available.
+	ProjectName string `protobuf:"bytes,32,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"`
+	// All detected context compactions in the session and their estimated/rebuilt USD spend.
+	CompactCount   int32    `protobuf:"varint,33,opt,name=compact_count,json=compactCount,proto3" json:"compact_count,omitempty"`
+	CompactCostUsd *float64 `protobuf:"fixed64,34,opt,name=compact_cost_usd,json=compactCostUsd,proto3,oneof" json:"compact_cost_usd,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AIUsageLimitRow) Reset() {
@@ -3136,6 +3171,104 @@ func (x *AIUsageLimitRow) GetCacheBands() []*AIUsageLimitBand {
 func (x *AIUsageLimitRow) GetSubagents() int64 {
 	if x != nil {
 		return x.Subagents
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetReadMultiple() float64 {
+	if x != nil && x.ReadMultiple != nil {
+		return *x.ReadMultiple
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetLatestContext() int64 {
+	if x != nil && x.LatestContext != nil {
+		return *x.LatestContext
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetLatestStepCost() float64 {
+	if x != nil && x.LatestStepCost != nil {
+		return *x.LatestStepCost
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetBaselineStepCost() float64 {
+	if x != nil && x.BaselineStepCost != nil {
+		return *x.BaselineStepCost
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetLatestAtMs() int64 {
+	if x != nil && x.LatestAtMs != nil {
+		return *x.LatestAtMs
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetTotalSpend() float64 {
+	if x != nil && x.TotalSpend != nil {
+		return *x.TotalSpend
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetSavedCompactUsd() float64 {
+	if x != nil && x.SavedCompactUsd != nil {
+		return *x.SavedCompactUsd
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetSavedCompactOps() int32 {
+	if x != nil {
+		return x.SavedCompactOps
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetSavedSwitchUsd() float64 {
+	if x != nil && x.SavedSwitchUsd != nil {
+		return *x.SavedSwitchUsd
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetSavedSwitchOps() int32 {
+	if x != nil {
+		return x.SavedSwitchOps
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetClaudePauseMin() int32 {
+	if x != nil && x.ClaudePauseMin != nil {
+		return *x.ClaudePauseMin
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetProjectName() string {
+	if x != nil {
+		return x.ProjectName
+	}
+	return ""
+}
+
+func (x *AIUsageLimitRow) GetCompactCount() int32 {
+	if x != nil {
+		return x.CompactCount
+	}
+	return 0
+}
+
+func (x *AIUsageLimitRow) GetCompactCostUsd() float64 {
+	if x != nil && x.CompactCostUsd != nil {
+		return *x.CompactCostUsd
 	}
 	return 0
 }
@@ -4169,14 +4302,15 @@ const file_ai_usage_proto_rawDesc = "" +
 	"page_token\x18\x04 \x01(\tR\tpageToken\x125\n" +
 	"\bselected\x18\x05 \x01(\v2\x19.pax.v1.AIUsageSessionKeyR\bselected\x12\x17\n" +
 	"\afrom_ms\x18\x06 \x01(\x03R\x06fromMs\x12\x13\n" +
-	"\x05to_ms\x18\a \x01(\x03R\x04toMs\"\xf1\x01\n" +
+	"\x05to_ms\x18\a \x01(\x03R\x04toMs\"\x94\x02\n" +
 	"\x15AISessionCatalogEntry\x12+\n" +
 	"\x03key\x18\x01 \x01(\v2\x19.pax.v1.AIUsageSessionKeyR\x03key\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12!\n" +
 	"\ftitle_source\x18\x03 \x01(\tR\vtitleSource\x12!\n" +
 	"\ftitle_status\x18\x04 \x01(\tR\vtitleStatus\x12(\n" +
 	"\x10last_activity_ms\x18\x05 \x01(\x03R\x0elastActivityMs\x12%\n" +
-	"\x0eunlinked_child\x18\x06 \x01(\bR\runlinkedChild\"?\n" +
+	"\x0eunlinked_child\x18\x06 \x01(\bR\runlinkedChild\x12!\n" +
+	"\fproject_name\x18\a \x01(\tR\vprojectName\"?\n" +
 	"\x15AISessionCatalogCount\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x03R\x05count\"I\n" +
@@ -4252,7 +4386,7 @@ const file_ai_usage_proto_rawDesc = "" +
 	"\x11AIUsageLimitMoney\x12\x1a\n" +
 	"\bofficial\x18\x01 \x01(\x01R\bofficial\x12\x18\n" +
 	"\achannel\x18\x02 \x01(\x01R\achannel\x12'\n" +
-	"\x0fchannel_unknown\x18\x03 \x01(\bR\x0echannelUnknown\"\xbd\x01\n" +
+	"\x0fchannel_unknown\x18\x03 \x01(\bR\x0echannelUnknown\"\xf9\x01\n" +
 	"\x11AIUsageModelLimit\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x03R\x05limit\x12\x12\n" +
@@ -4260,8 +4394,10 @@ const file_ai_usage_proto_rawDesc = "" +
 	"\n" +
 	"flat_limit\x18\x04 \x01(\x03R\tflatLimit\x12\x1b\n" +
 	"\tflat_warn\x18\x05 \x01(\x03R\bflatWarn\x12\x1f\n" +
-	"\bbaseline\x18\x06 \x01(\x01H\x00R\bbaseline\x88\x01\x01B\v\n" +
-	"\t_baseline\"\x88\x01\n" +
+	"\bbaseline\x18\x06 \x01(\x01H\x00R\bbaseline\x88\x01\x01\x12(\n" +
+	"\rread_baseline\x18\a \x01(\x01H\x01R\freadBaseline\x88\x01\x01B\v\n" +
+	"\t_baselineB\x10\n" +
+	"\x0e_read_baseline\"\x88\x01\n" +
 	"\x10AIUsageLimitBand\x12\x1a\n" +
 	"\brequests\x18\x01 \x01(\x03R\brequests\x12/\n" +
 	"\x05money\x18\x02 \x01(\v2\x19.pax.v1.AIUsageLimitMoneyR\x05money\x12'\n" +
@@ -4275,7 +4411,7 @@ const file_ai_usage_proto_rawDesc = "" +
 	"\brequests\x18\x02 \x01(\x03R\brequests\x12-\n" +
 	"\x04cost\x18\x03 \x01(\v2\x19.pax.v1.AIUsageLimitMoneyR\x04cost\x128\n" +
 	"\n" +
-	"over_spend\x18\x04 \x01(\v2\x19.pax.v1.AIUsageLimitMoneyR\toverSpend\"\xf2\x05\n" +
+	"over_spend\x18\x04 \x01(\v2\x19.pax.v1.AIUsageLimitMoneyR\toverSpend\"\x9a\f\n" +
 	"\x0fAIUsageLimitRow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03cli\x18\x02 \x01(\tR\x03cli\x12\x1d\n" +
@@ -4303,9 +4439,36 @@ const file_ai_usage_proto_rawDesc = "" +
 	"\traw_title\x18\x12 \x01(\tR\brawTitle\x129\n" +
 	"\vcache_bands\x18\x13 \x03(\v2\x18.pax.v1.AIUsageLimitBandR\n" +
 	"cacheBands\x12\x1c\n" +
-	"\tsubagents\x18\x14 \x01(\x03R\tsubagentsB\v\n" +
+	"\tsubagents\x18\x14 \x01(\x03R\tsubagents\x12(\n" +
+	"\rread_multiple\x18\x15 \x01(\x01H\x02R\freadMultiple\x88\x01\x01\x12*\n" +
+	"\x0elatest_context\x18\x16 \x01(\x03H\x03R\rlatestContext\x88\x01\x01\x12-\n" +
+	"\x10latest_step_cost\x18\x17 \x01(\x01H\x04R\x0elatestStepCost\x88\x01\x01\x121\n" +
+	"\x12baseline_step_cost\x18\x18 \x01(\x01H\x05R\x10baselineStepCost\x88\x01\x01\x12%\n" +
+	"\flatest_at_ms\x18\x19 \x01(\x03H\x06R\n" +
+	"latestAtMs\x88\x01\x01\x12$\n" +
+	"\vtotal_spend\x18\x1a \x01(\x01H\aR\n" +
+	"totalSpend\x88\x01\x01\x12/\n" +
+	"\x11saved_compact_usd\x18\x1b \x01(\x01H\bR\x0fsavedCompactUsd\x88\x01\x01\x12*\n" +
+	"\x11saved_compact_ops\x18\x1c \x01(\x05R\x0fsavedCompactOps\x12-\n" +
+	"\x10saved_switch_usd\x18\x1d \x01(\x01H\tR\x0esavedSwitchUsd\x88\x01\x01\x12(\n" +
+	"\x10saved_switch_ops\x18\x1e \x01(\x05R\x0esavedSwitchOps\x12-\n" +
+	"\x10claude_pause_min\x18\x1f \x01(\x05H\n" +
+	"R\x0eclaudePauseMin\x88\x01\x01\x12!\n" +
+	"\fproject_name\x18  \x01(\tR\vprojectName\x12#\n" +
+	"\rcompact_count\x18! \x01(\x05R\fcompactCount\x12-\n" +
+	"\x10compact_cost_usd\x18\" \x01(\x01H\vR\x0ecompactCostUsd\x88\x01\x01B\v\n" +
 	"\t_multipleB\x10\n" +
-	"\x0e_session_count\"\xb5\x01\n" +
+	"\x0e_session_countB\x10\n" +
+	"\x0e_read_multipleB\x11\n" +
+	"\x0f_latest_contextB\x13\n" +
+	"\x11_latest_step_costB\x15\n" +
+	"\x13_baseline_step_costB\x0f\n" +
+	"\r_latest_at_msB\x0e\n" +
+	"\f_total_spendB\x14\n" +
+	"\x12_saved_compact_usdB\x13\n" +
+	"\x11_saved_switch_usdB\x13\n" +
+	"\x11_claude_pause_minB\x13\n" +
+	"\x11_compact_cost_usd\"\xb5\x01\n" +
 	"\x19AIUsageLimitClientSummary\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x129\n" +
 	"\vcache_bands\x18\x02 \x03(\v2\x18.pax.v1.AIUsageLimitBandR\n" +

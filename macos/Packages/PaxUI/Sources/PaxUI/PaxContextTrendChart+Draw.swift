@@ -115,6 +115,12 @@ extension PaxContextTrendChart {
         .init(x: g.left, y: y), .init(x: g.right, y: y), color: line.color, width: 1.4,
         dash: line.dash)
     }
+    if let base = content.costBaseline, base.value > 0, base.value <= g.costs.max {
+      let y = g.costY(base.value)
+      stroke(
+        .init(x: g.left, y: y), .init(x: g.right, y: y), color: base.color, width: 1.1,
+        dash: base.dash)
+    }
   }
 
   func drawFirstOver(_ g: Geometry) {
@@ -203,6 +209,30 @@ extension PaxContextTrendChart {
         item.text, x: onRight ? frame.minX : frame.maxX, centerY: frame.midY,
         font: Self.boldFont, color: item.color, align: onRight ? .left : .right)
     }
+    if let peak = content.costPeak, peak.index >= 0, peak.index < limit,
+      let value = content.costs[peak.index].value
+    {
+      let x = g.x(peak.index)
+      let stickTop = max(g.top2, g.costY(value))
+      let textW = width(peak.text, Self.boldFont)
+      let plateW = textW + 8
+      let plateH: CGFloat = 15
+      let clampedX = min(max(g.left + 2, x - plateW / 2), g.right - plateW - 2)
+      let preferredY = stickTop - plateH - 4
+      let plateY = preferredY >= g.top2 + 1 ? preferredY : g.top2 + 2
+      let frame = NSRect(x: clampedX, y: plateY, width: plateW, height: plateH)
+      if !used.contains(where: { $0.insetBy(dx: -3, dy: -2).intersects(frame) }) {
+        PaxTheme.Color.card.withAlphaComponent(0.92).setFill()
+        let bg = NSBezierPath(roundedRect: frame, xRadius: 4, yRadius: 4)
+        bg.fill()
+        peak.color.withAlphaComponent(0.35).setStroke()
+        bg.lineWidth = 0.8
+        bg.stroke()
+        drawText(
+          peak.text, x: frame.midX, centerY: frame.midY, font: Self.boldFont, color: peak.color,
+          align: .center)
+      }
+    }
   }
 
   /// Two significant digits below $0.10, otherwise two decimals ("$0.11", "$1.07"); axis ticks
@@ -223,7 +253,8 @@ extension PaxContextTrendChart {
   }
 
   func drawPills(_ g: Geometry) {
-    for pill in g.pills {
+    let allPills = g.pills + (g.costPill.map { [$0] } ?? [])
+    for pill in allPills {
       let frame = NSRect(
         x: g.right + 6, y: pill.y - Self.pillHeight / 2, width: pill.width,
         height: Self.pillHeight)

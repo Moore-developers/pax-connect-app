@@ -294,6 +294,13 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   public func showSettings() { navigation.select(5) }
   public func showAbout() { navigation.select(6) }
   public func showAIUsage() { navigation.select(4) }
+  public func showAISessions(selecting key: AISessionKey? = nil) {
+    navigation.select(4)
+    onboardingUsage?.store.perform(.page(.sessions))
+    if let key {
+      onboardingUsage?.store.data?.sessions?.choose([key])
+    }
+  }
   public func showLogs() { navigation.select(3) }
   public func previewLogs(_ name: String) {
     if let scene = LogsWorkbenchStore.Scene(rawValue: name) { logs?.store.perform(.scene(scene)) }

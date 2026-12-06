@@ -50,7 +50,7 @@ func (s *Store) Configure(ctx context.Context) error {
 	s.done = make(chan struct{})
 	loop := cadence.Loop{
 		Name:     "ai_usage",
-		Interval: func() time.Duration { return cadence.AIUsage(s.isForeground()) },
+		Interval: func() time.Duration { return s.scanInterval() },
 		Wake:     []<-chan struct{}{s.wake},
 		RunFirst: true,
 		Run: func(ctx context.Context) (bool, error) {
@@ -74,6 +74,40 @@ func (s *Store) isForeground() bool {
 	f := s.foreground
 	s.mu.Unlock()
 	return f != nil && f()
+}
+
+func (s *Store) isMonitoring() bool {
+	s.mu.Lock()
+	f := s.monitoring
+	s.mu.Unlock()
+	return f != nil && f()
+}
+
+func (s *Store) scanInterval() time.Duration {
+	fg := s.isForeground()
+	mon := s.isMonitoring()
+	s.mu.Lock()
+	last := s.lastActivity
+	s.mu.Unlock()
+	if last.IsZero() {
+		return cadence.AIUsageWithActivity(fg, mon, -1)
+	}
+	since := s.options.Now().Sub(last)
+	if since < 0 {
+		since = 0
+	}
+	return cadence.AIUsageWithActivity(fg, mon, since)
+}
+
+func (s *Store) recordActivity(t time.Time) {
+	if t.IsZero() {
+		return
+	}
+	s.mu.Lock()
+	if t.After(s.lastActivity) {
+		s.lastActivity = t
+	}
+	s.mu.Unlock()
 }
 
 func (s *Store) sources() ([]source, map[string]string) {
@@ -153,6 +187,9 @@ func (s *Store) Scan(ctx context.Context) (result error) {
 		return e
 	}
 	files, sourceErrors := s.sources()
+	if len(files) > 0 {
+		s.recordActivity(files[0].info.ModTime())
+	}
 	defer func() {
 		if err := s.scanCatalog(ctx, files, sourceErrors); err != nil && !errors.Is(err, context.Canceled) {
 			s.mutate(func(st *State) { st.CatalogError = "ai_session_catalog_unavailable" })

@@ -7,7 +7,8 @@ import PaxUI
 @MainActor
 public final class MenuBarMenuController: NSObject, NSMenuDelegate {
   public enum Destination {
-    case dashboard, routes, importRoutes, traffic, logs, settings, diagnostics, toggleProxy
+    case dashboard, routes, importRoutes, traffic, aiSessions, toggleContextFloat, logs, settings,
+      diagnostics, toggleProxy
   }
   public let menu = NSMenu(title: "Pax Connect")
   public static var loadingImage: NSImage { PaxMenuBarIcon.image(isActive: false) }
@@ -28,7 +29,10 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
   private let toggleItem = NSMenuItem()
   private let feedbackItem = NSMenuItem()
   private let problemItem = NSMenuItem()
+  private let contextFloatItem = NSMenuItem()
   private let quitItem = NSMenuItem()
+  private var contextNeedAttentionCount = 0
+  private var contextFloatVisible = false
 
   public init(
     routes: RoutesStore, connection: ConnectionStore,
@@ -77,6 +81,11 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
     build()
     update()
   }
+  public func updateContextMonitor(needAttentionCount: Int, isFloatVisible: Bool) {
+    contextNeedAttentionCount = max(0, needAttentionCount)
+    contextFloatVisible = isFloatVisible
+    updateContextFloatItem()
+  }
   public func menuDidClose(_ menu: NSMenu) { session.close() }
   private func build() {
     menu.removeAllItems()
@@ -101,6 +110,14 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
       context.text("network_controls.34e6d4fac6"), .routes,
       symbol: "point.3.connected.trianglepath.dotted")
     add(context.text("network_controls.5545232cfb"), .traffic, symbol: "chart.xyaxis.line")
+    add("会话分析", .aiSessions, symbol: "gauge.with.dots.needle.67percent")
+    configure(contextFloatItem, title: "会话上下文浮窗", action: #selector(openPage(_:)))
+    contextFloatItem.representedObject = Destination.toggleContextFloat
+    contextFloatItem.image = icon("sidebar.squares.right")
+    contextFloatItem.keyEquivalent = "w"
+    contextFloatItem.keyEquivalentModifierMask = [.option, .shift]
+    updateContextFloatItem()
+    menu.addItem(contextFloatItem)
     add(context.text("network_controls.5a2541624f"), .logs, symbol: "list.bullet.rectangle")
     add(context.text("network_controls.68ea5dd4d7"), .settings, symbol: "gearshape")
     configure(
@@ -165,6 +182,7 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
     for item in menu.items where item.action == #selector(openPage(_:)) {
       item.isEnabled = !isTerminating
     }
+    updateContextFloatItem()
     emptyRoutesItem.title = context.text("network_controls.f79a978d6b")
     emptyRoutesItem.isHidden = session.selectedRow != nil || !session.recommendationRows.isEmpty
     if let selected = session.selectedRow {
@@ -201,6 +219,12 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
       row.route.name + (row.checked ? context.text("network_controls.acfd7e498c") : "，")
         + row.latency)
     item.representedObject = row.id
+  }
+  private func updateContextFloatItem() {
+    let suffix = contextNeedAttentionCount > 0 ? "（\(contextNeedAttentionCount) 个需处理）" : ""
+    contextFloatItem.title = "会话上下文浮窗\(suffix)"
+    contextFloatItem.state = contextFloatVisible ? .on : .off
+    contextFloatItem.isEnabled = !isTerminating
   }
   @objc private func selectRoute(_ sender: NSMenuItem) {
     guard !isTerminating, let id = sender.representedObject as? String else { return }

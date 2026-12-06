@@ -65,7 +65,7 @@ Socket及身份见[runtime](runtime.md)§17；仅限本机UDS。
 - 快照版本在 T2 为一致快照覆盖的事件高水位；读取/订阅不产生版本变化。Watch 首帧提供当前一致快照确认订阅，客户端此后才显示已连接；daemon 新实例从0开始，客户端新会话重置游标。具体截止、去重和恢复契约见变更 spec 的 T2 节。
 - 大列表（日志页、分流页）走 `Query*` 分页，不从 stream 里全量拿。何时推送、何时变号、App 何时拉取见 §4.2。
 
-`ai.usage.limits.summary.v1`/`cache_bands.v1`：汇总/日桶/同期含`input_tokens`，`cache_bands`/`clients`/`problem_sessions`/`subagents`/`compressed`见P07d。[合同](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-session-limits.md)。对比可给`comparison_from_ms/to_ms`（正数、跨度≤367天且结束≤起点）；按本机日历映射已过时刻，超过上期末、未给自动回移或任一期过期/截断/缺样本/未定价时不比较。
+`ai.usage.limits.summary.v1`/`cache_bands.v1`：汇总/日桶/同期含`input_tokens`，`cache_bands`/`clients`/`problem_sessions`/`subagents`/`compressed`/`read_baseline`/`read_multiple`/`latest_*`/`compact_*`见P07d与`api/ai_usage.proto`。[合同](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-session-limits.md)。对比可给`comparison_from_ms/to_ms`（正数、跨度≤367天且结束≤起点）；按本机日历映射已过时刻，超过上期末、未给自动回移或任一期过期/截断/缺样本/未定价时不比较。
 
 会话分析与目录合同见[P07d](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-sessions.md)及[本机目录](../changes/pax-connect-network-control-plane/native-session-catalog.md)。`ai.usage.session_agents.v1`门控父子聚合与代理摘要，`ai.sessions.catalog.activity.v1`门控含请求的日期候选和目录/用量双版本分页。代理元数据只推进catalog_revision，经AIUsageState失效会话页；追加字段见api/ai_usage.proto。
 
@@ -94,7 +94,7 @@ RPC族、流量查询与能力见[服务索引](rpc-services.md)。
 - **R4**：单调；与数据同事务落库，重启不回退。
 - **R5**：推送只带（域、版本号、代数）和小摘要；明细带已知版本号查询，未变返回 `not_modified`。AI 用量查询只带 `known_revision`，故其代数变化时 revision 必须同时加一。
 - **R6**：每域每秒最多推一次，合并到最新值。
-- **R7**：App 每域声明消费页面。`SetViewVisibility(views)` 整体替换可见集合，id 为 `dashboard` / `traffic` / `logs` / `ai_sessions` / `ai_overview` / `ai_logs` / `ai_profiles`；所有 Watch 订阅断开即视为全部不可见，重连后 App 重报。可见且版本更新才拉，隐藏只记脏、回来再拉，每页可设最小拉取间隔。
+- **R7**：App 每域声明消费页面。`SetViewVisibility(views)` 替换可见集合，id 为 `dashboard`/`traffic`/`logs`/`ai_sessions`/`ai_overview`/`ai_logs`/`ai_profiles`/`ai_context_monitor`；无 Watch 即视为不可见，重连重报。可见且变更才拉，隐藏仅记脏，每页可设最小间隔。
 - **R8**：状态类字段（`collection_state`、`partial`、`backfilling`、`error_code` 等）随值本身送达，不动版本号。
 - **R9**：测试覆盖三条不变式：空轮询不变号、删除动代数、重启单调。
 

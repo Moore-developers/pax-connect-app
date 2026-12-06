@@ -344,7 +344,7 @@ func scanLimitFacts(
 	agentByReq map[reqKey]agentReqVal,
 ) ([]limitFact, error) {
 	// Iterates requests_at index in r.at order without temp B-tree or SQLite json_extract.
-	rows, err := tx.QueryContext(ctx, `SELECT cli,session,request_key,model,at,input,read,write,c0,c1,c2,details FROM requests WHERE at>=? ORDER BY at`, floor)
+	rows, err := tx.QueryContext(ctx, `SELECT cli,session,request_key,model,at,input,read,write,c0,c1,c2,c3,details FROM requests WHERE at>=? ORDER BY at`, floor)
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +367,7 @@ func scanLimitFacts(
 		var f limitFact
 		var detailsRaw string
 		r := &f.row
-		if err = rows.Scan(&r.CLI, &r.Session, &r.RequestID, &r.Model, &r.At, &r.Input, &r.Read, &r.Write, &r.Costs[0], &r.Costs[1], &r.Costs[2], &detailsRaw); err != nil {
+		if err = rows.Scan(&r.CLI, &r.Session, &r.RequestID, &r.Model, &r.At, &r.Input, &r.Read, &r.Write, &r.Costs[0], &r.Costs[1], &r.Costs[2], &r.Costs[3], &detailsRaw); err != nil {
 			return nil, err
 		}
 		r.CLI = internStr(r.CLI)
@@ -464,9 +464,10 @@ func (s *limitsSnapshot) baselinesFor(retainedFrom int64) (map[string]*ModelLimi
 		return s.baselines, start
 	}
 	type total struct {
-		count int64
-		money float64
-		model string
+		count     int64
+		money     float64
+		readCosts []float64
+		model     string
 	}
 	totals := map[string]total{}
 	modelsSeen := map[string]struct{}{}
@@ -487,6 +488,9 @@ func (s *limitsSnapshot) baselinesFor(retainedFrom int64) (map[string]*ModelLimi
 		v := totals[key]
 		v.count++
 		v.money += float64(r.Costs[0]+r.Costs[1]+r.Costs[2]) / 1e6
+		if r.Read > 0 && r.Costs[1] > 0 {
+			v.readCosts = append(v.readCosts, float64(r.Costs[1])/1e6)
+		}
 		v.model = r.Model
 		totals[key] = v
 	}
@@ -501,6 +505,11 @@ func (s *limitsSnapshot) baselinesFor(retainedFrom int64) (map[string]*ModelLimi
 			if v.count >= 50 {
 				mean := v.money / float64(v.count)
 				line.Baseline = &mean
+			}
+			if len(v.readCosts) >= 10 {
+				if trimmed, ok := trimmedMean(v.readCosts); ok && trimmed > 0 {
+					line.ReadBaseline = &trimmed
+				}
 			}
 			lines[key] = line
 		}

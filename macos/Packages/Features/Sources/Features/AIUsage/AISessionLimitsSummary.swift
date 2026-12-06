@@ -4,7 +4,8 @@ import PaxUI
 
 /// Header, metric + chart visual body, and footer sharing uniform baselines across all 3 KPI cards.
 @MainActor final class AILimitKpiCard: NSView {
-  static let height: CGFloat = 144
+  static let height: CGFloat = 124
+  static let verticalInset: CGFloat = 12
   let title = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let rightBadgeHost = NSView()
   private let value = PaxText.label(
@@ -23,24 +24,24 @@ import PaxUI
     sub.lineBreakMode = .byTruncatingTail
     sub.maximumNumberOfLines = 1
     NSLayoutConstraint.activate([
-      heightAnchor.constraint(equalToConstant: Self.height - PaxTheme.Spacing.card * 2),
+      heightAnchor.constraint(equalToConstant: Self.height - Self.verticalInset * 2),
       title.topAnchor.constraint(equalTo: topAnchor),
       title.leadingAnchor.constraint(equalTo: leadingAnchor),
       rightBadgeHost.trailingAnchor.constraint(equalTo: trailingAnchor),
       rightBadgeHost.centerYAnchor.constraint(equalTo: title.centerYAnchor),
-      value.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
+      value.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 5),
       value.leadingAnchor.constraint(equalTo: leadingAnchor),
       value.trailingAnchor.constraint(lessThanOrEqualTo: evidenceHost.leadingAnchor, constant: -8),
-      sub.topAnchor.constraint(equalTo: value.bottomAnchor, constant: 4),
+      sub.topAnchor.constraint(equalTo: value.bottomAnchor, constant: 3),
       sub.leadingAnchor.constraint(equalTo: leadingAnchor),
       sub.trailingAnchor.constraint(lessThanOrEqualTo: evidenceHost.leadingAnchor, constant: -8),
       evidenceHost.trailingAnchor.constraint(equalTo: trailingAnchor),
       evidenceHost.centerYAnchor.constraint(equalTo: value.bottomAnchor, constant: -2),
-      evidenceHost.topAnchor.constraint(greaterThanOrEqualTo: title.bottomAnchor, constant: 4),
-      evidenceHost.bottomAnchor.constraint(lessThanOrEqualTo: rule.topAnchor, constant: -4),
+      evidenceHost.topAnchor.constraint(greaterThanOrEqualTo: title.bottomAnchor, constant: 3),
+      evidenceHost.bottomAnchor.constraint(lessThanOrEqualTo: rule.topAnchor, constant: -3),
       rule.leadingAnchor.constraint(equalTo: leadingAnchor),
       rule.trailingAnchor.constraint(equalTo: trailingAnchor),
-      rule.bottomAnchor.constraint(equalTo: footerHost.topAnchor, constant: -7),
+      rule.bottomAnchor.constraint(equalTo: footerHost.topAnchor, constant: -5),
       footerHost.heightAnchor.constraint(equalToConstant: 16),
       footerHost.leadingAnchor.constraint(equalTo: leadingAnchor),
       footerHost.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -122,10 +123,16 @@ import PaxUI
     self.interfaceCopy = interfaceCopy
     readout = AILimitReadout(interfaceCopy: interfaceCopy)
 
-    let card0Surface = AIUsageLayout.card(cards[0])
-    let card1Surface = AIUsageLayout.card(cards[1])
+    let card0Surface = AIUsageLayout.card(
+      cards[0], height: AILimitKpiCard.height, verticalInset: AILimitKpiCard.verticalInset)
+    let card1Surface = AIUsageLayout.card(
+      cards[1], height: AILimitKpiCard.height, verticalInset: AILimitKpiCard.verticalInset)
     var clientsProvider: (() -> NSView?)?
-    let card2Surface = PaxHoverReadoutHost(AIUsageLayout.card(cards[2]), readout: readout.hover) {
+    let card2Surface = PaxHoverReadoutHost(
+      AIUsageLayout.card(
+        cards[2], height: AILimitKpiCard.height, verticalInset: AILimitKpiCard.verticalInset),
+      readout: readout.hover
+    ) {
       clientsProvider?()
     }
 
@@ -187,7 +194,7 @@ import PaxUI
       center: "",
       compact: true,
       colors: AILimitStyle.bandColors)
-    ring.heightAnchor.constraint(equalToConstant: 52).isActive = true
+    ring.heightAnchor.constraint(equalToConstant: 46).isActive = true
 
     let legend = PaxSeriesLegend()
     legend.items = (0..<3).map {

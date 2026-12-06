@@ -18,7 +18,7 @@ func modelLimit(v *aiusage.ModelLimit) *pb.AIUsageModelLimit {
 	if v == nil {
 		return nil
 	}
-	return &pb.AIUsageModelLimit{Model: v.Model, Limit: v.Limit, Warn: v.Warn, FlatLimit: v.FlatLimit, FlatWarn: v.FlatWarn, Baseline: v.Baseline}
+	return &pb.AIUsageModelLimit{Model: v.Model, Limit: v.Limit, Warn: v.Warn, FlatLimit: v.FlatLimit, FlatWarn: v.FlatWarn, Baseline: v.Baseline, ReadBaseline: v.ReadBaseline}
 }
 func limitBands(bands [3]aiusage.LimitBand) []*pb.AIUsageLimitBand {
 	out := make([]*pb.AIUsageLimitBand, 0, len(bands))
@@ -30,7 +30,7 @@ func limitBands(bands [3]aiusage.LimitBand) []*pb.AIUsageLimitBand {
 func limitRows(rows []aiusage.LimitRow) []*pb.AIUsageLimitRow {
 	var out []*pb.AIUsageLimitRow
 	for _, r := range rows {
-		v := &pb.AIUsageLimitRow{Id: r.ID, Cli: r.CLI, SessionId: r.Session, Title: r.Title, TitleSource: r.TitleSource, RawTitle: r.RawTitle, Model: r.Model, Effort: r.Effort, Emphasized: r.Emphasized, Note: r.Note, SessionCount: r.SessionCount, Lines: modelLimit(r.Lines), Multiple: r.Multiple, OverSpend: optionalLimitMoney(r.OverSpend), Unpriced: r.Unpriced, Subagents: r.Subagents}
+		v := &pb.AIUsageLimitRow{Id: r.ID, Cli: r.CLI, SessionId: r.Session, Title: r.Title, TitleSource: r.TitleSource, RawTitle: r.RawTitle, ProjectName: r.ProjectName, Model: r.Model, Effort: r.Effort, Emphasized: r.Emphasized, Note: r.Note, SessionCount: r.SessionCount, Lines: modelLimit(r.Lines), Multiple: r.Multiple, ReadMultiple: r.ReadMultiple, LatestContext: r.LatestContext, LatestStepCost: r.LatestStepCost, BaselineStepCost: r.BaselineStepCost, LatestAtMs: r.LatestAt, TotalSpend: r.TotalSpend, SavedCompactUsd: r.SavedCompactUSD, SavedCompactOps: r.SavedCompactOps, CompactCount: r.CompactCount, CompactCostUsd: r.CompactCostUSD, SavedSwitchUsd: r.SavedSwitchUSD, SavedSwitchOps: r.SavedSwitchOps, ClaudePauseMin: r.ClaudePauseMin, OverSpend: optionalLimitMoney(r.OverSpend), Unpriced: r.Unpriced, Subagents: r.Subagents}
 		v.Bands = limitBands(r.Bands)
 		v.CacheBands = limitBands(r.CacheBands)
 		for _, l := range r.ModelLines {

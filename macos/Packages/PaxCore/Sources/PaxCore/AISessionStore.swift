@@ -9,6 +9,7 @@ import PaxClient
     @Sendable (Date, Date, [AISessionKey], Range<Date>?) async throws -> AISessionAnalysis
   public private(set) var current: AISessionAnalysis?
   public private(set) var detail: AISessionAnalysis?
+  public private(set) var fullRetained: AISessionAnalysis?
   public private(set) var selected: [AISessionKey] = []
   public private(set) var loading = false
   public private(set) var error: String?
@@ -26,8 +27,11 @@ import PaxClient
   private var comparisonRange: Range<Date>?
   private var task: Task<Void, Never>?
   private var detailTask: Task<Void, Never>?
+  private var retainedTask: Task<Void, Never>?
   private var token = 0
   private var detailToken = 0
+  private var retainedToken = 0
+  private var retainedRevision: (UInt64, UInt64)?
   private var observed = AIUsageCollectionState()
   public init(query: @escaping Query, catalog: AISessionCatalogStore, usesCatalog: Bool = true) {
     self.query = query
@@ -65,8 +69,10 @@ import PaxClient
     if !value {
       token += 1
       detailToken += 1
+      retainedToken += 1
       task?.cancel()
       detailTask?.cancel()
+      retainedTask?.cancel()
       loading = false
     }
   }
@@ -107,8 +113,10 @@ import PaxClient
       if usesCatalog { catalog.setActive(false) }
       token += 1
       detailToken += 1
+      retainedToken += 1
       task?.cancel()
       detailTask?.cancel()
+      retainedTask?.cancel()
       loading = false
     }
   }
@@ -126,11 +134,43 @@ import PaxClient
   private func clear() {
     token += 1
     detailToken += 1
+    retainedToken += 1
     task?.cancel()
     detailTask?.cancel()
+    retainedTask?.cancel()
     current = nil
     detail = nil
+    fullRetained = nil
+    retainedRevision = nil
     loading = false
+  }
+  /// Fetches (and caches per revision) the full 93-day retained session summary so sessions
+  /// spanning multiple days display complete totals regardless of the active date filter.
+  public func ensureFullRetained(now: Date) {
+    guard active, connected, limitsSupported, supported else { return }
+    let state = current?.state ?? observed
+    let target = (state.generation, state.revision)
+    if fullRetained != nil, let rev = retainedRevision, rev == target { return }
+    if retainedTask != nil, let rev = retainedRevision, rev == target { return }
+    retainedToken += 1
+    retainedTask?.cancel()
+    retainedRevision = target
+    let ticket = retainedToken
+    let from = now.addingTimeInterval(-93 * 86_400)
+    let to = now.addingTimeInterval(3_600)
+    retainedTask = Task { [weak self] in
+      guard let self else { return }
+      defer { if self.retainedToken == ticket { self.retainedTask = nil } }
+      do {
+        let full = try await self.query(from, to, [], nil)
+        guard !Task.isCancelled, self.active, self.retainedToken == ticket else { return }
+        guard full.state.generation >= self.observed.generation else { return }
+        self.fullRetained = full
+        self.retainedRevision = (full.state.generation, full.state.revision)
+      } catch {
+        if self.retainedToken == ticket { self.retainedRevision = nil }
+      }
+    }
   }
   public func refresh() {
     guard active, connected, let range else { return }

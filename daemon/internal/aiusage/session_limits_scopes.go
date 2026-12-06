@@ -31,7 +31,7 @@ func limitSessionRowIndices(g agentGraph, k SessionKey, facts []limitFact, indic
 
 func applySessionTitleMeta(row LimitRow, g agentGraph, k SessionKey) LimitRow {
 	catalog := g.Catalog[k]
-	row.TitleSource, row.RawTitle = catalog.TitleSource, catalog.Title
+	row.TitleSource, row.RawTitle, row.ProjectName = catalog.TitleSource, catalog.Title, catalog.ProjectName
 	if catalog.Title == "" {
 		row.TitleSource = "pax.unnamed"
 		row.RawTitle = k.Session
@@ -211,12 +211,14 @@ func assembleLimits(facts []limitFact, g agentGraph, active map[agentKey]bool, s
 			out.Summary.Sessions = 1
 		}
 	}
+	const problemSpendMaterialityUSD = 1.0
 	for _, row := range totalRows {
 		if row.Bands[2].Requests > 0 {
 			out.Summary.OverSessions++
 		}
 		total := row.CacheBands[0].Money.Official + row.CacheBands[1].Money.Official + row.CacheBands[2].Money.Official
-		if total > 0 && row.CacheBands[0].Money.Official/total < 0.80 {
+		problemSpend := row.CacheBands[1].Money.Official + row.CacheBands[2].Money.Official
+		if total > 0 && row.CacheBands[0].Money.Official/total < 0.80 && problemSpend >= problemSpendMaterialityUSD {
 			out.Summary.ProblemSessions++
 		}
 		if row.OverSpend != nil {

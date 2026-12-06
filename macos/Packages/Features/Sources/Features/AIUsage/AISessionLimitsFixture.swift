@@ -9,20 +9,24 @@ enum AISessionLimitsFixture {
     var fresh: Double
     var read: Double
     var write: Double = 0
-    /// Official rule: above this context the whole input class doubles.
-    var doubleAbove: Int?
+    /// Official cliff threshold and input multiplier (e.g. GPT >272k -> 2x, Haiku >100k -> 5x).
+    var cliffAbove: Int?
+    var cliffMultiplier: Double = 2.0
   }
   private static let prices: [String: Price] = [
-    "gpt-6.1-sol": .init(fresh: 1.25, read: 0.125, doubleAbove: 272_000),
-    "gpt-6.1-terra": .init(fresh: 0.5, read: 0.05, doubleAbove: 272_000),
-    "gpt-6-astra": .init(fresh: 14, read: 1.4),
-    "gpt-6.2-nova": .init(fresh: 1.5, read: 0.15, doubleAbove: 272_000),
-    "claude-opus-5-5": .init(fresh: 5, read: 0.5, write: 6.25),
-    "claude-opus-5-6": .init(fresh: 5, read: 0.5, write: 6.25),
-    "claude-fable-5-2": .init(fresh: 8, read: 0.8, write: 10),
-    "claude-sonnet-5-5": .init(fresh: 3, read: 0.3, write: 3.75),
-    "claude-haiku-5-5": .init(fresh: 0.1, read: 0.01, write: 0.125),
-    "deepseek-v4": .init(fresh: 0.3, read: 0.03),
+    "gpt-6.1-sol": .init(fresh: 2.0, read: 0.10, cliffAbove: 272_000, cliffMultiplier: 2.0),
+    "gpt-6.2-sol": .init(fresh: 2.0, read: 0.10, cliffAbove: 272_000, cliffMultiplier: 2.0),
+    "gpt-6.1-terra": .init(fresh: 1.0, read: 0.05, cliffAbove: 272_000, cliffMultiplier: 2.0),
+    "gpt-6-astra": .init(fresh: 10.0, read: 1.0, cliffAbove: 272_000, cliffMultiplier: 2.0),
+    "gpt-6.2-astra": .init(fresh: 8.0, read: 0.40, cliffAbove: 272_000, cliffMultiplier: 2.0),
+    "claude-opus-5-5": .init(fresh: 4.0, read: 0.20, write: 5.0),
+    "claude-fable-5-2": .init(fresh: 8.0, read: 0.20, write: 10.0),
+    "claude-sonnet-5-5": .init(fresh: 2.0, read: 0.10, write: 2.5),
+    "claude-haiku-5-5": .init(
+      fresh: 0.10, read: 0.01, write: 0.125, cliffAbove: 100_000, cliffMultiplier: 5.0),
+    "gemini-4-neon": .init(fresh: 3.0, read: 0.15),
+    "gemini-4-hydrogen": .init(fresh: 1.5, read: 0.075),
+    "deepseek-flash": .init(fresh: 0.15, read: 0.003),
   ]
   /// Channel amounts are the official ones times the recorded rate.
   private static let channelRate = 0.35
@@ -72,36 +76,47 @@ enum AISessionLimitsFixture {
   }
 
   private static let plans: [Plan] = [
-    // 1. Live over-limit (still over 272k at latest step)
+    // 1. Figure 1 exact reproduction: Gemini 4 Neon linear high waterline (510k, ~5.2x) ->
+    //    compression + switch to cheaper gemini-4-hydrogen (drops to ~0.26x).
     .init(
-      id: "demo-over-live", cli: "codex", title: "重构路由热切状态机（当前超限）", count: 84,
-      start: 35_000, end: 325_000,
+      id: "demo-gemini-mixed", cli: "antigravity", title: "会话分析性能优化方案（线性高水位→压缩换低价）",
+      count: 168, start: 26_000, end: 515_000,
+      phases: [
+        .init(from: 0, model: "gemini-4-neon", effort: "high"),
+        .init(from: 112, model: "gemini-4-hydrogen", effort: "medium"),
+      ],
+      compressAt: [110],
+      contextDrops: [110: 28_000],
+      switchMisses: [112]),
+    // 2. Tier 1 official x2 cliff live (gpt-6.1-sol crossing 272k -> x2 jump)
+    .init(
+      id: "demo-over-live", cli: "codex", title: "重构路由热切状态机（官方 ×2 断崖）", count: 92,
+      start: 35_000, end: 365_000,
       phases: [.init(from: 0, model: "gpt-6.1-sol", effort: "high")],
       subagentEvery: 18),
-    // 2. Past over-limit + frequent short-gap channel misses (multi-prescription showcase)
+    // 3. Tier 1 official x2 cliff on gpt-6-astra aligned to real 272k (not legacy 200k)
     .init(
-      id: "demo-over-past", cli: "claude", title: "全量账单核对（历史超限 + 渠道轮询）", count: 96,
-      start: 45_000, end: 238_000,
+      id: "demo-astra-cliff", cli: "codex", title: "核心架构深度评审（Astra 272k 真实断崖）", count: 64,
+      start: 42_000, end: 302_000,
+      phases: [.init(from: 0, model: "gpt-6-astra", effort: "high")]),
+    // 4. Tier 2 linear high waterline + frequent short-gap channel misses (Claude Opus)
+    .init(
+      id: "demo-over-past", cli: "claude", title: "全量账单核对（Opus 高水位 + 渠道轮询）", count: 96,
+      start: 45_000, end: 265_000,
       phases: [.init(from: 0, model: "claude-opus-5-5", effort: "high")],
       writes: true,
       channelMisses: [18, 32, 33, 34, 48, 82],
       compressAt: [72],
       contextDrops: [72: 118_000],
       subagentEvery: 15),
-    // 3. Channel rotation severe (consecutive short-gap misses)
-    .init(
-      id: "demo-channel-rot", cli: "codex", title: "中转多号轮询失缓存排查", count: 68,
-      start: 40_000, end: 165_000,
-      phases: [.init(from: 0, model: "gpt-6-astra", effort: "high")],
-      channelMisses: [22, 23, 24, 25, 44, 56]),
-    // 4. High-waterline TTL expired wake-ups (>5m idle above 80k)
+    // 5. High-waterline TTL expired wake-ups (>5m idle above 80k)
     .init(
       id: "demo-ttl-wake", cli: "claude", title: "长会话久停唤醒重构测试", count: 72,
       start: 55_000, end: 172_000,
       phases: [.init(from: 0, model: "claude-opus-5-5", effort: "medium")],
       writes: true,
       ttlGaps: [26: 1_080, 41: 1_920, 55: 2_700, 64: 900]),
-    // 5. Repeated compaction (>= 3 compactions -> upgraded to severe)
+    // 6. Repeated compaction (>= 3 compactions -> upgraded to severe)
     .init(
       id: "demo-rep-compact", cli: "claude", title: "跨阶段需求开发（反复压缩）", count: 92,
       start: 40_000, end: 188_000,
@@ -109,7 +124,7 @@ enum AISessionLimitsFixture {
       writes: true,
       compressAt: [24, 46, 66, 82],
       contextDrops: [24: 75_000, 46: 82_000, 66: 88_000, 82: 90_000]),
-    // 6. High-waterline model switch (>= 80k switch Sonnet -> Opus)
+    // 7. High-waterline model switch (>= 80k switch Sonnet -> Opus)
     .init(
       id: "demo-high-switch", cli: "claude", title: "高水位原地切 Opus 深度审查", count: 64,
       start: 45_000, end: 168_000,
@@ -120,34 +135,36 @@ enum AISessionLimitsFixture {
       ],
       writes: true,
       switchMisses: [34, 50]),
-    // 7. Bulk single-step fresh log input (>= 2 times +55k uncached)
+    // 8. Brief high-waterline wrap-up (3 steps past 350k -> no reset needed)
     .init(
-      id: "demo-bulk-log", cli: "codex", title: "贴入全量构建日志定位报错", count: 52,
-      start: 28_000, end: 178_000,
-      phases: [.init(from: 0, model: "gpt-6.1-sol", effort: "medium")],
-      largeInputs: [16: 54_000, 34: 62_000]),
-    // 8. Mild sporadic short-gap miss (2 isolated misses -> check MCP / history)
+      id: "demo-short-tail", cli: "antigravity", title: "接口文档收尾（短暂高水位 3 步）", count: 52,
+      start: 60_000, end: 362_000,
+      phases: [.init(from: 0, model: "gemini-4-neon", effort: "medium")]),
+    // 9. Materiality gate ($1 floor): Haiku 5.5 subagent hits >100k (x5 cliff) but < $1 -> stays Normal
     .init(
-      id: "demo-channel-mild", cli: "dsh", title: "DeepSeek 调试（偶发失缓存）", count: 54,
-      start: 30_000, end: 112_000,
-      phases: [.init(from: 0, model: "deepseek-v4", effort: "")],
-      channelMisses: [19, 38],
-      unknownTurns: 6),
-    // 9. Benign single compaction (1x compaction -> healthy, no alarm)
-    .init(
-      id: "demo-benign-compact", cli: "claude", title: "单次压缩正常减压示例", count: 58,
-      start: 32_000, end: 148_000,
+      id: "demo-haiku-noise", cli: "claude", title: "Haiku 子代理 >100k（<$1 自动降噪）", count: 38,
+      start: 28_000, end: 92_000,
       phases: [.init(from: 0, model: "claude-sonnet-5-5", effort: "medium")],
-      writes: true,
-      compressAt: [36],
-      contextDrops: [36: 74_000]),
-    // 10. Completely healthy session (0 rewrites, 0 over-limit -> green all normal)
+      writes: true),
+    // 10. Materiality gate ($1 floor): DeepSeek Flash crosses 300k but total < $0.50 -> stays Normal
+    .init(
+      id: "demo-deepseek-low", cli: "dsh", title: "知识库重复内容合并分析（DeepSeek <$1 降噪）", count: 96,
+      start: 35_000, end: 365_000,
+      phases: [.init(from: 0, model: "deepseek-flash", effort: "")],
+      unknownTurns: 6),
+    // 11. Completely healthy session (0 misses, 0 high waterline -> green all normal)
     .init(
       id: "demo-healthy", cli: "claude", title: "健康会话基准（全部正常）", count: 46,
       start: 20_000, end: 88_000,
       phases: [.init(from: 0, model: "claude-sonnet-5-5", effort: "medium")],
       writes: true),
-    // Child subagent session for codex over-live
+    // Child subagent for demo-haiku-noise crossing Haiku 100k x5 cliff (total ~$0.25 < $1)
+    .init(
+      id: "demo-haiku-noise-sub", cli: "claude", title: "Explore", count: 28,
+      start: 62_000, end: 148_000,
+      phases: [.init(from: 0, model: "claude-haiku-5-5", effort: "")],
+      writes: true, parent: "demo-haiku-noise", agent: "Explore"),
+    // Child subagent for codex over-live
     .init(
       id: "demo-over-live-worker", cli: "codex", title: "worker", count: 22,
       start: 18_000, end: 76_000,
@@ -156,15 +173,16 @@ enum AISessionLimitsFixture {
   ]
 
   private static let englishTitles: [String: String] = [
-    "demo-over-live": "Refactor route state machine (live over-limit)",
-    "demo-over-past": "Billing reconciliation (over-limit + rotation)",
-    "demo-channel-rot": "Diagnose relay multi-account cache misses",
+    "demo-gemini-mixed": "Session analysis perf (linear high -> compress & switch)",
+    "demo-over-live": "Refactor route state machine (official x2 cliff)",
+    "demo-astra-cliff": "Architecture review (Astra 272k real cliff)",
+    "demo-over-past": "Billing reconciliation (Opus high + relay rotation)",
     "demo-ttl-wake": "Long-session idle TTL wake-up refactor",
     "demo-rep-compact": "Multi-phase feature work (repeated compaction)",
     "demo-high-switch": "Mid-session switch to Opus at high context",
-    "demo-bulk-log": "Paste full build logs to trace failure",
-    "demo-channel-mild": "DeepSeek debug (isolated cache misses)",
-    "demo-benign-compact": "Single compaction healthy recovery",
+    "demo-short-tail": "API docs wrap-up (brief 3-step high waterline)",
+    "demo-haiku-noise": "Haiku subagent >100k (<$1 materiality muted)",
+    "demo-deepseek-low": "Knowledge base dedup (DeepSeek <$1 muted)",
     "demo-healthy": "Healthy session baseline (all normal)",
   ]
 
@@ -185,11 +203,11 @@ enum AISessionLimitsFixture {
   }
 
   private static func cost(_ price: Price, request: AILimitRequest) -> AILimitCosts {
-    let doubled = request.doubled ? 2.0 : 1
+    let mult = request.doubled ? price.cliffMultiplier : 1.0
     return .init(
-      fresh: Double(request.fresh) / 1e6 * price.fresh * doubled,
-      read: Double(request.read) / 1e6 * price.read * doubled,
-      write: Double(request.write) / 1e6 * price.write * doubled)
+      fresh: Double(request.fresh) / 1e6 * price.fresh * mult,
+      read: Double(request.read) / 1e6 * price.read * mult,
+      write: Double(request.write) / 1e6 * price.write * mult)
   }
 
   private static func request(
@@ -201,7 +219,7 @@ enum AISessionLimitsFixture {
       read: read, write: write)
     result.lines = AIModelLimit.preset(for: phase.model)
     guard priced, let price = prices[phase.model] else { return result }
-    if let threshold = price.doubleAbove, result.context > threshold { result.doubled = true }
+    if let threshold = price.cliffAbove, result.context > threshold { result.doubled = true }
     let official = cost(price, request: result)
     result.official = official
     result.channel = .init(
@@ -220,7 +238,8 @@ enum AISessionLimitsFixture {
     var cursor = finish.addingTimeInterval(-Double(plan.count) * 45)
     var previous = plan.start
     var result: [AILimitRequest] = []
-    let baseStep = Double(max(1_000, plan.end - plan.start)) / Double(max(1, plan.count - 1))
+    let growthCount = plan.contextDrops.keys.min() ?? plan.count
+    let baseStep = Double(max(1_000, plan.end - plan.start)) / Double(max(1, growthCount - 1))
 
     for index in 0..<plan.count {
       if let ttlGap = plan.ttlGaps[index] {

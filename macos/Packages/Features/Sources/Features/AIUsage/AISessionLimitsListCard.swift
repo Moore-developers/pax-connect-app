@@ -120,9 +120,9 @@ import PaxUI
     let inset: CGFloat = 12
     card = PaxCard(insets: .init(top: inset, left: inset, bottom: inset, right: inset))
     card.contentView = content
-    card.heightAnchor.constraint(equalTo: content.heightAnchor, constant: inset * 2).isActive = true
+    content.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -inset).isActive = true
 
-    bodySlot = AILimitLoadingSlot(card, placeholder: placeholder, height: 472)
+    bodySlot = AILimitLoadingSlot(card, placeholder: placeholder, height: 360, fillsHeight: true)
     view = bodySlot
     view.setAccessibilityIdentifier("ai-session-limits-list")
 

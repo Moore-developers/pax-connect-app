@@ -17,6 +17,7 @@ func (c *Controller) ConfigureAIUsage(ctx context.Context, store *aiusage.Store)
 	c.aiStore = store
 	c.mu.Unlock()
 	store.SetForeground(c.aiUsageForeground)
+	store.SetMonitoring(c.aiUsageMonitoring)
 	go c.pushAIUsage(ctx, store)
 }
 
@@ -28,8 +29,14 @@ func (c *Controller) aiUsageForeground() bool {
 	return len(c.subscribers) > 0 && (c.views["ai_sessions"] || c.views["ai_overview"] || c.views["ai_logs"] || c.views["dashboard"])
 }
 
-// aiUsageViewsChanged wakes the collector when the AI pages turn visible, so a page opened
-// during the slow cadence refreshes at once instead of after the remaining wait.
+func (c *Controller) aiUsageMonitoring() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.subscribers) > 0 && c.views["ai_context_monitor"]
+}
+
+// aiUsageViewsChanged wakes the collector when the AI pages or background monitor turn
+// active, so it refreshes at once instead of waiting out the slow cadence.
 func (c *Controller) aiUsageViewsChanged() {
 	c.mu.Lock()
 	store := c.aiStore
@@ -37,8 +44,8 @@ func (c *Controller) aiUsageViewsChanged() {
 	if store == nil {
 		return
 	}
-	foreground := c.aiUsageForeground()
-	if was := c.aiForeground.Swap(foreground); foreground && !was {
+	active := c.aiUsageForeground() || c.aiUsageMonitoring()
+	if was := c.aiForeground.Swap(active); active && !was {
 		store.Wake()
 	}
 }

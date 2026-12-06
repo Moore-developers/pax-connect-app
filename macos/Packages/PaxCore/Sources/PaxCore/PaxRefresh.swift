@@ -48,7 +48,8 @@ public struct RefreshSignal: Equatable, Sendable {
 }
 
 public enum RefreshPage: String, CaseIterable, Hashable, Sendable {
-  case dashboard, traffic, logs, aiOverview, aiSessions, aiLogs, aiProfiles, routeDetail, cfTask
+  case dashboard, traffic, logs, aiOverview, aiSessions, aiLogs, aiProfiles, aiContextMonitor,
+    routeDetail, cfTask
 }
 
 /// The single refresh policy table (ticket 107).
@@ -69,6 +70,9 @@ public struct RefreshPolicy: Sendable {
       return .init(domains: [.aiUsage, .aiSessionCatalog], minInterval: 3, viewID: "ai_sessions")
     case .aiLogs: return .init(domains: [.aiUsage], minInterval: 10, viewID: "ai_logs")
     case .aiProfiles: return .init(domains: [], minInterval: 0, viewID: "ai_profiles")
+    case .aiContextMonitor:
+      return .init(
+        domains: [.aiUsage, .aiSessionCatalog], minInterval: 3, viewID: "ai_context_monitor")
     case .routeDetail: return .init(domains: [.traffic], minInterval: 60, viewID: nil)
     case .cfTask: return .init(domains: [.cfTask], minInterval: 1, viewID: nil)
     }

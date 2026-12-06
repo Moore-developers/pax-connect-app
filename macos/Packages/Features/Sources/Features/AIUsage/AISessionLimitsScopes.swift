@@ -156,6 +156,7 @@ extension AISessionLimitsMath {
     let problemSessions = rows.filter { row in
       let total = row.input.official
       return total > 0 && row.cacheBands[0].money.official / total < 0.80
+        && row.problemCostOfficial >= AILimitListRow.problemSpendMaterialityUSD
     }.count
     return .init(
       input: input, inputTokens: byDay.values.reduce(0) { $0 + $1.inputTokens }, overSpend: spend,

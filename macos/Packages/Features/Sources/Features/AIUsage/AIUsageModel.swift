@@ -101,23 +101,30 @@ enum AIUsagePeriod: String, CaseIterable {
     case .custom: "上一时段"
     }
   }
+  private func adjustedCalendar(_ base: Calendar) -> Calendar {
+    guard self == .week else { return base }
+    var cal = base
+    cal.firstWeekday = 2  // Monday-start week (consistent with AIReprice)
+    return cal
+  }
   func interval(now: Date, start: Date, end: Date, calendar: Calendar) -> Range<Date> {
-    let today = calendar.startOfDay(for: now)
+    let cal = adjustedCalendar(calendar)
+    let today = cal.startOfDay(for: now)
     let lower: Date
     let upper: Date
     switch self {
     case .today:
       lower = today
-      upper = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+      upper = cal.date(byAdding: .day, value: 1, to: today) ?? today
     case .yesterday:
-      lower = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+      lower = cal.date(byAdding: .day, value: -1, to: today) ?? today
       upper = today
     case .week, .month, .year:
-      lower = calendar.dateInterval(of: calendarComponent, for: now)?.start ?? today
-      upper = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+      lower = cal.dateInterval(of: calendarComponent, for: now)?.start ?? today
+      upper = cal.date(byAdding: .day, value: 1, to: today) ?? today
     case .custom:
-      lower = calendar.startOfDay(for: start)
-      upper = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end)) ?? end
+      lower = cal.startOfDay(for: start)
+      upper = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: end)) ?? end
     }
     return lower..<max(lower, upper)
   }
@@ -131,10 +138,11 @@ enum AIUsagePeriod: String, CaseIterable {
   }
   /// Full chart window; statistics and queries remain limited to the selected elapsed period.
   func chartInterval(now: Date, start: Date, end: Date, calendar: Calendar) -> Range<Date> {
-    let selected = interval(now: now, start: start, end: end, calendar: calendar)
+    let cal = adjustedCalendar(calendar)
+    let selected = interval(now: now, start: start, end: end, calendar: cal)
     switch self {
     case .week, .month, .year:
-      let full = calendar.dateInterval(of: calendarComponent, for: now)
+      let full = cal.dateInterval(of: calendarComponent, for: now)
       return (full?.start ?? selected.lowerBound)..<(full?.end ?? selected.upperBound)
     default: return selected
     }
@@ -143,20 +151,21 @@ enum AIUsagePeriod: String, CaseIterable {
   func sessionComparisonInterval(now: Date, start: Date, end: Date, calendar: Calendar)
     -> Range<Date>?
   {
-    let current = interval(now: now, start: start, end: end, calendar: calendar)
+    let cal = adjustedCalendar(calendar)
+    let current = interval(now: now, start: start, end: end, calendar: cal)
     switch self {
     case .week, .month, .year:
-      guard let full = calendar.dateInterval(of: calendarComponent, for: now),
-        let previousStart = calendar.date(byAdding: calendarComponent, value: -1, to: full.start),
-        let previous = calendar.dateInterval(of: calendarComponent, for: previousStart)
+      guard let full = cal.dateInterval(of: calendarComponent, for: now),
+        let previousStart = cal.date(byAdding: calendarComponent, value: -1, to: full.start),
+        let previous = cal.dateInterval(of: calendarComponent, for: previousStart)
       else { return nil }
       return previous.start..<previous.end
     case .today, .yesterday, .custom:
       guard
-        let days = calendar.dateComponents(
+        let days = cal.dateComponents(
           [.day], from: current.lowerBound, to: current.upperBound
         ).day, days > 0,
-        let lower = calendar.date(byAdding: .day, value: -days, to: current.lowerBound)
+        let lower = cal.date(byAdding: .day, value: -days, to: current.lowerBound)
       else { return nil }
       return lower..<current.lowerBound
     }
@@ -165,9 +174,10 @@ enum AIUsagePeriod: String, CaseIterable {
   /// week, month -> last month, custom -> the preceding span of the same length (one day -> the
   /// previous day). A running week or month is cut to the same elapsed length so it is a fair base.
   func previousInterval(now: Date, start: Date, end: Date, calendar: Calendar) -> Range<Date> {
-    let current = interval(now: now, start: start, end: end, calendar: calendar)
+    let cal = adjustedCalendar(calendar)
+    let current = interval(now: now, start: start, end: end, calendar: cal)
     func shift(_ date: Date, _ component: Calendar.Component, _ value: Int) -> Date {
-      calendar.date(byAdding: component, value: value, to: date) ?? date
+      cal.date(byAdding: component, value: value, to: date) ?? date
     }
     let lower: Date
     switch self {

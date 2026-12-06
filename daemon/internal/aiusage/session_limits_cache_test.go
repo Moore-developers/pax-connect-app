@@ -47,7 +47,8 @@ func TestCacheBandsThresholdsAndColdStart(t *testing.T) {
 		t.Fatalf("cache band requests %+v", sum.CacheBands)
 	}
 	closeLimit(t, sum.Input.Official, 0.185)
-	if sum.ProblemSessions != 2 || sum.Sessions != 2 || len(sum.Clients) != 2 {
+	// Both sessions have problemSpend < $1.00 materiality floor, so neither flags ProblemSessions.
+	if sum.ProblemSessions != 0 || sum.Sessions != 2 || len(sum.Clients) != 2 {
 		t.Fatalf("summary counts %+v", sum)
 	}
 	if sum.Clients[0].CLI != "codex" || sum.Clients[1].CLI != "dsh" {
@@ -70,6 +71,76 @@ func TestCacheBandsThresholdsAndColdStart(t *testing.T) {
 	}
 	if reqs[2].Compressed != true || reqs[1].Compressed || reqs[3].Compressed {
 		t.Fatalf("compressed flags %+v", reqs)
+	}
+}
+
+func TestMaterialityGatePresetsReadMultipleAndMixedTrendLine(t *testing.T) {
+	// Verify presets: gpt-6-astra aligned to real 272k cliff; gemini-4-hydrogen/carbon/argon added.
+	if l := modelLimit("gpt-6-astra"); l == nil || l.Warn != 250000 || l.Limit != 272000 || l.ReadBaseline == nil {
+		t.Fatalf("gpt-6-astra preset %+v", l)
+	}
+	for _, m := range []string{"gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"} {
+		if l := modelLimit(m); l == nil || l.Warn != 300000 || l.Limit != 350000 || l.ReadBaseline == nil {
+			t.Fatalf("%s preset %+v", m, l)
+		}
+	}
+
+	// Trimmed mean drops extreme low/high outliers.
+	if got, ok := trimmedMean([]float64{0.001, 0.050, 0.052, 0.054, 0.999}); !ok || got < 0.0519 || got > 0.0521 {
+		t.Fatalf("trimmedMean got %.4f ok=%v want 0.0520", got, ok)
+	}
+
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	s := openAt(t, home(t), &now, nil)
+	defer func() { _ = s.Close(ctx) }()
+	from := now.Add(-2 * time.Hour).UnixMilli()
+	to := now.Add(time.Hour).UnixMilli()
+	price := 3.0
+
+	// Session 1: gemini-4-neon (readBaseline = $0.015) has turn t1 with 4 high-waterline steps (~$0.075 read -> 5x),
+	// then switches to an unconfigured custom model at low context; trend must retain the 350k reference line
+	// and session ProblemSessions must count s1 (problemSpend >= $1.00) while ignoring low-dollar s2 ($0.20).
+	requests := []Request{
+		{CLI: "antigravity", Key: "g0", Session: "s1", Model: "gemini-4-neon", At: from + 1000, Input: 50000, Read: 0, Costs: [4]int64{150000, 0, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t0"},
+		{CLI: "antigravity", Key: "g1", Session: "s1", Model: "gemini-4-neon", At: from + 2000, Input: 490000, Read: 485000, Costs: [4]int64{300000, 74000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t1"},
+		{CLI: "antigravity", Key: "g2", Session: "s1", Model: "gemini-4-neon", At: from + 3000, Input: 500000, Read: 495000, Costs: [4]int64{300000, 75000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t1"},
+		{CLI: "antigravity", Key: "g3", Session: "s1", Model: "gemini-4-neon", At: from + 4000, Input: 505000, Read: 500000, Costs: [4]int64{300000, 75000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t1"},
+		{CLI: "antigravity", Key: "g4", Session: "s1", Model: "gemini-4-neon", At: from + 5000, Input: 510000, Read: 505000, Costs: [4]int64{300000, 76000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t1"},
+		{CLI: "antigravity", Key: "g5", Session: "s1", Model: "custom-unconfigured", At: from + 6000, Input: 40000, Read: 35000, Costs: [4]int64{10000, 3000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t2"},
+		// Low-dollar deepseek session (< $1.00 problem spend) should NOT inflate ProblemSessions.
+		{CLI: "dsh", Key: "d0", Session: "s2", Model: "deepseek-flash", At: from + 1000, Input: 320000, Read: 310000, Costs: [4]int64{100000, 100000, 0, 0}, Details: Details{Prices: [4]*float64{&price}}, turn: "t0"},
+	}
+	if err := s.commit(ctx, requests, cursor{Path: "materiality-fixture"}); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := s.AnalyzeLimits(ctx, from, to, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all.Limits.Summary.ProblemSessions != 1 {
+		t.Fatalf("expected 1 material problem session, got %d", all.Limits.Summary.ProblemSessions)
+	}
+	var s1Row *LimitRow
+	for i := range all.Limits.Primary {
+		if all.Limits.Primary[i].Session == "s1" {
+			s1Row = &all.Limits.Primary[i]
+			break
+		}
+	}
+	if s1Row == nil || s1Row.ReadMultiple == nil {
+		t.Fatalf("expected ReadMultiple on s1 row, got %+v", s1Row)
+	}
+	// Turn t1 trimmed mean of [0.074, 0.075, 0.075, 0.076] = 0.075; anchor = 0.015 -> 5.0x.
+	closeLimit(t, *s1Row.ReadMultiple, 5.0)
+
+	sel, err := s.AnalyzeLimits(ctx, from, to, []SessionKey{{"antigravity", "s1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sel.Limits.Trend == nil || sel.Limits.Trend.Lines == nil || sel.Limits.Trend.Lines.Limit != 350000 {
+		t.Fatalf("expected mixed-model trend to retain 350k line, got %+v", sel.Limits.Trend)
 	}
 }
 

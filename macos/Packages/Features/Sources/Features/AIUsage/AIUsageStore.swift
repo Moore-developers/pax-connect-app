@@ -75,6 +75,11 @@ final class AIUsageStore {
     configuration: AIProfilesStore? = nil, data: AIUsageDataStore? = nil
   ) {
     self.preview = preview
+    #if DEBUG
+      if ProcessInfo.processInfo.environment["PAX_AI_SUBPAGE"] == "sessions" {
+        self.page = .sessions
+      }
+    #endif
     self.initialNow = now
     self.data = data
     self.calendar = calendar

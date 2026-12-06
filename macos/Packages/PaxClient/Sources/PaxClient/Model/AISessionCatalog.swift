@@ -7,24 +7,27 @@ public struct AISessionCatalogEntry: Equatable, Sendable, Identifiable {
   public let title: String
   public let titleSource: String
   public let titleStatus: String
+  public let projectName: String
   public let lastActivity: Date
   public let unlinkedChild: Bool
   public var id: String { key.id }
   public init(
     key: AISessionKey, title: String = "", titleSource: String = "",
-    titleStatus: String = "untitled", lastActivity: Date = .distantPast, unlinkedChild: Bool = false
+    titleStatus: String = "untitled", projectName: String = "",
+    lastActivity: Date = .distantPast, unlinkedChild: Bool = false
   ) {
     self.key = key
     self.title = title
     self.titleSource = titleSource
     self.titleStatus = titleStatus
+    self.projectName = projectName
     self.lastActivity = lastActivity
     self.unlinkedChild = unlinkedChild
   }
   init(_ p: Pax_V1_AISessionCatalogEntry) {
     self.init(
       key: .init(cli: p.key.cli, session: p.key.sessionID), title: p.title,
-      titleSource: p.titleSource, titleStatus: p.titleStatus,
+      titleSource: p.titleSource, titleStatus: p.titleStatus, projectName: p.projectName,
       lastActivity: Date(timeIntervalSince1970: Double(p.lastActivityMs) / 1000),
       unlinkedChild: p.unlinkedChild)
   }

@@ -17,6 +17,7 @@ type ModelLimit struct {
 	Model                            string
 	Limit, Warn, FlatLimit, FlatWarn int64
 	Baseline                         *float64
+	ReadBaseline                     *float64
 }
 
 // LimitBand contains a request count and its priced input amounts.
@@ -42,7 +43,7 @@ type LimitFlat struct {
 // LimitRow is one independently judged session, model/effort, main line or agent.
 type LimitRow struct {
 	ID, CLI, Session, Title, Model, Effort, Note string
-	TitleSource, RawTitle                        string
+	TitleSource, RawTitle, ProjectName           string
 	SessionCount                                 *int64
 	Emphasized                                   bool
 	Bands                                        [3]LimitBand
@@ -50,6 +51,19 @@ type LimitRow struct {
 	Lines                                        *ModelLimit
 	ModelLines                                   []LimitModelLine
 	Multiple                                     *float64
+	ReadMultiple                                 *float64
+	LatestContext                                *int64
+	LatestStepCost                               *float64
+	BaselineStepCost                             *float64
+	LatestAt                                     *int64
+	TotalSpend                                   *float64
+	SavedCompactUSD                              *float64
+	SavedCompactOps                              int32
+	CompactCount                                 int32
+	CompactCostUSD                               *float64
+	SavedSwitchUSD                               *float64
+	SavedSwitchOps                               int32
+	ClaudePauseMin                               *int32
 	OverSpend                                    *LimitMoney
 	Flat                                         *LimitFlat
 	Unpriced                                     int64

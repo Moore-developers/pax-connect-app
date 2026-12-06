@@ -178,13 +178,13 @@ type agentGraph struct {
 
 func readAgentGraph(ctx context.Context, tx *sql.Tx) (agentGraph, error) {
 	g := agentGraph{Agents: map[agentKey]nativeAgent{}, Sessions: map[SessionKey]nativeAgent{}, Catalog: map[SessionKey]SessionCatalogEntry{}, Children: map[SessionKey][]SessionKey{}}
-	rows, err := tx.QueryContext(ctx, `SELECT cli,session,title,title_source,title_status,last_activity,is_child FROM session_catalog`)
+	rows, err := tx.QueryContext(ctx, `SELECT cli,session,title,title_source,title_status,last_activity,is_child,project_name FROM session_catalog`)
 	if err != nil {
 		return g, err
 	}
 	for rows.Next() {
 		var v SessionCatalogEntry
-		if err = rows.Scan(&v.Key.CLI, &v.Key.Session, &v.Title, &v.TitleSource, &v.Status, &v.LastActivity, &v.Child); err != nil {
+		if err = rows.Scan(&v.Key.CLI, &v.Key.Session, &v.Title, &v.TitleSource, &v.Status, &v.LastActivity, &v.Child, &v.ProjectName); err != nil {
 			break
 		}
 		g.Catalog[v.Key] = v

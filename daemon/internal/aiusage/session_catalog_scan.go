@@ -19,11 +19,18 @@ func mergeCatalog(entries map[SessionKey]SessionCatalogEntry, v SessionCatalogEn
 	}
 	activity := max(old.LastActivity, v.LastActivity)
 	child := old.Child || v.Child
+	project := old.ProjectName
+	if v.ProjectName != "" {
+		project = v.ProjectName
+	}
 	if titlePriority(v.TitleSource) > titlePriority(old.TitleSource) || (titlePriority(v.TitleSource) == titlePriority(old.TitleSource) && v.LastActivity >= old.LastActivity) {
 		old = v
 	}
 	old.LastActivity = activity
 	old.Child = child
+	if old.ProjectName == "" {
+		old.ProjectName = project
+	}
 	entries[v.Key] = old
 }
 
@@ -31,13 +38,13 @@ func mergeCatalog(entries map[SessionKey]SessionCatalogEntry, v SessionCatalogEn
 // version. Source I/O and metadata commits never change accounting revisions.
 func (s *Store) scanCatalog(ctx context.Context, files []source, sourceErrors map[string]string) error {
 	previous := make(map[SessionKey]SessionCatalogEntry)
-	rows, err := s.r.QueryContext(ctx, `SELECT cli,session,title,title_source,title_status,last_activity,is_child FROM session_catalog`)
+	rows, err := s.r.QueryContext(ctx, `SELECT cli,session,title,title_source,title_status,last_activity,is_child,project_name FROM session_catalog`)
 	if err != nil {
 		return ErrUnavailable
 	}
 	for rows.Next() {
 		var v SessionCatalogEntry
-		if rows.Scan(&v.Key.CLI, &v.Key.Session, &v.Title, &v.TitleSource, &v.Status, &v.LastActivity, &v.Child) != nil {
+		if rows.Scan(&v.Key.CLI, &v.Key.Session, &v.Title, &v.TitleSource, &v.Status, &v.LastActivity, &v.Child, &v.ProjectName) != nil {
 			_ = rows.Close()
 			return ErrUnavailable
 		}
@@ -281,7 +288,7 @@ func (s *Store) commitCatalog(ctx context.Context, previous, entries map[Session
 		if previous[key] == v {
 			continue
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO session_catalog VALUES(?,?,?,?,?,?,?) ON CONFLICT(cli,session) DO UPDATE SET title=excluded.title,title_source=excluded.title_source,title_status=excluded.title_status,last_activity=excluded.last_activity,is_child=excluded.is_child`, key.CLI, key.Session, v.Title, v.TitleSource, v.Status, v.LastActivity, v.Child); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO session_catalog(cli,session,title,title_source,title_status,last_activity,is_child,project_name) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(cli,session) DO UPDATE SET title=excluded.title,title_source=excluded.title_source,title_status=excluded.title_status,last_activity=excluded.last_activity,is_child=excluded.is_child,project_name=excluded.project_name`, key.CLI, key.Session, v.Title, v.TitleSource, v.Status, v.LastActivity, v.Child, v.ProjectName); err != nil {
 			return ErrUnavailable
 		}
 		changed = true

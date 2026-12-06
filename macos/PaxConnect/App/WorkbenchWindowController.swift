@@ -165,11 +165,21 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     case .routes: shell.showRoutes()
     case .importRoutes: shell.showRouteImport()
     case .traffic: shell.showTrafficAnalysis()
+    case .aiSessions: shell.showAISessions()
+    case .toggleContextFloat: break
     case .logs: shell.showLogs()
     case .settings: shell.showSettings()
     case .diagnostics: shell.showConnectionDiagnostics()
     case .toggleProxy: shell.requestProxyFromMenu()
     }
+  }
+  func openAISessions(selecting key: AISessionKey? = nil) {
+    guard let window else { return }
+    window.deminiaturize(nil)
+    showWindow(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    guard window.attachedSheet == nil, !hasPresentedController(shell) else { return }
+    shell.showAISessions(selecting: key)
   }
   private func hasPresentedController(_ controller: NSViewController) -> Bool {
     controller.presentedViewControllers?.isEmpty == false

@@ -62,6 +62,17 @@ import AppKit
       self.color = color
     }
   }
+  /// Small callout badge drawn above a notable cost stick, e.g. "5.9×".
+  public struct CostPeak {
+    public let index: Int
+    public let text: String
+    public let color: NSColor
+    public init(index: Int, text: String, color: NSColor) {
+      self.index = index
+      self.text = text
+      self.color = color
+    }
+  }
   public struct Marker {
     /// An inline description/value pair; a label joins these into one summary row.
     public struct Detail {
@@ -94,12 +105,15 @@ import AppKit
     public var danger: Danger?
     public var firstOver: FirstOver?
     public var costs: [Cost] = []
+    public var costBaseline: Line?
+    public var costPeak: CostPeak?
     public var markers: [Marker] = []
     public var hovers: [PaxAnalysisChart.Hover] = []
     public var hoverProvider: ((Int) -> PaxAnalysisChart.Hover?)?
     public init(
       layers: [Layer] = [], lines: [Line] = [], danger: Danger? = nil,
-      firstOver: FirstOver? = nil, costs: [Cost] = [], markers: [Marker] = [],
+      firstOver: FirstOver? = nil, costs: [Cost] = [], costBaseline: Line? = nil,
+      costPeak: CostPeak? = nil, markers: [Marker] = [],
       hovers: [PaxAnalysisChart.Hover] = [],
       hoverProvider: ((Int) -> PaxAnalysisChart.Hover?)? = nil
     ) {
@@ -108,6 +122,8 @@ import AppKit
       self.danger = danger
       self.firstOver = firstOver
       self.costs = costs
+      self.costBaseline = costBaseline
+      self.costPeak = costPeak
       self.markers = markers
       self.hovers = hovers
       self.hoverProvider = hoverProvider
@@ -196,6 +212,7 @@ import AppKit
     var tokens: Scale
     var costs: Scale
     var pills: [Pill]
+    var costPill: Pill?
     var step: CGFloat { (right - left) / CGFloat(max(1, count)) }
     func x(_ index: Int) -> CGFloat { left + (CGFloat(index) + 0.5) * step }
     func tokenY(_ value: Double) -> CGFloat {
@@ -269,6 +286,9 @@ import AppKit
       // Sticks above P95 x 1.2 are cut off and labelled.
       costTop = min(costTop, priced[Int(floor(0.95 * Double(priced.count - 1)))] * 1.2)
     }
+    if let base = content.costBaseline {
+      costTop = max(costTop, base.value * 1.15)
+    }
     let costs = Scale(costTop, target: 3)
 
     let labels =
@@ -276,9 +296,17 @@ import AppKit
     let labelWidth = labels.map { width($0, Self.axisFont) }.max() ?? 0
     var geometry = Geometry(
       left: ceil(labelWidth) + 12, right: bounds.width, top1: top1, bottom1: bottom1,
-      top2: top2, bottom2: bottom2, count: count, tokens: tokens, costs: costs, pills: [])
+      top2: top2, bottom2: bottom2, count: count, tokens: tokens, costs: costs, pills: [],
+      costPill: nil)
     geometry.pills = pills(geometry)
-    let pillWidth = geometry.pills.map(\.width).max() ?? 0
+    if let base = content.costBaseline, base.value > 0, base.value <= costs.max {
+      let y = min(max(top2 + Self.pillHeight / 2, geometry.costY(base.value)), bottom2 - 2)
+      geometry.costPill = Pill(
+        y: y, text: base.label, color: base.color, textColor: base.labelColor,
+        width: ceil(width(base.label, Self.boldFont)) + 14)
+    }
+    let pillWidth = max(
+      geometry.pills.map(\.width).max() ?? 0, geometry.costPill?.width ?? 0)
     geometry.right = bounds.width - (pillWidth > 0 ? pillWidth + 12 : 8)
     guard geometry.right - geometry.left > 20 else { return nil }
     return geometry

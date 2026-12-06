@@ -155,6 +155,8 @@ message AISessionCatalogEntry {
  string title_status=4; int64 last_activity_ms=5;
  // Confirmed child without a selectable parent; retained as a standalone candidate.
  bool unlinked_child=6;
+ // Working-directory basename only; never stores full local paths or prompt text.
+ string project_name=7;
 }
 message AISessionCatalogCount { string cli=1; int64 count=2; }
 message AISessionCatalogSource { string cli=1; string error_code=2; }
@@ -207,7 +209,7 @@ message AIUsageContextBand {
 message AIUsageLimitMoney { double official=1; double channel=2; bool channel_unknown=3; }
 message AIUsageModelLimit {
  string model=1; int64 limit=2; int64 warn=3; int64 flat_limit=4; int64 flat_warn=5;
- optional double baseline=6;
+ optional double baseline=6; optional double read_baseline=7;
 }
 message AIUsageLimitBand { int64 requests=1; AIUsageLimitMoney money=2; int64 priced_requests=3; }
 message AIUsageLimitModelLine { string model=1; AIUsageModelLimit lines=2; int64 requests=3; }
@@ -225,6 +227,24 @@ message AIUsageLimitRow {
  // Raw catalog title and provenance; title remains the legacy display fallback.
  string title_source=17; string raw_title=18;
  repeated AIUsageLimitBand cache_bands=19; int64 subagents=20;
+ optional double read_multiple=21;
+ // Latest main-line request state for consistent list/detail display without pre-click guessing.
+ optional int64 latest_context=22;
+ optional double latest_step_cost=23;
+ optional double baseline_step_cost=24;
+ optional int64 latest_at_ms=25;
+ // Full official spend including output tokens (USD), realized savings, and Claude rewrite pause.
+ optional double total_spend=26;
+ optional double saved_compact_usd=27;
+ int32 saved_compact_ops=28;
+ optional double saved_switch_usd=29;
+ int32 saved_switch_ops=30;
+ optional int32 claude_pause_min=31;
+ // Working-directory basename from native session metadata when available.
+ string project_name=32;
+ // All detected context compactions in the session and their estimated/rebuilt USD spend.
+ int32 compact_count=33;
+ optional double compact_cost_usd=34;
 }
 message AIUsageLimitClientSummary {
  string cli=1; repeated AIUsageLimitBand cache_bands=2; int64 sessions=3; AIUsageLimitMoney input=4;

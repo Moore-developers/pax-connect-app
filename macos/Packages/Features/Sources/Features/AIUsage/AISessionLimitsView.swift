@@ -50,6 +50,7 @@ import PaxUI
     trend.onStepSession = { [weak self] delta in self?.stepSelection(delta) }
 
     let mainRow = NSView()
+    mainRow.setContentHuggingPriority(.init(1), for: .vertical)
     list.view.translatesAutoresizingMaskIntoConstraints = false
     trend.view.translatesAutoresizingMaskIntoConstraints = false
     mainRow.addSubview(list.view)
@@ -60,7 +61,7 @@ import PaxUI
     trendLeadingExpanded = expanded
     trendLeadingCollapsed = collapsed
     NSLayoutConstraint.activate([
-      mainRow.heightAnchor.constraint(equalToConstant: 472),
+      mainRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 360),
       list.view.leadingAnchor.constraint(equalTo: mainRow.leadingAnchor),
       list.view.topAnchor.constraint(equalTo: mainRow.topAnchor),
       list.view.bottomAnchor.constraint(equalTo: mainRow.bottomAnchor),
@@ -72,8 +73,10 @@ import PaxUI
     ])
 
     let body = AIUsageLayout.stack([summarySlot, mainRow])
-    body.spacing = PaxTheme.Spacing.regular
+    body.spacing = PaxTheme.Spacing.medium
+    body.setContentHuggingPriority(.init(1), for: .vertical)
     body.translatesAutoresizingMaskIntoConstraints = false
+    setContentHuggingPriority(.init(1), for: .vertical)
     addSubview(body)
     NSLayoutConstraint.activate([
       body.leadingAnchor.constraint(equalTo: leadingAnchor),

@@ -9,7 +9,7 @@ import (
 )
 
 const sessionCatalogSchema = `
-CREATE TABLE IF NOT EXISTS session_catalog(cli TEXT NOT NULL,session TEXT NOT NULL,title TEXT NOT NULL,title_source TEXT NOT NULL,title_status TEXT NOT NULL,last_activity INTEGER NOT NULL,is_child INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(cli,session));
+CREATE TABLE IF NOT EXISTS session_catalog(cli TEXT NOT NULL,session TEXT NOT NULL,title TEXT NOT NULL,title_source TEXT NOT NULL,title_status TEXT NOT NULL,last_activity INTEGER NOT NULL,is_child INTEGER NOT NULL DEFAULT 0,project_name TEXT NOT NULL DEFAULT '',PRIMARY KEY(cli,session));
 CREATE INDEX IF NOT EXISTS session_catalog_activity ON session_catalog(last_activity DESC,cli,session);
 CREATE TABLE IF NOT EXISTS session_catalog_files(path TEXT PRIMARY KEY,cli TEXT NOT NULL,inode INTEGER NOT NULL,size INTEGER NOT NULL,mtime INTEGER NOT NULL,offset INTEGER NOT NULL,state BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS session_catalog_status(cli TEXT PRIMARY KEY,error TEXT NOT NULL);
@@ -21,6 +21,7 @@ INSERT OR IGNORE INTO meta VALUES('catalog_ready',0);
 type SessionCatalogEntry struct {
 	Key                        SessionKey
 	Title, TitleSource, Status string
+	ProjectName                string
 	LastActivity               int64
 	Child                      bool
 	Unlinked                   bool

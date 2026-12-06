@@ -15,14 +15,20 @@ struct AIModelLimit: Equatable {
   let flatWarn: Int
   /// Official $/request averaged below 150k (haiku 100k); nil when no baseline is known.
   let baseline: Double?
+  /// Trimmed-mean cache-read cost ($/request) below 150k (haiku 100k).
+  let readBaseline: Double?
   var hasSecondLimit: Bool { flatLimit != limit }
 
-  private init(_ limit: Int, _ warn: Int, flat: (Int, Int)? = nil, baseline: Double? = nil) {
+  private init(
+    _ limit: Int, _ warn: Int, flat: (Int, Int)? = nil, baseline: Double? = nil,
+    readBaseline: Double? = nil
+  ) {
     self.limit = limit * 1000
     self.warn = warn * 1000
     flatLimit = (flat?.0 ?? limit) * 1000
     flatWarn = (flat?.1 ?? warn) * 1000
     self.baseline = baseline
+    self.readBaseline = readBaseline
   }
 
   init(_ value: AISessionModelLimit) {
@@ -31,20 +37,44 @@ struct AIModelLimit: Equatable {
     flatLimit = value.flatLimit
     flatWarn = value.flatWarn
     baseline = value.baseline
+    readBaseline = value.readBaseline
   }
 
   static func preset(for model: String) -> AIModelLimit? {
     switch model {
-    case "gpt-6.1-sol": return .init(272, 250, flat: (350, 300), baseline: 0.023)
-    case "gpt-6.1-terra": return .init(272, 250, flat: (350, 300), baseline: 0.009)
-    case "gpt-6-astra": return .init(200, 150, baseline: 0.137)
-    case "claude-opus-5-5": return .init(200, 150, baseline: 0.069)
-    case "claude-fable-5-2": return .init(200, 150, baseline: 0.12)
-    case "claude-sonnet-5-5": return .init(250, 200, baseline: 0.025)
-    case "claude-haiku-5-5": return .init(100, 80, baseline: 0.0011)
+    case "gpt-6.1-sol":
+      return .init(272, 250, flat: (350, 300), baseline: 0.023, readBaseline: 0.010)
+    case "gpt-6.2-sol":
+      return .init(272, 250, flat: (350, 300), readBaseline: 0.010)
+    case "gpt-6.1-terra":
+      return .init(272, 250, flat: (350, 300), baseline: 0.009, readBaseline: 0.005)
+    case "gpt-6.2-astra":
+      return .init(272, 250, readBaseline: 0.040)
+    case "gpt-6-astra":
+      return .init(272, 250, baseline: 0.137, readBaseline: 0.100)
+    case "claude-opus-5-5":
+      return .init(200, 150, baseline: 0.069, readBaseline: 0.020)
+    case "claude-fable-5-2":
+      return .init(200, 150, baseline: 0.12, readBaseline: 0.020)
+    case "claude-sonnet-5-5":
+      return .init(250, 200, baseline: 0.025, readBaseline: 0.010)
+    case "claude-sonnet-5":
+      return .init(250, 200, readBaseline: 0.020)
+    case "claude-haiku-5-5":
+      return .init(100, 80, baseline: 0.0011, readBaseline: 0.001)
+    case "deepseek-flash":
+      return .init(300, 250, readBaseline: 0.0003)
+    case "gemini-4-neon":
+      return .init(350, 300, baseline: 0.034625, readBaseline: 0.015)
+    case "gemini-4-hydrogen":
+      return .init(350, 300, readBaseline: 0.0075)
+    case "gemini-4-carbon", "gemini-4-argon":
+      return .init(350, 300, readBaseline: 0.020)
     default:
       if model.hasPrefix("gpt-") { return .init(272, 250) }
       if model.hasPrefix("claude-") { return .init(200, 150) }
+      if model.hasPrefix("deepseek") { return .init(300, 250) }
+      if model.hasPrefix("gemini-4-") { return .init(350, 300) }
       return nil
     }
   }
@@ -173,12 +203,15 @@ struct AILimitListRow: Equatable, Identifiable {
   var lines: AIModelLimit?
   var modelLines: [AILimitModelLine] = []
   var multiple = AILimitMultiple.dash
+  /// Peak per-turn trimmed-mean cache-read cost relative to the session's initial low-waterline anchor.
+  var readMultiple: Double?
   /// Over-limit requests' input cost above the row's own safe average; nil when it cannot
   /// be judged.
   var overSpend: AILimitMoney?
   var flat: AILimitFlat?
   var unpriced = 0
   var subagents = 0
+  static let problemSpendMaterialityUSD = 1.0
   var input: AILimitMoney {
     var sum = AILimitMoney()
     for band in cacheBands { sum.add(band.money) }
@@ -191,7 +224,11 @@ struct AILimitListRow: Equatable, Identifiable {
   var status: AILimitRowStatus {
     let total = input.official
     guard total > 0 else { return .unpriced }
-    if cacheBands[0].money.official / total >= 0.80 { return .normal }
+    if cacheBands[0].money.official / total >= 0.80
+      || problemCostOfficial < Self.problemSpendMaterialityUSD
+    {
+      return .normal
+    }
     if cacheBands[2].money.official >= cacheBands[1].money.official,
       cacheBands[2].money.official > 0
     {
