@@ -16,6 +16,7 @@ final class AISessionContextFocusCardView: NSView {
   var onExpandAll: (() -> Void)?
   var onClose: (() -> Void)?
   var onRequestRelayout: (() -> Void)?
+  var isEnglish = false
 
   private let cardBox = NSView()
   private let stack = NSStackView()
@@ -184,7 +185,7 @@ final class AISessionContextFocusCardView: NSView {
     let compPill: NSView? =
       item.compactCount > 0
       ? makePill(
-        text: "已压缩 \(item.compactCount) 次",
+        text: isEnglish ? "Compacted \(item.compactCount)×" : "已压缩 \(item.compactCount) 次",
         bg: item.severity == .ok
           ? AISessionContextStyle.compactOkBg : AISessionContextStyle.compactWarnBg,
         fg: item.severity == .ok
@@ -262,7 +263,10 @@ final class AISessionContextFocusCardView: NSView {
     var views: [NSView] = [titleLabel, NSView()]
     if item.severity != .ignored {
       let muteBtn = makeLinkButton(
-        item.isMuted ? "已忽略" : "忽略", size: 11, weight: .medium,
+        item.isMuted
+          ? (isEnglish ? "Muted" : "已忽略")
+          : (isEnglish ? "Mute" : "忽略"),
+        size: 11, weight: .medium,
         color: AISessionContextStyle.mutedInk, action: #selector(handleMute))
       muteBtn.toolTip = "上下文压缩回落前不再提醒此会话"
       muteBtn.setContentHuggingPriority(.required, for: .horizontal)
@@ -286,8 +290,10 @@ final class AISessionContextFocusCardView: NSView {
     let isOver = item.contextK > item.limitK
     let tierText =
       item.doubleTier
-      ? (isOver ? "已超 \(item.limitK)k 翻倍线" : "\(item.limitK)k 翻倍线")
-      : "\(item.limitK)k 建议上限"
+      ? (isOver
+        ? (isEnglish ? "Past \(item.limitK)k 2× tier" : "已超 \(item.limitK)k 翻倍线")
+        : (isEnglish ? "\(item.limitK)k 2× tier" : "\(item.limitK)k 翻倍线"))
+      : (isEnglish ? "\(item.limitK)k target" : "\(item.limitK)k 建议上限")
     let right = NSTextField(labelWithString: tierText)
     right.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
     right.textColor =
@@ -331,15 +337,21 @@ final class AISessionContextFocusCardView: NSView {
     }
 
     let ratio = item.baseStepCost > 0 ? item.stepCost / item.baseStepCost : 1.0
-    let multHint = ratio >= 1.5 ? String(format: "（约 %.1f 倍）", ratio) : ""
+    let multHint =
+      ratio >= 1.5
+      ? String(format: isEnglish ? " (%.1f×)" : "（约 %.1f 倍）", ratio) : ""
     let costText =
-      "每次请求 \(AISessionMonitorEvaluator.formatMoney(item.stepCost))\(multHint) · 已请求 \(item.steps) 次"
+      isEnglish
+      ? "\(AISessionMonitorEvaluator.formatMoney(item.stepCost))/step\(multHint) · \(item.steps) steps"
+      : "每次请求 \(AISessionMonitorEvaluator.formatMoney(item.stepCost))\(multHint) · 已请求 \(item.steps) 次"
     let leftMeta = NSTextField(labelWithString: costText)
     leftMeta.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
     leftMeta.textColor = AISessionContextStyle.secondaryInk
-    leftMeta.toolTip = "当前上下文下，AI 每次模型调用的输入费用"
+    leftMeta.toolTip =
+      isEnglish ? "Estimated per-step input cost at current context" : "当前上下文下，AI 每次模型调用的输入费用"
 
-    let rightMeta = NSTextField(labelWithString: "缓存命中 \(item.cacheHitPct)%")
+    let rightMeta = NSTextField(
+      labelWithString: isEnglish ? "Cache \(item.cacheHitPct)%" : "缓存命中 \(item.cacheHitPct)%")
     rightMeta.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
     rightMeta.textColor =
       item.cacheHitPct < 60
@@ -379,18 +391,30 @@ final class AISessionContextFocusCardView: NSView {
       ? AISessionContextStyle.labelColor(.ok) : AISessionContextStyle.primaryInk
     let costPart =
       item.compactCostUSD > 0
-      ? " · 压缩约花 \(AISessionMonitorEvaluator.formatMoney(item.compactCostUSD))" : ""
-    let left = NSTextField(labelWithString: "已压缩 \(item.compactCount) 次\(costPart)")
+      ? (isEnglish
+        ? " · Spent \(AISessionMonitorEvaluator.formatMoney(item.compactCostUSD))"
+        : " · 压缩约花 \(AISessionMonitorEvaluator.formatMoney(item.compactCostUSD))")
+      : ""
+    let left = NSTextField(
+      labelWithString: isEnglish
+        ? "Compacted \(item.compactCount)×\(costPart)"
+        : "已压缩 \(item.compactCount) 次\(costPart)")
     left.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
     left.textColor = ink
 
     let rightStr: String
     if item.severity == .ok && item.savedCompactUSD >= 0.05 {
-      rightStr = "已省 \(AISessionMonitorEvaluator.formatMoney(item.savedCompactUSD))"
+      rightStr =
+        isEnglish
+        ? "Saved \(AISessionMonitorEvaluator.formatMoney(item.savedCompactUSD))"
+        : "已省 \(AISessionMonitorEvaluator.formatMoney(item.savedCompactUSD))"
     } else if item.severity != .ok && item.compactCount >= 2 {
-      rightStr = "多次压缩后优先新开"
+      rightStr = isEnglish ? "Start fresh next" : "多次压缩后优先新开"
     } else if item.savedCompactUSD >= 0.05 {
-      rightStr = "上次省 \(AISessionMonitorEvaluator.formatMoney(item.savedCompactUSD))"
+      rightStr =
+        isEnglish
+        ? "Last saved \(AISessionMonitorEvaluator.formatMoney(item.savedCompactUSD))"
+        : "上次省 \(AISessionMonitorEvaluator.formatMoney(item.savedCompactUSD))"
     } else {
       rightStr = ""
     }
@@ -410,7 +434,8 @@ final class AISessionContextFocusCardView: NSView {
   private func makeDualActionRow(item: AISessionMonitorItem) -> NSView {
     let handoffPrimary = item.prefersHandoff
     let compactBtn = AISessionPaddedButton(
-      title: "压缩处理", fontSize: 12.5, weight: .semibold, padH: 10, height: 34,
+      title: isEnglish ? "Compact" : "压缩处理", fontSize: 12.5, weight: .semibold, padH: 10,
+      height: 34,
       bg: handoffPrimary ? AISessionContextStyle.cardSurface : AISessionContextStyle.primaryInk,
       fg: handoffPrimary ? AISessionContextStyle.primaryInk : .white,
       border: handoffPrimary ? AISessionContextStyle.cardBorder : nil,
@@ -418,7 +443,8 @@ final class AISessionContextFocusCardView: NSView {
     compactBtn.toolTip = item.compactPrompt.copiedNotice
 
     let handoffBtn = AISessionPaddedButton(
-      title: "新开交接", fontSize: 12.5, weight: .semibold, padH: 10, height: 34,
+      title: isEnglish ? "New Handoff" : "新开交接", fontSize: 12.5, weight: .semibold, padH: 10,
+      height: 34,
       bg: handoffPrimary ? AISessionContextStyle.primaryInk : AISessionContextStyle.cardSurface,
       fg: handoffPrimary ? .white : AISessionContextStyle.primaryInk,
       border: handoffPrimary ? nil : AISessionContextStyle.cardBorder,

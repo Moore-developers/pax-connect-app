@@ -10,6 +10,7 @@ import PaxUI
 
   private var currentItem: AISessionAdvisorItem?
   private var currentClaudeConfig = AISessionClaudeConfig.detectLocal()
+  private var isEnglish = false
   private var horizon = 10
   private var plottedOptionKey: String?
 
@@ -37,15 +38,21 @@ import PaxUI
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  func apply(item: AISessionAdvisorItem, claudeConfig: AISessionClaudeConfig, resetHorizon: Bool) {
+  func apply(
+    item: AISessionAdvisorItem, claudeConfig: AISessionClaudeConfig, resetHorizon: Bool,
+    english: Bool = false
+  ) {
     currentItem = item
     currentClaudeConfig = claudeConfig
+    isEnglish = english
     if resetHorizon {
       horizon = item.defaultHorizon
       plottedOptionKey = nil
     }
     rebuild()
   }
+
+  private func t(_ zh: String, _ en: String) -> String { isEnglish ? en : zh }
 
   private func rebuild() {
     for sub in stack.arrangedSubviews {
@@ -97,7 +104,10 @@ import PaxUI
 
   private func makeHeader(_ item: AISessionAdvisorItem) -> NSView {
     let dot = makeDot(AISessionAdvisorFormat.clientColor(item.cli), size: 7)
-    let meta = NSTextField(labelWithString: "\(item.cli) · \(item.model) · \(item.stepsSoFar) 步")
+    let meta = NSTextField(
+      labelWithString: isEnglish
+        ? "\(item.cli) · \(item.model) · \(item.stepsSoFar) steps"
+        : "\(item.cli) · \(item.model) · \(item.stepsSoFar) 步")
     meta.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     meta.textColor = PaxTheme.Color.textSecondary
     meta.lineBreakMode = .byTruncatingTail
@@ -131,8 +141,8 @@ import PaxUI
     let facts: [AISessionAdvisorFact] =
       item.verdictFacts.isEmpty
       ? [
-        .init(label: "当前", text: item.verdictBold, emphasize: true),
-        .init(label: "建议", text: item.verdictSub, emphasize: false),
+        .init(label: t("当前", "Now"), text: item.verdictBold, emphasize: true),
+        .init(label: t("建议", "Tip"), text: item.verdictSub, emphasize: false),
       ]
       : item.verdictFacts
 
@@ -186,15 +196,23 @@ import PaxUI
     case .loaded(let path, _):
       titleStr =
         is1h
-        ? "已读取 \(path)：主会话 1 小时 · 子代理 5 分钟"
-        : "已读取 \(path)：主会话 5 分钟 · 子代理 5 分钟"
+        ? t("已读取 \(path)：主会话 1 小时 · 子代理 5 分钟", "Read \(path): Main 1h · Subagents 5m")
+        : t("已读取 \(path)：主会话 5 分钟 · 子代理 5 分钟", "Read \(path): Main 5m · Subagents 5m")
     case .notFound:
-      titleStr = "未检测到 Claude 配置文件，按默认 5 分钟缓存判断"
+      titleStr = t(
+        "未检测到 Claude 配置文件，按默认 5 分钟缓存判断",
+        "No Claude config found — assuming default 5m cache")
     }
     let subStr =
       is1h
-      ? "当前按 1 小时主会话缓存口径判断（本次间隔 \(pauseMinutes) 分钟\(pauseMinutes > 60 ? "，已超过 1 小时" : "，未超过有效期")）。"
-      : "建议在 Claude 配置中将主会话调整为 1 小时缓存（子代理保持 5 分钟），修改后下次切回前台会自动识别。"
+      ? t(
+        "当前按 1 小时主会话缓存口径判断（本次间隔 \(pauseMinutes) 分钟\(pauseMinutes > 60 ? "，已超过 1 小时" : "，未超过有效期")）。",
+        "Evaluated under 1h main cache TTL (\(pauseMinutes)m pause — \(pauseMinutes > 60 ? "past 1h window" : "still cached"))."
+      )
+      : t(
+        "建议在 Claude 配置中将主会话调整为 1 小时缓存（子代理保持 5 分钟），修改后下次切回前台会自动识别。",
+        "Set Claude main session cache TTL to 1h (keep subagents at 5m); Pax detects updates automatically."
+      )
 
     let t = NSTextField(wrappingLabelWithString: titleStr)
     t.font = PaxTheme.Typography.label(size: 11.5, weight: .semibold)
@@ -224,14 +242,15 @@ import PaxUI
     item: AISessionAdvisorItem, keepCum: [Double], keepEnd: Double,
     activeOpt: AISessionAdvisorOption
   ) -> NSView {
-    let title = NSTextField(labelWithString: "后续 \(horizon) 步费用对比")
+    let title = NSTextField(
+      labelWithString: isEnglish ? "Next \(horizon) steps" : "后续 \(horizon) 步费用对比")
     title.font = PaxTheme.Typography.label(size: 12, weight: .semibold)
     title.textColor = PaxTheme.Color.text
     title.lineBreakMode = .byTruncatingTail
     title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
     let horizons = [3, 10, 20]
-    let seg = PaxTabs(horizons.map { "\($0) 步" })
+    let seg = PaxTabs(horizons.map { isEnglish ? "\($0)" : "\($0) 步" })
     seg.selectedIndex = horizons.firstIndex(of: horizon) ?? 1
     seg.onSelect = { [weak self] idx in
       guard let self else { return }
@@ -247,7 +266,10 @@ import PaxUI
     var rows: [NSView] = [headRow]
 
     // Keep row (baseline)
-    let keepLabel = item.isPositive ? "如果不做调整（保持原模型）" : "继续当前会话（不做调整）"
+    let keepLabel =
+      item.isPositive
+      ? t("如果不做调整（保持原模型）", "Without changes (stay on original model)")
+      : t("继续当前会话（不做调整）", "Keep current session (no change)")
     rows.append(
       AIAdvisorOptionRow(
         title: keepLabel, price: AISessionAdvisorFormat.money(keepEnd),
@@ -265,13 +287,16 @@ import PaxUI
       let deltaText: String
       let positive: Bool
       if diff > 0.02 && !item.isMuted {
-        deltaText = "省 \(pct)%"
+        deltaText = isEnglish ? "Save \(pct)%" : "省 \(pct)%"
         positive = true
       } else if diff < -0.005 {
-        deltaText = "多花 \(AISessionAdvisorFormat.money(-diff))"
+        deltaText =
+          isEnglish
+          ? "+\(AISessionAdvisorFormat.money(-diff))"
+          : "多花 \(AISessionAdvisorFormat.money(-diff))"
         positive = false
       } else {
-        deltaText = "持平"
+        deltaText = t("持平", "Even")
         positive = false
       }
       rows.append(
@@ -304,24 +329,31 @@ import PaxUI
 
     let card = AISessionAdvisorSurfaceCard(radius: 14, soft: true)
 
-    let left = NSTextField(labelWithString: "后续 \(horizon) 步累计费用对比")
+    let left = NSTextField(
+      labelWithString: isEnglish ? "Cumulative cost (+\(horizon) steps)" : "后续 \(horizon) 步累计费用对比")
     left.font = PaxTheme.Typography.label(size: 11.5, weight: .semibold)
     left.textColor = PaxTheme.Color.text
 
     let rightStr: String
     let rightCol: NSColor
     if item.isMuted {
-      rightStr = "低于 $1 已忽略"
+      rightStr = t("低于 $1 已忽略", "<$1 ignored")
       rightCol = PaxTheme.Color.textSecondary
     } else if diff >= 0.02 {
       rightStr =
-        "预计省 \(AISessionAdvisorFormat.money(diff))" + (cross.map { " · 第 \($0) 步回本" } ?? "")
+        isEnglish
+        ? "Save \(AISessionAdvisorFormat.money(diff))"
+          + (cross.map { " · Payback step \($0)" } ?? "")
+        : "预计省 \(AISessionAdvisorFormat.money(diff))" + (cross.map { " · 第 \($0) 步回本" } ?? "")
       rightCol = PaxTheme.DashboardColor.greenLabel
     } else if diff < -0.005 {
-      rightStr = "前 \(horizon) 步多花 \(AISessionAdvisorFormat.money(-diff))"
+      rightStr =
+        isEnglish
+        ? "+\(AISessionAdvisorFormat.money(-diff)) in first \(horizon) steps"
+        : "前 \(horizon) 步多花 \(AISessionAdvisorFormat.money(-diff))"
       rightCol = PaxTheme.DashboardColor.redLabel
     } else {
-      rightStr = "费用基本持平"
+      rightStr = t("费用基本持平", "About even")
       rightCol = PaxTheme.Color.textSecondary
     }
     let right = NSTextField(labelWithString: rightStr)
@@ -334,7 +366,7 @@ import PaxUI
     let chart = AISessionAdvisorForkChart()
     chart.apply(
       keepCum: keepCum, actCum: actCum, actionShortLabel: activeOpt.shortLabel,
-      isPositive: item.isPositive, isMuted: item.isMuted)
+      isPositive: item.isPositive, isMuted: item.isMuted, english: isEnglish)
 
     let leg = NSMutableAttributedString()
     leg.append(
@@ -345,7 +377,7 @@ import PaxUI
         ]))
     leg.append(
       NSAttributedString(
-        string: "不做调整 (\(AISessionAdvisorFormat.money(keepEnd)))   ",
+        string: "\(t("不做调整", "No change")) (\(AISessionAdvisorFormat.money(keepEnd)))   ",
         attributes: [
           .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular),
           .foregroundColor: PaxTheme.Color.textSecondary,
@@ -364,7 +396,7 @@ import PaxUI
           .foregroundColor: PaxTheme.Color.textSecondary,
         ]))
     let legField = NSTextField(labelWithAttributedString: leg)
-    let hint = NSTextField(labelWithString: "点击上方选项切换曲线")
+    let hint = NSTextField(labelWithString: t("点击上方选项切换曲线", "Click option to switch curve"))
     hint.font = PaxTheme.Typography.label(size: 10.5)
     hint.textColor = PaxTheme.Color.textSecondary
     let foot = NSStackView(views: [legField, NSView(), hint])
@@ -389,7 +421,7 @@ import PaxUI
   }
 
   private func makeMilestonesSection(_ item: AISessionAdvisorItem) -> NSView {
-    let heading = NSTextField(labelWithString: "关键节点")
+    let heading = NSTextField(labelWithString: t("关键节点", "Key Milestones"))
     heading.font = PaxTheme.Typography.label(size: 12, weight: .semibold)
     heading.textColor = PaxTheme.Color.text
 
@@ -408,7 +440,7 @@ import PaxUI
       ])
 
       let attr = NSMutableAttributedString(
-        string: "\(m.at)：",
+        string: isEnglish ? "\(m.at): " : "\(m.at)：",
         attributes: [
           .font: PaxTheme.Typography.label(size: 12, weight: .medium),
           .foregroundColor: PaxTheme.Color.text,

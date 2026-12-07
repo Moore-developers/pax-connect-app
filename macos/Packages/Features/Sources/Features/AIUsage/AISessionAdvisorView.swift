@@ -131,9 +131,11 @@ import PaxUI
       }
       tableView.reloadData(
         forRowIndexes: IndexSet(integer: rowIdx), columnIndexes: IndexSet(integer: 0))
-      summaryView.apply(snapshot)
-      rebuildFilters(snap: snapshot, english: interfaceCopy.context.language == .english)
-      drawer.apply(item: updatedItem, claudeConfig: claudeConfig, resetHorizon: false)
+      let english = interfaceCopy.context.language == .english
+      summaryView.apply(snapshot, english: english)
+      rebuildFilters(snap: snapshot, english: english)
+      drawer.apply(
+        item: updatedItem, claudeConfig: claudeConfig, resetHorizon: false, english: english)
       return
     }
 
@@ -244,18 +246,24 @@ import PaxUI
       snap = liveSnapshot
     } else {
       rebuildFilters(snap: nil, english: english)
-      renderLoadingOrEmpty(isLoading ? "正在读取会话数据…" : "当前时间范围内暂无会话数据")
+      renderLoadingOrEmpty(
+        isLoading
+          ? (english ? "Loading session data…" : "正在读取会话数据…")
+          : (english ? "No sessions in this date range" : "当前时间范围内暂无会话数据"))
       return
     }
 
     if activeFilter == .claudeTTL, claudeConfig.isMainOneHour {
       activeFilter = .all
     }
-    summaryView.apply(snap)
+    summaryView.apply(snap, english: english)
     rebuildFilters(snap: snap, english: english)
 
     if snap.items.isEmpty {
-      renderLoadingOrEmpty(isLoading ? "正在读取会话数据…" : "当前时间范围内暂无会话数据")
+      renderLoadingOrEmpty(
+        isLoading
+          ? (english ? "Loading session data…" : "正在读取会话数据…")
+          : (english ? "No sessions in this date range" : "当前时间范围内暂无会话数据"))
       return
     }
     emptyLabel.isHidden = true
@@ -275,15 +283,23 @@ import PaxUI
 
     if !liveItems.isEmpty {
       rows.append(
-        .section(title: "进行中会话", count: liveItems.count, active: true, hint: "点击卡片查看费用对比"))
+        .section(
+          title: english ? "Active Sessions" : "进行中会话",
+          count: liveItems.count, active: true,
+          hint: english ? "Click a card to compare costs" : "点击卡片查看费用对比"))
       for item in liveItems {
         indexMap[item.id] = rows.count
         rows.append(.session(item))
       }
     }
     if !doneItems.isEmpty {
-      let title = snap.liveAvailable ? "已结束会话" : "\(snap.periodLabel)会话"
-      let hint = liveItems.isEmpty ? "点击卡片查看费用对比" : ""
+      let title =
+        snap.liveAvailable
+        ? (english ? "Completed Sessions" : "已结束会话")
+        : (english ? "\(snap.periodLabel) Sessions" : "\(snap.periodLabel)会话")
+      let hint =
+        liveItems.isEmpty
+        ? (english ? "Click a card to compare costs" : "点击卡片查看费用对比") : ""
       rows.append(.section(title: title, count: doneItems.count, active: false, hint: hint))
       for item in doneItems {
         indexMap[item.id] = rows.count
@@ -296,7 +312,8 @@ import PaxUI
     tableView.reloadData()
 
     if let chosen = filtered.first(where: { $0.id == selectedID }) ?? filtered.first {
-      drawer.apply(item: chosen, claudeConfig: claudeConfig, resetHorizon: resetHorizon)
+      drawer.apply(
+        item: chosen, claudeConfig: claudeConfig, resetHorizon: resetHorizon, english: english)
     }
   }
 
@@ -312,7 +329,9 @@ import PaxUI
       tableView.reloadData(forRowIndexes: dirty, columnIndexes: IndexSet(integer: 0))
     }
     if let item = visibleItems.first(where: { $0.id == id }) {
-      drawer.apply(item: item, claudeConfig: claudeConfig, resetHorizon: true)
+      drawer.apply(
+        item: item, claudeConfig: claudeConfig, resetHorizon: true,
+        english: interfaceCopy.context.language == .english)
     }
     onSelect?(id)
   }
@@ -371,7 +390,10 @@ import PaxUI
           c.identifier = AISessionAdvisorCardCell.reuseID
           return c
         }()
-      cell.configure(item: item, selected: item.id == selectedID) { [weak self] in
+      cell.configure(
+        item: item, selected: item.id == selectedID,
+        english: interfaceCopy.context.language == .english
+      ) { [weak self] in
         self?.selectSession(item.id)
       }
       return cell
@@ -397,7 +419,7 @@ import PaxUI
       filterRow.addArrangedSubview(chip)
     }
     filterRow.addArrangedSubview(NSView())
-    filterRow.addArrangedSubview(AIAdvisorClaudeStatusPill(config: claudeConfig))
+    filterRow.addArrangedSubview(AIAdvisorClaudeStatusPill(config: claudeConfig, english: english))
   }
 
   private func handleKeyEvent(_ event: NSEvent) -> Bool {

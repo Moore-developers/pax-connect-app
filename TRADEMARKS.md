@@ -2,8 +2,8 @@
 
 "Pax Connect", the Pax Connect name, and the app icon and logo (for example
 `docs/images/icon.png` and the app's icon assets) are trademarks of
-Moore-developers. They are not licensed under GPL-3.0, PolyForm Noncommercial
-1.0.0, MIT, or any other license that applies to the code in this repository.
+Moore-developers. They are not licensed under GPL-3.0, MIT, or any other
+license that applies to the code in this repository.
 
 - **Commercial use:** not allowed without prior written permission. Ask in
   [GitHub issues](https://github.com/Moore-developers/pax-connect-app/issues).

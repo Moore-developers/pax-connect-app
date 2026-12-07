@@ -12,10 +12,10 @@
 ![纯原生 AppKit](https://img.shields.io/badge/UI-Pure_AppKit_%C2%B7_Liquid_Glass-0f766e)
 [![内核 sing-box](https://img.shields.io/badge/core-sing--box_1.14.3-5c6bc0)](https://github.com/SagerNet/sing-box)
 [![最新版本](https://img.shields.io/github/v/release/Moore-developers/pax-connect-app?include_prereleases&label=release)](https://github.com/Moore-developers/pax-connect-app/releases/latest)
-[![许可证: GPL-3.0 core / PolyForm NC app](https://img.shields.io/badge/license-GPL--3.0%20%2F%20PolyForm%20NC-blue)](LICENSE)
+[![许可证: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 [下载安装包](https://github.com/Moore-developers/pax-connect-app/releases/latest) ·
-[官网](https://paxconnect.top) ·
+[官网](https://paxproxy.org) ·
 [对比 Clash / v2rayN](#专为-mac-开发者打造与通用客户端的区别) ·
 [快速安装](#安装) ·
 [English](README.md)
@@ -47,7 +47,7 @@
 | **浏览器与 Claude 一键体检** | 内置：Mac vs 浏览器出口、Claude 6 项、DNS/WebRTC/IP | 无 | 无 | 无 |
 | **AI 用量与 API 配置** | 本地读 4 款 AI 工具账单 + 一键切 Claude Code / Codex 配置 | 无 | 无 | 无 |
 | **导入格式** | 节点链接、Base64、Clash YAML、sing-box JSON、SOCKS5/HTTP/HTTPS | 订阅链接、Clash YAML | 节点链接、订阅、JSON | Surge 配置 |
-| **平台与价格** | macOS 26+（Apple Silicon）· 免费（Beta） | Win / Mac / Linux · 免费开源 | Win / Mac / Linux · 免费开源 | Mac / iOS · 付费（Mac \$49.99 起） |
+| **平台与价格** | macOS 26+（Apple Silicon）· 免费开源（GPL-3.0） | Win / Mac / Linux · 免费开源 | Win / Mac / Linux · 免费开源 | Mac / iOS · 付费（Mac \$49.99 起） |
 
 > **选型建议：** 需要跨 Windows / Linux 使用同一客户端，选 **Clash Verge Rev** 或 **v2rayN**；需要 iOS 同步与 HTTPS MITM 抓包调试，选 **Surge**；**只在 Apple Silicon Mac 上开发，追求零配置、Liquid Glass 原生质感与 AI 防漏体验，选 Pax Connect。**
 
@@ -102,6 +102,7 @@
 
 ---
 
+<a id="mcp接入"></a>
 ## 集成扩展：API Profile 与本地 MCP
 
 <table>
@@ -139,7 +140,7 @@
 - **零遥测，不提供节点。** Pax Connect 是独立客户端（非 sing-box 官方产品），不埋点、不建账号，也不提供代理节点或 API 额度。
 - **安全边界：** 固定线路断线拦截只在 Pax 与 TUN 运行期间生效，不含崩溃后的系统级防火墙兜底；应用自带 DoH 或未经过 TUN 的流量不在 TUN DNS 接管范围内。
 - **费用与凭据：** AI 费用是基于公开单价与本地日志的 API 等值估算，并非账单；凭据以 `0600` 文件权限存本机，非加密保险库。
-- **MCP 边界：** 用 MCP 时 Pax 须已运行，查询所得日志、域名与会话可能被 AI 客户端发往其模型服务商。详见 [paxconnect.top/privacy](https://paxconnect.top/privacy/)。
+- **MCP 边界：** 用 MCP 时 Pax 须已运行，查询所得日志、域名与会话可能被 AI 客户端发往其模型服务商。详见 [paxproxy.org/privacy](https://paxproxy.org/privacy/)。
 
 ---
 
@@ -204,8 +205,8 @@ Go 构建经由 `scripts/go.sh` 拉取固定版本 sing-box/sing-tun 并应用�
 
 ## 许可证与致谢
 
-- **App 界面**（`macos/`）：[PolyForm Noncommercial 1.0.0](macos/LICENSE)（商用须另行授权，请提 [GitHub issues](https://github.com/Moore-developers/pax-connect-app/issues)）。
-- **接口定义**（`api/`）：[MIT](api/LICENSE) · **内核及其他部分**（`daemon/`、`patches/`、`scripts/`、`rulesets/`、`docs/`）：**GPL-3.0**（[全文](third_party/licenses/GPL-3.0.txt)），链接 [sing-box](https://github.com/SagerNet/sing-box)。
+- **Pax Connect 整库**（`macos/`、`daemon/`、`patches/`、`scripts/`、`rulesets/`、`docs/`）：**GPL-3.0**（[LICENSE](LICENSE)），链接 [sing-box](https://github.com/SagerNet/sing-box)。
+- **接口定义**（`api/`）：[MIT](api/LICENSE)（兼容 GPL-3.0）。
 
 总览见 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 和 [TRADEMARKS.md](TRADEMARKS.md)。与 Anthropic、OpenAI、Google、DeepSeek 无关联。
 

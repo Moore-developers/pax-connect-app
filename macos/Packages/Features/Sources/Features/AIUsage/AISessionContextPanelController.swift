@@ -18,6 +18,8 @@ public final class AISessionContextPanelController: NSObject {
 
   public var onOpenSessionAnalysis: ((AISessionKey?) -> Void)?
   public var onVisibilityChange: ((Bool) -> Void)?
+  public let isEnglish: Bool
+  public var snapshotContentView: NSView { hoverHost }
   public private(set) var mode: Mode = .hidden {
     didSet { onVisibilityChange?(isVisible) }
   }
@@ -62,11 +64,16 @@ public final class AISessionContextPanelController: NSObject {
   private var lastRecoverySig: String?
   private var observationActive = false
 
-  public init(store: AISessionContextMonitorStore) {
+  public init(store: AISessionContextMonitorStore, english: Bool = false) {
     self.store = store
+    self.isEnglish = english
     self.panel = AISessionFloatingPanel(
       contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: 240))
     super.init()
+    focusCard.isEnglish = english
+    recoveryCard.isEnglish = english
+    autoAlertCheckbox.title = english ? "Auto-alert on risk" : "需要处理时自动提醒"
+    emptyLabel.stringValue = english ? "No active sessions in last 45m" : "最近 45 分钟内暂无活跃会话"
     setupUI()
     wireCallbacks()
     startObserving()
@@ -364,13 +371,22 @@ public final class AISessionContextPanelController: NSObject {
       if let rec = store.recoveryNotice {
         recoveryBanner.isHidden = false
         recoveryTitle.stringValue =
-          "「\(rec.projectName)」已压缩：\(rec.fromContextK)k → \(rec.toContextK)k"
-        let costPart =
-          rec.compactCostUSD > 0
-          ? "第 \(max(1, rec.compactOps)) 次压缩 · 约花 \(AISessionMonitorEvaluator.formatMoney(rec.compactCostUSD)) · "
-          : ""
+          isEnglish
+          ? "\(rec.projectName) compacted: \(rec.fromContextK)k → \(rec.toContextK)k"
+          : "「\(rec.projectName)」已压缩：\(rec.fromContextK)k → \(rec.toContextK)k"
+        let costPart: String
+        if rec.compactCostUSD > 0 {
+          costPart =
+            isEnglish
+            ? "Compaction #\(max(1, rec.compactOps)) · ~\(AISessionMonitorEvaluator.formatMoney(rec.compactCostUSD)) · "
+            : "第 \(max(1, rec.compactOps)) 次压缩 · 约花 \(AISessionMonitorEvaluator.formatMoney(rec.compactCostUSD)) · "
+        } else {
+          costPart = ""
+        }
         recoverySub.stringValue =
-          "\(costPart)每次请求 \(AISessionMonitorEvaluator.formatMoney(rec.fromStepCost)) → \(AISessionMonitorEvaluator.formatMoney(rec.toStepCost))（省 \(rec.dropPercent)%）"
+          isEnglish
+          ? "\(costPart)\(AISessionMonitorEvaluator.formatMoney(rec.fromStepCost)) → \(AISessionMonitorEvaluator.formatMoney(rec.toStepCost))/step (-\(rec.dropPercent)%)"
+          : "\(costPart)每次请求 \(AISessionMonitorEvaluator.formatMoney(rec.fromStepCost)) → \(AISessionMonitorEvaluator.formatMoney(rec.toStepCost))（省 \(rec.dropPercent)%）"
       } else {
         recoveryBanner.isHidden = true
       }

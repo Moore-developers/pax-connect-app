@@ -52,12 +52,11 @@ public final class WorkbenchShellViewController: NSSplitViewController {
       NSTabViewItem(viewController: routing))
     pages.addTabViewItem(
       NSTabViewItem(viewController: logs))
-    pages.addTabViewItem(
-      NSTabViewItem(
-        viewController: AIUsageViewController(
-          store: AIUsageStore(preview: true, english: language?.context.language == .english),
-          tooltip: tooltip, session: store))
-    )
+    let usage = AIUsageViewController(
+      store: AIUsageStore(preview: true, english: language?.context.language == .english),
+      tooltip: tooltip, session: store)
+    onboardingUsage = usage
+    pages.addTabViewItem(NSTabViewItem(viewController: usage))
     pages.addTabViewItem(
       NSTabViewItem(viewController: settings))
     pages.addTabViewItem(

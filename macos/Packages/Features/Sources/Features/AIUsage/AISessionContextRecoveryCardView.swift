@@ -8,6 +8,7 @@ import PaxUI
 final class AISessionContextRecoveryCardView: NSView {
   var onExpandAll: (() -> Void)?
   var onClose: (() -> Void)?
+  var isEnglish = false
 
   private let stack = NSStackView()
 
@@ -65,7 +66,7 @@ final class AISessionContextRecoveryCardView: NSView {
     let projColors = AISessionContextStyle.projectBadgeColors(for: rec.projectName)
     let projPill = makePill(text: rec.projectName, bg: projColors.bg, fg: projColors.fg)
     let okPill = makePill(
-      text: "已恢复正常", bg: AISessionContextStyle.softTint(.ok),
+      text: isEnglish ? "Recovered" : "已恢复正常", bg: AISessionContextStyle.softTint(.ok),
       fg: AISessionContextStyle.labelColor(.ok))
 
     var leftViews: [NSView] = [check, projPill]
@@ -82,7 +83,8 @@ final class AISessionContextRecoveryCardView: NSView {
     left.alignment = .centerY
     left.spacing = 5
 
-    let closeBtn = NSButton(title: "收起", target: self, action: #selector(handleClose))
+    let closeBtn = NSButton(
+      title: isEnglish ? "Hide" : "收起", target: self, action: #selector(handleClose))
     closeBtn.isBordered = false
     closeBtn.font = PaxTheme.Typography.label(size: 11.5, weight: .medium)
     closeBtn.contentTintColor = AISessionContextStyle.secondaryInk
@@ -132,7 +134,7 @@ final class AISessionContextRecoveryCardView: NSView {
     let moveLbl = NSTextField(labelWithAttributedString: attr)
 
     let savePill = makePill(
-      text: "单次省 \(rec.dropPercent)%",
+      text: isEnglish ? "-\(rec.dropPercent)% / step" : "单次省 \(rec.dropPercent)%",
       bg: PaxTheme.DashboardColor.green.withAlphaComponent(0.16),
       fg: AISessionContextStyle.labelColor(.ok))
     let top = NSStackView(views: [moveLbl, NSView(), savePill])
@@ -144,17 +146,24 @@ final class AISessionContextRecoveryCardView: NSView {
       ctxK: rec.toContextK, limitK: rec.limitK, doubleTier: false, severity: .ok,
       ghostFromK: rec.fromContextK)
 
-    let costPart =
-      rec.compactCostUSD > 0
-      ? "第 \(max(1, rec.compactOps)) 次压缩 · 约花 \(AISessionMonitorEvaluator.formatMoney(rec.compactCostUSD))"
-      : "第 \(max(1, rec.compactOps)) 次压缩"
+    let costPart: String
+    if rec.compactCostUSD > 0 {
+      costPart =
+        isEnglish
+        ? "Compaction #\(max(1, rec.compactOps)) · ~\(AISessionMonitorEvaluator.formatMoney(rec.compactCostUSD))"
+        : "第 \(max(1, rec.compactOps)) 次压缩 · 约花 \(AISessionMonitorEvaluator.formatMoney(rec.compactCostUSD))"
+    } else {
+      costPart =
+        isEnglish ? "Compaction #\(max(1, rec.compactOps))" : "第 \(max(1, rec.compactOps)) 次压缩"
+    }
     let leftMeta = NSTextField(labelWithString: costPart)
     leftMeta.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
     leftMeta.textColor = AISessionContextStyle.labelColor(.ok)
 
     let rightMeta = NSTextField(
-      labelWithString:
-        "每次 \(AISessionMonitorEvaluator.formatMoney(rec.fromStepCost)) → \(AISessionMonitorEvaluator.formatMoney(rec.toStepCost))"
+      labelWithString: isEnglish
+        ? "\(AISessionMonitorEvaluator.formatMoney(rec.fromStepCost)) → \(AISessionMonitorEvaluator.formatMoney(rec.toStepCost))/step"
+        : "每次 \(AISessionMonitorEvaluator.formatMoney(rec.fromStepCost)) → \(AISessionMonitorEvaluator.formatMoney(rec.toStepCost))"
     )
     rightMeta.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
     rightMeta.textColor = AISessionContextStyle.secondaryInk
@@ -181,12 +190,14 @@ final class AISessionContextRecoveryCardView: NSView {
   }
 
   private func makeFooter(totalSessionCount: Int) -> NSView {
-    let hint = NSTextField(labelWithString: "压缩完成 · 4.5 秒后自动收起")
+    let hint = NSTextField(
+      labelWithString: isEnglish ? "Compacted · Auto-hides in 4.5s" : "压缩完成 · 4.5 秒后自动收起")
     hint.font = PaxTheme.Typography.label(size: 11, weight: .regular)
     hint.textColor = AISessionContextStyle.secondaryInk
 
     let allBtn = NSButton(
-      title: "全部会话 (\(totalSessionCount))", target: self, action: #selector(handleExpandAll))
+      title: isEnglish ? "All (\(totalSessionCount))" : "全部会话 (\(totalSessionCount))",
+      target: self, action: #selector(handleExpandAll))
     allBtn.isBordered = false
     allBtn.font = PaxTheme.Typography.label(size: 11.5, weight: .semibold)
     allBtn.contentTintColor = AISessionContextStyle.primaryInk

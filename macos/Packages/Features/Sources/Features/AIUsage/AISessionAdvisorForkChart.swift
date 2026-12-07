@@ -8,6 +8,7 @@ import PaxUI
   private var actionShortLabel = ""
   private var isPositive = false
   private var isMuted = false
+  private var isEnglish = false
   private var crossStep: Int?
   private var hoverStep: Int? {
     didSet {
@@ -19,6 +20,7 @@ import PaxUI
 
   private let hoverCard = AISessionAdvisorSurfaceCard(radius: 12)
   private let hoverTitle = NSTextField(labelWithString: "")
+  private let hoverKeepName = NSTextField(labelWithString: "不做调整")
   private let hoverKeepVal = NSTextField(labelWithString: "")
   private let hoverActName = NSTextField(labelWithString: "")
   private let hoverActVal = NSTextField(labelWithString: "")
@@ -39,13 +41,14 @@ import PaxUI
 
   func apply(
     keepCum: [Double], actCum: [Double], actionShortLabel: String,
-    isPositive: Bool, isMuted: Bool
+    isPositive: Bool, isMuted: Bool, english: Bool = false
   ) {
     self.keepCum = keepCum
     self.actCum = actCum
     self.actionShortLabel = actionShortLabel
     self.isPositive = isPositive
     self.isMuted = isMuted
+    self.isEnglish = english
     let n = min(keepCum.count, actCum.count) - 1
     crossStep = (1...max(1, n)).first { actCum[$0] < keepCum[$0] }
     hoverStep = nil
@@ -123,7 +126,9 @@ import PaxUI
     let strideVal = n <= 5 ? 1 : (n <= 10 ? 2 : 5)
     var i = 0
     while i <= n {
-      let txt = (i == 0 ? "现在" : "+\(i)步") as NSString
+      let label: String =
+        if i == 0 { isEnglish ? "Now" : "现在" } else { isEnglish ? "+\(i)" : "+\(i)步" }
+      let txt = label as NSString
       let sz = txt.size(withAttributes: axisAttrs)
       txt.draw(at: NSPoint(x: xOf(i) - sz.width / 2, y: 2), withAttributes: axisAttrs)
       i += strideVal
@@ -232,7 +237,7 @@ import PaxUI
     hoverTitle.font = PaxTheme.Typography.label(size: 11, weight: .semibold)
     hoverTitle.textColor = PaxTheme.Color.text
 
-    let r1 = kvRow("不做调整", hoverKeepVal, color: PaxTheme.DashboardColor.redLabel)
+    let r1 = kvRow(hoverKeepName, hoverKeepVal, color: PaxTheme.DashboardColor.redLabel)
     let r2 = kvRow(hoverActName, hoverActVal, color: PaxTheme.DashboardColor.greenLabel)
     let sep = NSBox()
     sep.boxType = .separator
@@ -284,15 +289,21 @@ import PaxUI
     let aCost = actCum[h]
     let diff = kCost - aCost
 
-    hoverTitle.stringValue = "继续 \(h) 步对比"
+    hoverTitle.stringValue = isEnglish ? "After +\(h) steps" : "继续 \(h) 步对比"
+    hoverKeepName.stringValue = isEnglish ? "No change" : "不做调整"
     hoverKeepVal.stringValue = AISessionAdvisorFormat.money(kCost)
     hoverActName.stringValue = actionShortLabel
     hoverActVal.stringValue = AISessionAdvisorFormat.money(aCost)
-    hoverDiffName.stringValue = diff >= 0 ? "预计节省" : "尚未回本"
+    hoverDiffName.stringValue =
+      diff >= 0
+      ? (isEnglish ? "Est. savings" : "预计节省")
+      : (isEnglish ? "Not paid back" : "尚未回本")
     hoverDiffVal.stringValue =
       diff >= 0
       ? "+\(AISessionAdvisorFormat.money(diff))"
-      : "多花 \(AISessionAdvisorFormat.money(-diff))"
+      : (isEnglish
+        ? "+\(AISessionAdvisorFormat.money(-diff)) extra"
+        : "多花 \(AISessionAdvisorFormat.money(-diff))")
     hoverDiffVal.textColor =
       diff >= 0 ? PaxTheme.DashboardColor.greenLabel : PaxTheme.DashboardColor.redLabel
 

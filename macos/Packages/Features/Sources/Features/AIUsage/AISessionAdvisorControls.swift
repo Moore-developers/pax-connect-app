@@ -62,7 +62,7 @@ final class AIAdvisorTintedBanner: NSView {
       d.textColor =
         deltaPositive
         ? PaxTheme.DashboardColor.greenLabel
-        : (deltaText.hasPrefix("多花")
+        : ((deltaText.hasPrefix("多花") || deltaText.hasPrefix("+"))
           ? PaxTheme.DashboardColor.redLabel : PaxTheme.Color.textSecondary)
       d.setContentHuggingPriority(.required, for: .horizontal)
       rightViews.append(d)
@@ -129,7 +129,7 @@ final class AIAdvisorClaudeStatusPill: NSView {
   private let label = NSTextField(labelWithString: "")
   private let config: AISessionClaudeConfig
 
-  init(config: AISessionClaudeConfig) {
+  init(config: AISessionClaudeConfig, english: Bool = false) {
     self.config = config
     super.init(frame: .zero)
     wantsLayer = true
@@ -139,7 +139,7 @@ final class AIAdvisorClaudeStatusPill: NSView {
       dot.widthAnchor.constraint(equalToConstant: 7),
       dot.heightAnchor.constraint(equalToConstant: 7),
     ])
-    label.stringValue = config.statusLabel
+    label.stringValue = config.statusLabel(english: english)
     label.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     let row = NSStackView(views: [dot, label])
     row.orientation = .horizontal

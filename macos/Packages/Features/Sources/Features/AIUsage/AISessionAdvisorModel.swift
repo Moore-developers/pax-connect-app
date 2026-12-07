@@ -85,11 +85,11 @@ enum AISessionAdvisorFilter: String, CaseIterable {
   func title(english: Bool) -> String {
     switch self {
     case .all: english ? "All" : "全部"
-    case .compact: english ? "Compact / New" : "压缩 / 新开"
+    case .compact: english ? "Compact" : "压缩 / 新开"
     case .switchModel: english ? "Switch Model" : "换低价模型"
     case .claudeTTL: english ? "Claude Cache" : "Claude 缓存过期"
     case .hold: english ? "Finish First" : "暂不压缩"
-    case .ok: english ? "Normal / Ignored" : "正常 / 已忽略"
+    case .ok: english ? "OK / Muted" : "正常 / 已忽略"
     }
   }
 }
@@ -108,14 +108,21 @@ struct AISessionClaudeConfig: Equatable {
 
   var isMainOneHour: Bool { mainTTLMinutes >= 60 }
 
-  var statusLabel: String {
+  var statusLabel: String { statusLabel(english: false) }
+
+  func statusLabel(english: Bool) -> String {
     switch status {
     case .loaded:
+      if english {
+        return isMainOneHour ? "Claude · 1h / 5m" : "Claude · 5m / 5m"
+      }
       return isMainOneHour
         ? "Claude 配置已读取 · 主 1h / 子 5m"
         : "Claude 配置已读取 · 主 5m / 子 5m"
     case .notFound:
-      return "未检测到 Claude 配置 · 按默认 5m"
+      return english
+        ? "Claude · Default 5m"
+        : "未检测到 Claude 配置 · 按默认 5m"
     }
   }
 

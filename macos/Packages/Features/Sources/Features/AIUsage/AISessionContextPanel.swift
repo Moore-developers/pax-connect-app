@@ -324,11 +324,16 @@ extension AISessionContextFocusCardView {
   }
 
   func makeClaudeTTLRow() -> NSView {
-    let lbl = NSTextField(labelWithString: "Claude 主会话当前为默认 5m 缓存")
+    let lbl = NSTextField(
+      labelWithString: isEnglish
+        ? "Claude main session is on default 5m cache" : "Claude 主会话当前为默认 5m 缓存")
     lbl.font = PaxTheme.Typography.label(size: 11, weight: .regular)
     lbl.textColor = AISessionContextStyle.labelColor(.warnRewrite)
     let toggle = makeLinkButton(
-      showClaudeConfig ? "收起配置" : "查看 1h 缓存配置", size: 11, weight: .semibold,
+      showClaudeConfig
+        ? (isEnglish ? "Hide config" : "收起配置")
+        : (isEnglish ? "View 1h cache config" : "查看 1h 缓存配置"),
+      size: 11, weight: .semibold,
       color: NSColor(srgbRed: 0.012, green: 0.412, blue: 0.631, alpha: 1),
       action: #selector(handleToggleClaudeConfig))
     let row = NSStackView(views: [lbl, NSView(), toggle])
@@ -353,7 +358,7 @@ extension AISessionContextFocusCardView {
     code.lineBreakMode = .byTruncatingTail
 
     let copyBtn = AISessionPaddedButton(
-      title: "复制", fontSize: 10, weight: .semibold, padH: 8, height: 22,
+      title: isEnglish ? "Copy" : "复制", fontSize: 10, weight: .semibold, padH: 8, height: 22,
       bg: .white, fg: AISessionContextStyle.primaryInk,
       border: AISessionContextStyle.cardBorder, radius: 5,
       target: self, action: #selector(handleCopyClaudeSnippet))
@@ -377,17 +382,18 @@ extension AISessionContextFocusCardView {
   func makeSingleCardFooter(presentation: Presentation, totalSessionCount: Int) -> NSView {
     let hintText =
       presentation == .autoAlert
-      ? "会话预警 · 悬停暂停收起"
-      : "会话预警 · 不自动收起"
+      ? (isEnglish ? "Session Alert · Hover to pause" : "会话预警 · 悬停暂停收起")
+      : (isEnglish ? "Session Alert · Pinned" : "会话预警 · 不自动收起")
     let hint = NSTextField(labelWithString: hintText)
     hint.font = PaxTheme.Typography.label(size: 11, weight: .regular)
     hint.textColor = AISessionContextStyle.secondaryInk
 
     let allBtn = makeLinkButton(
-      "全部会话 (\(totalSessionCount))", size: 11.5, weight: .semibold,
+      isEnglish ? "All (\(totalSessionCount))" : "全部会话 (\(totalSessionCount))",
+      size: 11.5, weight: .semibold,
       color: AISessionContextStyle.primaryInk, action: #selector(handleExpandAll))
     let closeBtn = makeLinkButton(
-      "收起", size: 11.5, weight: .medium,
+      isEnglish ? "Hide" : "收起", size: 11.5, weight: .medium,
       color: AISessionContextStyle.secondaryInk, action: #selector(handleClose))
 
     let row = NSStackView(views: [hint, NSView(), allBtn, closeBtn])

@@ -27,7 +27,7 @@ final class AISessionContextListRowView: NSView {
   private var copyBtn: AISessionPaddedButton?
 
   init(
-    item: AISessionMonitorItem, selected: Bool,
+    item: AISessionMonitorItem, selected: Bool, english: Bool = false,
     onSelect: @escaping () -> Void, onCopy: @escaping (AISessionMonitorPrompt) -> Void
   ) {
     self.onSelect = onSelect
@@ -87,11 +87,15 @@ final class AISessionContextListRowView: NSView {
       ctxK: item.contextK, limitK: item.limitK, doubleTier: item.doubleTier,
       severity: item.severity, ghostFromK: ghostK)
 
-    let mutedNote = item.isMuted ? " · 已忽略" : ""
-    let meta = NSTextField(labelWithAttributedString: Self.makeMetaAttributed(item, mutedNote))
+    let mutedNote = item.isMuted ? (english ? " · Muted" : " · 已忽略") : ""
+    let meta = NSTextField(
+      labelWithAttributedString: Self.makeMetaAttributed(item, mutedNote, english: english))
     meta.lineBreakMode = .byTruncatingTail
 
-    let btnTitle = item.prefersHandoff ? "新开交接" : "压缩处理"
+    let btnTitle =
+      item.prefersHandoff
+      ? (english ? "Handoff" : "新开交接")
+      : (english ? "Compact" : "压缩处理")
     let copy = AISessionPaddedButton(
       title: btnTitle, fontSize: 10.5, weight: .semibold, padH: 8, height: 22,
       bg: AISessionContextStyle.subtleFill, fg: AISessionContextStyle.primaryInk,
@@ -134,9 +138,9 @@ final class AISessionContextListRowView: NSView {
     onCopy(actionPrompt)
   }
 
-  private static func makeMetaAttributed(_ item: AISessionMonitorItem, _ mutedNote: String)
-    -> NSAttributedString
-  {
+  private static func makeMetaAttributed(
+    _ item: AISessionMonitorItem, _ mutedNote: String, english: Bool = false
+  ) -> NSAttributedString {
     let baseAttrs: [NSAttributedString.Key: Any] = [
       .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular),
       .foregroundColor: AISessionContextStyle.secondaryInk,
@@ -144,25 +148,37 @@ final class AISessionContextListRowView: NSView {
     let stepStr = AISessionMonitorEvaluator.formatMoney(item.stepCost)
     guard item.compactCount > 0 else {
       return NSAttributedString(
-        string: "\(item.model) · 缓存命中 \(item.cacheHitPct)% · 每次 \(stepStr)\(mutedNote)",
+        string: english
+          ? "\(item.model) · Cache \(item.cacheHitPct)% · \(stepStr)/step\(mutedNote)"
+          : "\(item.model) · 缓存命中 \(item.cacheHitPct)% · 每次 \(stepStr)\(mutedNote)",
         attributes: baseAttrs)
     }
     let out = NSMutableAttributedString(string: "\(item.model) · ", attributes: baseAttrs)
-    let costTag =
-      item.compactCostUSD > 0
-      ? "(花\(AISessionMonitorEvaluator.formatMoney(item.compactCostUSD)))" : ""
+    let costTag: String
+    if item.compactCostUSD > 0 {
+      costTag =
+        english
+        ? " (\(AISessionMonitorEvaluator.formatMoney(item.compactCostUSD)))"
+        : "(花\(AISessionMonitorEvaluator.formatMoney(item.compactCostUSD)))"
+    } else {
+      costTag = ""
+    }
     let compColor =
       item.severity == .ok
       ? AISessionContextStyle.labelColor(.ok) : AISessionContextStyle.compactWarnFg
     out.append(
       NSAttributedString(
-        string: "已压缩\(item.compactCount)次\(costTag)",
+        string: english
+          ? "Compacted \(item.compactCount)×\(costTag)"
+          : "已压缩\(item.compactCount)次\(costTag)",
         attributes: [
           .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold),
           .foregroundColor: compColor,
         ]))
     out.append(
-      NSAttributedString(string: " · 每次 \(stepStr)\(mutedNote)", attributes: baseAttrs))
+      NSAttributedString(
+        string: english ? " · \(stepStr)/step\(mutedNote)" : " · 每次 \(stepStr)\(mutedNote)",
+        attributes: baseAttrs))
     return out
   }
 }
@@ -208,12 +224,14 @@ extension AISessionContextPanelController {
     autoAlertCheckbox.font = PaxTheme.Typography.label(size: 11.5, weight: .medium)
 
     let openMain = NSButton(
-      title: "会话分析 ↗", target: self, action: #selector(handleOpenMainWindow))
+      title: isEnglish ? "Session Analysis ↗" : "会话分析 ↗", target: self,
+      action: #selector(handleOpenMainWindow))
     openMain.isBordered = false
     openMain.font = PaxTheme.Typography.label(size: 11.5, weight: .medium)
     openMain.contentTintColor = AISessionContextStyle.secondaryInk
 
-    let hideBtn = NSButton(title: "隐藏", target: self, action: #selector(handleClose))
+    let hideBtn = NSButton(
+      title: isEnglish ? "Hide" : "隐藏", target: self, action: #selector(handleClose))
     hideBtn.isBordered = false
     hideBtn.font = PaxTheme.Typography.label(size: 11.5, weight: .medium)
     hideBtn.contentTintColor = AISessionContextStyle.secondaryInk
@@ -245,13 +263,16 @@ extension AISessionContextPanelController {
   func renderSessionList(_ snap: AISessionMonitorSnapshot, selectedID: String?) {
     let activeCount = snap.items.filter(\.isActive).count
     if activeCount > 0 && activeCount < snap.items.count {
-      listHeaderLabel.stringValue = "活跃 \(activeCount) · 今日全部"
+      listHeaderLabel.stringValue =
+        isEnglish ? "Active \(activeCount) · Today" : "活跃 \(activeCount) · 今日全部"
     } else if activeCount > 0 {
-      listHeaderLabel.stringValue = "活跃会话（最近 45 分钟）"
+      listHeaderLabel.stringValue =
+        isEnglish ? "Active Sessions (last 45m)" : "活跃会话（最近 45 分钟）"
     } else {
-      listHeaderLabel.stringValue = "今日会话（按需处理优先）"
+      listHeaderLabel.stringValue =
+        isEnglish ? "Today's Sessions (Risk First)" : "今日会话（按需处理优先）"
     }
-    listCountLabel.stringValue = "\(snap.items.count) 个"
+    listCountLabel.stringValue = isEnglish ? "\(snap.items.count) total" : "\(snap.items.count) 个"
     emptyLabel.isHidden = !snap.items.isEmpty
     listScroll.isHidden = snap.items.isEmpty
 
@@ -262,7 +283,7 @@ extension AISessionContextPanelController {
     let visibleItems = Array(snap.items.prefix(15))
     for item in visibleItems {
       let row = AISessionContextListRowView(
-        item: item, selected: item.id == selectedID,
+        item: item, selected: item.id == selectedID, english: isEnglish,
         onSelect: { [weak self] in
           self?.selectedSessionID = item.id
           self?.focusCard.clearCopyNotice()
@@ -289,7 +310,7 @@ extension AISessionContextPanelController {
     headerRow.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.75).cgColor
     headerRow.translatesAutoresizingMaskIntoConstraints = false
 
-    let title = NSTextField(labelWithString: "会话上下文")
+    let title = NSTextField(labelWithString: isEnglish ? "Session Context" : "会话上下文")
     title.font = PaxTheme.Typography.label(size: 13.5, weight: .semibold)
     title.textColor = AISessionContextStyle.primaryInk
 
@@ -297,7 +318,7 @@ extension AISessionContextPanelController {
     cadencePill.wantsLayer = true
     cadencePill.layer?.cornerRadius = 5
     cadencePill.layer?.backgroundColor = AISessionContextStyle.subtleFill.cgColor
-    let cadenceLbl = NSTextField(labelWithString: "每 5 秒刷新")
+    let cadenceLbl = NSTextField(labelWithString: isEnglish ? "5s refresh" : "每 5 秒刷新")
     cadenceLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
     cadenceLbl.textColor = AISessionContextStyle.secondaryInk
     cadenceLbl.translatesAutoresizingMaskIntoConstraints = false
@@ -310,7 +331,7 @@ extension AISessionContextPanelController {
     ])
 
     let warningBtn = AISessionPaddedButton(
-      title: "会话预警", fontSize: 11, weight: .medium, padH: 8, height: 22,
+      title: isEnglish ? "Alert Card" : "会话预警", fontSize: 11, weight: .medium, padH: 8, height: 22,
       bg: .white, fg: AISessionContextStyle.secondaryInk,
       border: AISessionContextStyle.cardBorder, radius: 6,
       target: self, action: #selector(handleSwitchToWarningCard))

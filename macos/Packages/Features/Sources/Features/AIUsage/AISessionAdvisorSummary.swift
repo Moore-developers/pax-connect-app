@@ -9,6 +9,7 @@ import PaxUI
   private let saveValue = AISessionAdvisorSummaryView.bigMetric()
   private let forecastBreakdown = AIAdvisorSourceBreakdownView()
 
+  private let queueTitle = AISessionAdvisorSummaryView.caption("需要处理")
   private let queueSub = AISessionAdvisorSummaryView.caption()
   private let queueValue = NSTextField(labelWithString: "")
   private let queueFoot = NSTextField(labelWithString: "")
@@ -42,7 +43,8 @@ import PaxUI
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  func apply(_ snap: AISessionAdvisorSnapshot) {
+  func apply(_ snap: AISessionAdvisorSnapshot, english: Bool = false) {
+    func t(_ zh: String, _ en: String) -> String { english ? en : zh }
     var compact10 = 0.0
     var compact20 = 0.0
     var compactOnly20 = 0.0
@@ -72,29 +74,38 @@ import PaxUI
     let s20 = switch20 * m
     let totalSave = c20 + s20
 
-    saveTitle.stringValue = "\(snap.periodLabel)预计可省"
-    saveSub.stringValue = "10–20 步预测（悬停详情）"
+    saveTitle.stringValue =
+      english ? "\(snap.periodLabel) Forecast Savings" : "\(snap.periodLabel)预计可省"
+    saveSub.stringValue = t("10–20 步预测（悬停详情）", "10–20 step forecast")
     saveValue.stringValue = AISessionAdvisorFormat.money(totalSave)
     saveValue.textColor = PaxTheme.DashboardColor.greenLabel
     let fMax = max(c20, s20, 0.01)
     forecastBreakdown.apply(
       rows: [
         .init(
-          title: "压缩 / 新开", amount: c20, fraction: CGFloat(c20 / fMax),
+          title: t("压缩 / 新开", "Compact / New"), amount: c20, fraction: CGFloat(c20 / fMax),
           color: PaxTheme.DashboardColor.red,
-          popTitle: "上下文压缩 / 新开会话预测",
-          popMetric:
+          popTitle: t("上下文压缩 / 新开会话预测", "Compact / New Session Forecast"),
+          popMetric: t(
             "10 步约省 \(AISessionAdvisorFormat.money(c10)) · 20 步约省 \(AISessionAdvisorFormat.money(c20))",
-          popNote:
-            "按 20 步估算：压缩可省 \(AISessionAdvisorFormat.money(cComp20))；若直接新开（无摘要费）可省 \(AISessionAdvisorFormat.money(cRest20))"
+            "10 steps: \(AISessionAdvisorFormat.money(c10)) · 20 steps: \(AISessionAdvisorFormat.money(c20))"
+          ),
+          popNote: t(
+            "按 20 步估算：压缩可省 \(AISessionAdvisorFormat.money(cComp20))；若直接新开（无摘要费）可省 \(AISessionAdvisorFormat.money(cRest20))",
+            "Over 20 steps: compact saves \(AISessionAdvisorFormat.money(cComp20)); new session saves \(AISessionAdvisorFormat.money(cRest20))."
+          )
         ),
         .init(
-          title: "换低价模型", amount: s20, fraction: CGFloat(s20 / fMax),
+          title: t("换低价模型", "Switch Model"), amount: s20, fraction: CGFloat(s20 / fMax),
           color: PaxTheme.DashboardColor.amber,
-          popTitle: "切换低价模型预测",
-          popMetric:
+          popTitle: t("切换低价模型预测", "Switch Model Forecast"),
+          popMetric: t(
             "10 步约省 \(AISessionAdvisorFormat.money(s10)) · 20 步约省 \(AISessionAdvisorFormat.money(s20))",
-          popNote: "按高价长会话切换低价模型后 10–20 步净省估算（已扣重建费）"
+            "10 steps: \(AISessionAdvisorFormat.money(s10)) · 20 steps: \(AISessionAdvisorFormat.money(s20))"
+          ),
+          popNote: t(
+            "按高价长会话切换低价模型后 10–20 步净省估算（已扣重建费）",
+            "Net 10–20 step savings after deducting cache rebuild cost.")
         ),
       ],
       emptyText: nil)
@@ -109,7 +120,9 @@ import PaxUI
     let actHealthy = max(0, snap.totalSessions - actCompact - actSwitch)
     let actNeed = actCompact + actSwitch
 
-    queueSub.stringValue = "共 \(snap.totalSessions) 个会话"
+    queueTitle.stringValue = t("需要处理", "Needs Action")
+    queueSub.stringValue =
+      english ? "\(snap.totalSessions) sessions" : "共 \(snap.totalSessions) 个会话"
     let qAttr = NSMutableAttributedString(
       string: "\(actNeed)",
       attributes: [
@@ -119,7 +132,7 @@ import PaxUI
       ])
     qAttr.append(
       NSAttributedString(
-        string: " 个会话",
+        string: english ? (actNeed == 1 ? " session" : " sessions") : " 个会话",
         attributes: [
           .font: PaxTheme.Typography.label(size: 13),
           .foregroundColor: PaxTheme.Color.textSecondary,
@@ -127,9 +140,14 @@ import PaxUI
     queueValue.attributedStringValue = qAttr
 
     let foot = NSMutableAttributedString()
-    appendDot(foot, color: PaxTheme.DashboardColor.red, text: "压缩 \(actCompact)  ")
-    appendDot(foot, color: PaxTheme.DashboardColor.amber, text: "换模型 \(actSwitch)  ")
-    appendDot(foot, color: PaxTheme.DashboardColor.green, text: "正常 \(actHealthy)")
+    appendDot(
+      foot, color: PaxTheme.DashboardColor.red,
+      text: t("压缩 \(actCompact)  ", "Compact \(actCompact)  "))
+    appendDot(
+      foot, color: PaxTheme.DashboardColor.amber,
+      text: t("换模型 \(actSwitch)  ", "Switch \(actSwitch)  "))
+    appendDot(
+      foot, color: PaxTheme.DashboardColor.green, text: t("正常 \(actHealthy)", "OK \(actHealthy)"))
     queueFoot.attributedStringValue = foot
     queueFoot.lineBreakMode = .byTruncatingTail
     queueFoot.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -139,10 +157,10 @@ import PaxUI
     let donut = PaxDonutChart(
       segments: hasAny
         ? [
-          .init("正常", value: Double(actHealthy)),
-          .init("换模型", value: Double(actSwitch)),
-          .init("压缩/新开", value: Double(actCompact)),
-        ] : [.init("暂无", value: 1)],
+          .init(t("正常", "OK"), value: Double(actHealthy)),
+          .init(t("换模型", "Switch"), value: Double(actSwitch)),
+          .init(t("压缩/新开", "Compact"), value: Double(actCompact)),
+        ] : [.init(t("暂无", "None"), value: 1)],
       center: "", compact: true,
       colors: hasAny
         ? [
@@ -162,13 +180,18 @@ import PaxUI
       ? 1.18 * (snap.isToday ? 1.0 : snap.saveMultiplier * 0.5) : 0
     let totalSaved = snap.savedAlready + extra1h
     let hasSavings = totalSaved > 0.005
-    doneTitle.stringValue = "\(snap.periodLabel)已节省"
-    doneSub.stringValue = hasSavings ? "按来源拆分（悬停详情）" : "暂无记录"
+    doneTitle.stringValue =
+      english ? "\(snap.periodLabel) Saved" : "\(snap.periodLabel)已节省"
+    doneSub.stringValue =
+      hasSavings ? t("按来源拆分（悬停详情）", "By source") : t("暂无记录", "No records")
     doneValue.stringValue = AISessionAdvisorFormat.money(totalSaved)
     doneValue.textColor =
       hasSavings ? PaxTheme.DashboardColor.greenLabel : PaxTheme.Color.text
+    let opsCount = max(1, snap.savedOps)
     defaultDoneFoot =
-      hasSavings ? "\(max(1, snap.savedOps)) 次压缩或换模型" : "暂无压缩或换模型记录"
+      hasSavings
+      ? (english ? "\(opsCount) compacts or switches" : "\(opsCount) 次压缩或换模型")
+      : t("暂无压缩或换模型记录", "No actions yet")
     doneFoot.stringValue = defaultDoneFoot
     doneFoot.textColor = PaxTheme.Color.textSecondary
     let compactAmt = snap.savedBreakdown.compactAmount + extra1h
@@ -178,23 +201,33 @@ import PaxUI
       rows: hasSavings
         ? [
           .init(
-            title: "上下文压缩", amount: compactAmt, fraction: CGFloat(compactAmt / sMax),
+            title: t("上下文压缩", "Compaction"), amount: compactAmt,
+            fraction: CGFloat(compactAmt / sMax),
             color: PaxTheme.DashboardColor.green,
-            popTitle: "上下文压缩（含自动 / 手动）",
-            popMetric:
+            popTitle: t("上下文压缩（含自动 / 手动）", "Context Compaction"),
+            popMetric: t(
               "累计 \(snap.savedBreakdown.compactOps) 次 · 净省 \(AISessionAdvisorFormat.money(compactAmt))",
-            popNote: "按压缩前后真实单步成本差计算（已扣摘要费；不含新开会话）"
+              "\(snap.savedBreakdown.compactOps) runs · Net saved \(AISessionAdvisorFormat.money(compactAmt))"
+            ),
+            popNote: t(
+              "按压缩前后真实单步成本差计算（已扣摘要费；不含新开会话）",
+              "Calculated from pre/post per-step input delta minus compaction cost.")
           ),
           .init(
-            title: "换低价模型", amount: switchAmt, fraction: CGFloat(switchAmt / sMax),
+            title: t("换低价模型", "Switch Model"), amount: switchAmt,
+            fraction: CGFloat(switchAmt / sMax),
             color: PaxTheme.DashboardColor.amber,
-            popTitle: "切换低价模型",
-            popMetric:
+            popTitle: t("切换低价模型", "Model Switch"),
+            popMetric: t(
               "累计 \(snap.savedBreakdown.switchOps) 次 · 净省 \(AISessionAdvisorFormat.money(switchAmt))",
-            popNote: "按切换前后缓存读取单价差计算（已扣重建费）"
+              "\(snap.savedBreakdown.switchOps) switches · Net saved \(AISessionAdvisorFormat.money(switchAmt))"
+            ),
+            popNote: t(
+              "按切换前后缓存读取单价差计算（已扣重建费）",
+              "Calculated from cache-read rate delta minus rebuild cost.")
           ),
         ] : [],
-      emptyText: "压缩或换模型后\n自动计入")
+      emptyText: t("压缩或换模型后\n自动计入", "Tracked after\ncompact or switch"))
   }
 
   private func makeSaveCard() -> NSView {
@@ -210,7 +243,7 @@ import PaxUI
 
   private func makeQueueCard() -> NSView {
     let card = AISessionAdvisorSurfaceCard(radius: 24)
-    let top = headerRow(Self.caption("需要处理"), queueSub)
+    let top = headerRow(queueTitle, queueSub)
 
     let left = NSStackView(views: [queueValue, queueFoot])
     left.orientation = .vertical
@@ -299,216 +332,5 @@ import PaxUI
     let f = NSTextField(labelWithString: "")
     f.font = NSFont.monospacedDigitSystemFont(ofSize: 30, weight: .regular)
     return f
-  }
-}
-
-private final class AIAdvisorThinBar: NSView {
-  var fraction: CGFloat = 0 { didSet { needsDisplay = true } }
-  private let color: NSColor
-
-  init(color: NSColor) {
-    self.color = color
-    super.init(frame: .zero)
-    heightAnchor.constraint(equalToConstant: 5).isActive = true
-  }
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
-
-  override func draw(_ dirtyRect: NSRect) {
-    let r = bounds.height / 2
-    PaxTheme.Color.cardBorder.withAlphaComponent(0.55).setFill()
-    NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r).fill()
-    let w = max(r * 2, bounds.width * min(1, max(0, fraction)))
-    color.setFill()
-    NSBezierPath(
-      roundedRect: NSRect(x: 0, y: 0, width: w, height: bounds.height), xRadius: r, yRadius: r
-    ).fill()
-  }
-}
-
-/// Reusable Card 1 / Card 3 right-hand breakdown list with native floating hover popover.
-@MainActor private final class AIAdvisorSourceBreakdownView: NSView {
-  struct RowItem {
-    let title: String
-    let amount: Double
-    let fraction: CGFloat
-    let color: NSColor
-    let popTitle: String
-    let popMetric: String
-    let popNote: String
-  }
-
-  private let stack = NSStackView()
-  private var popover: AIAdvisorHoverPopover { .shared }
-
-  override init(frame: NSRect) {
-    super.init(frame: frame)
-    stack.orientation = .vertical
-    stack.alignment = .leading
-    stack.spacing = 6
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(stack)
-    let breakdownW = widthAnchor.constraint(equalToConstant: 128)
-    breakdownW.priority = .init(750)
-    NSLayoutConstraint.activate([
-      stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-      stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-      stack.topAnchor.constraint(equalTo: topAnchor),
-      stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-      breakdownW,
-    ])
-  }
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
-
-  override func viewWillMove(toWindow newWindow: NSWindow?) {
-    super.viewWillMove(toWindow: newWindow)
-    if newWindow == nil { popover.close() }
-  }
-
-  func apply(rows: [RowItem], emptyText: String?) {
-    popover.close()
-    for sub in stack.arrangedSubviews {
-      stack.removeArrangedSubview(sub)
-      sub.removeFromSuperview()
-    }
-    guard !rows.isEmpty else {
-      if let emptyText {
-        let empty = NSTextField(wrappingLabelWithString: emptyText)
-        empty.font = PaxTheme.Typography.label(size: 11)
-        empty.textColor = PaxTheme.Color.textSecondary.withAlphaComponent(0.75)
-        empty.alignment = .right
-        stack.alignment = .trailing
-        stack.addArrangedSubview(empty)
-        empty.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-      }
-      return
-    }
-    stack.alignment = .leading
-    for item in rows {
-      let row = AIAdvisorSavedSourceRow(
-        title: item.title, amount: item.amount, fraction: item.fraction, color: item.color
-      ) { [weak self] sourceView, hovering in
-        guard let self else { return }
-        if hovering {
-          self.popover.show(
-            title: item.popTitle, metric: item.popMetric, note: item.popNote,
-            accent: item.color, from: sourceView)
-        } else {
-          self.popover.close(from: sourceView)
-        }
-      }
-      stack.addArrangedSubview(row)
-      row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-    }
-  }
-}
-
-@MainActor private final class AIAdvisorSavedSourceRow: NSView {
-  private let onHover: (NSView, Bool) -> Void
-  private var tracking: NSTrackingArea?
-  private var hovered = false { didSet { refreshHighlight() } }
-
-  init(
-    title: String, amount: Double, fraction: CGFloat, color: NSColor,
-    onHover: @escaping (NSView, Bool) -> Void
-  ) {
-    self.onHover = onHover
-    super.init(frame: .zero)
-    wantsLayer = true
-    layer?.cornerRadius = 4
-
-    let name = NSTextField(labelWithString: title)
-    name.font = PaxTheme.Typography.label(size: 11)
-    name.textColor = PaxTheme.Color.textSecondary
-    name.lineBreakMode = .byTruncatingTail
-    name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-    let val = NSTextField(labelWithString: AISessionAdvisorFormat.money(amount))
-    val.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-    val.textColor = PaxTheme.Color.text
-    val.setContentHuggingPriority(.required, for: .horizontal)
-
-    let bar = AIAdvisorThinBar(color: color)
-    bar.fraction = amount > 0.005 ? max(0.12, fraction) : 0
-
-    let head = NSStackView(views: [name, NSView(), val])
-    head.orientation = .horizontal
-    head.alignment = .centerY
-    head.spacing = 4
-
-    let vStack = NSStackView(views: [head, bar])
-    vStack.orientation = .vertical
-    vStack.spacing = 3
-    vStack.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(vStack)
-    NSLayoutConstraint.activate([
-      vStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
-      vStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
-      vStack.topAnchor.constraint(equalTo: topAnchor, constant: 1),
-      vStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
-      head.widthAnchor.constraint(equalTo: vStack.widthAnchor),
-      bar.widthAnchor.constraint(equalTo: vStack.widthAnchor),
-    ])
-  }
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
-
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
-    let area = NSTrackingArea(
-      rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-      owner: self)
-    addTrackingArea(area)
-    tracking = area
-  }
-
-  override func mouseEntered(with event: NSEvent) {
-    hovered = true
-    onHover(self, true)
-  }
-
-  override func mouseExited(with event: NSEvent) {
-    hovered = false
-    onHover(self, false)
-  }
-
-  private func refreshHighlight() {
-    effectiveAppearance.performAsCurrentDrawingAppearance {
-      layer?.backgroundColor =
-        hovered ? PaxTheme.Color.sidebar.cgColor : NSColor.clear.cgColor
-    }
-  }
-}
-
-/// Shared Style-3 porcelain card container with adaptive PaxTheme surface & border.
-final class AISessionAdvisorSurfaceCard: NSView {
-  private let radius: CGFloat
-  private let soft: Bool
-
-  init(radius: CGFloat = 24, soft: Bool = false) {
-    self.radius = radius
-    self.soft = soft
-    super.init(frame: .zero)
-    wantsLayer = true
-    refreshAppearance()
-  }
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
-
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    refreshAppearance()
-  }
-
-  private func refreshAppearance() {
-    effectiveAppearance.performAsCurrentDrawingAppearance {
-      layer?.backgroundColor =
-        (soft ? PaxTheme.Color.sidebar.withAlphaComponent(0.6) : PaxTheme.Color.card).cgColor
-      layer?.borderColor = PaxTheme.Color.cardBorder.cgColor
-      layer?.borderWidth = 1
-      layer?.cornerRadius = radius
-      layer?.shadowColor = NSColor.black.cgColor
-      layer?.shadowOpacity = soft ? 0 : 0.035
-      layer?.shadowRadius = soft ? 0 : 4
-      layer?.shadowOffset = NSSize(width: 0, height: -1)
-    }
   }
 }

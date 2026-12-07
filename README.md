@@ -12,10 +12,10 @@ Pure AppKit, no Electron, no YAML. Default split routing and DNS/WebRTC protecti
 ![Pure AppKit](https://img.shields.io/badge/UI-Pure_AppKit_%C2%B7_Liquid_Glass-0f766e)
 [![Built on sing-box](https://img.shields.io/badge/core-sing--box_1.14.3-5c6bc0)](https://github.com/SagerNet/sing-box)
 [![Latest release](https://img.shields.io/github/v/release/Moore-developers/pax-connect-app?include_prereleases&label=release)](https://github.com/Moore-developers/pax-connect-app/releases/latest)
-[![License: GPL-3.0 core / PolyForm NC app](https://img.shields.io/badge/license-GPL--3.0%20%2F%20PolyForm%20NC-blue)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 [Download](https://github.com/Moore-developers/pax-connect-app/releases/latest) ·
-[Website](https://paxconnect.top) ·
+[Website](https://paxproxy.org) ·
 [Compare](#built-for-mac-developers-how-pax-compares) ·
 [Install](#install) ·
 [中文](README.zh-CN.md)
@@ -47,7 +47,7 @@ General-purpose proxies handle basic tunneling well, but leave terminal routing,
 | **Browser & Claude check** | 1-click Mac vs. browser IP, 6 Claude checks, DNS/WebRTC/IP | Not built-in | Not built-in | Not built-in |
 | **AI usage & API profiles** | Local logs for 4 AI tools + Claude/Codex config switching | Not built-in | Not built-in | Not built-in |
 | **Import formats** | Links, Base64, Clash YAML, sing-box JSON, SOCKS5/HTTP/HTTPS | Subscriptions, Clash YAML | Links, subscriptions, JSON | Surge profiles |
-| **Platform & price** | macOS 26+ (Apple Silicon) · Free (Beta) | Win / Mac / Linux · Free (GPL-3.0) | Win / Mac / Linux · Free (GPL-3.0) | Mac / iOS · Paid (\$49.99+ Mac) |
+| **Platform & price** | macOS 26+ (Apple Silicon) · Free & Open Source (GPL-3.0) | Win / Mac / Linux · Free (GPL-3.0) | Win / Mac / Linux · Free (GPL-3.0) | Mac / iOS · Paid (\$49.99+ Mac) |
 
 > **Choosing the right fit:** Need Windows or Linux? Use **Clash Verge Rev** or **v2rayN**. Need iOS sync and HTTPS MITM debugging? Use **Surge**. On Apple Silicon Mac and want a refined, zero-YAML client tuned for AI coding? Try **Pax Connect**.
 
@@ -102,6 +102,7 @@ Runs strictly on demand when clicked — zero background probing:
 
 ---
 
+<a id="mcp-access"></a>
 ## Built-in extensions: API profiles & local MCP
 
 <table>
@@ -139,7 +140,7 @@ Runs strictly on demand when clicked — zero background probing:
 - **Zero telemetry, bring your own routes.** Independent client (not an official sing-box app); provides no proxy servers or API credits.
 - **Security boundaries:** Pinned-route blocking operates while Pax and TUN are active (no OS crash firewall if Pax crashes or TUN exits); app-internal DoH and non-TUN traffic bypass TUN DNS.
 - **Cost & storage:** AI costs are local API-equivalent estimates, not provider bills. Credentials use `0600` file permissions, not an encrypted keychain vault.
-- **MCP:** Requires Pax to be running; tool results (logs, domains, sessions) may be sent to your AI client's provider. Details: [paxconnect.top/privacy](https://paxconnect.top/privacy/).
+- **MCP:** Requires Pax to be running; tool results (logs, domains, sessions) may be sent to your AI client's provider. Details: [paxproxy.org/privacy](https://paxproxy.org/privacy/).
 
 ---
 
@@ -204,8 +205,8 @@ Go builds run via `scripts/go.sh` (fetches pinned sing-box/sing-tun and applies 
 
 ## License & credits
 
-- **App UI** (`macos/`): [PolyForm Noncommercial 1.0.0](macos/LICENSE) (commercial license via [GitHub issues](https://github.com/Moore-developers/pax-connect-app/issues)).
-- **API** (`api/`): [MIT](api/LICENSE) · **Core & everything else** (`daemon/`, `patches/`, `scripts/`, `rulesets/`, `docs/`): **GPL-3.0** ([full text](third_party/licenses/GPL-3.0.txt)), linking [sing-box](https://github.com/SagerNet/sing-box).
+- **Pax Connect (`macos/`, `daemon/`, `patches/`, `scripts/`, `rulesets/`, `docs/`):** **GPL-3.0** ([LICENSE](LICENSE)), linking [sing-box](https://github.com/SagerNet/sing-box).
+- **API protobuf definitions (`api/`):** [MIT](api/LICENSE) (GPL-3.0 compatible).
 
 See [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [TRADEMARKS.md](TRADEMARKS.md). Not affiliated with Anthropic, OpenAI, Google, or DeepSeek.
 

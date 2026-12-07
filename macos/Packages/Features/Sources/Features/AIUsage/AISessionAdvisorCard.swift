@@ -2,116 +2,6 @@ import AppKit
 import PaxCore
 import PaxUI
 
-/// Clean two-segment capsule context bar:
-/// - Under limit (`ctxK <= limitK`): single smooth fill on `0 -> limitK` scale.
-/// - Over limit (`ctxK > limitK`): left soft-green normal segment (`limitK`), 2pt gap,
-///   right coral-red exceeded segment (`+overK`).
-final class AISessionContextBarView: NSView {
-  private var ctxK = 0
-  private var limitK = 200
-  private var urgency: AISessionAdvisorUrgency = .ok
-  private var isMuted = false
-
-  override init(frame: NSRect) {
-    super.init(frame: frame)
-    heightAnchor.constraint(equalToConstant: 16).isActive = true
-  }
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
-
-  func apply(ctxK: Int, limitK: Int, urgency: AISessionAdvisorUrgency, isMuted: Bool) {
-    self.ctxK = ctxK
-    self.limitK = max(1, limitK)
-    self.urgency = urgency
-    self.isMuted = isMuted
-    needsDisplay = true
-  }
-
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    needsDisplay = true
-  }
-
-  override func draw(_ dirtyRect: NSRect) {
-    let h = bounds.height
-    let r = h / 2
-    PaxTheme.Color.cardBorder.withAlphaComponent(0.55).setFill()
-    NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r).fill()
-
-    if isMuted {
-      let pct = min(1, CGFloat(ctxK) / CGFloat(max(ctxK, limitK)))
-      let w = max(36, bounds.width * pct)
-      PaxTheme.Color.textSecondary.withAlphaComponent(0.62).setFill()
-      NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: w, height: h), xRadius: r, yRadius: r)
-        .fill()
-      drawInsideText("\(ctxK)k", in: NSRect(x: 0, y: 0, width: w, height: h), alignRight: true)
-      return
-    }
-
-    if ctxK > limitK {
-      let gap: CGFloat = 2
-      let usable = max(0, bounds.width - gap)
-      let normFrac = min(0.76, max(0.28, CGFloat(limitK) / CGFloat(ctxK)))
-      let leftW = usable * normFrac
-      let rightW = usable - leftW
-
-      let leftRect = NSRect(x: 0, y: 0, width: leftW, height: h)
-      AISessionAdvisorUrgency.rgb(0x34d399, dark: 0x10b981).setFill()
-      roundedSegment(leftRect, leftRadius: r, rightRadius: 2).fill()
-      if leftW >= 42 { drawInsideText("\(limitK)k", in: leftRect, alignRight: false) }
-
-      let rightRect = NSRect(x: leftW + gap, y: 0, width: rightW, height: h)
-      PaxTheme.DashboardColor.red.setFill()
-      roundedSegment(rightRect, leftRadius: 2, rightRadius: r).fill()
-      if rightW >= 40 { drawInsideText("+\(ctxK - limitK)k", in: rightRect, alignRight: true) }
-      return
-    }
-
-    let frac = min(1, max(0.18, CGFloat(ctxK) / CGFloat(limitK)))
-    let w = max(38, bounds.width * frac)
-    let fillCol = urgency.barColor
-    let rect = NSRect(x: 0, y: 0, width: w, height: h)
-    fillCol.setFill()
-    NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
-    drawInsideText("\(ctxK)k", in: rect, alignRight: true)
-  }
-
-  private func roundedSegment(_ rect: NSRect, leftRadius lr: CGFloat, rightRadius rr: CGFloat)
-    -> NSBezierPath
-  {
-    let p = NSBezierPath()
-    let minX = rect.minX
-    let maxX = rect.maxX
-    let minY = rect.minY
-    let maxY = rect.maxY
-    p.move(to: NSPoint(x: minX + lr, y: minY))
-    p.line(to: NSPoint(x: maxX - rr, y: minY))
-    p.appendArc(
-      withCenter: NSPoint(x: maxX - rr, y: minY + rr), radius: rr, startAngle: 270, endAngle: 0)
-    p.line(to: NSPoint(x: maxX, y: maxY - rr))
-    p.appendArc(
-      withCenter: NSPoint(x: maxX - rr, y: maxY - rr), radius: rr, startAngle: 0, endAngle: 90)
-    p.line(to: NSPoint(x: minX + lr, y: maxY))
-    p.appendArc(
-      withCenter: NSPoint(x: minX + lr, y: maxY - lr), radius: lr, startAngle: 90, endAngle: 180)
-    p.line(to: NSPoint(x: minX, y: minY + lr))
-    p.appendArc(
-      withCenter: NSPoint(x: minX + lr, y: minY + lr), radius: lr, startAngle: 180, endAngle: 270)
-    p.close()
-    return p
-  }
-
-  private func drawInsideText(_ text: String, in rect: NSRect, alignRight: Bool) {
-    let attrs: [NSAttributedString.Key: Any] = [
-      .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
-      .foregroundColor: NSColor.white,
-    ]
-    let size = (text as NSString).size(withAttributes: attrs)
-    let x = alignRight ? rect.maxX - size.width - 7 : rect.minX + 8
-    let y = rect.midY - size.height / 2
-    (text as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
-  }
-}
-
 /// Reusable virtualized NSTableCellView wrapping a single-column Style-3 session card.
 @MainActor final class AISessionAdvisorCardCell: NSTableCellView {
   static let reuseID = NSUserInterfaceItemIdentifier("AISessionAdvisorCardCell")
@@ -130,8 +20,11 @@ final class AISessionContextBarView: NSView {
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  func configure(item: AISessionAdvisorItem, selected: Bool, onClick: @escaping () -> Void) {
-    card.configure(item: item, selected: selected, onClick: onClick)
+  func configure(
+    item: AISessionAdvisorItem, selected: Bool, english: Bool = false,
+    onClick: @escaping () -> Void
+  ) {
+    card.configure(item: item, selected: selected, english: english, onClick: onClick)
   }
 }
 
@@ -164,7 +57,11 @@ final class AISessionContextBarView: NSView {
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  func configure(item: AISessionAdvisorItem, selected: Bool, onClick: @escaping () -> Void) {
+  func configure(
+    item: AISessionAdvisorItem, selected: Bool, english: Bool = false,
+    onClick: @escaping () -> Void
+  ) {
+    func t(_ zh: String, _ en: String) -> String { english ? en : zh }
     self.urgency = item.urgency
     self.isSelected = selected
     self.onClick = onClick
@@ -177,8 +74,11 @@ final class AISessionContextBarView: NSView {
 
     ctxLabel.stringValue =
       item.hasDoubleTier
-      ? "上下文 \(item.ctxK)k / \(item.limitK)k 翻倍线"
-      : "上下文 \(item.ctxK)k / 建议 \(item.limitK)k"
+      ? t(
+        "上下文 \(item.ctxK)k / \(item.limitK)k 翻倍线", "Context \(item.ctxK)k / \(item.limitK)k 2× tier"
+      )
+      : t(
+        "上下文 \(item.ctxK)k / 建议 \(item.limitK)k", "Context \(item.ctxK)k / \(item.limitK)k target")
     let curCost = item.keepStepCost(1)
     let baseCost = item.baselineStepCost
     let ratio = baseCost > 0 ? curCost / baseCost : 1.0
@@ -186,12 +86,14 @@ final class AISessionContextBarView: NSView {
     let baseStr = AISessionAdvisorFormat.money(baseCost)
     let multStr = ratio >= 10 ? "\(Int(ratio.rounded()))" : String(format: "%.1f", ratio)
     if !item.isMuted, ratio >= 1.35 {
-      stepLabel.stringValue = "当前 \(curStr)/步 · 贵 \(multStr)×"
+      stepLabel.stringValue =
+        english ? "\(curStr)/step · \(multStr)×" : "当前 \(curStr)/步 · 贵 \(multStr)×"
     } else if !item.isMuted, ratio <= 0.75 {
       let dropPct = max(1, Int(((1 - ratio) * 100).rounded()))
-      stepLabel.stringValue = "当前 \(curStr)/步 · 降 \(dropPct)%"
+      stepLabel.stringValue =
+        english ? "\(curStr)/step · -\(dropPct)%" : "当前 \(curStr)/步 · 降 \(dropPct)%"
     } else {
-      stepLabel.stringValue = "当前 \(curStr)/步"
+      stepLabel.stringValue = english ? "\(curStr)/step" : "当前 \(curStr)/步"
     }
     let stepColor =
       (item.ctxK > item.limitK && !item.isMuted)
@@ -199,30 +101,38 @@ final class AISessionContextBarView: NSView {
       : (ratio <= 0.75 ? PaxTheme.DashboardColor.greenLabel : item.urgency.labelColor)
     stepLabel.textColor = stepColor
     stepHelp.configure(
-      title: "当前单步输入成本",
+      title: t("当前单步输入成本", "Current Per-Step Input Cost"),
       metric:
         ratio >= 1.35
-        ? "\(curStr)/步（初期 \(baseStr)/步 · \(multStr)×）"
-        : "\(curStr)/步（初期约 \(baseStr)/步）",
-      note: "按本会话最新命中缓存的真实输入成本计算，与起步正常水位对比；倍数越高说明上下文负担越重。",
+        ? t(
+          "\(curStr)/步（初期 \(baseStr)/步 · \(multStr)×）",
+          "\(curStr)/step (baseline \(baseStr) · \(multStr)×)")
+        : t("\(curStr)/步（初期约 \(baseStr)/步）", "\(curStr)/step (baseline ~\(baseStr))"),
+      note: t(
+        "按本会话最新命中缓存的真实输入成本计算，与起步正常水位对比；倍数越高说明上下文负担越重。",
+        "Based on the latest cached input cost compared to early-session baseline."),
       accent: stepColor)
 
     contextBar.apply(
       ctxK: item.ctxK, limitK: item.limitK, urgency: item.urgency, isMuted: item.isMuted)
-    let compactTag = item.compactOps > 0 ? " · 曾压缩 \(item.compactOps) 次" : ""
+    let compactTag =
+      item.compactOps > 0
+      ? (english ? " · Compacted \(item.compactOps)×" : " · 曾压缩 \(item.compactOps) 次") : ""
     footLeft.stringValue =
-      "\(item.stepsSoFar) 步 · 已花 \(AISessionAdvisorFormat.money(item.spent))\(compactTag)"
+      english
+      ? "\(item.stepsSoFar) steps · \(AISessionAdvisorFormat.money(item.spent)) spent\(compactTag)"
+      : "\(item.stepsSoFar) 步 · 已花 \(AISessionAdvisorFormat.money(item.spent))\(compactTag)"
 
     if item.isMuted {
-      footRight.stringValue = "费用较低"
+      footRight.stringValue = t("费用较低", "Low cost")
       footRight.textColor = PaxTheme.Color.textSecondary
       footHelp.isHidden = true
     } else if item.urgency == .info {
-      footRight.stringValue = "剩余较少建议先做完"
+      footRight.stringValue = t("剩余较少建议先做完", "Finish first")
       footRight.textColor = item.urgency.labelColor
       footHelp.isHidden = true
     } else if item.urgency == .ok {
-      footRight.stringValue = item.isPositive ? item.badge : "无需调整"
+      footRight.stringValue = item.isPositive ? item.badge : t("无需调整", "No action needed")
       footRight.textColor = PaxTheme.DashboardColor.greenLabel
       footHelp.isHidden = true
     } else {
@@ -234,32 +144,47 @@ final class AISessionContextBarView: NSView {
       let s10 = AISessionAdvisorFormat.money(item.savings10())
       let s20 = AISessionAdvisorFormat.money(item.savings20())
       if item.group == .switchModel {
-        footRight.stringValue = "换模型 10–20 步省 \(s10)–\(s20)"
+        footRight.stringValue =
+          english ? "Switch saves \(s10)–\(s20)" : "换模型 10–20 步省 \(s10)–\(s20)"
         footHelp.configure(
-          title: "切换低价模型 10–20 步预测",
-          metric: "10 步省 \(s10) · 20 步省 \(s20)",
-          note: "按切换后低价模型缓存读取单价估算，已扣除首次缓存重建费。",
+          title: t("切换低价模型 10–20 步预测", "Model Switch 10–20 Step Forecast"),
+          metric: t("10 步省 \(s10) · 20 步省 \(s20)", "10 steps: \(s10) · 20 steps: \(s20)"),
+          note: t(
+            "按切换后低价模型缓存读取单价估算，已扣除首次缓存重建费。",
+            "Estimated from the cheaper model's cache-read rate minus rebuild cost."),
           accent: PaxTheme.DashboardColor.amber)
       } else if item.group == .claudeTTL {
-        footRight.stringValue = "改 1h 10–20 步省 \(s10)–\(s20)"
+        footRight.stringValue =
+          english ? "1h TTL saves \(s10)–\(s20)" : "改 1h 10–20 步省 \(s10)–\(s20)"
         footHelp.configure(
-          title: "调整 Claude 缓存有效期预测",
-          metric: "10 步省 \(s10) · 20 步省 \(s20)",
-          note: "将主会话缓存从 5m 改为 1h 后，避免停顿触发整段上下文重复写入。",
+          title: t("调整 Claude 缓存有效期预测", "Claude 1h Cache TTL Forecast"),
+          metric: t("10 步省 \(s10) · 20 步省 \(s20)", "10 steps: \(s10) · 20 steps: \(s20)"),
+          note: t(
+            "将主会话缓存从 5m 改为 1h 后，避免停顿触发整段上下文重复写入。",
+            "Avoids full cache rewrites after short pauses over 5 minutes."),
           accent: PaxTheme.DashboardColor.amber)
       } else if item.hasBothCompactAndRestart {
-        footRight.stringValue = "压缩省 \(c10)–\(c20) · 新开省 \(r10)–\(r20)"
+        footRight.stringValue =
+          english
+          ? "Compact \(c10)–\(c20) · New \(r10)–\(r20)"
+          : "压缩省 \(c10)–\(c20) · 新开省 \(r10)–\(r20)"
         footHelp.configure(
-          title: "后续 10–20 步省钱预测",
-          metric: "压缩 \(c10)–\(c20) · 新开 \(r10)–\(r20)",
-          note: "已按本会话真实增速计算，并扣除压缩摘要费或新开冷启动费。继续同一任务选压缩，换话题直接新开最省。",
+          title: t("后续 10–20 步省钱预测", "Next 10–20 Step Savings"),
+          metric: t(
+            "压缩 \(c10)–\(c20) · 新开 \(r10)–\(r20)", "Compact \(c10)–\(c20) · New \(r10)–\(r20)"),
+          note: t(
+            "已按本会话真实增速计算，并扣除压缩摘要费或新开冷启动费。继续同一任务选压缩，换话题直接新开最省。",
+            "Net savings after compact summary or cold-start rebuild fees."),
           accent: PaxTheme.DashboardColor.green)
       } else {
-        footRight.stringValue = "10–20 步省 \(s10)–\(s20)"
+        footRight.stringValue =
+          english ? "Save \(s10)–\(s20) (10–20 steps)" : "10–20 步省 \(s10)–\(s20)"
         footHelp.configure(
-          title: "后续 10–20 步省钱预测",
-          metric: "10 步省 \(s10) · 20 步省 \(s20)",
-          note: "已按本会话真实增速计算，并扣除压缩摘要费或新开冷启动费。",
+          title: t("后续 10–20 步省钱预测", "Next 10–20 Step Savings"),
+          metric: t("10 步省 \(s10) · 20 步省 \(s20)", "10 steps: \(s10) · 20 steps: \(s20)"),
+          note: t(
+            "已按本会话真实增速计算，并扣除压缩摘要费或新开冷启动费。",
+            "Net savings after compact summary or cold-start rebuild fees."),
           accent: PaxTheme.DashboardColor.green)
       }
       footRight.textColor = PaxTheme.DashboardColor.greenLabel
