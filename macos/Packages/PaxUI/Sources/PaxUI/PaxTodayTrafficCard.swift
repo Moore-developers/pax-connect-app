@@ -1,7 +1,7 @@
 import AppKit
 
 /// 概览「今日流量」卡的值输入。字符串已由调用方格式化（「220 MB」）；缺统计用「—」。
-public struct PaxTodayTrafficModel: Equatable {
+public struct PaxTodayTrafficModel: Equatable, Codable, Sendable {
   public var upload: String
   public var download: String
   public var asOf: String
@@ -33,9 +33,11 @@ public final class PaxTrafficShareRow: NSView {
   public static let labels = ["代理", "直连", "未归类"]
   private var values: [Double] = [0, 0, 0]
   private var names = PaxTrafficShareRow.labels
+  private var lastEmpty: String?
   public func applyCopy(title: String, labels: [String]) {
     self.title.stringValue = title
     names = labels
+    lastEmpty = nil
     apply(shares: values, empty: emptyLabel.stringValue)
   }
   private let title = PaxText.label(
@@ -60,7 +62,10 @@ public final class PaxTrafficShareRow: NSView {
   }
 
   public func apply(shares: [Double], empty: String) {
-    values = (0..<3).map { shares.indices.contains($0) ? shares[$0] : 0 }
+    let next = (0..<3).map { shares.indices.contains($0) ? shares[$0] : 0 }
+    guard next != values || lastEmpty != empty else { return }
+    values = next
+    lastEmpty = empty
     let percent = Self.percentages(values)
     legend.items =
       percent.map { percentages in
@@ -190,17 +195,30 @@ public final class PaxTodayTrafficCard: PaxCard {
     return value
   }
 
+  private var lastModel: PaxTodayTrafficModel?
+
   public func apply(_ model: PaxTodayTrafficModel) {
-    heading.trailing = model.asOf
-    upload.attributedStringValue = metric(model.upload)
-    download.attributedStringValue = metric(model.download)
-    share.apply(shares: model.shares, empty: model.shareEmpty)
-    chart.unit = model.unit
-    chart.samples = model.hourly
-    chart.isHidden = model.hourly.isEmpty
-    note.stringValue = model.hourlyNote
-    note.isHidden = !model.hourly.isEmpty
-    needsLayout = true
+    let previous = lastModel
+    guard previous != model else { return }
+    lastModel = model
+    if previous?.asOf != model.asOf { heading.trailing = model.asOf }
+    if previous?.upload != model.upload { upload.attributedStringValue = metric(model.upload) }
+    if previous?.download != model.download {
+      download.attributedStringValue = metric(model.download)
+    }
+    if previous?.shares != model.shares || previous?.shareEmpty != model.shareEmpty {
+      share.apply(shares: model.shares, empty: model.shareEmpty)
+    }
+    if previous?.unit != model.unit { chart.unit = model.unit }
+    if previous?.hourly != model.hourly {
+      chart.samples = model.hourly
+      chart.isHidden = model.hourly.isEmpty
+      note.isHidden = !model.hourly.isEmpty
+    }
+    if previous?.hourlyNote != model.hourlyNote { note.stringValue = model.hourlyNote }
+    if previous == nil || previous?.hourly.isEmpty != model.hourly.isEmpty {
+      needsLayout = true
+    }
   }
 
   public override func layout() {

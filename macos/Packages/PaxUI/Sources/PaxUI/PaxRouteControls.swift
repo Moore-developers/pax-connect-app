@@ -7,10 +7,15 @@ public final class PaxRouteField: NSTextField {
   private var controlHeight: CGFloat {
     style == .filter ? PaxTheme.Control.filterHeight : PaxTheme.Routes.fieldHeight
   }
+  private var usesGlassBezel: Bool {
+    style == .filter
+      && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+      && PaxMaterialTier.current != .sequoia15
+  }
   public init(_ value: String, style: Style = .form) {
     self.style = style
     super.init(frame: .zero)
-    cell = RouteFieldCell(textCell: value)
+    if !usesGlassBezel { cell = RouteFieldCell(textCell: value) }
     isEditable = true
     isSelectable = true
     stringValue = value
@@ -18,7 +23,8 @@ public final class PaxRouteField: NSTextField {
     textColor = PaxTheme.Routes.text
     backgroundColor = PaxTheme.Routes.canvas
     isBordered = false
-    isBezeled = false
+    isBezeled = usesGlassBezel
+    if usesGlassBezel { bezelStyle = .roundedBezel }
     drawsBackground = false
     focusRingType = .none
     heightAnchor.constraint(equalToConstant: controlHeight).isActive = true
@@ -28,6 +34,10 @@ public final class PaxRouteField: NSTextField {
     NSSize(width: super.intrinsicContentSize.width, height: controlHeight)
   }
   public override func draw(_ dirtyRect: NSRect) {
+    if usesGlassBezel {
+      super.draw(dirtyRect)
+      return
+    }
     let radius = style == .filter ? PaxTheme.Routes.controlRadius : PaxTheme.Radius.control
     let shape = NSBezierPath(
       roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
@@ -228,17 +238,35 @@ public enum PaxRouteText {
   }
 }
 
-/// 原生下拉行为，绘制与地址输入共用的边界/底色。
+/// 原生下拉行为：macOS 26/27 自动使用 Tier 2 Liquid Glass，macOS 15 与降低透明度保持实底边框。
 public final class PaxRoutePicker: NSPopUpButton {
   public enum Style { case form, toolbar, filter }
   private let style: Style
   private let fitsMenuTitles: Bool
+  private var glassSurface: PaxMaterialSurface?
+  private var glassForeground: PaxRoutePickerForeground?
+  private nonisolated(unsafe) var accessibilityObserver: NSObjectProtocol?
   /// 非 nil 时按钮上画它，菜单项仍显示各自标题。
-  public var displayTitle: String? { didSet { needsDisplay = true } }
+  public var displayTitle: String? {
+    didSet {
+      glassForeground?.needsDisplay = true
+      needsDisplay = true
+    }
+  }
+  public override var isEnabled: Bool {
+    didSet {
+      glassForeground?.needsDisplay = true
+      needsDisplay = true
+    }
+  }
   private var controlHeight: CGFloat {
     style == .form
       ? PaxTheme.Routes.fieldHeight
       : style == .filter ? PaxTheme.Control.filterHeight : PaxTheme.Routes.controlHeight
+  }
+  private var usesGlassMaterial: Bool {
+    !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+      && PaxMaterialTier.current != .sequoia15
   }
   public init(style: Style = .form, fitsMenuTitles: Bool = false) {
     self.style = style
@@ -248,6 +276,22 @@ public final class PaxRoutePicker: NSPopUpButton {
     isBordered = false
     font = PaxTheme.Typography.label(size: PaxTheme.Routes.bodyFont)
     heightAnchor.constraint(equalToConstant: controlHeight).isActive = true
+    syncMaterialSurface()
+    accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.syncMaterialSurface()
+        self?.needsDisplay = true
+      }
+    }
+  }
+  deinit {
+    if let accessibilityObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)
+    }
   }
   @available(*, unavailable) public required init?(coder: NSCoder) { fatalError("代码构建") }
   private var titleFont: NSFont { font ?? PaxTheme.Typography.caption() }
@@ -264,16 +308,47 @@ public final class PaxRoutePicker: NSPopUpButton {
     let width = max(intrinsicWidth, ceil(textWidth) + titleChromeWidth)
     return NSSize(width: width, height: controlHeight)
   }
-  public override func draw(_ dirtyRect: NSRect) {
+  public override func selectItem(at index: Int) {
+    super.selectItem(at: index)
+    glassForeground?.needsDisplay = true
+  }
+  public override func selectItem(withTitle title: String) {
+    super.selectItem(withTitle: title)
+    glassForeground?.needsDisplay = true
+  }
+  public override func layout() {
+    super.layout()
+    syncMaterialSurface()
+  }
+  private func syncMaterialSurface() {
+    guard usesGlassMaterial else {
+      glassSurface?.isHidden = true
+      return
+    }
+    let surface: PaxMaterialSurface
+    if let existing = glassSurface {
+      surface = existing
+    } else {
+      let created = PaxMaterialSurface(
+        style: .regular,
+        cornerRadius: PaxTheme.Routes.controlRadius,
+        interactive: true,
+        role: .floatingControl)
+      created.passesThroughHits = true
+      let fg = PaxRoutePickerForeground(owner: self)
+      created.contentView = fg
+      addSubview(created)
+      glassSurface = created
+      glassForeground = fg
+      surface = created
+    }
+    surface.isHidden = false
+    surface.frame = bounds
+    surface.cornerRadius = PaxTheme.Routes.controlRadius
+    glassForeground?.needsDisplay = true
+  }
+  fileprivate func drawForeground(in rect: NSRect) {
     let c = PaxTheme.Routes.self
-    let shape = NSBezierPath(
-      roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: c.controlRadius,
-      yRadius: c.controlRadius)
-    c.card.setFill()
-    shape.fill()
-    c.line.setStroke()
-    shape.lineWidth = PaxTheme.Layout.cardBorder
-    shape.stroke()
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineBreakMode = .byTruncatingTail
     let attrs: [NSAttributedString.Key: Any] = [
@@ -285,28 +360,64 @@ public final class PaxRoutePicker: NSPopUpButton {
     let size = shown.size(withAttributes: attrs)
     shown.draw(
       in: NSRect(
-        x: c.controlInset, y: (bounds.height - size.height) / 2,
-        width: max(0, bounds.width - titleChromeWidth), height: size.height),
+        x: c.controlInset, y: (rect.height - size.height) / 2,
+        width: max(0, rect.width - titleChromeWidth), height: size.height),
       withAttributes: attrs)
     if let image = PaxRouteIcon.image("chevron.down", size: c.metaFont) {
       PaxRouteDrawing.icon(
         image,
         in: NSRect(
-          x: bounds.width - c.controlInset - c.metaFont, y: (bounds.height - c.metaFont) / 2,
+          x: rect.width - c.controlInset - c.metaFont, y: (rect.height - c.metaFont) / 2,
           width: c.metaFont, height: c.metaFont), color: c.muted)
     }
   }
+  public override func draw(_ dirtyRect: NSRect) {
+    if usesGlassMaterial {
+      syncMaterialSurface()
+      return
+    }
+    let c = PaxTheme.Routes.self
+    let shape = NSBezierPath(
+      roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: c.controlRadius,
+      yRadius: c.controlRadius)
+    c.card.setFill()
+    shape.fill()
+    c.line.setStroke()
+    shape.lineWidth = PaxTheme.Layout.cardBorder
+    shape.stroke()
+    drawForeground(in: bounds)
+  }
 }
 
-/// 搜索保留 NSSearchField 的查询/清除行为，表面改为原稿的10pt圆角。
+private final class PaxRoutePickerForeground: NSView {
+  private weak var owner: PaxRoutePicker?
+  init(owner: PaxRoutePicker) {
+    self.owner = owner
+    super.init(frame: .zero)
+    setAccessibilityElement(false)
+  }
+  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func draw(_ dirtyRect: NSRect) {
+    owner?.drawForeground(in: bounds)
+  }
+}
+
+/// 搜索保留 NSSearchField 的查询/清除行为；macOS 26/27 使用原生 Liquid Glass 搜索框，15 与降透明保持 10pt 圆角实底。
 public final class PaxRouteSearchField: NSSearchField {
+  private var usesGlassBezel: Bool {
+    !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+      && PaxMaterialTier.current != .sequoia15
+  }
   public override init(frame: NSRect) {
     super.init(frame: frame)
-    cell = RouteSearchCell(textCell: "")
+    if !usesGlassBezel { cell = RouteSearchCell(textCell: "") }
     isEditable = true
     isSelectable = true
     isBordered = false
-    isBezeled = false
+    isBezeled = usesGlassBezel
+    if usesGlassBezel { bezelStyle = .roundedBezel }
     drawsBackground = false
     focusRingType = .none
     font = PaxTheme.Typography.caption()
@@ -317,6 +428,10 @@ public final class PaxRouteSearchField: NSSearchField {
     NSSize(width: PaxTheme.Routes.searchWidth, height: PaxTheme.Routes.controlHeight)
   }
   public override func draw(_ dirtyRect: NSRect) {
+    if usesGlassBezel {
+      super.draw(dirtyRect)
+      return
+    }
     let c = PaxTheme.Routes.self
     let shape = NSBezierPath(
       roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: c.controlRadius,

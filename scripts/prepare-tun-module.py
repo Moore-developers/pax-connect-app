@@ -11,9 +11,31 @@ import subprocess
 import sys
 
 root = Path(__file__).resolve().parent.parent
+version = "v0.9.7-0.20261206003813-5ecc80f39d21"
+output = root / '.tools' / 'tun-guard' / version
+module_dir = output / 'sing-tun'
+stamp_file = output / '.prepared-stamp'
+
+def compute_stamp():
+    h = hashlib.sha256(version.encode())
+    for p in (
+        Path(__file__).resolve(),
+        root / 'patches/sing-tun/route_guard_darwin.go',
+        root / 'patches/sing-tun/route_guard_darwin_test.go',
+    ):
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+expected_stamp = compute_stamp()
+if (stamp_file.is_file() and stamp_file.read_text().strip() == expected_stamp
+        and (module_dir / 'tun_darwin.go').is_file()
+        and (module_dir / 'pax_route_guard_darwin.go').is_file()):
+    print(module_dir)
+    sys.exit(0)
+
 module = json.loads(subprocess.check_output(
-    ["go", "mod", "download", "-json", "github.com/sagernet/sing-tun@v0.9.7-0.20261009020158-bca4bf029237"], cwd=root / "daemon", env={k: v for k, v in os.environ.items() if k != "GOFLAGS"}))
-if module["Version"] != "v0.9.7-0.20261009020158-bca4bf029237":
+    ["go", "mod", "download", "-json", "github.com/sagernet/sing-tun@" + version], cwd=root / "daemon", env={k: v for k, v in os.environ.items() if k != "GOFLAGS"}))
+if module["Version"] != version:
     sys.exit("sing-tun changed: review ownership patch before building")
 source = Path(module["Dir"]) / "tun_darwin.go"
 text = source.read_text()
@@ -96,4 +118,5 @@ text = subprocess.check_output(['gofmt'], input=text, text=True)
 save(module_dir / 'tun_darwin.go', text)
 save(module_dir / 'pax_route_guard_darwin.go', (root / 'patches/sing-tun/route_guard_darwin.go').read_text())
 save(module_dir / 'pax_route_guard_darwin_test.go', (root / 'patches/sing-tun/route_guard_darwin_test.go').read_text())
+save(stamp_file, expected_stamp + '\n')
 print(module_dir)

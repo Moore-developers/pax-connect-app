@@ -9,11 +9,20 @@ public final class PaxTabs: NSControl {
       needsDisplay = true
     }
   }
+  /// 分段器默认启用 Tier 2 材质滑块（26/27 Liquid Glass，15 / 降低透明度自动回落实底）。
+  public var usesMaterialChrome = true {
+    didSet {
+      guard usesMaterialChrome != oldValue else { return }
+      syncGlassThumb()
+      needsDisplay = true
+    }
+  }
   public var onSelect: ((Int) -> Void)?
   public var selectedIndex: Int = 0 {
     didSet {
       if oldValue != selectedIndex { animateThumb(to: CGFloat(selectedIndex)) }
       updateModeShadow()
+      syncGlassThumb()
       needsDisplay = true
       for (i, button) in buttons.enumerated() { button.state = i == selectedIndex ? .on : .off }
       setAccessibilityValue(
@@ -28,16 +37,19 @@ public final class PaxTabs: NSControl {
     }
   }
   private var buttons: [TabHitButton] = []
-  private var labels: [String]
-  private let symbols: [String?]
+  var labels: [String]
+  let symbols: [String?]
   private let counts: [Int?]
   private var accessibilityLabels: [String]
-  private let style: Style
+  let style: Style
   var thumbPosition: CGFloat = 0
   var thumbRun: PaxThumbRun?
   var thumbLink: CADisplayLink?
-  private var dragPosition: CGFloat?
+  var dragPosition: CGFloat?
   private var startX: CGFloat = 0
+  var glassThumbView: PaxMaterialSurface?
+  var labelOverlayView: NSView?
+  private nonisolated(unsafe) var accessibilityObserver: NSObjectProtocol?
   public init(
     _ labels: [String], style: Style = .tabs, symbols: [String?] = [],
     accessibilityLabels: [String] = [], counts: [Int?] = []
@@ -82,6 +94,21 @@ public final class PaxTabs: NSControl {
       return button
     }
     setAccessibilityChildren(buttons)
+    accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.syncGlassThumb()
+        self?.needsDisplay = true
+      }
+    }
+  }
+  deinit {
+    if let accessibilityObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)
+    }
   }
   @available(*, unavailable)
   public required init?(coder: NSCoder) { fatalError("代码构建") }
@@ -116,10 +143,10 @@ public final class PaxTabs: NSControl {
           * PaxTheme.Tabs.itemSpacing + PaxTheme.Dashboard.tabPadding * 2,
         height: PaxTheme.Dashboard.tabHeight)
   }
-  private func tabTextColor(selected: Bool) -> NSColor {
+  func tabTextColor(selected: Bool) -> NSColor {
     isEnabled && selected ? PaxTheme.Color.text : PaxTheme.Color.textSecondary
   }
-  private func text(at index: Int, selected: Bool) -> NSAttributedString {
+  func text(at index: Int, selected: Bool) -> NSAttributedString {
     let color = tabTextColor(selected: selected)
     let content = NSMutableAttributedString(
       string: labels[index],
@@ -149,7 +176,7 @@ public final class PaxTabs: NSControl {
     measuredWidths = widths
     return widths
   }
-  private var segmentRects: [NSRect] {
+  var segmentRects: [NSRect] {
     let inset = style == .mode ? PaxTheme.Dashboard.modePadding : PaxTheme.Dashboard.tabPadding
     let widths =
       style == .mode || distributesEqually
@@ -168,7 +195,7 @@ public final class PaxTabs: NSControl {
     let rects = segmentRects
     if rects.indices.contains(selectedIndex) { scrollToVisible(rects[selectedIndex]) }
   }
-  private func thumbRect(at position: CGFloat, in rects: [NSRect]) -> NSRect {
+  func thumbRect(at position: CGFloat, in rects: [NSRect]) -> NSRect {
     guard !rects.isEmpty else { return .zero }
     let clamped = min(CGFloat(rects.count - 1), max(0, position))
     let left = Int(clamped.rounded(.down))
@@ -230,6 +257,12 @@ public final class PaxTabs: NSControl {
     }
     let rects = segmentRects
     let thumbRect = thumbRect(at: dragPosition ?? thumbPosition, in: rects)
+    if usesGlassThumb {
+      // 未选中项画在轨道层；选中项画在 `glassThumbView.contentView` 内，保证在任何玻璃容器下文字都锐利不被雾化。
+      drawSegmentLabels(in: rects, skipIndex: selectedIndex)
+      syncGlassThumb(rects: rects, thumbRect: thumbRect)
+      return
+    }
     let thumb = NSBezierPath(
       roundedRect: thumbRect, xRadius: mode ? thumbRect.height / 2 : d.tabRadius,
       yRadius: mode ? thumbRect.height / 2 : d.tabRadius)
@@ -326,6 +359,7 @@ public final class PaxTabs: NSControl {
     let x = convert(event.locationInWindow, from: nil).x
     if abs(x - startX) > PaxTheme.Dashboard.dragThreshold {
       dragPosition = min(1, max(0, CGFloat(selectedIndex) + (x - startX) / (bounds.width / 2)))
+      syncGlassThumb()
       needsDisplay = true
     }
   }
@@ -361,6 +395,7 @@ public final class PaxTabs: NSControl {
     for (button, rect) in zip(buttons, segmentRects) {
       button.frame = NSRect(x: rect.minX, y: 0, width: rect.width, height: bounds.height)
     }
+    syncGlassThumb()
     needsDisplay = true
   }
   @objc private func pressTab(_ sender: NSButton) { select(sender.tag) }

@@ -16,6 +16,7 @@ import (
 type historyRead struct {
 	columnLogRead                              *columnLogReadState
 	columnSnapshot                             *historystore.ColumnSnapshot
+	cube                                       *trafficCube
 	aggregateMemberKeys                        map[string]string
 	aggregateDirection                         string
 	groupApplications                          bool

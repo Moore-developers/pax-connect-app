@@ -32,6 +32,7 @@ func (s *countedMeasurements) Save(_ context.Context, doc config.MeasurementDocu
 	return nil
 }
 func TestBatchPublishesEachResultAndPersistsOnce(t *testing.T) {
+	t.Parallel()
 	fixture := &batchDownloadFixture{started: make(chan struct{}), release: make(chan struct{})}
 	c := newTestController(t, fixture)
 	store := &countedMeasurements{}
@@ -72,6 +73,7 @@ func (s *stagedMeasurementFixture) MeasureRoute(context.Context, config.RouteCon
 	return config.RouteMeasurement{Duration: 120 * time.Millisecond, ExitError: "exit_timeout"}, nil
 }
 func TestDiagnosticDoesNotPublishExitFields(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &stagedMeasurementFixture{})
 	node := seedLocalRoute(t, c)
 	results, stop := operationSink(c)
@@ -94,6 +96,7 @@ func TestDiagnosticDoesNotPublishExitFields(t *testing.T) {
 	}
 }
 func TestDiagnosticPublishesSanitizedStageError(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &stagedMeasurementFixture{failure: &measurement.Failure{Code: "node_connection_refused", Stage: "node_connection"}})
 	node := seedLocalRoute(t, c)
 	results, stop := operationSink(c)

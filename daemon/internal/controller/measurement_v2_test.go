@@ -33,6 +33,7 @@ func (s *memoryPreferences) Save(_ context.Context, v config.MeasurementPreferen
 	return nil
 }
 func TestMeasurementPreferencesDefaultEightAndCAS(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	c.ConfigureMeasurementPreferences(&memoryPreferences{}, 32)
 	value, err := c.GetMeasurementPreferences(context.Background(), &emptypb.Empty{})
@@ -85,6 +86,7 @@ func (f *eightDownloads) DownloadRoute(ctx context.Context, _ config.RouteConfig
 	return config.DownloadMeasurement{Bytes: 1024 * 1024, Duration: 6 * time.Second, BytesPerSecond: 1024 * 1024 / 6, End: "sample_window"}, nil
 }
 func TestEightDownloadWorkersAndPartialWindowSamples(t *testing.T) {
+	t.Parallel()
 	f := &eightDownloads{started: make(chan struct{}, 8), release: make(chan struct{})}
 	c := newTestController(t, f)
 	c.ConfigureMeasurementPreferences(&memoryPreferences{}, 32)
@@ -135,6 +137,7 @@ func TestEightDownloadWorkersAndPartialWindowSamples(t *testing.T) {
 }
 
 func TestCancelEightDownloadsDoesNotDispatchNinth(t *testing.T) {
+	t.Parallel()
 	f := &eightDownloads{started: make(chan struct{}, 8), release: make(chan struct{})}
 	c := newTestController(t, f)
 	c.ConfigureMeasurementPreferences(&memoryPreferences{}, 32)
@@ -191,6 +194,7 @@ func TestCancelEightDownloadsDoesNotDispatchNinth(t *testing.T) {
 }
 
 func TestCFCatalogUsesRealValidationWithoutSelection(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{duration: 150 * time.Millisecond})
 	c.ConfigurePhysicalEgress(func(context.Context) (network.Physical, error) {
 		return network.Physical{Name: "en0", Index: 1, Epoch: "network-A"}, nil
@@ -241,6 +245,7 @@ func TestCFCatalogUsesRealValidationWithoutSelection(t *testing.T) {
 }
 
 func TestPhysicalEgressDropsLateOldNetworkResult(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	var epoch atomic.Int32
 	epoch.Store(1)
@@ -293,6 +298,7 @@ func (f *stableAssessmentDownloads) DownloadRoute(context.Context, config.RouteC
 	return config.DownloadMeasurement{Bytes: 1024 * 1024, Duration: time.Second, BytesPerSecond: 1024 * 1024, End: "sample_window"}, nil
 }
 func TestAssessmentCompletesAndStoresRecommendation(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &stableAssessmentDownloads{})
 	c.ConfigureMeasurementPreferences(&memoryPreferences{}, 32)
 	c.ConfigurePhysicalEgress(func(context.Context) (network.Physical, error) {
@@ -323,6 +329,7 @@ func TestAssessmentCompletesAndStoresRecommendation(t *testing.T) {
 }
 
 func TestPhysicalEgressReadsDoNotTriggerNewProbes(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	var calls atomic.Int32
 	c.ConfigurePhysicalEgress(func(context.Context) (network.Physical, error) {

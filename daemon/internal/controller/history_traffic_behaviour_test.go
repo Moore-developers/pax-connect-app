@@ -26,6 +26,7 @@ func coverageSet(t *testing.T, cov map[int64][]byte) []int {
 }
 
 func TestTrafficCoverageFromPolls(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	base := time.Date(2026, 10, 26, 8, 10, 0, 0, time.UTC)
 	at := func(s int) time.Time { return base.Add(time.Duration(s) * time.Second) }
@@ -66,6 +67,7 @@ func markedFlow(key string) *config.FlowFact {
 }
 
 func TestTrafficFlowMarksCountOnceAcrossRestartAndReplay(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := markedFlow("s/1/m")
 	answered := withFact(f, func(c *config.FlowFact) { c.ResponseKnown, c.ResponseMS = true, 50 })
@@ -103,7 +105,7 @@ func TestTrafficFlowMarksCountOnceAcrossRestartAndReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			latencies += histogramCount(v.Latency)
+			latencies += v.Latency.Count()
 		}
 	}
 	if conns != 1 || latencies != 1 {
@@ -112,6 +114,7 @@ func TestTrafficFlowMarksCountOnceAcrossRestartAndReplay(t *testing.T) {
 }
 
 func TestTrafficFlowMarkLifecycle(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	open, done := markedFlow("s/1/open"), markedFlow("s/1/done")
 	h.clock = trafficEpoch.Add(time.Hour)
@@ -143,6 +146,7 @@ func TestTrafficFlowMarkLifecycle(t *testing.T) {
 }
 
 func TestTrafficRetention(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := markedFlow("s/1/r")
 	h.clock = trafficEpoch.Add(10 * time.Minute)
@@ -183,6 +187,7 @@ func TestTrafficRetention(t *testing.T) {
 }
 
 func TestTrafficBacksOffKeepsCursorAndRecoversWithoutDoubleCounting(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := markedFlow("s/1/b")
 	h.append(trafficEpoch, true, h.obs(0, "started", f, 10, 10))
@@ -224,6 +229,7 @@ func TestTrafficBacksOffKeepsCursorAndRecoversWithoutDoubleCounting(t *testing.T
 }
 
 func TestTrafficBatchesAtMostOneHundredTwentyEightRecords(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := markedFlow("s/1/big")
 	records := make([]config.Observation, 0, 2500)
@@ -245,6 +251,7 @@ func TestTrafficBatchesAtMostOneHundredTwentyEightRecords(t *testing.T) {
 }
 
 func TestTrafficJobGoroutineFlushAndStop(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := markedFlow("s/1/g")
 	h.append(trafficEpoch, true, h.obs(0, "started", f, 2, 2))
@@ -281,6 +288,7 @@ func TestTrafficJobGoroutineFlushAndStop(t *testing.T) {
 }
 
 func TestLogJobIgnoresPollRowsButConsumesThem(t *testing.T) {
+	t.Parallel()
 	h := newLogsHarness(t)
 	poll := journalPoll{Session: "s", Collecting: true, AtMs: logsEpoch.UnixMilli()}.observation()
 	if err := h.journal.Append(context.Background(), logsEpoch, []historystore.Observation{poll}, historystore.Cursor{}); err != nil {
@@ -298,6 +306,7 @@ func TestLogJobIgnoresPollRowsButConsumesThem(t *testing.T) {
 }
 
 func TestTrafficFlushFailsWhileBackoffIsAtItsCap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTrafficHarness(t)
 	h.append(trafficEpoch, true, h.obs(0, "started", markedFlow("s/1/cap"), 10, 10))
@@ -326,6 +335,7 @@ func TestTrafficFlushFailsWhileBackoffIsAtItsCap(t *testing.T) {
 }
 
 func TestTrafficFlushFailsWhileDegradedMetadataCannotBeCleared(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTrafficHarness(t)
 	if err := h.store.Traffic.Update(ctx, func(tx *historystore.TrafficTx) error {

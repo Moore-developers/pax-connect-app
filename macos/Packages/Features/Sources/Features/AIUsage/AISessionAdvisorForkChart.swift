@@ -20,7 +20,7 @@ import PaxUI
 
   private let hoverCard = AISessionAdvisorSurfaceCard(radius: 12)
   private let hoverTitle = NSTextField(labelWithString: "")
-  private let hoverKeepName = NSTextField(labelWithString: "不做调整")
+  private let hoverKeepName = NSTextField(labelWithString: "")
   private let hoverKeepVal = NSTextField(labelWithString: "")
   private let hoverActName = NSTextField(labelWithString: "")
   private let hoverActVal = NSTextField(labelWithString: "")
@@ -48,6 +48,8 @@ import PaxUI
     self.actionShortLabel = actionShortLabel
     self.isPositive = isPositive
     self.isMuted = isMuted
+    self.isEnglish = english
+    hoverKeepName.stringValue = english ? "Keep as is" : "不做调整"
     self.isEnglish = english
     let n = min(keepCum.count, actCum.count) - 1
     crossStep = (1...max(1, n)).first { actCum[$0] < keepCum[$0] }

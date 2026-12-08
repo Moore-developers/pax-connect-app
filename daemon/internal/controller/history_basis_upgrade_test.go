@@ -9,6 +9,7 @@ import (
 )
 
 func TestAggregateRuleUpgradeRecoversObservedEvidenceWithoutChangingTotals(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	at := time.Now().Add(-10 * time.Minute)

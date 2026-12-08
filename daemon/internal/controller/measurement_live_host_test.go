@@ -17,6 +17,7 @@ import (
 // Explicit live smoke reads only product values. It restores the pre-QA first
 // local selection while OFF, probes one route, never enables a TUN or logs credentials.
 func TestMeasurementLiveSmoke(t *testing.T) {
+	t.Parallel()
 	socket := os.Getenv("PAX_V2_LIVE_SOCKET")
 	if socket == "" {
 		t.Skip("explicit live socket required")

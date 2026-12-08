@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	pb "pax-connect/daemon/gen/proto/paxv1"
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/stats"
 )
 
 func calendarWindow(window string, at time.Time) (time.Time, time.Duration, error) {
@@ -47,7 +48,7 @@ func periodBin(at, from time.Time, step time.Duration) time.Time {
 
 type aggregateProjection struct {
 	row       *pb.TrafficRow
-	histogram map[int]uint64
+	histogram stats.LogHistogram32
 	bins      map[int64]*aggregateBucket
 	bases     map[string]aggregateBasis
 }
@@ -58,10 +59,7 @@ func mergeAggregate(to *aggregateBucket, from aggregateBucket) {
 	to.Connections += from.Connections
 	to.Failed += from.Failed
 	mergeAggregateBases(to, from.Bases)
-	if to.Latency == nil {
-		to.Latency = map[int]uint64{}
-	}
-	mergeHistogram(to.Latency, from.Latency)
+	to.Latency.Merge(from.Latency)
 	to.Maximum = max(to.Maximum, from.Maximum)
 	if !from.LatestAt.Before(to.LatestAt) {
 		to.Latest = from.Latest
@@ -103,7 +101,7 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 	if e != nil {
 		return nil, "", e
 	}
-	r := &historyRead{detailAt: detailAt, at: at, from: from, kind: "traffic", signature: signature, dimension: q.Dimension, groupApplications: q.GroupApplications, meta: c.publishedTrafficMeta(), aggregate: true, window: q.Window, aggregateTrend: map[string][]*pb.TrafficPoint{}}
+	r := &historyRead{cube: c.trafficCube, detailAt: detailAt, at: at, from: from, kind: "traffic", signature: signature, dimension: q.Dimension, groupApplications: q.GroupApplications, meta: c.publishedTrafficMeta(), aggregate: true, window: q.Window, aggregateTrend: map[string][]*pb.TrafficPoint{}}
 	groups := map[string]*aggregateProjection{}
 	network := map[int64]*aggregateBucket{}
 	search := newTrafficSearch(q.Search, q.GroupApplications)
@@ -140,7 +138,7 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 				return e
 			}
 
-			if v.Upload == 0 && v.Download == 0 && v.Connections == 0 && v.Failed == 0 && histogramCount(v.Latency) == 0 {
+			if v.Upload == 0 && v.Download == 0 && v.Connections == 0 && v.Failed == 0 && v.Latency.IsEmpty() {
 				return nil
 			}
 			i := v.Identity
@@ -172,7 +170,7 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 				label, evidence = storedSource(i).Label, storedSource(i).Evidence
 			}
 			if g == nil {
-				g = &aggregateProjection{row: &pb.TrafficRow{Id: id, ObjectId: i.Object, Name: i.Name, Kind: "access", BytesKnown: i.Kind != "dns", RouteId: i.Route, RouteName: i.RouteName, Direction: i.Direction, SourceKind: kind, SourceLabel: label, SourceEvidence: evidence, LatencyAggregated: true}, histogram: map[int]uint64{}, bins: map[int64]*aggregateBucket{}}
+				g = &aggregateProjection{row: &pb.TrafficRow{Id: id, ObjectId: i.Object, Name: i.Name, Kind: "access", BytesKnown: i.Kind != "dns", RouteId: i.Route, RouteName: i.RouteName, Direction: i.Direction, SourceKind: kind, SourceLabel: label, SourceEvidence: evidence, LatencyAggregated: true}, bins: map[int64]*aggregateBucket{}}
 				groups[id] = g
 			}
 			if mergedRowDimension(i.Dimension) && (i.Dimension == "dns" || g.row.RouteId != i.Route || g.row.Direction != i.Direction) {
@@ -184,7 +182,11 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 				}
 			}
 			if v.Upload != 0 || v.Download != 0 || v.Connections != 0 {
-				if end := min(v.At.Add(5*time.Minute).UnixMilli(), at.UnixMilli()); end > g.row.LastActiveAt {
+				bucketAt := v.At
+				if v.LastBucketMs > 0 {
+					bucketAt = time.UnixMilli(v.LastBucketMs).UTC()
+				}
+				if end := min(bucketAt.Add(5*time.Minute).UnixMilli(), at.UnixMilli()); end > g.row.LastActiveAt {
 					g.row.LastActiveAt = end
 				}
 			}
@@ -208,7 +210,7 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 				g.row.BlockedCount += v.Failed
 			}
 			g.row.SlowestLatencyMs = max(g.row.SlowestLatencyMs, v.Maximum)
-			mergeHistogram(g.histogram, v.Latency)
+			g.histogram.Merge(v.Latency)
 			if !v.LatestAt.IsZero() && (g.row.LatestLatencyAt == nil || !v.LatestAt.Before(g.row.LatestLatencyAt.AsTime())) {
 				g.row.LatestLatencyAt = timestamppb.New(v.LatestAt)
 				g.row.LatestLatencyMs = v.Latest
@@ -216,7 +218,7 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 			bin := periodBin(v.At, from, step).Unix()
 			if g.bins[bin] == nil {
 				g.bins[bin] = &aggregateBucket{At: time.Unix(bin, 0)}
-				r.bytes += 512 + len(v.Latency)*64
+				r.bytes += 768
 			}
 			mergeAggregate(g.bins[bin], v)
 			if r.bytes > 24<<20 {
@@ -262,11 +264,11 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 				mergeAggregate(network[bin], *v)
 			}
 		}
-		row.ValidLatencyCount = histogramCount(g.histogram)
+		row.ValidLatencyCount = g.histogram.Count()
 		row.LatencyKnown = row.ValidLatencyCount > 0
 		row.MissingLatencyCount = row.Connections - min(row.Connections, row.ValidLatencyCount)
-		row.P50Ms = histogramQuantile(g.histogram, 50, row.SlowestLatencyMs)
-		row.P95Ms = histogramQuantile(g.histogram, 95, row.SlowestLatencyMs)
+		row.P50Ms = g.histogram.Quantile(50, row.SlowestLatencyMs)
+		row.P95Ms = g.histogram.Quantile(95, row.SlowestLatencyMs)
 		applyAggregateBases(row, g.bases)
 		if summarizesTrafficDimension(q.Dimension) && row.Kind != "dns" && row.Kind != "unknown" {
 			if !unknownPendingMatch {
@@ -278,12 +280,12 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 				break
 			}
 			v := g.bins[cursor.Unix()]
-			known := v != nil && histogramCount(v.Latency) > 0
+			known := v != nil && !v.Latency.IsEmpty()
 			sample := &pb.TrafficLatencySample{At: timestamppb.New(cursor), Known: known, Seconds: uint32(min(step, at.Sub(cursor)) / time.Second)}
 			if known {
-				sample.Count = histogramCount(v.Latency)
+				sample.Count = v.Latency.Count()
 				sample.Milliseconds = v.Latest
-				sample.P95Ms = histogramQuantile(v.Latency, 95, v.Maximum)
+				sample.P95Ms = v.Latency.Quantile(95, v.Maximum)
 			}
 			row.LatencySamples = append(row.LatencySamples, sample)
 			r.aggregateTrend[row.Id] = append(r.aggregateTrend[row.Id], aggregatePoint(cursor, step, at, v, partialAt(cursor)))
@@ -354,9 +356,9 @@ func aggregateRowID(i aggregateIdentity) string {
 		i.Kind = "mixed"
 	}
 	if mergedRowDimension(i.Dimension) {
-		return aggregateID(aggregateIdentity{Dimension: i.Dimension, Object: i.Object, Kind: i.Kind})
+		return fastAggregateRowID(aggregateIdentity{Dimension: i.Dimension, Object: i.Object, Kind: i.Kind})
 	}
-	return aggregateID(i)
+	return fastAggregateRowID(i)
 }
 func aggregatePoint(at time.Time, step time.Duration, until time.Time, v *aggregateBucket, partial bool) *pb.TrafficPoint {
 	point := &pb.TrafficPoint{At: timestamppb.New(at), Seconds: uint32(min(step, until.Sub(at)) / time.Second), Gap: v == nil && partial}

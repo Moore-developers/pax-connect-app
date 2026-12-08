@@ -5,11 +5,12 @@ import AppKit
 /// mirrors the point into the readout. Compact density shows the latest real latency (SCT-09).
 @MainActor public final class PaxTimeLatencyView: NSView {
   public let chart: PaxTimeSeriesChart
-  private let metric: NSTextField
+  private let metric: PaxAnimatedMetricLabel
   private let caption = PaxText.label("最新", font: PaxTheme.Typography.caption(), secondary: true)
   private let emptyCaption: String?
   private let compact: Bool
   private var latest: String
+  private var latestValue: Double?
   private var context: String
   private var hover: PaxTimeSeriesSelection?
   /// Compact only: left edge of the visible value text, in this view's coordinates.
@@ -23,19 +24,23 @@ import AppKit
   ) {
     self.emptyCaption = emptyCaption
     self.compact = compact
-    let latest = PaxTimeSeriesStyle.latencyText(series.points.last?.value)
+    let latestValue = series.points.last?.value
+    let latest = PaxTimeSeriesStyle.latencyText(latestValue)
     self.latest = latest
+    self.latestValue = latestValue
     self.context = context
     var style = PaxTimeSeriesStyle.latency(title: title)
     style.copy = copy
     chart = PaxTimeSeriesChart(
       series: series, style: style,
       density: compact ? .compact : .regular)
-    metric = PaxText.label(
-      latest,
+    metric = PaxAnimatedMetricLabel(
       font: PaxTheme.Typography.metric(
         size: compact ? PaxTheme.Dashboard.bodyFont : PaxTheme.TrafficDetail.latencyValueFont,
-        weight: .semibold))
+        weight: .semibold),
+      alignment: compact ? .right : .left,
+      format: { PaxTimeSeriesStyle.latencyText($0) })
+    metric.setNumericValue(latestValue, fallback: "—", animated: false)
     super.init(frame: .zero)
     metric.setAccessibilityIdentifier(
       compact ? "traffic-latest-latency" : "traffic-detail-latest-latency")
@@ -47,8 +52,9 @@ import AppKit
       chart.onSelect = { [weak self] selection in
         guard let self else { return }
         self.hover = selection
-        self.metric.stringValue =
-          selection.map { PaxTimeSeriesStyle.latencyText($0.value) } ?? self.latest
+        self.metric.setNumericValue(
+          selection != nil ? selection?.value : self.latestValue,
+          fallback: "—", animated: false)
         self.caption.stringValue = selection?.timeText ?? self.defaultCaption
         self.needsLayout = true
       }
@@ -63,15 +69,18 @@ import AppKit
   }
   @available(*, unavailable) public required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  /// Refresh the existing compact chart for the same object and query.
-  public func updateCompact(series: PaxTimeSeries, context: String) {
+  /// Refresh the existing compact chart; only animates when `animate == true` (same object)
+  /// and the plotted millisecond values actually changed.
+  public func updateCompact(series: PaxTimeSeries, context: String, animate: Bool = true) {
     guard compact else { return }
-    let latest = PaxTimeSeriesStyle.latencyText(series.points.last?.value)
-    let latestChanged = self.latest != latest
+    let nextValue = series.points.last?.value
+    let latest = PaxTimeSeriesStyle.latencyText(nextValue)
+    let latestChanged = self.latest != latest || self.latestValue != nextValue
     let contextChanged = self.context != context
     if latestChanged {
       self.latest = latest
-      metric.stringValue = latest
+      self.latestValue = nextValue
+      metric.setNumericValue(nextValue, fallback: "—", animated: animate)
       needsLayout = true
     }
     if contextChanged {
@@ -81,18 +90,22 @@ import AppKit
     if latestChanged || contextChanged { metric.setAccessibilityValue(latest + " · " + context) }
 
     let previous = chart.series
-    let changed =
+    let valuesChanged =
       series.axis == .samples && previous.axis == .samples
-      ? series.points != previous.points : series != previous
-    if changed {
+      ? series.points.count != previous.points.count
+        || !zip(series.points, previous.points).allSatisfy { $0.value == $1.value }
+      : series != previous
+    if valuesChanged {
       let inset = chart.drawnTrailingInset
-      chart.series = series
+      chart.setSeries(series, animate: animate)
       let isHidden = !chart.hasData
       if chart.isHidden != isHidden { chart.isHidden = isHidden }
       if !isHidden, chart.superview == nil { addSubview(chart) }
       if chart.drawnTrailingInset != inset { needsLayout = true }
+    } else if series.points != previous.points {
+      chart.setSeries(series, animate: false)
     }
-    if contextChanged || changed { caption.stringValue = defaultCaption }
+    if contextChanged || valuesChanged { caption.stringValue = defaultCaption }
   }
 
   private var defaultCaption: String {

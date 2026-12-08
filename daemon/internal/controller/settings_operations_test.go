@@ -18,6 +18,7 @@ func settingIdentity(c *Controller, n int) *pb.OperationContext {
 	return &pb.OperationContext{ClientId: "settings-test", RequestId: fmt.Sprintf("%d:00000000-0000-0000-0000-%012d", time.Now().UnixMilli(), n), ExpectedDaemonInstance: c.instance}
 }
 func TestSettingsRequestsFreezeResultsAndRejectConflicts(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	c.ConfigureNetworkPrivacy(&memoryPrivacy{value: config.DefaultNetworkPrivacy()})
 	c.ConfigureMeasurementPreferences(&memoryPreferences{}, 24)
@@ -64,6 +65,7 @@ func TestSettingsRequestsFreezeResultsAndRejectConflicts(t *testing.T) {
 }
 
 func TestSettingsFailureIsRetainedAndNeverReportedSaved(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	c.ConfigureNetworkPrivacy(&memoryPrivacy{value: config.DefaultNetworkPrivacy(), fail: true})
 	request := &pb.NetworkPrivacy{Revision: 1, DnsMode: "strict", Context: settingIdentity(c, 5)}
@@ -83,6 +85,7 @@ func TestSettingsFailureIsRetainedAndNeverReportedSaved(t *testing.T) {
 }
 
 func TestSettingsClearKeepsActiveConnectionsAndTraffic(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
@@ -126,6 +129,7 @@ func TestSettingsClearKeepsActiveConnectionsAndTraffic(t *testing.T) {
 }
 
 func TestSettingsCapabilityRequiresConfiguredOwners(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	check := func(want bool) {
 		t.Helper()

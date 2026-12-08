@@ -12,6 +12,7 @@ import (
 // Acceptance: one incremental read's head and touched group have the same
 // commit even when an append arrives between scanning IDs and projecting it.
 func TestColumnLogUpdatesFreezeHeadAndTouchedGroup(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	at := time.Now().Add(-time.Minute)

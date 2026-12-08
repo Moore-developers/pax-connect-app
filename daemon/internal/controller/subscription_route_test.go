@@ -13,6 +13,7 @@ import (
 )
 
 func TestSubscriptionProxyFetchUsesFrozenRouteWithoutDirectFallback(t *testing.T) {
+	t.Parallel()
 	direct := &fakeFetcher{}
 	direct.set(vlessLink("Original", "node.test", uuidA, "ws"), nil)
 	c, _ := newSubscriptionController(t, direct)
@@ -111,6 +112,7 @@ func TestSubscriptionProxyFetchUsesFrozenRouteWithoutDirectFallback(t *testing.T
 }
 
 func TestMissingCoreRequiresAuthorizationBeforeRuntimeStart(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	node := seedLocalRoute(t, c)
 	selectResults, stopSelect := operationSink(c)

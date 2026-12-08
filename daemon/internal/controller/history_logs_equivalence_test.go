@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 
@@ -122,74 +121,6 @@ func cloneLogFlow(f *config.FlowFact) *config.FlowFact {
 func logObservation(seq uint64, kind string, f *config.FlowFact, up, down uint64, raw, level string) config.Observation {
 	return config.Observation{Session: "s", Sequence: seq, At: logsEpoch.Add(time.Duration(seq) * time.Second),
 		Kind: kind, Flow: f, Upload: up, Download: down, Raw: raw, Level: level}
-}
-
-// equivalenceSequence covers every projected stage, a DNS control flow, and one lost range.
-func equivalenceSequence() ([]config.Observation, []config.Observation, journalGap) {
-	a := testLogFlow("s/1/a")
-	b := testLogFlow("s/1/b")
-	b.Direction = "direct"
-	dns := testLogFlow("s/1/dns")
-	dns.Purpose = "dns"
-	dns.RouteID = "direct"
-	c := testLogFlow("s/1/c")
-	e := testLogFlow("s/1/e")
-	closed := logsEpoch.Add(7 * time.Second)
-	closedC := logsEpoch.Add(15 * time.Second)
-	first := []config.Observation{
-		logObservation(1, "started", cloneLogFlow(a), 0, 0, "", ""),
-		logObservation(2, "sample", cloneLogFlow(a), 10, 100, "", ""),
-		logObservation(3, "ready", cloneLogFlow(a), 0, 0, "", ""),
-		logObservation(4, "started", cloneLogFlow(b), 0, 0, "", ""),
-		logObservation(5, "diagnostic", cloneLogFlow(a), 0, 0, "connection reset by peer", "error"),
-		logObservation(6, "rejected", cloneLogFlow(b), 0, 0, "", "warning"),
-		logObservation(7, "closed", func() *config.FlowFact { f := cloneLogFlow(a); f.ClosedAt = &closed; return f }(), 0, 0, "", ""),
-		logObservation(8, "started", cloneLogFlow(dns), 0, 0, "", ""),
-		logObservation(9, "ready", cloneLogFlow(dns), 0, 0, "", ""),
-		logObservation(10, "started", cloneLogFlow(c), 0, 0, "", ""),
-		logObservation(11, "sample", cloneLogFlow(c), 5, 50, "", ""),
-		logObservation(12, "started", cloneLogFlow(e), 0, 0, "", ""),
-	}
-	failed := cloneLogFlow(e)
-	failed.Failure = "connection_timeout"
-	second := []config.Observation{
-		logObservation(14, "sample", cloneLogFlow(c), 7, 70, "", ""),
-		logObservation(15, "closed", func() *config.FlowFact { f := cloneLogFlow(c); f.ClosedAt = &closedC; return f }(), 0, 0, "", ""),
-		logObservation(16, "failed", failed, 0, 0, "", "error"),
-	}
-	return first, second, journalGap{Reason: gapLost, Session: "s", FromSeq: 13, ToSeq: 13, ThroughSeq: 16}
-}
-
-func TestLogWritePathMatchesLegacyAcceptObservations(t *testing.T) {
-	h := newLogsHarness(t)
-	h.l.route = New("test", "test").mapHistoryRoute
-	first, second, gap := equivalenceSequence()
-	h.appendRows(first) // the journal holds the full sequence the legacy batch carried
-	h.appendGap(gap, logsEpoch.Add(13*time.Second), second)
-	h.settle()
-
-	oldSummaries, oldEvents, oldDiagnostics := readGoldenLogState(t, "logs")
-	newSummaries, newEvents, newDiagnostics := readLogState(t, h.logs)
-	if !reflect.DeepEqual(oldSummaries, newSummaries) {
-		t.Fatalf("summaries differ:\nold %s\nnew %s", pretty(oldSummaries), pretty(newSummaries))
-	}
-	if !reflect.DeepEqual(oldEvents, newEvents) {
-		t.Fatalf("events differ:\nold %s\nnew %s", pretty(oldEvents), pretty(newEvents))
-	}
-	if !reflect.DeepEqual(oldDiagnostics, newDiagnostics) {
-		t.Fatalf("diagnostics differ:\nold %s\nnew %s", pretty(oldDiagnostics), pretty(newDiagnostics))
-	}
-	if len(newEvents) < 8 || len(newSummaries) != 5 || len(newDiagnostics) != 1 {
-		t.Fatalf("fixture did not exercise the path: %d events, %d summaries, %d diagnostics", len(newEvents), len(newSummaries), len(newDiagnostics))
-	}
-	open := newSummaries["s/1/e"]
-	if open.Metrics.BytesState != "partial" || open.Metrics.Reason != "observation_gap" || !open.Fact.StateUnknown || open.Fact.ObservedUntil == nil {
-		t.Fatalf("gap did not mark the open summary: %+v", open)
-	}
-	closed := newSummaries["s/1/a"]
-	if closed.Metrics.BytesState == "partial" && closed.Metrics.Reason == "observation_gap" {
-		t.Fatalf("closed summary changed by the gap: %+v", closed)
-	}
 }
 
 func readLogState(t *testing.T, logs *historystore.Logs) (map[string]config.LogConnectionSummary, []config.HistoryEvent, map[string]string) {

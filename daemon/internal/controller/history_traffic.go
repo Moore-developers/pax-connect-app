@@ -111,6 +111,15 @@ func (c *Controller) trafficRead(ctx context.Context, q *pb.TrafficQuery) (*hist
 func (c *Controller) QueryTraffic(ctx context.Context, q *pb.TrafficQuery) (*pb.TrafficPage, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	if cached, hit, err := c.queryTrafficFromCube(ctx, q); hit {
+		if err != nil {
+			return nil, historyError(err)
+		}
+		if err := c.readTokens.ensureLive(ctx, cached.ReadToken); err != nil {
+			return nil, historyError(err)
+		}
+		return cached, nil
+	}
 	out := &pb.TrafficPage{}
 	err := func() error {
 		r, token, e := c.trafficRead(ctx, q)
@@ -138,6 +147,7 @@ func (c *Controller) QueryTraffic(ctx context.Context, q *pb.TrafficQuery) (*pb.
 			return err
 		}
 		out = &pb.TrafficPage{UnknownSource: unknown, DnsSummary: dns, Items: items, ReadToken: token, NextCursor: historyBoundNext(end, len(r.rows), r.signature), AsOf: timestamppb.New(r.at), From: timestamppb.New(r.from), Upload: r.upload, Download: r.download, Connections: r.connections, SystemUpload: r.systemUpload, SystemDownload: r.systemDownload, OtherProcessUpload: r.otherProcessUpload, OtherProcessDownload: r.otherProcessDownload, OtherProcessConnections: r.otherProcessConnections, Trend: r.trend, History: aggregateHistoryState(r), Window: r.window, TotalRows: uint64(len(r.rows))}
+		c.publishTrafficCubeWindow(q, r, items, unknown, dns)
 		return nil
 	}()
 	if err != nil {
@@ -166,6 +176,14 @@ func (c *Controller) ensureTrafficListToken(ctx context.Context, token string) e
 		return errors.New("history_cursor_expired")
 	}
 	if r.columnSnapshot == nil {
+		if r.logEvidence {
+			if meta, ok := c.logStateSnapshot(); ok {
+				if meta.LogDeletionGeneration != r.deletionGeneration || meta.ClearGeneration != r.meta.ClearGeneration || meta.SummaryGeneration != r.summaryGeneration {
+					c.readTokens.invalidate("traffic")
+					return errors.New("history_cursor_expired")
+				}
+			}
+		}
 		return nil
 	}
 	store, err := c.logStore(ctx)
@@ -209,13 +227,33 @@ func (c *Controller) QueryTrafficDetail(ctx context.Context, q *pb.TrafficDetail
 		if token != "" {
 			var e error
 			if r, e = c.readTokens.take(token, "traffic", trafficDetailReadKind); e != nil {
-				return e
+				if q.FallbackQuery == nil {
+					return e
+				}
+				r = nil
 			}
 		} else if q.ConnectionKey != "" {
 			var e error
 			r, token, e = c.connectionTrafficRead(ctx, q.ConnectionKey)
 			if e != nil {
 				return e
+			}
+		}
+		// Stateless identity-first fallback: when list read_token is empty or expired,
+		// build a fresh snapshot in-process via QueryTraffic (RCU TrafficCube) and freeze it for this detail.
+		if r == nil && q.FallbackQuery != nil {
+			fb := proto.Clone(q.FallbackQuery).(*pb.TrafficQuery)
+			fb.ReadToken = ""
+			fb.Cursor = ""
+			page, e := c.QueryTraffic(ctx, fb)
+			if e != nil {
+				return e
+			}
+			if page.ReadToken != "" {
+				if r, e = c.readTokens.take(page.ReadToken, "traffic", trafficDetailReadKind); e != nil {
+					return e
+				}
+				token = page.ReadToken
 			}
 		}
 		if r == nil {
@@ -251,6 +289,12 @@ func (c *Controller) QueryTrafficDetail(ctx context.Context, q *pb.TrafficDetail
 			r = &local
 		}
 		if r.aggregate {
+			if r.columnSnapshot == nil && r.dimension != "network" {
+				if err := c.freezeTrafficConnections(ctx, r, ""); err != nil {
+					r.recentResponsesState, r.recentResponsesError = "failed", trafficLogEvidenceError(err)
+					r.meta.Partial, r.meta.Error = true, r.recentResponsesError
+				}
+			}
 			var err error
 			out, err = aggregateDetail(ctx, r, token, q)
 			return err

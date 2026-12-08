@@ -57,6 +57,7 @@ func fixtureIntelligence(override func(*http.Request) (int, string)) *intelligen
 	return &intelligenceFixture{calls: map[string]int{}, response: override}
 }
 func TestIndependentSourcesPreserveNotIndexedAndIPv6Status(t *testing.T) {
+	t.Parallel()
 	for _, ip := range []string{independentIP, "2001:4860:4860::8888"} {
 		t.Run(ip, func(t *testing.T) {
 			client := fixtureIntelligence(func(r *http.Request) (int, string) {
@@ -81,6 +82,7 @@ func TestIndependentSourcesPreserveNotIndexedAndIPv6Status(t *testing.T) {
 	}
 }
 func TestIndependentSourcesWrongIdentityRetainsDirectData(t *testing.T) {
+	t.Parallel()
 	client := fixtureIntelligence(func(r *http.Request) (int, string) {
 		if r.URL.Host == "api.ipquery.io" {
 			return 200, strings.ReplaceAll(independentQuery, independentIP, "8.8.8.8")
@@ -96,6 +98,7 @@ func TestIndependentSourcesWrongIdentityRetainsDirectData(t *testing.T) {
 	}
 }
 func TestIndependentSourcesShareExitQuotaAndCooldown(t *testing.T) {
+	t.Parallel()
 	lookup := NewExitLookup()
 	client := fixtureIntelligence(func(r *http.Request) (int, string) {
 		if r.URL.Host == "ipwho.is" {
@@ -122,6 +125,7 @@ func TestIndependentSourcesShareExitQuotaAndCooldown(t *testing.T) {
 	}
 }
 func TestIndependentSourcesCancellationJoinsWithoutFallback(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	var mu sync.Mutex
 	calls, active := 0, 0
@@ -160,6 +164,7 @@ func TestIndependentSourcesCancellationJoinsWithoutFallback(t *testing.T) {
 	}
 }
 func TestIndependentSourcesRecordsPortsWithoutInferringRiskFromTags(t *testing.T) {
+	t.Parallel()
 	client := fixtureIntelligence(func(r *http.Request) (int, string) {
 		if r.URL.Host == "internetdb.shodan.io" {
 			return 200, `{"ip":"203.0.113.24","ports":[443],"vulns":["CVE-2026-0001"],"tags":["vpn"]}`
@@ -179,6 +184,7 @@ func TestIndependentSourcesRecordsPortsWithoutInferringRiskFromTags(t *testing.T
 }
 
 func TestIndependentSourcesExposureRejectsInvalidBoundaryValues(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		`{"ip":"203.0.113.24","ports":[65536],"vulns":[],"tags":[]}`,
 		`{"ip":"203.0.113.24","ports":[],"vulns":"not-an-array","tags":[]}`,
@@ -192,6 +198,7 @@ func TestIndependentSourcesExposureRejectsInvalidBoundaryValues(t *testing.T) {
 }
 
 func TestIndependentSourcesKeepDirectEvidenceAndLeaveUncoveredUnknown(t *testing.T) {
+	t.Parallel()
 	client := fixtureIntelligence(nil)
 	report := NewExitLookup().DiagnoseIP(context.Background(), client, independentIP, "environment")
 	if len(report.Providers) != 3 || len(report.Sources) != 2 || len(client.calls) != 3 ||

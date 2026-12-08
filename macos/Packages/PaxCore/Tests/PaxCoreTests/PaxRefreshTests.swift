@@ -165,8 +165,8 @@ final class ReportBox: @unchecked Sendable {
     #expect(h.reports.contains(["traffic"]))
     #expect(h.reports.last == [])
   }
-  @Test("日志响应事实驱动流量页，最小间隔内合并；删除立即补拉")
-  func logsDriveRetainedTrafficResponses() {
+  @Test("流量页由流量版本驱动，日志高频更新不触发重拉；流量删除立即补拉")
+  func trafficRefreshDecoupledFromLogs() {
     let h = Harness()
     h.bind(.traffic, .routeDetail)
     h.connect()
@@ -174,11 +174,14 @@ final class ReportBox: @unchecked Sendable {
     h.refresh.pageDidAppear(.routeDetail)
     h.signals[.logs] = .init(version: 2)
     h.push()
+    h.clock.advance(60)
     #expect(h.fetches[.traffic] == 1)
+    #expect(h.fetches[.routeDetail] == 1)
+    h.signals[.traffic] = .init(version: 2)
+    h.push()
     h.clock.advance(60)
     #expect(h.fetches[.traffic] == 2)
-    #expect(h.fetches[.routeDetail] == 1)
-    h.signals[.logs] = .init(version: 3, generation: 1)
+    h.signals[.traffic] = .init(version: 3, generation: 1)
     h.push()
     #expect(h.fetches[.traffic] == 3)
   }

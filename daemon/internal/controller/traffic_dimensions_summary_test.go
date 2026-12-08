@@ -12,6 +12,7 @@ import (
 )
 
 func TestTrafficAllDimensionsSplitExitsAndKeepSourcesExclusive(t *testing.T) {
+	t.Parallel()
 	f := newRecencyFixture(t)
 	paths := []string{"/opt/homebrew/Cellar/gh/2.89.0/bin/gh", "/Users/test/.nvm/versions/node/v24.18.1/bin/node", "/usr/libexec/trustd"}
 	for i, path := range paths {

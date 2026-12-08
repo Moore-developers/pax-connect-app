@@ -298,18 +298,23 @@ public final class ComponentGalleryViewController: NSViewController {
     loading.startAnimation(nil)
     addCard(
       "空与加载", views: [empty, row([loading, PaxText.label("局部加载不会遮住整个连接操作", secondary: true)])])
-    let glass = GlassSurface(interactive: true)
-    let button = actionButton("交互式玻璃控制", style: .ghost)
+    let glass = PaxMaterialSurface(interactive: true, role: .floatingControl)
+    let button = actionButton("交互式材质控制", style: .ghost)
     glass.contentView = button
     glass.heightAnchor.constraint(equalToConstant: PaxTheme.Layout.glassControl).isActive = true
+    let actionBar = PaxFloatingActionBar(views: [
+      actionButton("测速", style: .material),
+      actionButton("切换线路", style: .materialProminent),
+    ])
     let close = actionButton("原生 sheet…", style: .secondary)
     close.action = #selector(openSheet)
     addCard(
-      "系统材质与浮层",
+      "系统材质与浮层（当前档位：macOS \(PaxMaterialTier.current.rawValue)）",
       views: [
-        glass, close,
+        glass, actionBar, close,
         PaxText.label(
-          "27：交互反馈；26：静态玻璃。降低透明度/增强对比度由系统材质适配。内容卡片保持实底。", secondary: true, wrapping: true),
+          "27：交互玻璃；26：Liquid Glass；15：原生 Vibrancy。降低透明度自动回落实底；内容卡片与表格保持 Tier 0 实底 120fps。",
+          secondary: true, wrapping: true),
       ])
   }
   public override func viewDidAppear() {

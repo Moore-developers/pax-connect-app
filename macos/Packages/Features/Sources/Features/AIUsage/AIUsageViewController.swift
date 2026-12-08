@@ -123,7 +123,8 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
         session.perform(.toggleProxy)
       }
     }
-    let navigation = AIUsageLayout.stack([tabs, periods, dateButton], vertical: false)
+    let filterGroup = PaxMaterialFilterGroup(views: [periods, dateButton])
+    let navigation = AIUsageLayout.stack([tabs, filterGroup], vertical: false)
     periods.onSelect = { [weak self] index in
       self?.store.perform(.period(Self.selectablePeriods[index]))
     }

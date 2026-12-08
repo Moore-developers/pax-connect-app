@@ -54,6 +54,9 @@ type Controller struct {
 	liveView              atomic.Pointer[liveState]
 	readTokens            *readTokenCache
 	logState              atomic.Pointer[historystore.LogsMeta]
+	logHot                *logHotCache
+	logRing               *logHotRing
+	trafficCube           *trafficCube
 	logsChanged           chan struct{}
 	consumers             *journalConsumers
 	exits                 *measurement.ExitLookup
@@ -74,6 +77,7 @@ type Controller struct {
 	physicalCache         *config.PhysicalEgressCacheStore
 	autoLatencyTicks      <-chan time.Time // nil: a 60 s ticker; tests inject their own
 	autoLatencyObserve    func(verdict string)
+	downloadTimeout       time.Duration // 0: measurement.DownloadTimeout; tests may inject shorter timeout
 	preferences           *preferenceOwner
 	cf                    *cfOwner
 	measurements          MeasurementRepository
@@ -113,7 +117,7 @@ func New(version, fingerprint string) *Controller {
 	if err != nil {
 		panic("daemon instance entropy unavailable")
 	}
-	return &Controller{timezone: localTimezone(), instance: instance, operations: make(map[string]*paxv1.OperationState), version: version, fingerprint: fingerprint, readTokens: newReadTokenCache(), logsChanged: make(chan struct{}, 1), subscribers: make(map[chan *paxv1.WatchEvent]chan struct{}),
+	return &Controller{timezone: localTimezone(), instance: instance, operations: make(map[string]*paxv1.OperationState), version: version, fingerprint: fingerprint, readTokens: newReadTokenCache(), logHot: newLogHotCache(), logRing: newLogHotRing(), trafficCube: newTrafficCube(), logsChanged: make(chan struct{}, 1), subscribers: make(map[chan *paxv1.WatchEvent]chan struct{}),
 		current: &paxv1.Snapshot{Status: paxv1.ProtectionStatus_PROTECTION_STATUS_OFF,
 			TodayTraffic: &paxv1.TrafficSnapshot{}, Settings: &paxv1.Settings{}}}
 }
@@ -163,7 +167,7 @@ func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1
 	}
 	if c.history != nil {
 		capabilities = append(capabilities, "history.logs.v1", "history.traffic.v1", "history.retention.v1", "history.refresh.v2", "history.views.v1", "history.summary.v1")
-		capabilities = append(capabilities, "history.application_workbench_page.v1")
+		capabilities = append(capabilities, "history.application_workbench_page.v1", "history.logs.live_push.v1")
 	}
 	if c.data != nil {
 		capabilities = append(capabilities, "routes.history", "routes.usage")

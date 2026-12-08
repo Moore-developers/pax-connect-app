@@ -3,7 +3,8 @@ import PaxCore
 import PaxUI
 
 /// Native directory browsing follows the page range using last native activity.
-@MainActor final class AISessionPickerController: NSViewController {
+@MainActor final class AISessionPickerController: NSViewController, InterfaceLanguageConsumer {
+  let interfaceCopy = InterfaceCopyBindings()
   var onChoose: ((AISessionKey?) -> Void)?
   private let catalog: AISessionCatalogStore
   private var selected: AISessionKey?
@@ -11,7 +12,7 @@ import PaxUI
   private let count = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let search = NSSearchField()
   private let status = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
-  private let more = PaxCompactButton("加载更多", target: nil, action: nil)
+  private let more = PaxCompactButton("", target: nil, action: nil)
   private lazy var footer = AIUsageLayout.wrap(more)
   private var entries: [String: AISessionCatalogEntry] = [:]
   private var renderedItems: [AISessionCatalogEntry] = []
@@ -31,7 +32,7 @@ import PaxUI
   private let table = PaxDataTable(
     columns: [
       .init(
-        "会话", width: PaxTheme.AISession.pickerWidth - PaxTheme.Spacing.regular * 2,
+        "", width: PaxTheme.AISession.pickerWidth - PaxTheme.Spacing.regular * 2,
         inset: 0, sortable: false, contentLayout: .fill)
     ],
     metrics: .init(
@@ -39,10 +40,14 @@ import PaxUI
       rowSeparators: false, selectionInset: PaxTheme.Spacing.xs, background: PaxTheme.Color.card),
     selection: .single, scrollMode: .fixedHeader)
 
-  init(catalog: AISessionCatalogStore, selected: AISessionKey?) {
+  init(
+    catalog: AISessionCatalogStore, selected: AISessionKey?,
+    context: PresentationContext = .chinese
+  ) {
     self.catalog = catalog
     self.selected = selected
     super.init(nibName: nil, bundle: nil)
+    interfaceCopy.apply(context)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
@@ -83,9 +88,9 @@ import PaxUI
   }
 
   override func loadView() {
-    search.placeholderString = "搜索名称或会话 ID"
+    search.placeholderString = interfaceCopy.text("ai_picker.search_placeholder")
     search.setAccessibilityIdentifier("ai-session-search")
-    search.setAccessibilityLabel("搜索会话")
+    search.setAccessibilityLabel(interfaceCopy.text("ai_picker.search_ax"))
     search.sendsSearchStringImmediately = true
     search.target = self
     search.action = #selector(searchChanged(_:))
@@ -96,15 +101,18 @@ import PaxUI
     table.cellProvider = { [weak self] id, _ in
       guard let self, let entry = entries[id] else { return nil }
       let cell = AISessionPickerCell()
-      cell.apply(entry, showClient: catalog.cli.isEmpty, selected: entry.key == selected)
+      cell.apply(
+        entry, showClient: catalog.cli.isEmpty, selected: entry.key == selected,
+        context: interfaceCopy.context)
       return cell
     }
     table.cellUpdater = { [weak self] cell, id, _ in
-      guard let cell = cell as? AISessionPickerCell, let entry = self?.entries[id] else {
+      guard let self, let cell = cell as? AISessionPickerCell, let entry = entries[id] else {
         return false
       }
       cell.apply(
-        entry, showClient: self?.catalog.cli.isEmpty == true, selected: entry.key == self?.selected)
+        entry, showClient: catalog.cli.isEmpty, selected: entry.key == selected,
+        context: interfaceCopy.context)
       return true
     }
     table.canSelectRow = { [weak self] id in self?.entries[id] != nil }
@@ -123,8 +131,10 @@ import PaxUI
     more.target = self
     more.action = #selector(loadMore(_:))
     more.setAccessibilityIdentifier("ai-session-load-more")
+    let heading = AIUsageLayout.heading(interfaceCopy.text("ai_picker.heading"))
+    interfaceCopy.bind(heading, key: "ai_picker.heading") { $0.stringValue = $1 }
     let body = AIUsageLayout.stack([
-      AIUsageLayout.stack([AIUsageLayout.heading("选择会话"), NSView(), count], vertical: false),
+      AIUsageLayout.stack([heading, NSView(), count], vertical: false),
       search, tabsHost, status, table, footer,
     ])
     body.spacing = PaxTheme.Spacing.regular
@@ -153,17 +163,20 @@ import PaxUI
     }
     let sourceMessage =
       catalog.sourceErrors.values.contains("unsupported")
-      ? "部分会话格式暂不支持，保留可读记录" : "部分源记录暂不可读，保留已知会话"
+      ? interfaceCopy.text("ai_picker.source_unsupported")
+      : interfaceCopy.text("ai_picker.source_unreadable")
     status.stringValue =
       catalog.error ?? catalog.collectionError
       ?? (!catalog.sourceErrors.isEmpty
         ? sourceMessage
-        : !catalog.ready ? "正在索引本机会话…" : "")
+        : !catalog.ready ? interfaceCopy.text("ai_picker.indexing") : "")
     status.isHidden = status.stringValue.isEmpty
-    count.stringValue = "所选日期 · \(catalog.total) 个"
+    count.stringValue = interfaceCopy.text(
+      "ai_picker.count_range", ["count": String(catalog.total)])
     let message =
       catalog.items.isEmpty
-      ? (catalog.loading ? "正在读取会话…" : "没有匹配的本机会话") : ""
+      ? (catalog.loading
+        ? interfaceCopy.text("ai_picker.loading") : interfaceCopy.text("ai_picker.empty")) : ""
     let today = Calendar.current.startOfDay(for: Date())
     if renderedItems != catalog.items || emptyMessage != message || renderedSelection != selected
       || renderedCLI != catalog.cli || renderedDay != today
@@ -191,7 +204,12 @@ import PaxUI
     }
     footer.isHidden = !catalog.hasMore && catalog.error == nil
     more.isEnabled = !catalog.loading
-    more.title = catalog.error == nil ? "加载更多（\(catalog.items.count)/\(catalog.total)）" : "重试"
+    more.title =
+      catalog.error == nil
+      ? interfaceCopy.text(
+        "ai_picker.load_more_count",
+        ["loaded": String(catalog.items.count), "total": String(catalog.total)])
+      : interfaceCopy.text("ai_picker.retry")
   }
   private func rebuildTabs() {
     tabCounts = catalog.counts
@@ -202,13 +220,14 @@ import PaxUI
     }
     for (index, cli) in clients.enumerated() {
       let count = cli.isEmpty ? catalog.counts.values.reduce(0, +) : catalog.counts[cli, default: 0]
-      let name = cli.isEmpty ? "全部" : AIClientMark.shortName(cli)
+      let name = cli.isEmpty ? interfaceCopy.text("ai_picker.all") : AIClientMark.shortName(cli)
       let button = PaxCompactButton(
         name + " \(count)", style: cli == catalog.cli ? .selected : .text,
         target: self, action: #selector(filterChanged(_:)))
       button.tag = index
-      button.setAccessibilityLabel(name + "（\(count)）")
-      button.setAccessibilityValue(cli == catalog.cli ? "已选中" : "")
+      button.setAccessibilityLabel("\(name) (\(count))")
+      button.setAccessibilityValue(
+        cli == catalog.cli ? interfaceCopy.text("ai_picker.selected_ax") : "")
       tabsHost.addArrangedSubview(button)
     }
   }
@@ -224,18 +243,21 @@ import PaxUI
       if groupTitles[id] == nil {
         let title: String
         if day == "unknown" {
-          title = "日期未记录"
+          title = interfaceCopy.text("ai_picker.date_unknown")
         } else if Calendar.current.isDateInToday(date) {
-          title = "今天"
+          title = interfaceCopy.text("ai_picker.today")
         } else if Calendar.current.isDateInYesterday(date) {
-          title = "昨天"
+          title = interfaceCopy.text("ai_picker.yesterday")
         } else {
           title = AIUsageFormatting.date(date)
         }
         groupTitles[id] = title
         rows.append(.init(id: id, values: [""]))
       }
-      rows.append(.init(id: entry.id, values: [Self.title(entry, showIdentity: false)]))
+      rows.append(
+        .init(
+          id: entry.id,
+          values: [Self.title(entry, showIdentity: false, context: interfaceCopy.context)]))
     }
     return rows
   }

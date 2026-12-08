@@ -26,8 +26,7 @@ extension WorkbenchDashboardViewController {
   /// 真实数据由概览自己的刷新循环重读；演示数据随 Store 变化即时重绘。
   private func changeAnalysis(_ intent: RoutingWorkbenchStore.Intent) {
     analysisStore.perform(intent)
-    if telemetry != nil {
-      analysisStore.stopLive()
+    if telemetry != nil, !analysisStore.tabCacheState.lastSwitchFreshHit {
       restartTelemetry()
     }
   }
@@ -52,6 +51,7 @@ extension WorkbenchDashboardViewController {
   }
   func showRequest(_ id: String) {
     if telemetry != nil {
+      analysisStore.liveFrozen = true
       detailTask?.cancel()
       detailTask = analysisList.loadDetail(
         id, visibleOn: .dashboard,

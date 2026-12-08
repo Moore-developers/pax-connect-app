@@ -37,10 +37,6 @@ extension PaxStackedChart {
           withAttributes: text)
       }
     }
-    if let selectedIndex, selectedIndex < layout.columns.count {
-      PaxTheme.Color.accent.withAlphaComponent(c.labeledHoverOpacity).setFill()
-      NSBezierPath(rect: layout.columns[selectedIndex].slot).fill()
-    }
     let dense = axisLabel != nil && (layout.columns.first?.slot.width ?? 0) < c.summaryLabelWidth
     let peak = layout.columns.max { $0.bar.height < $1.bar.height }?.index
     let tickIndices = Set([0, samples.count / 2, samples.count - 1])

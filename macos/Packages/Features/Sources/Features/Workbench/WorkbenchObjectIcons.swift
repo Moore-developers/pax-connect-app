@@ -67,7 +67,14 @@ import PaxUI
     kind == .domain && catalog.asset(kind: kind, id: id, name: name) == nil
       && telemetry?.iconsAvailable == true
   }
+  func cachedOnlineImage(host: String) -> NSImage? {
+    guard let value = onlineImages[host.lowercased()], value.expires > Date() else { return nil }
+    return value.image
+  }
   func load(host: String, fetch: Bool) async throws -> (NSImage?, String) {
+    if let cached = cachedOnlineImage(host: host) {
+      return (cached, "网站图标已缓存")
+    }
     guard let telemetry else { throw ClientError.unavailable }
     let slot = try await acquireFetchSlot()
     defer { releaseFetchSlot(slot) }
@@ -246,6 +253,10 @@ import PaxUI
   @objc private func fetchIcon() { request(fetch: true) }
   private func request(fetch: Bool) {
     task?.cancel()
+    if let cached = icons.cachedOnlineImage(host: host) {
+      row.setImage(cached)
+      return
+    }
     guard icons.telemetry?.windowVisible == true, icons.telemetry?.appActive == true,
       icons.telemetry?.visiblePage == page
     else { return }

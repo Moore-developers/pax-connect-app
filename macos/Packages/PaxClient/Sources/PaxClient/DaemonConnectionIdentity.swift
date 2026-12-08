@@ -32,7 +32,13 @@ extension DaemonConnection {
   func withAuthenticatedClient<Result: Sendable>(
     _ body: (GRPCClient<HTTP2ClientTransport.Posix>) async throws -> Result
   ) async throws -> Result {
-    try await withGRPCClient(transport: try Self.makeTransport(socketPath: socketPath)) { client in
+    // Fast path: multiplex directly over the already-authenticated Watch HTTP/2 connection
+    // (0 Unix socket dial, 0 HTTP/2 handshake, 0 Hello RTT).
+    if let live = liveClient {
+      return try await body(live)
+    }
+    return try await withGRPCClient(transport: try Self.makeTransport(socketPath: socketPath)) {
+      client in
       if expectedOwnerPID != nil {
         var options = CallOptions.defaults
         options.timeout = .seconds(5)

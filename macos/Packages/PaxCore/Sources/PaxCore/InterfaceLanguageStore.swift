@@ -11,6 +11,15 @@ import Observation
   private let repository: LanguagePackRepository
   private let catalog: LanguageCatalog
   private let key: String
+  public static func resolvedInitialLanguage(
+    defaults: UserDefaults = .standard, key: String = "pax.interface-language.v1",
+    preferences: () -> [String] = { InterfaceLanguagePreferences.current() }
+  ) -> InterfaceLanguage {
+    let choice =
+      defaults.string(forKey: key).flatMap(InterfaceLanguageChoice.init(rawValue:)) ?? .system
+    return InterfaceLanguage(rawValue: choice.rawValue) ?? .resolve(preferences())
+  }
+
   public init(
     catalog: LanguageCatalog, repository: LanguagePackRepository,
     defaults: UserDefaults = .standard, key: String = "pax.interface-language.v1",
@@ -26,7 +35,7 @@ import Observation
     self.choice = choice
     let language = InterfaceLanguage(rawValue: choice.rawValue) ?? .resolve(preferences())
     context = PresentationContext(
-      language: language, messages: catalog.packs[language]?.messages ?? [:])
+      language: language, messages: catalog.pack(for: language)?.messages ?? [:])
   }
   public func loadInstalled() async {
     for language in InterfaceLanguage.allCases {
@@ -67,7 +76,7 @@ import Observation
   private func publish() {
     let language = InterfaceLanguage(rawValue: choice.rawValue) ?? .resolve(preferences())
     let custom = installed[language]?.candidate?.pack
-    var messages = catalog.packs[language]?.messages ?? [:]
+    var messages = catalog.pack(for: language)?.messages ?? [:]
     if let custom { messages.merge(custom.messages) { _, value in value } }
     context = PresentationContext(
       language: language, revision: context.revision &+ 1, messages: messages,

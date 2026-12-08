@@ -14,6 +14,7 @@ import (
 )
 
 func TestLogsDiagnosticsKeepNewestEight(t *testing.T) {
+	t.Parallel()
 	h := newLogsHarness(t)
 	f := testLogFlow("s/1/a")
 	var rows []config.Observation
@@ -32,6 +33,7 @@ func TestLogsDiagnosticsKeepNewestEight(t *testing.T) {
 }
 
 func TestLogsPaxInboxOverflowIsRecordedAndEventsCarryPaxSource(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	for i := 0; i < logsInboxCapacity+1; i++ {
@@ -67,6 +69,7 @@ func TestLogsPaxInboxOverflowIsRecordedAndEventsCarryPaxSource(t *testing.T) {
 }
 
 func TestLogsRetentionMaintenance(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	if err := h.logs.Update(ctx, func(tx *historystore.LogsTx) error {
@@ -116,6 +119,7 @@ func (f *flakyLogs) Update(ctx context.Context, fn func(*historystore.LogsTx) er
 }
 
 func TestLogsWriteFailureBacksOffWithoutAdvancingCursor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	first := []config.Observation{
@@ -161,6 +165,7 @@ func TestLogsWriteFailureBacksOffWithoutAdvancingCursor(t *testing.T) {
 }
 
 func TestLogsWriteFailureBackoffDoublesToSixtySeconds(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	h.appendRows([]config.Observation{logObservation(1, "started", testLogFlow("s/1/a"), 0, 0, "", "")})
@@ -174,6 +179,7 @@ func TestLogsWriteFailureBackoffDoublesToSixtySeconds(t *testing.T) {
 }
 
 func TestLogsRestartResumesFromCommittedCursor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	first := []config.Observation{
@@ -228,6 +234,7 @@ func TestLogsRestartResumesFromCommittedCursor(t *testing.T) {
 }
 
 func TestIngestCommitCarriesPostGapBatchBound(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.in.pending = &journalGap{Reason: gapLost, Session: "S1", FromSeq: 4, ToSeq: 5}
 	record := config.Observation{Session: "S1", Sequence: 6, At: testEpoch, Kind: "started", Flow: flow("n")}
@@ -242,6 +249,7 @@ func TestIngestCommitCarriesPostGapBatchBound(t *testing.T) {
 }
 
 func TestEnqueueHistoryEventReachesLogJobWithSystemEvidence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	c := New("test", "test")
@@ -264,6 +272,7 @@ func TestEnqueueHistoryEventReachesLogJobWithSystemEvidence(t *testing.T) {
 }
 
 func TestConfigureHistoryLogsOpensAndStops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -308,6 +317,7 @@ func countRows(t *testing.T, logs *historystore.Logs, table string) int {
 }
 
 func TestLogsDrainFailsWhileBackoffIsAtItsCap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	h.appendRows([]config.Observation{logObservation(1, "started", testLogFlow("s/1/a"), 0, 0, "", "")})
@@ -324,6 +334,7 @@ func TestLogsDrainFailsWhileBackoffIsAtItsCap(t *testing.T) {
 }
 
 func TestLogsDrainFailsWhileDegradedMetadataCannotBeCleared(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	if err := h.logs.Update(ctx, func(tx *historystore.LogsTx) error {

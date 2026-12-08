@@ -14,6 +14,7 @@ import (
 )
 
 func TestRecoveredLibrariesPublishPartialAndOperationalCode(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"logs", "traffic"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -55,6 +56,7 @@ func TestRecoveredLibrariesPublishPartialAndOperationalCode(t *testing.T) {
 }
 
 func TestLegacyRouteUsageBucketsRemainGapsWithBytes(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	at := SetHistoryFixtureClock(c).Add(-time.Hour).Truncate(5 * time.Minute)
@@ -85,6 +87,7 @@ func TestLegacyRouteUsageBucketsRemainGapsWithBytes(t *testing.T) {
 }
 
 func TestRecentConnectionScanKeepsNewestDomainsAtLimit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	store, _, err := historystore.OpenLogs(ctx, dir, uint32(os.Geteuid()))
@@ -115,6 +118,7 @@ func TestRecentConnectionScanKeepsNewestDomainsAtLimit(t *testing.T) {
 }
 
 func TestLogsStartupFailuresAreDegraded(t *testing.T) {
+	t.Parallel()
 	h := newLogsHarness(t)
 	ctx := context.Background()
 	if err := h.logs.Update(ctx, func(tx *historystore.LogsTx) error { return tx.SetMeta(ctx, historystore.MetaRetentionHours, "72") }); err != nil {
@@ -136,6 +140,7 @@ func TestLogsStartupFailuresAreDegraded(t *testing.T) {
 }
 
 func TestJournalReaderReportsDamageWithoutQuarantining(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	uid := uint32(os.Geteuid())
@@ -145,7 +150,7 @@ func TestJournalReaderReportsDamageWithoutQuarantining(t *testing.T) {
 	}
 	defer func() { _ = j.Close() }()
 	at := time.Now().UTC().Truncate(time.Hour)
-	path := filepath.Join(dir, "journal", at.Format("2006010215")+".db")
+	path := filepath.Join(dir, "journal", at.Format("2006010215")+".wal")
 	if err = os.WriteFile(path, []byte("corrupt fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +190,7 @@ func TestJournalReaderReportsDamageWithoutQuarantining(t *testing.T) {
 }
 
 func TestMinuteTrafficQueryHasTwelvePointsFiveSecondsApart(t *testing.T) {
+	t.Parallel()
 	c := New("test", "test")
 	live := newLiveState()
 	c.liveView.Store(live)
@@ -209,6 +215,7 @@ func TestMinuteTrafficQueryHasTwelvePointsFiveSecondsApart(t *testing.T) {
 }
 
 func TestPendingSnapshotWaitingForCacheHonorsDeadline(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	h.tr.pendingMu.Lock()
 	unlocked := false
@@ -229,6 +236,7 @@ func TestPendingSnapshotWaitingForCacheHonorsDeadline(t *testing.T) {
 }
 
 func TestLogsStartupRetriesNormalizationBeforePublishingSupportedRetention(t *testing.T) {
+	t.Parallel()
 	h := newLogsHarness(t)
 	ctx := context.Background()
 	if err := h.logs.Update(ctx, func(tx *historystore.LogsTx) error { return tx.SetMeta(ctx, historystore.MetaRetentionHours, "72") }); err != nil {
@@ -259,6 +267,7 @@ func TestLogsStartupRetriesNormalizationBeforePublishingSupportedRetention(t *te
 }
 
 func TestRoutingApplicationDomainsKeepLatestObservedThirtyTwo(t *testing.T) {
+	t.Parallel()
 	c, dir := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	root := filepath.Join(dir, "Applications")

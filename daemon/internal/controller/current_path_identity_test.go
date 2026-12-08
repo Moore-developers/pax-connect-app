@@ -30,6 +30,7 @@ func (f *lifecycleCore) SwitchRoute(ctx context.Context, p config.RouteConfig) (
 }
 
 func TestCurrentPathSelectingSameRunningTargetDoesNotInvalidate(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	results, stop := operationSink(c)
@@ -80,6 +81,7 @@ func (f *lifecycleCore) ObserveCore(context.Context) (config.CoreObservation, er
 }
 
 func TestCurrentPathDoesNotAdoptCoreAfterUnconfirmedCommit(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	results, stop := operationSink(c)
@@ -144,6 +146,7 @@ func waitPathState(t *testing.T, c *Controller, want string) *pb.Snapshot {
 	return nil
 }
 func TestCurrentPathManualUsesRunningConfigAfterUnappliedEdit(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	results, stop := operationSink(c)

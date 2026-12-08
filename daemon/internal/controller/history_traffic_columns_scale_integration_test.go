@@ -23,6 +23,7 @@ import (
 // The source stays untouched. Stable sampling keeps each selected connection's
 // entire retained event chain, while independent events use their own identity.
 func TestColumnTrafficBuildNearCapacity(t *testing.T) {
+	t.Parallel()
 	source, target := os.Getenv("PAX_COLUMN_SCALE_SOURCE"), os.Getenv("PAX_COLUMN_SCALE_TARGET")
 	if source == "" || target == "" {
 		t.Skip("explicit converted source and NEW /private/tmp target required")

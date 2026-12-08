@@ -131,13 +131,35 @@ func routingTrafficCellKey(
 @MainActor
 func updateRoutingTrafficCell(
   _ cell: NSView, key: RoutingTrafficCellKey, store: RoutingWorkbenchStore,
-  tooltip: PaxChartTooltipCoordinator, context: PresentationContext = .chinese
+  icons: WorkbenchObjectIcons, tooltip: PaxChartTooltipCoordinator,
+  context: PresentationContext = .chinese, rowActivationOnly: Bool = false
 ) -> Bool {
   switch key {
-  case .latency(let latency):
-    guard let view = cell as? PaxTimeLatencyView, view.chart.pinKey == latency.pinKey else {
-      return false
+  case .identity(_, let dimRaw, let objectID, let name, let sourceLabel):
+    guard rowActivationOnly, dimRaw != RoutingWorkbenchStore.Dimension.domain.rawValue,
+      sourceLabel.isEmpty, let view = cell as? PaxObjectIdentityView
+    else { return false }
+    let image = icons.image(
+      kind: .application, id: objectID.isEmpty ? name : objectID, name: name)
+    view.update(image: image, iconSize: PaxTheme.Dashboard.nodeTitle, tint: nil, title: name)
+    return true
+  case .rule(let match, let rules):
+    guard rules.isEmpty, let label = cell as? NSTextField else { return false }
+    let title = TrafficRuleFormatting.latestTitle(match, context: context)
+    if label.stringValue != title {
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.alignment = rowActivationOnly ? .left : .center
+      paragraph.lineSpacing = PaxTheme.Spacing.xs
+      label.attributedStringValue = NSAttributedString(
+        string: title, attributes: [.paragraphStyle: paragraph])
     }
+    let tip = TrafficRuleFormatting.latestEvidence(match, context: context)
+    if label.toolTip != tip { label.toolTip = tip }
+    return true
+  case .latency(let latency):
+    guard let view = cell as? PaxTimeLatencyView else { return false }
+    let sameObject = view.chart.pinKey == latency.pinKey
+    if !sameObject { view.chart.pinKey = latency.pinKey }
     if view.chart.style.title != latency.title(presentation: context) {
       var style = PaxTimeSeriesStyle.latency(title: latency.title(presentation: context))
       style.copy = timeSeriesCopy(context)
@@ -145,16 +167,23 @@ func updateRoutingTrafficCell(
     }
     view.updateCompact(
       series: latency.series(in: store.livePage, presentation: context),
-      context: latency.context(presentation: context))
+      context: latency.context(presentation: context),
+      animate: sameObject)
   case .count(let count):
     guard let view = cell as? RoutingTrafficCountCell else { return false }
-    view.apply(count, context: context)
+    view.apply(count, context: context, animated: true)
   case .transfer(let transfer):
-    return PaxTrafficCells.updateTransfer(
+    if PaxTrafficCells.updateTransfer(
       cell, uploadText: transfer.uploadText, downloadText: transfer.downloadText,
       upload: Double(transfer.upload), download: Double(transfer.download),
       tooltip: transfer.known ? tooltip : nil, note: transfer.note(presentation: context),
       accessibilityReadout: transfer.readout(presentation: context))
+    {
+      return true
+    }
+    guard let dashboardTransfer = cell as? DashboardTransferCell else { return false }
+    dashboardTransfer.apply(transfer, context: context, animated: true)
+    return true
   default: return false
   }
   return true
@@ -185,29 +214,7 @@ func makeRoutingTrafficCell(
     } else {
       transfer = .init(upload: row.upload, download: row.download, known: true)
     }
-    let label = PaxText.label("")
-    let text = NSMutableAttributedString(
-      string: "↑ " + transfer.uploadText,
-      attributes: [
-        .foregroundColor: PaxTheme.DashboardColor.uploadLabel,
-        .font: PaxTheme.Typography.metric(size: 13),
-      ])
-    text.append(
-      NSAttributedString(
-        string: "   ↓ " + transfer.downloadText,
-        attributes: [
-          .foregroundColor: PaxTheme.DashboardColor.greenLabel,
-          .font: PaxTheme.Typography.metric(size: 13),
-        ]))
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.alignment = .right
-    paragraph.lineBreakMode = .byTruncatingTail
-    text.addAttribute(
-      .paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
-    label.attributedStringValue = text
-    label.alignment = .right
-    label.toolTip = transfer.note(presentation: context) ?? transfer.readout(presentation: context)
-    return label
+    return DashboardTransferCell(transfer, context: context)
   }
   if case .transfer(let transfer) = key {
     return PaxTrafficCells.transfer(
@@ -344,53 +351,6 @@ func makeRoutingTrafficCell(
     for child in cell.subviews { child.toolTip = evidence }
   }
   return cell
-}
-
-@MainActor
-private final class RoutingTrafficCountCell: NSView {
-  private let count = PaxText.label(
-    "", font: PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont))
-  private let failures = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
-
-  init(_ value: RoutingTrafficCellKey.Count, context: PresentationContext = .chinese) {
-    super.init(frame: .zero)
-    count.alignment = .center
-    failures.alignment = .center
-    failures.lineBreakMode = .byTruncatingTail
-    let labels = NSStackView(views: [count, failures])
-    labels.orientation = .vertical
-    labels.alignment = .centerX
-    labels.spacing = PaxTheme.Spacing.xs
-    labels.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(labels)
-    NSLayoutConstraint.activate([
-      labels.leadingAnchor.constraint(equalTo: leadingAnchor),
-      labels.trailingAnchor.constraint(equalTo: trailingAnchor),
-      labels.centerYAnchor.constraint(equalTo: centerYAnchor),
-      count.widthAnchor.constraint(equalTo: labels.widthAnchor),
-    ])
-    apply(value, context: context)
-  }
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
-
-  override var intrinsicContentSize: NSSize {
-    NSSize(width: NSView.noIntrinsicMetric, height: PaxTheme.Table.memberRow)
-  }
-
-  func apply(_ value: RoutingTrafficCellKey.Count, context: PresentationContext = .chinese) {
-    let text = String(value.connections)
-    if count.stringValue != text { count.stringValue = text }
-    let failureText = value.failures > 0 ? value.failureText(presentation: context) : ""
-    if failures.stringValue != failureText { failures.stringValue = failureText }
-    if failures.isHidden != failureText.isEmpty { failures.isHidden = failureText.isEmpty }
-    let evidence = value.evidence(presentation: context)
-    if toolTip != evidence {
-      count.toolTip = evidence
-      failures.toolTip = evidence
-      toolTip = evidence
-      setAccessibilityLabel(evidence)
-    }
-  }
 }
 
 /// 副标题为空或与名称相同时只显示一行，由身份视图垂直居中；否则保持双行。

@@ -16,6 +16,7 @@ import (
 
 // Tests the public ingestion/query seam with the actual private database, not its internals.
 func TestHistoryBurstRemainsQueryableAndBounded(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -63,6 +64,7 @@ func TestHistoryBurstRemainsQueryableAndBounded(t *testing.T) {
 
 // Opt-in real-time soak matches V6; ordinary make test remains short and offline.
 func TestHistorySustainedLoad(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("PAX_HISTORY_SOAK") != "1" {
 		t.Skip("opt-in 10-minute real-time history soak")
 	}

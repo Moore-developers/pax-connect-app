@@ -19,7 +19,7 @@
  		ctx:     ctx,
  		server:  options.ServerOptions.Build(),
  		logger:  logger,
-@@ -138,10 +138,14 @@
+@@ -144,10 +144,14 @@
  }
  
  func (h *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
@@ -35,7 +35,7 @@
  	case N.NetworkTCP:
  		h.logger.InfoContext(ctx, "outbound connection to ", destination)
  		return h.createProxy(ctx, destination)
-@@ -153,6 +157,9 @@
+@@ -159,6 +163,9 @@
  }
  
  func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
@@ -85,7 +85,7 @@
  	metadata.Destination = destination
 --- a/protocol/vless/outbound.go
 +++ b/protocol/vless/outbound.go
-@@ -104,8 +104,12 @@
+@@ -107,8 +107,12 @@
  }
  
  func (h *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
@@ -99,7 +99,7 @@
  		case N.NetworkTCP:
  			h.logger.InfoContext(ctx, "outbound connection to ", destination)
  		case N.NetworkUDP:
-@@ -113,7 +117,7 @@
+@@ -116,7 +120,7 @@
  		}
  		return (*vlessDialer)(h).DialContext(ctx, network, destination)
  	} else {
@@ -108,7 +108,7 @@
  		case N.NetworkTCP:
  			h.logger.InfoContext(ctx, "outbound multiplex connection to ", destination)
  		case N.NetworkUDP:
-@@ -124,6 +128,9 @@
+@@ -127,6 +131,9 @@
  }
  
  func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {

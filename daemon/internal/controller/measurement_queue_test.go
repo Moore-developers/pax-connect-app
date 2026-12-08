@@ -48,6 +48,7 @@ func (f *queuedLatency) MeasureRoute(ctx context.Context, _ config.RouteConfig, 
 	return config.RouteMeasurement{Duration: time.Millisecond, Method: "https204-dual-v2"}, nil
 }
 func TestLatencyDeadlineStartsAfterAdmission(t *testing.T) {
+	t.Parallel()
 	f := &queuedLatency{started: make(chan time.Duration, 2), release: make(chan struct{})}
 	c := newTestController(t, f)
 	c.ConfigureMeasurementPreferences(&memoryPreferences{}, 32)
@@ -118,6 +119,7 @@ func (f *sequencedDownloads) DownloadRoute(ctx context.Context, _ config.RouteCo
 	return config.DownloadMeasurement{Bytes: 1024 * 1024, Duration: time.Second, BytesPerSecond: 1024 * 1024}, nil
 }
 func TestDownloadScopeContinuesAfterTwentyAndCheckpoints(t *testing.T) {
+	t.Parallel()
 	f := &sequencedDownloads{firstTwenty: make(chan struct{}), release: make(chan struct{}), later: make(chan struct{})}
 	c := newTestController(t, f)
 	c.ConfigureMeasurementPreferences(&memoryPreferences{}, 32)
@@ -166,6 +168,7 @@ func TestDownloadScopeContinuesAfterTwentyAndCheckpoints(t *testing.T) {
 }
 
 func TestDownloadScopeStopDoesNotDispatchFollowingChunks(t *testing.T) {
+	t.Parallel()
 	f := &sequencedDownloads{firstTwenty: make(chan struct{}), release: make(chan struct{}), later: make(chan struct{})}
 	c := newTestController(t, f)
 	c.ConfigureMeasurementPreferences(&memoryPreferences{}, 32)

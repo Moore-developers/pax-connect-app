@@ -91,6 +91,7 @@ func switchFixture(t *testing.T, core *switchingCore) (*Controller, *pb.NodeProf
 	return c, a, b
 }
 func TestCoreRunningSelectionPublishesActualOutcome(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"success", "failed", "cleanup_pending", "stale"} {
 		t.Run(scenario, func(t *testing.T) {
 			core := &switchingCore{}
@@ -134,6 +135,7 @@ func TestCoreRunningSelectionPublishesActualOutcome(t *testing.T) {
 	}
 }
 func TestStopCancelsCoreSelectionAndNeverCommitsLateTarget(t *testing.T) {
+	t.Parallel()
 	core := &switchingCore{block: true, entered: make(chan struct{})}
 	c, a, b := switchFixture(t, core)
 	results, stop := operationSink(c)
@@ -163,6 +165,7 @@ func TestStopCancelsCoreSelectionAndNeverCommitsLateTarget(t *testing.T) {
 	}
 }
 func TestProductPowerForwardingRejectsDuplicateAndLateEvents(t *testing.T) {
+	t.Parallel()
 	core := &switchingCore{}
 	c, _, _ := switchFixture(t, core)
 	for _, request := range []*pb.PowerEventRequest{{Sleeping: true, Sequence: 1}, {Sequence: 3}, {Sleeping: true, Sequence: 2}, {Sequence: 3}} {
@@ -178,6 +181,7 @@ func TestProductPowerForwardingRejectsDuplicateAndLateEvents(t *testing.T) {
 }
 
 func TestCancelOperationIndependentlyCancelsUncommittedSwitch(t *testing.T) {
+	t.Parallel()
 	core := &switchingCore{block: true, entered: make(chan struct{})}
 	c, a, b := switchFixture(t, core)
 	results, stop := operationSink(c)
@@ -216,6 +220,7 @@ func (f *retryProductPower) Power(context.Context, bool, uint64) error {
 	return nil
 }
 func TestProductPowerRetriesFailedSequence(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	f := &retryProductPower{}
 	c.ConfigureCoreSession(f)

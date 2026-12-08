@@ -21,7 +21,6 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
   private let tabs = PaxTabBar(style: .detail)
   private let dimension = PaxTabs(["应用", "域名", "系统与进程"])
   private let direction = PaxTabs(["全部", "代理", "直连"])
-  private let period = PaxRoutePicker(style: .toolbar)
   private let search = PaxRouteSearchField()
   private let notice = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let subtotalNote = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
@@ -226,23 +225,13 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     search.target = self
     search.action = #selector(searchChanged)
     search.setAccessibilityIdentifier("routing-search")
-    let tools = NSStackView(views: [dimension, direction, NSView(), search, period])
+    let filterGroup = PaxMaterialFilterGroup(views: [dimension, direction])
+    let tools = NSStackView(views: [filterGroup, NSView(), search])
     tools.spacing = PaxTheme.Spacing.tight
     search.widthAnchor.constraint(lessThanOrEqualToConstant: PaxTheme.Layout.searchWidth)
       .isActive = true
     search.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     search.heightAnchor.constraint(equalToConstant: PaxTheme.Routes.controlHeight).isActive = true
-    let periods = RoutingWorkbenchStore.Period.allCases
-    period.addItems(withTitles: periods.map { $0.title(context: interfaceCopy.context) })
-    interfaceCopy.bind(period) { picker, context in
-      for (index, period) in periods.enumerated() {
-        picker.item(at: index)?.title = period.title(context: context)
-      }
-    }
-    period.target = self
-    period.action = #selector(periodChanged)
-    period.setAccessibilityIdentifier("routing-period")
-    interfaceCopy.bind(period, key: "action.traffic.window_ax") { $0.setAccessibilityLabel($1) }
     let card = PaxCard(insets: NSEdgeInsets())
     card.clipsContent = true
     let minimum = card.heightAnchor.constraint(
@@ -314,8 +303,6 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     if direction.selectedIndex != store.direction.rawValue {
       direction.selectedIndex = store.direction.rawValue
     }
-    let periodIndex = RoutingWorkbenchStore.Period.allCases.firstIndex(of: store.period) ?? 0
-    if period.indexOfSelectedItem != periodIndex { period.selectItem(at: periodIndex) }
     if search.currentEditor() == nil, search.stringValue != store.search {
       search.stringValue = store.search
     }
@@ -402,12 +389,6 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     if let id = store.livePage.unknownSource?.id { showTraffic(id) }
   }
   @objc private func searchChanged() { store.perform(.search(search.stringValue)) }
-  @objc private func periodChanged() {
-    let values = RoutingWorkbenchStore.Period.allCases
-    if values.indices.contains(period.indexOfSelectedItem) {
-      store.perform(.period(values[period.indexOfSelectedItem]))
-    }
-  }
   private func showTraffic(_ id: String) {
     if store.telemetry != nil {
       store.liveFrozen = true

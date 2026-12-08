@@ -8,7 +8,7 @@ func logObjectCell(
   context: PresentationContext = .chinese
 ) -> NSView? {
   if id == "group" { return NSView() }
-  guard let object = store.objects.first(where: { $0.id == id }) else { return nil }
+  guard let object = store.object(for: id) else { return nil }
   if column == 1 {
     if id == store.requestedObject && id != store.selectedObject {
       let spinner = NSProgressIndicator()
@@ -70,7 +70,7 @@ func logObjectCell(
 func logObjectCellKey(
   id: String, store: LogsWorkbenchStore, context: PresentationContext = .chinese
 ) -> [String] {
-  let object = store.objects.first { $0.id == id }
+  let object = store.object(for: id)
   return [
     String(context.revision), id, object?.title ?? "", object?.symbol ?? "",
     String(store.dimension.rawValue),
@@ -84,4 +84,45 @@ func updateLogTextCell(_ label: NSTextField, from next: NSTextField) {
   if label.stringValue != next.stringValue { label.stringValue = next.stringValue }
   if label.toolTip != next.toolTip { label.toolTip = next.toolTip }
   if label.textColor != next.textColor { label.textColor = next.textColor }
+}
+
+/// In-place update for directory object cells to avoid rebuilding views and AutoLayout constraints.
+@MainActor
+func updateLogObjectCell(
+  _ existing: NSView, id: String, column: Int, store: LogsWorkbenchStore,
+  icons: WorkbenchObjectIcons, context: PresentationContext = .chinese
+) -> Bool {
+  if id == "group" { return false }
+  guard let object = store.object(for: id) else { return false }
+  if column == 1 {
+    if id == store.requestedObject && id != store.selectedObject {
+      return !(existing is NSTextField)
+    }
+    guard let label = existing as? NSTextField else { return false }
+    let value = String(object.count)
+    if label.stringValue != value { label.stringValue = value }
+    return true
+  }
+  guard let identity = existing as? PaxObjectIdentityView else { return false }
+  let iconSize =
+    store.dimension == .domain || store.dimension == .system
+    ? PaxTheme.Logs.directoryCompactIconSize : PaxTheme.Logs.directoryIconSize
+  let image: NSImage
+  let tint: NSColor
+  let textColor = id == store.selectedObject ? PaxTheme.Table.rail : PaxTheme.Table.text
+  if id == "all" || store.dimension == .system {
+    let symbol = id == "all" ? "list.bullet" : object.symbol.isEmpty ? "gearshape" : object.symbol
+    image = PaxIcon.image(symbol, size: iconSize) ?? NSImage()
+    tint = textColor
+  } else {
+    image = icons.image(kind: store.dimension.iconKind, id: object.id, name: object.title)
+    tint = id == store.selectedObject ? PaxTheme.Table.rail : PaxTheme.Logs.directoryIcon
+  }
+  let displayTitle =
+    id == "all"
+    ? store.allTitle(context: context)
+    : id == "unknown" ? store.dimension.unknown(context: context) : object.title
+  identity.update(
+    image: image, iconSize: iconSize, tint: tint, title: displayTitle, textColor: textColor)
+  return true
 }

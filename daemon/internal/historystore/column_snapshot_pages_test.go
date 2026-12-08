@@ -101,10 +101,6 @@ func TestColumnSnapshotPagesAndSharedVersions(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var retained int
-	if err = c.snapshots.cache.QueryRow("SELECT count(*) FROM v_col_connections").Scan(&retained); err != nil || retained != 50 {
-		t.Fatalf("shared old rows=%d err=%v", retained, err)
-	}
 	if err = first.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +110,10 @@ func TestColumnSnapshotPagesAndSharedVersions(t *testing.T) {
 	if err = second.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err = c.snapshots.cache.QueryRow("SELECT count(*) FROM v_col_connections").Scan(&retained); err != nil || retained != 0 {
-		t.Fatalf("released versions=%d %v", retained, err)
+	c.snapshots.refsMu.Lock()
+	remaining := len(c.snapshots.refs)
+	c.snapshots.refsMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("released refs=%d", remaining)
 	}
 }

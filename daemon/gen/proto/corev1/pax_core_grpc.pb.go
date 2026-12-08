@@ -20,17 +20,18 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	PaxCore_VerifyCurrentPath_FullMethodName = "/pax.core.v1.PaxCore/VerifyCurrentPath"
-	PaxCore_ReadObservations_FullMethodName  = "/pax.core.v1.PaxCore/ReadObservations"
-	PaxCore_ReadUsage_FullMethodName         = "/pax.core.v1.PaxCore/ReadUsage"
-	PaxCore_Hello_FullMethodName             = "/pax.core.v1.PaxCore/Hello"
-	PaxCore_ApplyProfile_FullMethodName      = "/pax.core.v1.PaxCore/ApplyProfile"
-	PaxCore_UpdateRouting_FullMethodName     = "/pax.core.v1.PaxCore/UpdateRouting"
-	PaxCore_ClearProfile_FullMethodName      = "/pax.core.v1.PaxCore/ClearProfile"
-	PaxCore_IdentifyTUNOwner_FullMethodName  = "/pax.core.v1.PaxCore/IdentifyTUNOwner"
-	PaxCore_SelectRoute_FullMethodName       = "/pax.core.v1.PaxCore/SelectRoute"
-	PaxCore_SetPaused_FullMethodName         = "/pax.core.v1.PaxCore/SetPaused"
-	PaxCore_Shutdown_FullMethodName          = "/pax.core.v1.PaxCore/Shutdown"
+	PaxCore_VerifyCurrentPath_FullMethodName  = "/pax.core.v1.PaxCore/VerifyCurrentPath"
+	PaxCore_ReadObservations_FullMethodName   = "/pax.core.v1.PaxCore/ReadObservations"
+	PaxCore_StreamObservations_FullMethodName = "/pax.core.v1.PaxCore/StreamObservations"
+	PaxCore_ReadUsage_FullMethodName          = "/pax.core.v1.PaxCore/ReadUsage"
+	PaxCore_Hello_FullMethodName              = "/pax.core.v1.PaxCore/Hello"
+	PaxCore_ApplyProfile_FullMethodName       = "/pax.core.v1.PaxCore/ApplyProfile"
+	PaxCore_UpdateRouting_FullMethodName      = "/pax.core.v1.PaxCore/UpdateRouting"
+	PaxCore_ClearProfile_FullMethodName       = "/pax.core.v1.PaxCore/ClearProfile"
+	PaxCore_IdentifyTUNOwner_FullMethodName   = "/pax.core.v1.PaxCore/IdentifyTUNOwner"
+	PaxCore_SelectRoute_FullMethodName        = "/pax.core.v1.PaxCore/SelectRoute"
+	PaxCore_SetPaused_FullMethodName          = "/pax.core.v1.PaxCore/SetPaused"
+	PaxCore_Shutdown_FullMethodName           = "/pax.core.v1.PaxCore/Shutdown"
 )
 
 // PaxCoreClient is the client API for PaxCore service.
@@ -41,6 +42,7 @@ const (
 type PaxCoreClient interface {
 	VerifyCurrentPath(ctx context.Context, in *CurrentPathRequest, opts ...grpc.CallOption) (*CurrentPathResult, error)
 	ReadObservations(ctx context.Context, in *ObservationRequest, opts ...grpc.CallOption) (*ObservationBatch, error)
+	StreamObservations(ctx context.Context, in *ObservationRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ObservationBatch], error)
 	ReadUsage(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*UsageSnapshot, error)
 	Hello(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*HelloResponse, error)
 	ApplyProfile(ctx context.Context, in *ApplyProfileRequest, opts ...grpc.CallOption) (*ApplyProfileResponse, error)
@@ -79,6 +81,25 @@ func (c *paxCoreClient) ReadObservations(ctx context.Context, in *ObservationReq
 	}
 	return out, nil
 }
+
+func (c *paxCoreClient) StreamObservations(ctx context.Context, in *ObservationRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ObservationBatch], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &PaxCore_ServiceDesc.Streams[0], PaxCore_StreamObservations_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ObservationRequest, ObservationBatch]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type PaxCore_StreamObservationsClient = grpc.ServerStreamingClient[ObservationBatch]
 
 func (c *paxCoreClient) ReadUsage(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*UsageSnapshot, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -178,6 +199,7 @@ func (c *paxCoreClient) Shutdown(ctx context.Context, in *emptypb.Empty, opts ..
 type PaxCoreServer interface {
 	VerifyCurrentPath(context.Context, *CurrentPathRequest) (*CurrentPathResult, error)
 	ReadObservations(context.Context, *ObservationRequest) (*ObservationBatch, error)
+	StreamObservations(*ObservationRequest, grpc.ServerStreamingServer[ObservationBatch]) error
 	ReadUsage(context.Context, *emptypb.Empty) (*UsageSnapshot, error)
 	Hello(context.Context, *emptypb.Empty) (*HelloResponse, error)
 	ApplyProfile(context.Context, *ApplyProfileRequest) (*ApplyProfileResponse, error)
@@ -202,6 +224,9 @@ func (UnimplementedPaxCoreServer) VerifyCurrentPath(context.Context, *CurrentPat
 }
 func (UnimplementedPaxCoreServer) ReadObservations(context.Context, *ObservationRequest) (*ObservationBatch, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReadObservations not implemented")
+}
+func (UnimplementedPaxCoreServer) StreamObservations(*ObservationRequest, grpc.ServerStreamingServer[ObservationBatch]) error {
+	return status.Errorf(codes.Unimplemented, "method StreamObservations not implemented")
 }
 func (UnimplementedPaxCoreServer) ReadUsage(context.Context, *emptypb.Empty) (*UsageSnapshot, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReadUsage not implemented")
@@ -286,6 +311,17 @@ func _PaxCore_ReadObservations_Handler(srv interface{}, ctx context.Context, dec
 	}
 	return interceptor(ctx, in, info, handler)
 }
+
+func _PaxCore_StreamObservations_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ObservationRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(PaxCoreServer).StreamObservations(m, &grpc.GenericServerStream[ObservationRequest, ObservationBatch]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type PaxCore_StreamObservationsServer = grpc.ServerStreamingServer[ObservationBatch]
 
 func _PaxCore_ReadUsage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(emptypb.Empty)
@@ -501,6 +537,12 @@ var PaxCore_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _PaxCore_Shutdown_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamObservations",
+			Handler:       _PaxCore_StreamObservations_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "pax_core.proto",
 }

@@ -9,7 +9,7 @@ import PaxUI
   private let saveValue = AISessionAdvisorSummaryView.bigMetric()
   private let forecastBreakdown = AIAdvisorSourceBreakdownView()
 
-  private let queueTitle = AISessionAdvisorSummaryView.caption("需要处理")
+  private let queueTitle = AISessionAdvisorSummaryView.caption()
   private let queueSub = AISessionAdvisorSummaryView.caption()
   private let queueValue = NSTextField(labelWithString: "")
   private let queueFoot = NSTextField(labelWithString: "")
@@ -27,7 +27,11 @@ import PaxUI
     let c1 = makeSaveCard()
     let c2 = makeQueueCard()
     let c3 = makeDoneCard()
+    for card in [c1, c2, c3] {
+      card.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    }
     let row = NSStackView(views: [c1, c2, c3])
+    row.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     row.orientation = .horizontal
     row.distribution = .fillEqually
     row.spacing = PaxTheme.Spacing.medium

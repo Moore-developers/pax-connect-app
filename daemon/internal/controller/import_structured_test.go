@@ -9,6 +9,7 @@ import (
 )
 
 func TestStructuredRefreshKeepsRejectedNodesAndLocalEdits(t *testing.T) {
+	t.Parallel()
 	const front = `{"type":"shadowsocks","tag":"Front","server":"front.example.test","server_port":8388,"method":"aes-128-gcm","password":"fixture"}`
 	const other = `{"type":"anytls","tag":"Other","server":"other.example.test","server_port":443,"password":"fixture","tls":{"enabled":true,"server_name":"other.example.test"}}`
 	ctx := context.Background()

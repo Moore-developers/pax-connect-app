@@ -13,6 +13,7 @@ import (
 // Installed applications on either side of a classification page boundary
 // remain visible in the application view and excluded from the system view.
 func TestColumnLogClassificationAcrossIdentityPages(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := openColumnProjectionTest(t)
 	at := time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)

@@ -27,7 +27,8 @@ import PaxCore
     selectedKey: AISessionKey,
     detail: AISessionLimits?,
     catalogByKey: [AISessionKey: AISessionCatalogEntry],
-    now: Date = Date()
+    now: Date = Date(),
+    context: PresentationContext = .chinese
   ) -> AISessionAdvisorSnapshot {
     guard
       let idx = snapshot.items.firstIndex(where: { $0.id == selectedKey.id }),
@@ -41,7 +42,7 @@ import PaxCore
     else { return snapshot }
     let mapped = mapRow(
       row, entry: catalogByKey[selectedKey], detail: detail,
-      claudeConfig: snapshot.claudeConfig, now: now)
+      claudeConfig: snapshot.claudeConfig, now: now, context: context)
     var items = snapshot.items
     items[idx] = mapped.item
     return AISessionAdvisorSnapshot(
@@ -65,7 +66,8 @@ import PaxCore
     catalog: [AISessionCatalogEntry],
     period: AIUsagePeriod,
     claudeConfig: AISessionClaudeConfig,
-    now: Date = Date()
+    now: Date = Date(),
+    context: PresentationContext = .chinese
   ) -> AISessionAdvisorSnapshot {
     let catalogByKey = Dictionary(uniqueKeysWithValues: catalog.map { ($0.key, $0) })
     let fullByKey: [AISessionKey: AISessionLimitRow] =
@@ -86,7 +88,7 @@ import PaxCore
       let detailForRow = key == selectedKey ? detail : nil
       let mapped = mapRow(
         row, entry: catalogByKey[key], detail: detailForRow,
-        claudeConfig: claudeConfig, now: now)
+        claudeConfig: claudeConfig, now: now, context: context)
       items.append(mapped.item)
       compactSaved += mapped.compactSave
       compactOps += mapped.compactOps
@@ -107,7 +109,7 @@ import PaxCore
       compactAmount: compactSaved, compactOps: compactOps,
       switchAmount: switchSaved, switchOps: switchOps)
     return AISessionAdvisorSnapshot(
-      periodLabel: label(for: period),
+      periodLabel: label(for: period, context: context),
       isToday: period == .today,
       liveAvailable: items.contains(where: \.live),
       saveMultiplier: 1.0,
@@ -124,7 +126,8 @@ import PaxCore
     entry: AISessionCatalogEntry?,
     detail: AISessionLimits?,
     claudeConfig: AISessionClaudeConfig,
-    now: Date
+    now: Date,
+    context: PresentationContext
   ) -> (
     item: AISessionAdvisorItem,
     compactSave: Double, compactOps: Int,
@@ -176,19 +179,20 @@ import PaxCore
         rewriteSpend: rewriteSpend, curStepCost: curStepCost, baseStepCost: baseStepCost,
         claudePause: claudePause, claude5mExpired: claude5mExpired, claudeOver1h: claudeOver1h,
         compactOps: displayCompactOps, compressPeaksK: compressEvents.map(\.fromK),
-        realizedSave: realizedSave))
+        realizedSave: realizedSave),
+      context: context)
 
     let milestones = buildMilestones(
       row: row, detail: detail, ctxK: ctxK, limitK: profile.limitK,
       curStepCost: curStepCost, baseStepCost: baseStepCost, claudePause: claudePause,
-      compressEvents: compressEvents)
+      compressEvents: compressEvents, context: context)
 
     let item = AISessionAdvisorItem(
       id: AISessionKey(cli: row.cli, session: row.sessionID).id,
       live: live,
-      lastSeen: formatLastSeen(lastAt, now: now),
+      lastSeen: formatLastSeen(lastAt, now: now, context: context),
       cli: AIClientMark.shortName(row.cli),
-      title: cleanTitle(row: row, entry: entry),
+      title: cleanTitle(row: row, entry: entry, context: context),
       model: row.model.isEmpty ? "—" : row.model,
       group: advice.group,
       badge: advice.badge,
@@ -280,7 +284,7 @@ import PaxCore
     return max(0.0005, profile.readBase100k * 0.85)
   }
 
-  private struct CompressionEvent {
+  struct CompressionEvent {
     let step: Int
     let fromK: Int
     let toK: Int
@@ -303,68 +307,6 @@ import PaxCore
         let toK = max(1, Int((Double(curIn) / 1000).rounded()))
         out.append(.init(step: i + 1, fromK: fromK, toK: toK))
       }
-    }
-    return out
-  }
-
-  private static func buildMilestones(
-    row: AISessionLimitRow, detail: AISessionLimits?, ctxK: Int, limitK: Int,
-    curStepCost: Double, baseStepCost: Double, claudePause: Int?,
-    compressEvents: [CompressionEvent]
-  ) -> [AISessionAdvisorMilestone] {
-    var out: [AISessionAdvisorMilestone] = []
-    if let reqs = detail?.trend?.requests, !reqs.isEmpty {
-      let firstK = max(1, Int((Double(reqs[0].request.totals.input) / 1000).rounded()))
-      let c = reqs[0].request.totals.costs
-      out.append(
-        .init(
-          urgency: .muted, at: "第 1 步",
-          text: "上下文 \(firstK)k，每步约 \(AISessionAdvisorFormat.money(c[0] + c[1] + c[2]))"))
-      if let overIdx = detail?.trend?.overStart, overIdx >= 0, overIdx < reqs.count {
-        out.append(
-          .init(urgency: .critical, at: "第 \(overIdx + 1) 步", text: "上下文超过 \(limitK)k 上限"))
-      }
-      for ev in compressEvents.suffix(3) {
-        out.append(
-          .init(
-            urgency: .ok, at: "第 \(ev.step) 步",
-            text: "触发上下文压缩（\(ev.fromK)k → \(ev.toK)k）"))
-      }
-      if let sw = detail?.trend?.switches.last(where: { $0.kind != "compress" }) {
-        let txt =
-          sw.kind == "effort" ? "调整推理强度至 \(sw.to)" : "切换模型至 \(sw.to)"
-        out.append(.init(urgency: .ok, at: "第 \(sw.index + 1) 步", text: txt))
-      }
-      if let mins = claudePause, mins >= 5 {
-        out.append(
-          .init(
-            urgency: mins > 60 ? .warn : .info, at: "停顿间隔 \(mins) 分钟",
-            text: "期间发生缓存重新写入"))
-      }
-      let ratio = baseStepCost > 0 ? curStepCost / baseStepCost : 1.0
-      let multNote = ratio >= 1.35 ? "（起步 \(String(format: "%.1f", ratio)) 倍）" : ""
-      out.append(
-        .init(
-          urgency: ctxK > limitK ? .critical : (ratio >= 3.0 ? .warn : .ok),
-          at: "当前第 \(reqs.count) 步",
-          text: "上下文 \(ctxK)k，每步约 \(AISessionAdvisorFormat.money(curStepCost))\(multNote)"))
-      return Array(out.prefix(6))
-    }
-
-    let totalReqs = max(1, row.cacheBands.reduce(0) { $0 + $1.requests })
-    let spent = row.totalSpend ?? row.cacheBands.reduce(0.0) { $0 + $1.money.official }
-    let overReqs = row.cacheBands.count > 2 ? row.cacheBands[2].requests : 0
-    out.append(
-      .init(
-        urgency: .muted, at: "累计 \(totalReqs) 步",
-        text: "总花费 \(AISessionAdvisorFormat.money(spent))"))
-    if row.savedCompactOps > 0 {
-      out.append(
-        .init(urgency: .ok, at: "曾压缩 \(row.savedCompactOps) 次", text: "点击加载后查看每次压缩水位"))
-    }
-    if overReqs > 0 {
-      out.append(
-        .init(urgency: .critical, at: "超限 \(overReqs) 步", text: "上下文曾超过 \(limitK)k 上限"))
     }
     return out
   }
@@ -431,21 +373,15 @@ import PaxCore
     }
   }
 
-  private static func cleanTitle(row: AISessionLimitRow, entry: AISessionCatalogEntry?) -> String {
-    let raw = [entry?.title, row.title, row.rawTitle]
-      .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .first { !$0.isEmpty }
-    guard let raw else { return "会话 \(row.sessionID.prefix(10))" }
-    let single = raw.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
-      .joined(separator: " ")
-    return single.count > 36 ? String(single.prefix(35)) + "…" : single
-  }
-
-  private static func formatLastSeen(_ date: Date?, now: Date) -> String {
+  private static func formatLastSeen(
+    _ date: Date?, now: Date, context: PresentationContext
+  ) -> String {
     guard let date, date > .distantPast else { return "" }
     let diff = Int(now.timeIntervalSince(date))
-    if diff < 90 { return "刚刚" }
-    if diff < 3600 { return "\(max(1, diff / 60)) 分钟前" }
+    if diff < 90 { return context.text("adv_map.just_now") }
+    if diff < 3600 {
+      return context.text("adv_map.mins_ago", ["mins": String(max(1, diff / 60))])
+    }
     let fmt = Calendar.current.isDate(date, inSameDayAs: now) ? sameDayFormatter : multiDayFormatter
     return fmt.string(from: date)
   }
@@ -457,17 +393,6 @@ import PaxCore
     case .info: 2
     case .ok: 3
     case .muted: 4
-    }
-  }
-
-  private static func label(for period: AIUsagePeriod) -> String {
-    switch period {
-    case .today: "今日"
-    case .yesterday: "昨日"
-    case .week: "本周"
-    case .month: "本月"
-    case .year: "本年"
-    case .custom: "所选时段"
     }
   }
 }

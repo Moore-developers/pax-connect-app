@@ -2,15 +2,13 @@ package historystore
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -23,13 +21,7 @@ const (
 	metaCursorSeq  = "cursor_seq"
 )
 
-const journalDDL = `
-CREATE TABLE observations(
- session TEXT NOT NULL, seq INTEGER NOT NULL, at_ms INTEGER NOT NULL, kind TEXT NOT NULL,
- flow_key TEXT NOT NULL DEFAULT '', body BLOB NOT NULL, PRIMARY KEY(session, seq));
-`
-
-var hourFile = regexp.MustCompile(`^\d{10}\.db$`)
+var hourFile = regexp.MustCompile(`^\d{10}\.(?:wal|db)$`)
 
 // Observation is one append-only journal record; Body is the observation JSON.
 type Observation struct {
@@ -41,7 +33,7 @@ type Observation struct {
 	Body    []byte
 }
 
-// JournalFile describes one hour file; Bytes includes the WAL.
+// JournalFile describes one hour file; Bytes includes SQLite WAL for legacy .db files.
 type JournalFile struct {
 	Hour  time.Time
 	Bytes int64
@@ -56,15 +48,16 @@ type Dropped struct {
 	Reason      string
 }
 
-// Journal is the append-only collection log: one SQLite file per UTC hour.
-// Append and DeleteHour belong to the single capture owner; the
-// read methods may run concurrently from other goroutines.
+// Journal is the append-only collection log: one binary WAL file per UTC hour
+// (YYYYMMDDHH.wal), with read/delete backward compatibility for legacy SQLite
+// segments (YYYYMMDDHH.db). Append and DeleteHour belong to the single capture
+// owner; the read methods may run concurrently from other goroutines.
 type Journal struct {
 	dir   string
 	owner uint32
 
 	mu         sync.Mutex // guards writer, writerHour and dropped
-	writer     *store
+	writer     *walWriter
 	writerHour time.Time
 	dropped    []Dropped
 }
@@ -90,13 +83,34 @@ func OpenJournal(historyDir string, owner uint32) (*Journal, error) {
 }
 
 func (j *Journal) path(hour time.Time) string {
+	return filepath.Join(j.dir, hour.UTC().Format(hourLayout)+".wal")
+}
+
+func (j *Journal) legacyPath(hour time.Time) string {
 	return filepath.Join(j.dir, hour.UTC().Format(hourLayout)+".db")
 }
 
-// Append writes batch and cursor to the hour file of at in ONE transaction, so a
-// file that holds records always holds the cursor that covers them. Replayed
+// segmentPath resolves the active file for hour, preferring binary .wal and
+// falling back to legacy SQLite .db if present.
+func (j *Journal) segmentPath(hour time.Time) (path string, legacy bool) {
+	wal := j.path(hour)
+	if _, err := os.Lstat(wal); err == nil {
+		return wal, false
+	}
+	db := j.legacyPath(hour)
+	if _, err := os.Lstat(db); err == nil {
+		return db, true
+	}
+	return wal, false
+}
+
+// Append writes batch and cursor to the hour file of at in ONE atomic WAL frame,
+// so a file that holds records always holds the cursor that covers them. Replayed
 // (session, seq) records are ignored. An empty batch still advances the cursor.
 func (j *Journal) Append(ctx context.Context, at time.Time, batch []Observation, cursor Cursor) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := cursor.validate(); err != nil {
 		return err
 	}
@@ -106,39 +120,20 @@ func (j *Journal) Append(ctx context.Context, at time.Time, batch []Observation,
 	if err != nil {
 		return err
 	}
-	return w.update(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, "INSERT OR IGNORE INTO observations(session,seq,at_ms,kind,flow_key,body) VALUES(?,?,?,?,?,?)")
-		if err != nil {
-			return fmt.Errorf("historystore: journal append: %w", err)
-		}
-		defer func() { _ = stmt.Close() }()
-		for _, o := range batch {
-			if o.Seq > math.MaxInt64 {
-				return ErrCursorRange
-			}
-			if _, err = stmt.ExecContext(ctx, o.Session, int64(o.Seq), o.AtMs, o.Kind, o.FlowKey, o.Body); err != nil {
-				return fmt.Errorf("historystore: journal append: %w", err)
-			}
-		}
-		if err = setMeta(ctx, tx, metaCursorSess, cursor.Session); err != nil {
-			return err
-		}
-		return setMeta(ctx, tx, metaCursorSeq, strconv.FormatUint(cursor.Seq, 10))
-	})
+	return w.appendBatch(batch, cursor)
 }
 
 // writerFor returns the writer for hour, rotating to a new file when the hour advanced.
 // A clock that moves backwards keeps writing to the current file. Caller holds mu.
-func (j *Journal) writerFor(ctx context.Context, hour time.Time) (*store, error) {
+func (j *Journal) writerFor(ctx context.Context, hour time.Time) (*walWriter, error) {
 	if j.writer != nil && !hour.After(j.writerHour) {
 		return j.writer, nil
 	}
 	if err := j.closeWriter(); err != nil {
 		return nil, err
 	}
-	spec := storeSpec{ddl: journalDDL, version: journalVersion}
 	path := j.path(hour)
-	w, err := tryOpen(ctx, path, j.owner, spec)
+	w, err := openWALWriter(path, j.owner)
 	if isCorrupt(err) || errors.Is(err, ErrSchemaVersion) {
 		reason := "corrupt"
 		if errors.Is(err, ErrSchemaVersion) {
@@ -149,7 +144,7 @@ func (j *Journal) writerFor(ctx context.Context, hour time.Time) (*store, error)
 			return nil, e
 		}
 		j.dropped = append(j.dropped, dropped)
-		w, err = tryOpen(ctx, path, j.owner, spec)
+		w, err = openWALWriter(path, j.owner)
 	}
 	if err != nil {
 		return nil, err
@@ -182,28 +177,44 @@ func (j *Journal) Files() ([]JournalFile, error) {
 	if err != nil {
 		return nil, fmt.Errorf("historystore: journal list: %w", err)
 	}
-	var files []JournalFile
+	byHour := make(map[int64]*JournalFile, len(entries))
 	for _, e := range entries {
-		if !hourFile.MatchString(e.Name()) {
+		name := e.Name()
+		if !hourFile.MatchString(name) {
 			continue
 		}
-		hour, err := time.ParseInLocation(hourLayout, e.Name()[:10], time.UTC)
+		hour, err := time.ParseInLocation(hourLayout, name[:10], time.UTC)
 		if err != nil {
 			continue
 		}
 		var size int64
-		for _, suffix := range append([]string{""}, sidecars[:1]...) {
-			if info, err := os.Lstat(filepath.Join(j.dir, e.Name()+suffix)); err == nil {
-				size += info.Size()
+		if strings.HasSuffix(name, ".db") {
+			for _, suffix := range append([]string{""}, sidecars[:1]...) {
+				if info, err := os.Lstat(filepath.Join(j.dir, name+suffix)); err == nil {
+					size += info.Size()
+				}
+			}
+		} else {
+			if info, err := os.Lstat(filepath.Join(j.dir, name)); err == nil {
+				size = info.Size()
 			}
 		}
-		files = append(files, JournalFile{Hour: hour, Bytes: size})
+		key := hour.Unix()
+		if existing, ok := byHour[key]; ok {
+			existing.Bytes += size
+		} else {
+			byHour[key] = &JournalFile{Hour: hour, Bytes: size}
+		}
+	}
+	files := make([]JournalFile, 0, len(byHour))
+	for _, f := range byHour {
+		files = append(files, *f)
 	}
 	sort.Slice(files, func(a, b int) bool { return files[a].Hour.Before(files[b].Hour) })
 	return files, nil
 }
 
-// DeleteHour removes the hour file and its companions; a missing file is not an error.
+// DeleteHour removes the hour file and any legacy SQLite companions; a missing file is not an error.
 func (j *Journal) DeleteHour(hour time.Time) error {
 	hour = hour.UTC().Truncate(time.Hour)
 	j.mu.Lock()
@@ -217,9 +228,12 @@ func (j *Journal) removeLocked(hour time.Time) error {
 			return err
 		}
 	}
-	path := j.path(hour)
+	if err := os.Remove(j.path(hour)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("historystore: journal delete: %w", err)
+	}
+	legacy := j.legacyPath(hour)
 	for _, suffix := range append([]string{""}, sidecars...) {
-		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(legacy + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("historystore: journal delete: %w", err)
 		}
 	}

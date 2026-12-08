@@ -21,6 +21,7 @@ import (
 // Explicit opt-in fixture drives the actual App socket contract without TUN or root.
 // It is never assembled into either shipping executable.
 func TestHistoryNativeUIFixture(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_HISTORY_UI_FIXTURE")
 	if dir == "" {
 		t.Skip("explicit local UI fixture only")

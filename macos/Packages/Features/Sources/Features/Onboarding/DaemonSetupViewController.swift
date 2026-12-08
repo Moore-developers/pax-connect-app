@@ -5,13 +5,14 @@ import PaxUI
 
 /// 最小后台服务引导；不触及 ServiceManagement。
 @MainActor
-public final class DaemonSetupViewController: NSViewController {
+public final class DaemonSetupViewController: NSViewController, InterfaceLanguageConsumer {
+  let interfaceCopy = InterfaceCopyBindings()
   private let store: DaemonSetupStore
   private let onEnable: @MainActor () -> Void
   private let onCancel: (@MainActor () -> Void)?
   private let onCheck: @MainActor () -> Void
   private let label = NSTextField(wrappingLabelWithString: "")
-  private let enable = NSButton(title: "启用后台服务", target: nil, action: nil)
+  private let enable = NSButton(title: "", target: nil, action: nil)
 
   public init(
     store: DaemonSetupStore, onEnable: @escaping @MainActor () -> Void,
@@ -31,17 +32,20 @@ public final class DaemonSetupViewController: NSViewController {
       frame: NSRect(
         x: 0, y: 0, width: PaxTheme.InlineStatus.detailsWidth,
         height: PaxTheme.InlineStatus.detailsMaximumHeight))
-    let title = NSTextField(labelWithString: "首次连接需要系统授权")
-    title.font = PaxTheme.Typography.metric(size: 24)
+    let title = interfaceCopy.label("daemon_setup.title", font: PaxTheme.Typography.metric(size: 24))
     label.setAccessibilityIdentifier("daemon-setup-state")
+    enable.title = interfaceCopy.text("daemon_setup.enable")
     enable.target = self
     enable.action = #selector(enableService)
-    let explanation = NSTextField(
-      wrappingLabelWithString: "授权由 macOS 完成；如需密码，请在系统窗口输入。授权成功后继续连接，取消则保持直连。")
+    let explanation = NSTextField(wrappingLabelWithString: "")
+    interfaceCopy.bind(explanation, key: "daemon_setup.explanation") { $0.stringValue = $1 }
     var contents: [NSView] = [title, explanation, label, enable]
     if onCancel != nil {
-      contents.append(NSButton(title: "取消", target: self, action: #selector(cancelSetup)))
+      let cancel = NSButton(title: "", target: self, action: #selector(cancelSetup))
+      interfaceCopy.bind(cancel, key: "common.cancel") { $0.title = $1 }
+      contents.append(cancel)
     }
+    interfaceCopy.onChange = { [weak self] in self?.renderEnableTitle() }
     let stack = NSStackView(views: contents)
     stack.orientation = .vertical
     stack.alignment = .leading
@@ -59,16 +63,23 @@ public final class DaemonSetupViewController: NSViewController {
     super.viewDidLoad()
     observe()
   }
+  private func renderEnableTitle() {
+    switch store.state {
+    case .requiresApproval: enable.title = interfaceCopy.text("daemon_setup.open_settings")
+    case .enabled: enable.title = interfaceCopy.text("daemon_setup.recheck")
+    default: enable.title = interfaceCopy.text("daemon_setup.authorize_connect")
+    }
+    if store.error == .serviceIdentityUnknown {
+      enable.title = interfaceCopy.text("daemon_setup.reregister")
+    }
+    if store.error == .updateFailed {
+      enable.title = interfaceCopy.text("daemon_setup.retry_update")
+    }
+  }
   private func observe() {
     withObservationTracking {
       label.stringValue = store.message
-      switch store.state {
-      case .requiresApproval: enable.title = "前往系统授权"
-      case .enabled: enable.title = "重新检查连接"
-      default: enable.title = "授权并连接"
-      }
-      if store.error == .serviceIdentityUnknown { enable.title = "重新登记后台服务" }
-      if store.error == .updateFailed { enable.title = "重试更新" }
+      renderEnableTitle()
       enable.isEnabled = !store.busy
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in self?.observe() }

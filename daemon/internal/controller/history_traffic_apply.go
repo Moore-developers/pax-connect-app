@@ -181,7 +181,7 @@ func (t *historyTraffic) applyObservation(ctx context.Context, b *trafficBatch, 
 	c := countFlow(entry.mark, o, f)
 	entry.mark = entry.mark.advance(c, o, f)
 	for _, w := range trafficWrites(f, o, c) {
-		for table := range 2 {
+		for table := range 4 {
 			if err = b.merge(ctx, table, w, f, o); err != nil {
 				return err
 			}

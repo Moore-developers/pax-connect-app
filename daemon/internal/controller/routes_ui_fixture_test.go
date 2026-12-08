@@ -16,6 +16,7 @@ import (
 )
 
 func TestRoutesUIFixture(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_ROUTES_UI_DIRECTORY")
 	if dir == "" {
 		t.Skip("explicit UI only")

@@ -10,6 +10,7 @@ import (
 )
 
 func TestClaudeUserMessageAutomaticallyScansAndPushesPreview(t *testing.T) {
+	t.Parallel()
 	r := newAIUsageRig(t, true)
 	ctx := context.Background()
 	if err := os.WriteFile(r.log, []byte(`{"type":"last-prompt","sessionId":"empty"}`+"\n"), 0600); err != nil {

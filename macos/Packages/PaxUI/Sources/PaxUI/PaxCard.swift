@@ -5,15 +5,15 @@ public class PaxCard: NSView {
   public enum Style { case standard, routeUsage, routesSection, routesList, inset, currentRoute }
   public var clipsContent = false {
     didSet {
+      guard clipsContent != oldValue else { return }
       let clipped = clipsContent || style == .routesList
       clipsToBounds = clipped
       layer?.masksToBounds = clipped
-      layer?.mask = clipped ? roundedMask : nil
       needsLayout = true
     }
   }
   private let style: Style
-  private let roundedMask = CAShapeLayer()
+  private var lastShadowBounds = NSRect.zero
   private let highlight = PaxInnerHighlight()
   private let insets: NSEdgeInsets
   private var contentConstraints: [NSLayoutConstraint] = []
@@ -52,10 +52,10 @@ public class PaxCard: NSView {
           bottom: PaxTheme.Spacing.card, right: PaxTheme.Spacing.card))
     super.init(frame: .zero)
     wantsLayer = true
+    layer?.cornerCurve = .continuous
     clipsToBounds = style == .routesList
     layer?.masksToBounds = style == .routesList
     addSubview(highlight)
-    if style == .routesList { layer?.mask = roundedMask }
     refreshSurface()
   }
   @available(*, unavailable)
@@ -102,17 +102,13 @@ public class PaxCard: NSView {
   }
   public override func layout() {
     super.layout()
-    if style == .routesList || clipsContent {
-      roundedMask.frame = bounds
-      roundedMask.path = CGPath(
-        roundedRect: bounds, cornerWidth: layer?.cornerRadius ?? PaxTheme.Radius.card,
-        cornerHeight: layer?.cornerRadius ?? PaxTheme.Radius.card, transform: nil)
-    }
     highlight.isHidden = style == .routesList || style == .inset || style == .routeUsage
-    let path = CGPath(
-      roundedRect: bounds, cornerWidth: layer?.cornerRadius ?? PaxTheme.Radius.card,
-      cornerHeight: layer?.cornerRadius ?? PaxTheme.Radius.card, transform: nil)
-    if layer?.shadowPath != path { layer?.shadowPath = path }
+    if lastShadowBounds != bounds {
+      lastShadowBounds = bounds
+      let radius = layer?.cornerRadius ?? PaxTheme.Radius.card
+      layer?.shadowPath = CGPath(
+        roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
     if highlight.frame != bounds { highlight.frame = bounds }
   }
   public override func updateLayer() { refreshSurface() }

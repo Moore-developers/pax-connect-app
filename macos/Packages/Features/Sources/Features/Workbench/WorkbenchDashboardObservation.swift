@@ -40,40 +40,30 @@ private struct DashboardUsageInput: Equatable {
   var error: String
 }
 
-@MainActor private final class DashboardObservedValue<Value> { var value: Value? }
-
 extension WorkbenchDashboardViewController {
   /// Read only the region's inputs under Observation. Project/apply outside tracking and
-  /// only when the effective input differs, including R8 state-only Watch frames.
+  /// only when the effective input differs; gated regions defer apply while hidden.
   private func observeRegion<Value: Equatable>(
-    previous: Value? = nil, read: @escaping @MainActor () -> Value,
+    _ id: String, gated: Bool = true, read: @escaping @MainActor () -> Value,
     apply: @escaping @MainActor (Value?, Value) -> Void
   ) {
-    let observed = DashboardObservedValue<Value>()
-    let next = withObservationTracking {
-      read()
-    } onChange: { [weak self] in
-      Task { @MainActor [weak self] in
-        self?.observeRegion(previous: observed.value, read: read, apply: apply)
-      }
-    }
-    observed.value = next
-    if previous != next { apply(previous, next) }
+    regionObserver.observe(id: id, gated: gated, read: read, apply: apply)
   }
 
   func observeLiveRegions() {
     guard let telemetry, let connection = liveConnection, let routes = liveRoutes else { return }
-    observeRegion {
+    observeRegion("lifecycle", gated: false) {
       DashboardLifecycleInput(
         connected: telemetry.connected, visible: telemetry.windowVisible,
         dashboard: telemetry.visiblePage == .dashboard, session: telemetry.sessionGeneration)
     } apply: { [weak self] _, next in
       guard let self else { return }
       if !next.dashboard { self.refreshOnNextEntry = true }
+      self.regionObserver.setVisible(self.pageVisible && next.visible && next.dashboard)
       self.reconcileCalendar()
       self.syncTelemetry()
     }
-    observeRegion {
+    observeRegion("power") {
       DashboardPowerInput(
         status: connection.status, enabled: connection.canToggleProxy,
         message: connection.proxyMessage)
@@ -81,7 +71,7 @@ extension WorkbenchDashboardViewController {
       guard let self else { return }
       self.modeForConnection()
     }
-    observeRegion { [weak self] in
+    observeRegion("route") { [weak self] in
       let running = connection.status == .protected || connection.status == .degraded
       let route = self?.overviewRoute(routes: routes, connection: connection, running: running)
       return DashboardRouteInput(
@@ -101,7 +91,7 @@ extension WorkbenchDashboardViewController {
       }
       self.applyRoute(routes: routes, connection: connection, running: next.running)
     }
-    observeRegion {
+    observeRegion("today") {
       DashboardTodayInput(
         snapshot: connection.todayTraffic, available: telemetry.trafficAvailable,
         connected: telemetry.connected, session: telemetry.sessionGeneration,
@@ -112,6 +102,8 @@ extension WorkbenchDashboardViewController {
         self.live.trafficFailed = false
         self.live.trafficTrendPage = nil
         self.live.trafficTrendFailed = false
+        self.live.cachedYesterday = nil
+        self.live.cachedHourly = nil
       }
       self.reconcileCalendar()
       self.applyTraffic()
@@ -119,7 +111,7 @@ extension WorkbenchDashboardViewController {
         self.requestRead(.today, restart: true)
       }
     }
-    observeRegion {
+    observeRegion("usage") {
       let state = telemetry.aiUsage
       return DashboardUsageInput(
         session: telemetry.sessionGeneration, generation: state?.generation ?? 0,
@@ -133,7 +125,7 @@ extension WorkbenchDashboardViewController {
       self.live.usageState = telemetry.aiUsage
       self.applyUsage()
     }
-    observeRegion { [weak self] in
+    observeRegion("analysis") { [weak self] in
       DashboardAnalysisInput(
         page: self?.analysisStore.livePage ?? TrafficPage(),
         loading: self?.analysisStore.liveLoading ?? false,
@@ -142,7 +134,7 @@ extension WorkbenchDashboardViewController {
       self?.presentAnalysis()
       if old?.available == false && next.available { self?.requestRead(.analysis, restart: true) }
     }
-    observeRegion {
+    observeRegion("activity") {
       [
         telemetry.sessionGeneration, telemetry.invalidationGeneration,
         telemetry.available && telemetry.logViewsAvailable ? 1 : 0,
@@ -155,12 +147,12 @@ extension WorkbenchDashboardViewController {
       self.applyActivity()
       if old?.last == 0 && next.last == 1 { self.requestRead(.activity, restart: true) }
     }
-    observeRegion {
+    observeRegion("feedback") {
       connection.feedback
     } apply: { [weak self] _, _ in
       self?.applyActivity(problems: true, operations: false)
     }
-    observeRegion {
+    observeRegion("action") {
       DashboardInsightProjection.action(
         hasRoutes: routes.routes.contains { !$0.hidden },
         channelFailed: connection.currentPathSupported && connection.proxyEnabled

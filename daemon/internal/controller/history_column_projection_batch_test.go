@@ -14,6 +14,7 @@ import (
 // as a complete SQL reread, including equal-time Sequence versus ID ordering.
 // A later append must fall back to the complete retained group.
 func TestColumnBatchProjectionMatchesRetainedSQL(t *testing.T) {
+	t.Parallel()
 	c := openColumnProjectionTest(t)
 	ctx := context.Background()
 	b := columnProjectionFixture()

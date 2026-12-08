@@ -8,6 +8,7 @@ import (
 )
 
 func TestRuleGroupLegacyMetricsAreNeverInvented(t *testing.T) {
+	t.Parallel()
 	at := time.Unix(1700000000, 0).Truncate(trafficBucket5m)
 	v := aggregateBucket{At: at, Identity: aggregateIdentity{Dimension: "domain", Object: "example.test", Route: "direct", Direction: "direct"}, Upload: 40, Download: 90, Connections: 3,
 		Bases: map[string]aggregateBasis{

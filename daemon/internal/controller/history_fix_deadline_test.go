@@ -10,6 +10,7 @@ import (
 )
 
 func TestHistoryFixSnapshotDeadlineWhileWriterLocked(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	c := New("test", "test")
 	c.traffic = h.tr
@@ -43,6 +44,7 @@ func TestHistoryFixSnapshotDeadlineWhileWriterLocked(t *testing.T) {
 	}
 }
 func TestHistoryFixQueryTrafficDeadlineWhileWriterLocked(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	c := New("test", "test")
 	c.traffic = h.tr

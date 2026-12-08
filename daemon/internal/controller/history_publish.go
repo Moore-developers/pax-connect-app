@@ -70,8 +70,15 @@ func applyLogSettingsTo(settings *pb.Settings, meta historystore.LogsMeta) {
 }
 
 // recentLogs returns the newest stored events in chronological order for a Watch replace.
-// A read failure reports an empty replace, exactly like the legacy best-effort view.
+// Once seeded from SQLite on cold start, subsequent publishes are served from the in-memory
+// hot ring with zero SQLite reads.
 func (c *Controller) recentLogs(ctx context.Context) []*pb.ProductLog {
+	meta, hasMeta := c.logStateSnapshot()
+	if hasMeta && c.logRing != nil {
+		if cached, hit := c.logRing.recentProductLogs(20, meta); hit {
+			return cached
+		}
+	}
 	source, err := c.logStore(ctx)
 	if err != nil {
 		return nil
@@ -85,6 +92,9 @@ func (c *Controller) recentLogs(ctx context.Context) []*pb.ProductLog {
 	out := make([]*pb.ProductLog, 0, len(rows))
 	for _, event := range rows {
 		out = append(out, eventProto(event))
+	}
+	if hasMeta && c.logRing != nil {
+		c.logRing.seedRecent(out, meta)
 	}
 	return out
 }
@@ -130,7 +140,12 @@ func (c *Controller) publishHistory(ctx context.Context) {
 		live.mu.RUnlock()
 	}
 	liveChanged := liveCursor != h.publishedLiveCursor || liveKnown != h.publishedLiveKnown
-	trafficChanged := liveChanged || h.publishedHistory == nil || h.publishedHistory.TrafficRevision != history.TrafficRevision || h.publishedDay != day || statusChanged
+	// When the App explicitly reports visible views and neither dashboard nor traffic is visible,
+	// skip high-frequency live-only traffic recomputation/push; revision or day changes still propagate.
+	c.mu.Lock()
+	trafficViewHidden := len(c.subscribers) > 0 && c.views != nil && !c.views["dashboard"] && !c.views["traffic"]
+	c.mu.Unlock()
+	trafficChanged := (liveChanged && !trafficViewHidden) || h.publishedHistory == nil || h.publishedHistory.TrafficRevision != history.TrafficRevision || h.publishedDay != day || statusChanged
 	var recent []*pb.ProductLog
 	if logsChanged {
 		recent = c.recentLogs(ctx)
@@ -153,8 +168,13 @@ func (c *Controller) publishHistory(ctx context.Context) {
 		return
 	}
 	c.mu.Lock()
-	if traffic != nil && proto.Equal(traffic, c.current.TodayTraffic) {
+	if traffic != nil && sameTrafficCounters(traffic, c.current.TodayTraffic) {
 		traffic = nil
+	}
+	if !relevantHistory && !logsChanged && traffic == nil && !settingsChanged && !storageChanged {
+		c.mu.Unlock()
+		h.publishedLiveCursor, h.publishedLiveKnown = liveCursor, liveKnown
+		return
 	}
 	delta := &pb.HistoryDelta{History: history, Traffic: traffic, ReplaceRecentLogs: logsChanged, RecentLogs: recent}
 	c.current.History = history

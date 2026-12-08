@@ -60,6 +60,7 @@ func equalInts(a, b []int) bool {
 }
 
 func TestRetentionDeletesByAgeOnlyAfterEveryConsumerPassed(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	cursors := h.fill(5) // hour files 0..4
 	maintain := func(at time.Duration) {
@@ -105,9 +106,10 @@ func TestRetentionDeletesByAgeOnlyAfterEveryConsumerPassed(t *testing.T) {
 }
 
 func TestRetentionKeepsUnconsumedJournalPastFormerSizeAndCountCaps(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	cursors := h.fill(8) // more than the former six-file cap
-	oldest := filepath.Join(h.dir, "journal", testEpoch.Format("2006010215")+".db")
+	oldest := filepath.Join(h.dir, "journal", testEpoch.Format("2006010215")+".wal")
 	// A sparse extension crosses the former 256MiB cap without allocating it.
 	if err := os.Truncate(oldest, 257<<20); err != nil {
 		t.Fatal(err)
@@ -132,6 +134,7 @@ func TestRetentionKeepsUnconsumedJournalPastFormerSizeAndCountCaps(t *testing.T)
 }
 
 func TestRetentionDeletesConsumedOldFilesWithoutGap(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	cursors := h.fill(8)
 	h.register("logs", cursors[7])
@@ -146,10 +149,11 @@ func TestRetentionDeletesConsumedOldFilesWithoutGap(t *testing.T) {
 }
 
 func TestRetentionRecordsGapForQuarantinedJournalFile(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.fill(2)
 	h.restart()
-	newest := filepath.Join(h.dir, "journal", testEpoch.Add(time.Hour).Format("2006010215")+".db")
+	newest := filepath.Join(h.dir, "journal", testEpoch.Add(time.Hour).Format("2006010215")+".wal")
 	if err := os.WriteFile(newest, []byte("this is not a database this is not a database"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +172,7 @@ func TestRetentionRecordsGapForQuarantinedJournalFile(t *testing.T) {
 }
 
 func TestConsumerRegistrationIsSealedByStart(t *testing.T) {
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -204,6 +209,7 @@ func TestConsumerRegistrationIsSealedByStart(t *testing.T) {
 }
 
 func TestPreRegisteredZeroConsumersKeepAllJournalFiles(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	cursors := h.fill(8)
 	h.register(HistoryConsumerLogs, historystore.Cursor{})

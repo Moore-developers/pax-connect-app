@@ -36,7 +36,7 @@ func (r *CoreRuntime) SelectRoute(ctx context.Context, expected, target string) 
 	if !ok || !okGroup {
 		return "", false, errors.New("core_selector_unavailable")
 	}
-	old := selector.Now()
+	old := selectedOutboundTag(selector)
 	if !slices.Contains(selector.All(), target) {
 		return old, false, errors.New("core_route_missing")
 	}
@@ -180,7 +180,17 @@ func (r *CoreRuntime) SelectedTag() string {
 		return ""
 	}
 	if group, ok := out.(adapter.OutboundGroup); ok {
-		return group.Now()
+		return selectedOutboundTag(group)
+	}
+	return ""
+}
+
+func selectedOutboundTag(group adapter.OutboundGroup) string {
+	if sel := group.Selected(""); sel != nil {
+		return sel.Tag()
+	}
+	if sel := group.Selected("tcp"); sel != nil {
+		return sel.Tag()
 	}
 	return ""
 }

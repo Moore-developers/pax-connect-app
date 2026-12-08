@@ -11,7 +11,7 @@ public struct PaxChartSegment {
 }
 
 /// 时间样本的已格式化标签与非负分类值；缺样本由调用方明确标示，不插值填补。
-public struct PaxChartSample: Equatable {
+public struct PaxChartSample: Equatable, Codable, Sendable {
   public var partial = false
   public var interval: TimeInterval = 0
   public let label: String
@@ -32,7 +32,13 @@ public struct PaxChartSample: Equatable {
 /// 自绘时间堆叠柱，用于流量概览与组件目录。单位、值与样本都由调用方提供。
 public final class PaxStackedChart: NSView {
   public enum Presentation { case categorical, traffic }
-  public var presentation: Presentation = .categorical { didSet { needsDisplay = true } }
+  public var presentation: Presentation = .categorical {
+    didSet {
+      guard presentation != oldValue else { return }
+      invalidateStackedLayout()
+      needsDisplay = true
+    }
+  }
   /// Opt-in bar look: `standard` is flat; `gradientRounded` shades each layer top-to-bottom, rounds
   /// the topmost layer's top corners and drops the in-plot readout (the hover tooltip stays).
   /// `funnel`: wide bars, no track, past periods hatched / current solid, a faint band between bar tops,
@@ -40,11 +46,23 @@ public final class PaxStackedChart: NSView {
   /// stacked columns with a fixed date + amount header. `summaryColumns`: moving total labels,
   /// bottom dates and a faint current-period column, sharing the same breakdown tooltip.
   public enum Style { case standard, gradientRounded, funnel, labeledColumns, summaryColumns }
-  public var style: Style = .standard { didSet { needsDisplay = true } }
+  public var style: Style = .standard {
+    didSet {
+      guard style != oldValue else { return }
+      invalidateStackedLayout()
+      needsDisplay = true
+    }
+  }
   /// With `gradientRounded`: solid layers with 45° stripes instead of the shading.
-  public var hatched = false { didSet { needsDisplay = true } }
+  public var hatched = false { didSet { if hatched != oldValue { needsDisplay = true } } }
   /// 分类柱占时间列的宽度比例；未指定时沿用默认柱间距。
-  public var barWidthFraction: CGFloat? { didSet { needsDisplay = true } }
+  public var barWidthFraction: CGFloat? {
+    didSet {
+      guard barWidthFraction != oldValue else { return }
+      invalidateStackedLayout()
+      needsDisplay = true
+    }
+  }
   /// Categorical charts may reserve at least this many slots; fewer samples form a centered group.
   public var minimumColumnCount: Int? { didSet { needsDisplay = true } }
   /// Optional width-only slot floor; preserves narrow bars while centers fill the plot.
@@ -62,18 +80,43 @@ public final class PaxStackedChart: NSView {
   /// Optional structured hover cards in sample order; empty keeps the existing text readout.
   public var hoverDetails: [PaxAnalysisChart.Hover] = [] { didSet { updateSelection() } }
   /// 摘要柱的可选固定宽度；首尾柱贴绘图区边缘，剩余宽度均分为间距。
-  public var fixedBarWidth: CGFloat? { didSet { needsDisplay = true } }
+  public var fixedBarWidth: CGFloat? {
+    didSet {
+      if fixedBarWidth != oldValue {
+        invalidateStackedLayout()
+        needsDisplay = true
+      }
+    }
+  }
   /// 摘要柱的柱顶合计；关闭时仍保留悬停读数与坐标刻度。
-  public var showsSummaryAmounts = true { didSet { needsDisplay = true } }
+  public var showsSummaryAmounts = true {
+    didSet { if showsSummaryAmounts != oldValue { needsDisplay = true } }
+  }
   /// Funnel / labeled styles: the sample drawn solid (default the last); earlier ones are hatched.
-  public var currentIndex: Int? { didSet { needsDisplay = true } }
+  public var currentIndex: Int? {
+    didSet {
+      if currentIndex != oldValue {
+        invalidateStackedLayout()
+        needsDisplay = true
+      }
+    }
+  }
   public var tooltipCoordinator: PaxChartTooltipCoordinator?
   /// Optional funnel-axis formatting; sample values and hover readouts stay unchanged.
-  public var axisLabel: ((Double) -> String)? { didSet { needsDisplay = true } }
+  public var axisLabel: ((Double) -> String)? {
+    didSet {
+      invalidateStackedLayout()
+      needsDisplay = true
+    }
+  }
   /// Labeled style: rounds the bottom-trailing corner so a chart flush with its card's corner follows it.
-  public var bottomTrailingRadius: CGFloat = 0 { didSet { needsDisplay = true } }
+  public var bottomTrailingRadius: CGFloat = 0 {
+    didSet { if bottomTrailingRadius != oldValue { needsDisplay = true } }
+  }
   /// Layer colors in series order; defaults to the shared Dashboard series.
-  public var colors: [NSColor] = PaxTheme.Color.series { didSet { needsDisplay = true } }
+  public var colors: [NSColor] = PaxTheme.Color.series {
+    didSet { if colors != oldValue { needsDisplay = true } }
+  }
   public var samples: [PaxChartSample] {
     didSet {
       guard samples != oldValue else { return }
@@ -93,13 +136,16 @@ public final class PaxStackedChart: NSView {
       pinnedIndex = restore(previousPin)
       toolTip = nil
       setAccessibilityValue(nil)
+      invalidateStackedLayout()
       updateSummary()
       updateSelection()
+      invalidateSelection()
       needsDisplay = true
     }
   }
   public var unit: String {
     didSet {
+      guard unit != oldValue else { return }
       updateSummary()
       needsDisplay = true
     }
@@ -122,8 +168,11 @@ public final class PaxStackedChart: NSView {
   var seriesLabels: [String]
   private var selectionDamage = NSRect.zero
   private var mouseTrackingArea: NSTrackingArea?
+  var cachedStackedLayout: (size: NSSize, layout: PaxStackedChartLayout)?
+  let hoverOverlay = PaxChartOverlayLayer()
   var hoverIndex: Int?
   var pinnedIndex: Int?
+  func invalidateStackedLayout() { cachedStackedLayout = nil }
   var headerHeight: CGFloat {
     style == .gradientRounded ? PaxTheme.Chart.compactHeader : PaxTheme.Chart.header
   }
@@ -135,6 +184,7 @@ public final class PaxStackedChart: NSView {
     super.init(frame: .zero)
     wantsLayer = true
     layerContentsRedrawPolicy = .onSetNeedsDisplay
+    layer?.addSublayer(hoverOverlay.layer)
     setAccessibilityElement(true)
     setAccessibilityRole(.image)
     updateSummary()
@@ -145,7 +195,15 @@ public final class PaxStackedChart: NSView {
   public override func setFrameSize(_ newSize: NSSize) {
     let changed = frame.size != newSize
     super.setFrameSize(newSize)
-    if changed { needsDisplay = true }
+    if changed {
+      invalidateStackedLayout()
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      hoverOverlay.frame = bounds
+      CATransaction.commit()
+      updateHoverOverlay()
+      needsDisplay = true
+    }
   }
 
   public override var acceptsFirstResponder: Bool { true }
@@ -186,7 +244,9 @@ public final class PaxStackedChart: NSView {
     }
     let previous = selectedIndex
     hoverIndex = sampleIndex(at: convert(event.locationInWindow, from: nil).x)
-    // Keep the floating readout anchored while scrolling without repainting the same sample.
+    if selectedIndex == previous, tooltipCoordinator?.isShowing(from: self) == true {
+      return
+    }
     updateSelection()
     if selectedIndex != previous { invalidateSelection() }
   }
@@ -254,6 +314,11 @@ public final class PaxStackedChart: NSView {
   }
   /// Invalidate both the old and new selection, including the in-chart readout.
   func invalidateSelection() {
+    if stackedMode == .summary {
+      updateHoverOverlay()
+      return
+    }
+    hoverOverlay.hideAll()
     let previous = selectionDamage
     selectionDamage = selectionRect()
     if !previous.isEmpty { setNeedsDisplay(previous) }

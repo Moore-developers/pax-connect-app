@@ -19,6 +19,7 @@ import (
 )
 
 func TestAIUsageRPCsShareRealBucketsAndPaginatedLogs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
@@ -245,6 +246,7 @@ func TestAIUsageRPCsShareRealBucketsAndPaginatedLogs(t *testing.T) {
 }
 
 func TestAIUsageRPCsReportRebuildRequiredForAnOldSchema(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {

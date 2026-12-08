@@ -15,6 +15,7 @@ import (
 )
 
 func TestRecentResponsesAreExactFrozenTailAcrossWindows(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	now := time.Now().Add(-10 * time.Second).Truncate(time.Second)
@@ -73,6 +74,7 @@ func TestRecentResponsesAreExactFrozenTailAcrossWindows(t *testing.T) {
 }
 
 func TestRecentResponseRevisionOnlyForChangedResponseFacts(t *testing.T) {
+	t.Parallel()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	l := stopWriterGoroutine(t, c)
 	ctx := context.Background()
@@ -120,6 +122,7 @@ func TestRecentResponseRevisionOnlyForChangedResponseFacts(t *testing.T) {
 }
 
 func TestRecentResponseTokenExpiresWithLogGenerations(t *testing.T) {
+	t.Parallel()
 	for _, field := range []string{"delete", "summary", "journal"} {
 		t.Run(field, func(t *testing.T) {
 			cache := newReadTokenCache()
@@ -150,6 +153,7 @@ func TestRecentResponseTokenExpiresWithLogGenerations(t *testing.T) {
 }
 
 func TestRecentResponsesKeepSimultaneousKeys(t *testing.T) {
+	t.Parallel()
 	r := &historyRead{from: time.Now().Add(-time.Minute), at: time.Now()}
 	at := r.at.Add(-time.Second)
 	for _, key := range []string{"c", "a", "b"} {

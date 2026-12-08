@@ -19,6 +19,7 @@ import (
 // Explicit opt-in: anonymous official HTTPS downloads into a temporary local
 // library, no user catalog, credentials, core, TUN or system proxy.
 func TestGeoPublicOfficialSources(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("PAX_GEO_PUBLIC") != "1" {
 		t.Skip("opt-in official public Geo download")
 	}

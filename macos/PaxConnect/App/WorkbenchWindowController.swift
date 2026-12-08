@@ -8,6 +8,7 @@ import PaxUI
 final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
   private var liveTelemetry: TelemetryStore?
   private var liveRefresh: PaxRefresh?
+  private var liveAppUpdate: AppUpdateStore?
   private let store: WorkbenchDemoStore?
   private let shell: WorkbenchShellViewController
   private let workbenchWindow: WorkbenchWindow
@@ -22,16 +23,18 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     aiProfiles: AIProfilesStore? = nil, aiUsage: AIUsageDataStore? = nil,
     dashboardSources: DashboardSources? = nil, refresh: PaxRefresh? = nil,
     mcpAccess: MCPAccessActions? = nil, language: InterfaceLanguageStore? = nil,
-    trafficAlerts: TrafficAlertsStore? = nil
+    trafficAlerts: TrafficAlertsStore? = nil, appUpdate: AppUpdateStore? = nil
   ) {
     self.init(
       shell: WorkbenchShellViewController(
         routes: routes, connection: connection, telemetry: telemetry, aiProfiles: aiProfiles,
         aiUsage: aiUsage, dashboardSources: dashboardSources, refresh: refresh,
-        mcpAccess: mcpAccess, language: language, trafficAlerts: trafficAlerts),
+        mcpAccess: mcpAccess, language: language, trafficAlerts: trafficAlerts,
+        appUpdate: appUpdate),
       store: nil)
     liveTelemetry = telemetry
     liveRefresh = refresh
+    liveAppUpdate = appUpdate
     telemetry?.setWindowVisible(true)
     telemetry?.setAppActive(NSApp.isActive)
   }
@@ -154,6 +157,8 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   @objc private func minimumSize() { workbenchWindow.resize(to: PaxTheme.Layout.minimumWindow) }
   @objc private func designSize() { workbenchWindow.resize(to: PaxTheme.Layout.defaultWindow) }
   var menuDemoStore: WorkbenchDemoStore? { store }
+  var hasWarmDashboardData: Bool { shell.dashboard.hasWarmData }
+  func flushWarmCache() { shell.dashboard.flushWarmCache() }
   func openMenuDestination(_ destination: MenuBarMenuController.Destination) {
     guard let window else { return }
     window.deminiaturize(nil)
@@ -208,6 +213,11 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     let about = appMenu.addItem(
       withTitle: "关于 Pax Connect", action: #selector(showAbout), keyEquivalent: "")
     about.target = self
+    if store == nil {
+      let updateItem = appMenu.addItem(
+        withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+      updateItem.target = self
+    }
     appMenu.addItem(.separator())
     appMenu.addItem(
       withTitle: "退出 Pax Connect", action: #selector(NSApplication.terminate(_:)),
@@ -282,7 +292,8 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   private func applyLanguage(_ context: PresentationContext) {
     guard let main = NSApp.mainMenu else { return }
     let keys: [Selector: String] = [
-      #selector(showAbout): "app.about", #selector(NSApplication.terminate(_:)): "app.quit",
+      #selector(showAbout): "app.about", #selector(checkForUpdates): "about.update.menu",
+      #selector(NSApplication.terminate(_:)): "app.quit",
       #selector(undoEdit): "app.undo", #selector(NSText.cut(_:)): "app.cut",
       #selector(NSText.copy(_:)): "app.copy", #selector(NSText.paste(_:)): "app.paste",
       #selector(NSText.selectAll(_:)): "app.select_all", #selector(find): "app.search",
@@ -303,6 +314,12 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
         if let action = child.action, let key = keys[action] { child.title = context.text(key) }
       }
     }
+  }
+  @objc private func checkForUpdates() {
+    showWindow(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    shell.showAbout()
+    liveAppUpdate?.checkNow()
   }
   @objc private func previewLogs(_ sender: NSMenuItem) {
     if let scene = sender.representedObject as? String { shell.previewLogs(scene) }

@@ -51,6 +51,17 @@ func validateLogCriteria(q *pb.LogQuery) error {
 	}
 	return nil
 }
+func hasLogCriteria(c *pb.LogCriteria) bool {
+	if c == nil {
+		return false
+	}
+	return len(c.Kinds) > 0 || len(c.Levels) > 0 ||
+		c.Application != "" || c.Domain != "" || c.TargetIp != "" ||
+		len(c.Transports) > 0 || c.Port != 0 || len(c.Directions) > 0 ||
+		c.Route != "" || c.RulePackage != "" || c.MinLatencyMs != 0 ||
+		c.DnsAnswerIp != ""
+}
+
 func oneOf(v string, values ...string) bool {
 	for _, a := range values {
 		if a == v {

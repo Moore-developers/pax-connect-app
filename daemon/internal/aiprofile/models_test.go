@@ -13,6 +13,7 @@ import (
 )
 
 func TestModelDiscoveryPersistsCatalogAndUsesPrefixFallback(t *testing.T) {
+	t.Parallel()
 	var calls []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.URL.Path)
@@ -64,6 +65,7 @@ func TestModelDiscoveryPersistsCatalogAndUsesPrefixFallback(t *testing.T) {
 }
 
 func TestFailedModelRefreshKeepsPreviousCatalogAndDoesNotRegenerate(t *testing.T) {
+	t.Parallel()
 	failing := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if failing {
@@ -118,6 +120,7 @@ func TestFailedModelRefreshKeepsPreviousCatalogAndDoesNotRegenerate(t *testing.T
 	}
 }
 func TestModelsRedirectNeverForwardsCredential(t *testing.T) {
+	t.Parallel()
 	reached := false
 	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true; w.WriteHeader(http.StatusOK) }))
 	defer destination.Close()
@@ -132,6 +135,7 @@ func TestModelsRedirectNeverForwardsCredential(t *testing.T) {
 }
 
 func TestModelRefreshCannotOverwritePendingRecovery(t *testing.T) {
+	t.Parallel()
 	started, release := make(chan struct{}), make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
@@ -166,6 +170,7 @@ func TestModelRefreshCannotOverwritePendingRecovery(t *testing.T) {
 	}
 }
 func TestModelDirectoryTruncationIsPartialAcrossPages(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		offset := 0
 		if r.URL.Query().Get("after_id") != "" {

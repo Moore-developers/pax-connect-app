@@ -169,4 +169,73 @@ extension PaxCompactButton {
         withAttributes: attrs)
     }
   }
+
+  func syncMaterialSurface() {
+    guard usesTier2Material else {
+      materialSurface?.isHidden = true
+      return
+    }
+    let rect = usesCapsule ? bounds.insetBy(dx: Self.capsuleInset, dy: Self.capsuleInset) : bounds
+    guard rect.width > 0, rect.height > 0 else { return }
+    let radius = usesCapsule ? rect.height / 2 : PaxTheme.Radius.control
+    let surface: PaxMaterialSurface
+    if let existing = materialSurface {
+      surface = existing
+    } else {
+      let created = PaxMaterialSurface(
+        style: .regular, cornerRadius: radius, interactive: true, role: .floatingControl)
+      created.passesThroughHits = true
+      let fg = PaxCompactMaterialForeground(owner: self)
+      created.contentView = fg
+      addSubview(created)
+      materialSurface = created
+      materialForeground = fg
+      surface = created
+    }
+    surface.isHidden = false
+    surface.frame = rect
+    surface.cornerRadius = radius
+    if usesCapsule {
+      switch resolvedTone {
+      case .blue: surface.tintColor = PaxTheme.Routes.blue
+      case .red: surface.tintColor = PaxTheme.Color.error
+      case .graphite: surface.tintColor = Self.graphite
+      case .light: surface.tintColor = compactStyle == .selected ? PaxTheme.Routes.blue : nil
+      }
+    } else {
+      surface.tintColor =
+        (compactStyle == .primary || compactStyle == .selected) ? PaxTheme.Routes.blue : nil
+    }
+    materialForeground?.needsDisplay = true
+  }
+
+  fileprivate func drawMaterialForeground(in rect: NSRect) {
+    if usesCapsule {
+      let look = recipe()
+      let fade: CGFloat = isEnabled ? 1 : 0.45
+      let onBlueTint = resolvedTone == .light && compactStyle == .selected
+      let label =
+        onBlueTint
+        ? PaxTheme.Color.selectedText
+        : (destructive && resolvedTone == .light ? PaxTheme.Color.error : look.label)
+      drawCapsuleLabel(in: rect, color: label.withAlphaComponent(fade), shadow: nil)
+    } else {
+      drawCompactForeground(in: rect, onGlass: true)
+    }
+  }
+}
+
+private final class PaxCompactMaterialForeground: NSView {
+  private weak var owner: PaxCompactButton?
+  init(owner: PaxCompactButton) {
+    self.owner = owner
+    super.init(frame: .zero)
+    setAccessibilityElement(false)
+  }
+  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func draw(_ dirtyRect: NSRect) {
+    owner?.drawMaterialForeground(in: bounds)
+  }
 }

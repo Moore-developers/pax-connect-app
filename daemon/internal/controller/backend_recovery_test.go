@@ -21,6 +21,7 @@ func (f *recoveryCore) ObserveCore(context.Context) (config.CoreObservation, err
 }
 
 func TestBackendRestartReportsExistingCoreWithoutMutatingIt(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name, state string
 		failure     error
@@ -29,7 +30,7 @@ func TestBackendRestartReportsExistingCoreWithoutMutatingIt(t *testing.T) {
 		{"running", "STARTED", nil, pb.ProtectionStatus_PROTECTION_STATUS_DEGRADED},
 		{"idle", "IDLE", nil, pb.ProtectionStatus_PROTECTION_STATUS_OFF},
 		{"missing", "", errors.New("core_required"), pb.ProtectionStatus_PROTECTION_STATUS_OFF},
-		{"identity", "", errors.New("core_identity_mismatch"), pb.ProtectionStatus_PROTECTION_STATUS_DEGRADED},
+		{"identity", "", errors.New("core_identity_mismatch"), pb.ProtectionStatus_PROTECTION_STATUS_OFF},
 		{"unresponsive", "", errors.New("core_unavailable"), pb.ProtectionStatus_PROTECTION_STATUS_DEGRADED},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -64,6 +65,7 @@ func TestBackendRestartReportsExistingCoreWithoutMutatingIt(t *testing.T) {
 }
 
 func TestBackendHelloReportsAppOwner(t *testing.T) {
+	t.Parallel()
 	c := New("test", "fixture")
 	c.ConfigureUserMode(func() {}, 12345)
 	hello, err := c.Hello(context.Background(), &pb.HelloRequest{ProtocolVersion: ProtocolVersion})

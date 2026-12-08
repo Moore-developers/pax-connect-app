@@ -26,16 +26,43 @@ func (s *ColumnLogSelection) basicDomainObjectSource(f ColumnLogFilter) (string,
 		}
 		return `SELECT g.primary_domain AS root,g.last_ns,g.group_key AS k,g.identity_id AS idref,CASE WHEN m.id IS NULL THEN 0 ELSE 1 END AS user_app FROM ` + groups + ` g LEFT JOIN log_identity_matches m ON m.id=g.identity_id WHERE g.flow_present=1 AND NOT(g.source_kind='dns' AND g.level=1)`
 	}
-	rows := selectRows("("+s.completeProjection(cols)+")") + " UNION ALL " + selectRows("log_delta")
+	rows := selectRows("(" + s.completeProjection(cols) + ")")
+	if s.hasDelta {
+		rows += " UNION ALL " + selectRows("log_delta")
+	}
 	return `SELECT CASE WHEN root<>'' THEN root ELSE 'unknown' END AS id,CASE WHEN root<>'' THEN root ELSE '未记录' END AS name,CASE WHEN user_app=1 THEN 'app' ELSE 'gearshape' END AS symbol,last_ns,k,idref FROM (` + rows + `)`, true
 }
 func (s *ColumnLogSelection) basicActivitySQL(f ColumnLogFilter) (string, string, []any) {
-	cols := "g.group_key,g.last_ns,g.level,g.flow_present,g.identity_id,g.source_kind"
-	base := s.completeProjection(cols)
-	union := base + " UNION ALL SELECT group_key,last_ns,level,flow_present,identity_id,source_kind FROM log_delta"
-	source := "(" + union + ") g"
+	var source string
 	var clauses []string
 	var args []any
+	if !s.hasDelta && s.Window.Route == "" && s.Window.ConnectionKey == "" {
+		// Direct covering-index scan on snap_col_groups (col_groups_window) with zero UNION/temp sort.
+		source = "snap_col_groups g"
+		clauses = append(clauses,
+			"g.view=?",
+			"g.last_ns>?",
+			"g.last_ns<=?",
+			"g.first_ns>?",
+			"g.first_ns>=?",
+			"g.until_ns<=?",
+		)
+		args = append(args,
+			s.Window.View,
+			columnQueryTime(s.Window.From),
+			columnQueryTime(s.Window.Until),
+			columnQueryTime(s.Window.From),
+			columnQueryTime(s.Window.Cutoff),
+			columnQueryTime(s.Window.Until),
+		)
+	} else {
+		cols := "g.group_key,g.last_ns,g.level,g.flow_present,g.identity_id,g.source_kind"
+		base := s.completeProjection(cols)
+		if s.hasDelta {
+			base += " UNION ALL SELECT group_key,last_ns,level,flow_present,identity_id,source_kind FROM log_delta"
+		}
+		source = "(" + base + ") g"
+	}
 	if f.Level != "" {
 		clauses = append(clauses, "g.level=?")
 		args = append(args, map[string]int{"info": 1, "warning": 2, "error": 3}[f.Level])

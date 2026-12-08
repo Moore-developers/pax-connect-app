@@ -1,6 +1,47 @@
 import AppKit
 
 extension PaxDataTable {
+  /// Identity-based incremental row updates (`removeRows` / `moveRow` / `insertRows`) so
+  /// untouched rows keep their exact NSView & CALayer instances without redrawing or morphing.
+  func applyIdentityDiff(from previousIDs: [String], to nextIDs: [String], animated: Bool) {
+    let nextSet = Set(nextIDs)
+    var working = previousIDs
+    var removals = IndexSet()
+    for (index, id) in previousIDs.enumerated() where !nextSet.contains(id) {
+      removals.insert(index)
+    }
+    let applyUpdates = {
+      self.table.beginUpdates()
+      if !removals.isEmpty {
+        for index in removals.reversed() { working.remove(at: index) }
+        self.table.removeRows(at: removals, withAnimation: animated ? .effectFade : [])
+      }
+      for (targetIndex, id) in nextIDs.enumerated() {
+        if let currentIndex = working.firstIndex(of: id) {
+          if currentIndex != targetIndex {
+            working.remove(at: currentIndex)
+            working.insert(id, at: targetIndex)
+            self.table.moveRow(at: currentIndex, to: targetIndex)
+          }
+        } else {
+          working.insert(id, at: targetIndex)
+          self.table.insertRows(
+            at: IndexSet(integer: targetIndex), withAnimation: animated ? .effectFade : [])
+        }
+      }
+      self.table.endUpdates()
+    }
+    if animated {
+      NSAnimationContext.runAnimationGroup { ctx in
+        ctx.duration = 0.22
+        ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+        applyUpdates()
+      }
+    } else {
+      applyUpdates()
+    }
+  }
+
   /// Update the given cells from their provider's current values. Column indexes are
   /// from the table's column configuration, even if the user moves a column.
   public func updateCells(_ changes: [String: IndexSet]) {

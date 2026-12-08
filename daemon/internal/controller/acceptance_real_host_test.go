@@ -24,6 +24,7 @@ import (
 // TestRealAcceptance uses the real production RPC composition and real network.
 // Only an explicitly named isolated QA directory is permitted. No TUN is enabled.
 func TestRealAcceptance(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_REAL_ACCEPTANCE_DIRECTORY")
 	if dir != "/private/tmp/pax-real-qa-20261015" {
 		t.Skip("named isolated directory required")
@@ -384,6 +385,7 @@ func TestRealAcceptance(t *testing.T) {
 // daemon through product RPC. The source catalog is read-only; no credentials
 // or full documents are printed. This is an opt-in host observation, not CI.
 func TestRealCFSavedCandidate(t *testing.T) {
+	t.Parallel()
 	client, ctx, closeClient := lifecycleClient(t)
 	defer closeClient()
 	if os.Getenv("PAX_REAL_ACCEPTANCE_DIRECTORY") != "/private/tmp/pax-real-qa-20261015" {

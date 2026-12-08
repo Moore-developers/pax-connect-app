@@ -62,6 +62,7 @@ func openColumnProjectionTest(t *testing.T) *historystore.Columns {
 // Acceptance: complete persisted groups reconstruct the full production proto,
 // preserving merged flow identity, DNS order, metrics and native system content.
 func TestColumnProjectionsMatchProduction(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := openColumnProjectionTest(t)
 	b := columnProjectionFixture()
@@ -105,6 +106,7 @@ func TestColumnProjectionsMatchProduction(t *testing.T) {
 
 // Acceptance: a projection failure cannot leave facts or query keys committed.
 func TestColumnProjectionFailureRollsBackFactBatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := openColumnProjectionTest(t)
 	e := config.HistoryEvent{Sequence: 1, ID: "rollback", At: time.Now(), Source: "Pax", Kind: "operation"}
@@ -141,6 +143,7 @@ func TestColumnProjectionFailureRollsBackFactBatch(t *testing.T) {
 
 // Acceptance: backfill from facts uses the production rules and is repeatable.
 func TestColumnProjectionRebuildFromFacts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := openColumnProjectionTest(t)
 	b := columnProjectionFixture()

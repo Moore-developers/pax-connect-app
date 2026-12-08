@@ -10,6 +10,7 @@ import (
 )
 
 func TestRouteUsageOverviewAndRankingRespectActualRouteAndHour(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	h.clock = trafficEpoch.Add(2*time.Hour + 2*time.Minute)
 	hour := routeUsageHourStart(h.clock)
@@ -82,6 +83,7 @@ func TestRouteUsageOverviewAndRankingRespectActualRouteAndHour(t *testing.T) {
 }
 
 func TestRouteUsageHourDoesNotResetAtMidnight(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	local := time.Now().In(time.Local)
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.Local)
@@ -104,6 +106,7 @@ func TestRouteUsageHourDoesNotResetAtMidnight(t *testing.T) {
 }
 
 func TestRouteUsageFocusAlignsWindowAppDomainsAndOverviewPeak(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	h.clock = trafficEpoch.Add(4 * time.Hour)
 	end := h.clock.Truncate(5 * time.Second)

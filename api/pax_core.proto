@@ -6,6 +6,7 @@ option go_package = "pax-connect/daemon/gen/proto/corev1";
 service PaxCore {
  rpc VerifyCurrentPath(CurrentPathRequest) returns (CurrentPathResult);
   rpc ReadObservations(ObservationRequest) returns (ObservationBatch);
+  rpc StreamObservations(ObservationRequest) returns (stream ObservationBatch);
   rpc ReadUsage(google.protobuf.Empty) returns (UsageSnapshot);
   rpc Hello(google.protobuf.Empty) returns (HelloResponse);
   rpc ApplyProfile(ApplyProfileRequest) returns (ApplyProfileResponse);
@@ -45,12 +46,71 @@ message SetPausedRequest { bool paused = 1; uint64 sequence = 2; }
 message UsageCounter {string tag=1;uint64 upload=2;uint64 download=3;uint64 connections=4;}
 message UsageSnapshot {string session=1;uint64 sequence=2;int64 sampled_unix_milli=3;repeated UsageCounter counters=4;bool partial=5;bool connections_known=6;}
 
-// Payload is bounded, versioned Pax config.Observation JSON, never upstream types.
+message DNSFactProto {
+  string upstream = 1;
+  string outbound = 2;
+  string pool = 3;
+  int64 upstream_at_unix_nano = 4;
+  string query_type = 5;
+  string result = 6;
+  repeated string answers = 7;
+}
+
+message FlowFactProto {
+  int64 routing_matched_at_unix_nano = 1;
+  string phase = 2;
+  string purpose = 3;
+  string ip_source = 4;
+  string process_status = 5;
+  DNSFactProto dns = 6;
+  bool response_known = 7;
+  uint64 response_ms = 8;
+  int64 observed_until_unix_nano = 9;
+  bool has_observed_until = 10;
+  bool state_unknown = 11;
+  string key = 12;
+  string application_id = 13;
+  string application = 14;
+  string process = 15;
+  string domain = 16;
+  string ip = 17;
+  uint32 port = 18;
+  string transport = 19;
+  string route_id = 20;
+  string route_name = 21;
+  string direction = 22;
+  string rule = 23;
+  string rule_source = 24;
+  int64 started_at_unix_nano = 25;
+  int64 closed_at_unix_nano = 26;
+  bool has_closed_at = 27;
+  string establishment_state = 28;
+  uint64 establishment_ms = 29;
+  string failure = 30;
+  string evidence = 31;
+}
+
+message ObservationProto {
+  string session = 1;
+  uint64 sequence = 2;
+  int64 at_unix_nano = 3;
+  string kind = 4;
+  FlowFactProto flow = 5;
+  uint64 upload = 6;
+  uint64 download = 7;
+  string raw = 8;
+  string level = 9;
+  string code = 10;
+}
+
+// Payload carries native protobuf observations (fields 12/13); legacy JSON bytes (4/7) kept for compatibility.
 message ObservationRequest { string session = 1; uint64 after_sequence = 2; uint32 limit = 3; string reset_token=4; string cursor=5; }
 message ObservationBatch {
  string session = 1; uint64 high_water = 2; uint64 lost_before = 3;
  repeated bytes records = 4; bool collecting = 5; bool reset_required = 6;
  repeated bytes baseline=7; string reset_token=8; string next_cursor=9; bool baseline_complete=10; uint64 baseline_high_water=11;
+ repeated ObservationProto proto_records = 12;
+ repeated FlowFactProto proto_baseline = 13;
 }
 
 message CurrentPathRequest {string check_id=1;string expected_tag=2;string expected_session=3;uint64 expected_version=4;uint64 config_revision=5;}

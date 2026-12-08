@@ -11,6 +11,7 @@ import (
 )
 
 func TestEnvironmentEvidenceRouteStunFromLiveView(t *testing.T) {
+	t.Parallel()
 	c := &Controller{}
 	e := environmentEvidence{c}
 	now := time.Now()
@@ -36,6 +37,7 @@ func TestEnvironmentEvidenceRouteStunFromLiveView(t *testing.T) {
 }
 
 func TestEnvironmentEvidencePhysicalEgress(t *testing.T) {
+	t.Parallel()
 	c := &Controller{}
 	e := environmentEvidence{c}
 	if got := e.PhysicalEgress(); got.Kind != "egress_physical" || got.State != "unavailable" {
@@ -54,6 +56,7 @@ func TestEnvironmentEvidencePhysicalEgress(t *testing.T) {
 }
 
 func TestEnvironmentDNSPathUsesActualQueryProofAndRespectsOff(t *testing.T) {
+	t.Parallel()
 	c := &Controller{}
 	e := environmentEvidence{c}
 	now := time.Now()
@@ -79,6 +82,7 @@ func TestEnvironmentDNSPathUsesActualQueryProofAndRespectsOff(t *testing.T) {
 // Chrome hands CONNECT hostnames to the proxy; no local DNS query is generated.
 // This is the same recorded shape as the real 01:28 Chrome probe flows.
 func TestEnvironmentDNSPathRecognizesProxyDomainResponses(t *testing.T) {
+	t.Parallel()
 	c := &Controller{current: &paxv1.Snapshot{Status: paxv1.ProtectionStatus_PROTECTION_STATUS_PROTECTED}}
 	now := time.Now()
 	names := make([]string, 12)

@@ -8,7 +8,7 @@
 scripts/package-release.sh 0.1.5
 ```
 
-脚本统一注入版本、分配构建号，构建两个Go程序和Release App，校验后生成DMG。输出在`build/releases/PaxConnect-版本-构建号-arm64/`；每次构建使用新目录，失败目录保留排查。构建过程不上传、不更改Gatekeeper、不安装系统服务，不清用户数据。
+脚本统一注入版本、分配构建号，构建两个Go程序和Release App，校验后生成DMG。构建前自动运行 `scripts/check-singbox-upgrade.py --interactive` 巡检上游 `SagerNet/sing-box` 最新稳定版，发现新版本时询问是否先做补丁兼容预检并升级后再打包（离线或重跑可设 `PAX_SKIP_KERNEL_CHECK=1`）。输出在`build/releases/PaxConnect-版本-构建号-arm64/`；每次构建使用新目录，失败目录保留排查。构建过程不上传、不更改Gatekeeper、不安装系统服务，不清用户数据。
 
 临时目录退出时清理；构建日志可重定向到`build/`。Release与日常Debug共用编译目录和Go产物，禁止同时构建；日常交付仍用`make relaunch`。
 

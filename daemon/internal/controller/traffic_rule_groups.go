@@ -5,13 +5,14 @@ import (
 	"time"
 
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/stats"
 )
 
-// Contributions extend the existing rule_basis JSON, not the database schema.
+// Contributions extend the existing rule_basis payload, not the database schema.
 // A missing contribution is historical evidence we cannot reconstruct.
 type ruleContribution struct {
 	Upload, Download, Connections, Failed uint64
-	Latency                               map[int]uint64 `json:",omitempty"`
+	Latency                               stats.LogHistogram32
 	Latest, Maximum                       uint64
 	LatestAt                              time.Time
 }
@@ -22,9 +23,7 @@ func mergeRuleContribution(a, b *ruleContribution) *ruleContribution {
 	out.Download += b.Download
 	out.Connections += b.Connections
 	out.Failed += b.Failed
-	out.Latency = map[int]uint64{}
-	mergeHistogram(out.Latency, a.Latency)
-	mergeHistogram(out.Latency, b.Latency)
+	out.Latency.Merge(b.Latency)
 	out.Maximum = max(a.Maximum, b.Maximum)
 	if !b.LatestAt.Before(a.LatestAt) {
 		out.Latest, out.LatestAt = b.Latest, b.LatestAt
@@ -37,7 +36,7 @@ func observedRuleBasis(f config.FlowFact, w trafficWrite, o config.Observation) 
 	for key, basis := range bases {
 		c := &ruleContribution{Upload: w.up, Download: w.down, Connections: w.starts, Failed: w.failures}
 		if w.withLatency {
-			c.Latency = map[int]uint64{latencyBin(w.latency): 1}
+			c.Latency.Add(w.latency)
 			c.Latest, c.Maximum, c.LatestAt = w.latency, w.latency, o.At
 		}
 		basis.Contribution = c

@@ -2,7 +2,7 @@ import AppKit
 
 /// 语义色小胶囊：升 / 降 / 持平、错误 / 待处理；`subdued` 把底色再淡一半，用于次要说明（更新时间）。颜色只取 `PaxTheme.DashboardColor`，文字总是明确说明。
 public final class PaxToneBadge: NSView {
-  public enum Tone: Equatable, Sendable { case success, warning, error, neutral }
+  public enum Tone: String, Equatable, Codable, Sendable { case success, warning, error, neutral }
   public var text: String {
     didSet {
       invalidateIntrinsicContentSize()

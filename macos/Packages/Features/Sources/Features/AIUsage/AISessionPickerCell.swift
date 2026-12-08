@@ -34,35 +34,45 @@ import PaxUI
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  func apply(_ entry: AISessionCatalogEntry, showClient: Bool, selected: Bool) {
+  func apply(
+    _ entry: AISessionCatalogEntry, showClient: Bool, selected: Bool,
+    context: PresentationContext = .chinese
+  ) {
     self.selected = selected
     check.isHidden = !selected
-    name.stringValue = AISessionPickerController.title(entry, showIdentity: false)
+    name.stringValue = AISessionPickerController.title(
+      entry, showIdentity: false, context: context)
     icon.image = AIClient(code: entry.key.cli).flatMap { AIClientMark.image($0) }
+    let unknownDate = context.text("ai_picker.date_unknown")
     let time =
       entry.lastActivity.timeIntervalSince1970 > 0
-      ? AIUsageFormatting.recentUse(entry.lastActivity, now: entry.lastActivity) : "日期未记录"
+      ? AIUsageFormatting.recentUse(entry.lastActivity, now: entry.lastActivity)
+      : unknownDate
     let date =
       entry.lastActivity.timeIntervalSince1970 > 0
-      ? AIUsageFormatting.date(entry.lastActivity, time: true) : "日期未记录"
+      ? AIUsageFormatting.date(entry.lastActivity, time: true) : unknownDate
     let issue =
       switch entry.titleStatus {
-      case "source_unavailable": " · 名称暂不可读"
-      case "source_missing": " · 源记录已移除"
-      case "unsupported": " · 格式暂不支持"
+      case "source_unavailable": context.text("ai_picker.issue_unavailable")
+      case "source_missing": context.text("ai_picker.issue_missing")
+      case "unsupported": context.text("ai_picker.issue_unsupported")
       default: ""
       }
     detail.stringValue =
-      (showClient ? AIClientMark.shortName(entry.key.cli) + " · " : "") + "最近活动 " + time
-      + issue + (entry.unlinkedChild ? " · 未关联子会话" : "")
+      (showClient ? AIClientMark.shortName(entry.key.cli) + " · " : "")
+      + context.text("ai_picker.recent_activity", ["time": time])
+      + issue + (entry.unlinkedChild ? context.text("ai_picker.unlinked_child") : "")
     toolTip =
-      name.stringValue + "\n会话 ID：" + entry.key.session
-      + "\n最近活动：" + date
+      name.stringValue + "\n" + context.text("ai_picker.tip_session_id", ["id": entry.key.session])
+      + "\n" + context.text("ai_picker.tip_recent_activity", ["date": date])
+      + "\n"
       + (AISessionPickerController.isMessagePreview(entry)
-        ? "\n显示内容：最近消息预览（不是会话标题）" : "\n名称来源：" + entry.titleSource)
-      + (entry.unlinkedChild ? "\n原生记录确认这是子会话，但无法关联到主会话。保留自身请求供查询。" : "")
+        ? context.text("ai_picker.tip_preview")
+        : context.text("ai_picker.tip_source", ["source": entry.titleSource]))
+      + (entry.unlinkedChild ? "\n" + context.text("ai_picker.tip_unlinked") : "")
     setAccessibilityLabel(name.stringValue)
-    setAccessibilityValue(detail.stringValue + (selected ? "，已选中" : ""))
+    setAccessibilityValue(
+      detail.stringValue + (selected ? context.text("ai_picker.selected_suffix") : ""))
     needsLayout = true
     needsDisplay = true
   }

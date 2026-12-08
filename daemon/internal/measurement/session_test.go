@@ -13,6 +13,7 @@ import (
 )
 
 func TestSessionLatencySeparatesColdAndThreeWarmMedian(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	delays := []time.Duration{5 * time.Millisecond, 20 * time.Millisecond, 80 * time.Millisecond, 40 * time.Millisecond}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +33,7 @@ func TestSessionLatencySeparatesColdAndThreeWarmMedian(t *testing.T) {
 	}
 }
 func TestSessionLatencyKeepsColdWithoutInventingStableOnDeadline(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	client := fixtureClient(func(req *http.Request) (*http.Response, error) {
 		calls++
@@ -50,6 +52,7 @@ func TestSessionLatencyKeepsColdWithoutInventingStableOnDeadline(t *testing.T) {
 }
 
 func TestSessionLatencyExplicitCancelDoesNotBecomeSuccess(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	client := fixtureClient(func(req *http.Request) (*http.Response, error) {
@@ -61,6 +64,7 @@ func TestSessionLatencyExplicitCancelDoesNotBecomeSuccess(t *testing.T) {
 	}
 }
 func TestSessionLatencyRejectsRedirect(t *testing.T) {
+	t.Parallel()
 	client := fixtureClient(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 302, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
@@ -70,6 +74,7 @@ func TestSessionLatencyRejectsRedirect(t *testing.T) {
 }
 
 func TestSessionLatencyFallbackKeepsOneTargetAndReusedResponses(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -86,6 +91,7 @@ func TestSessionLatencyFallbackKeepsOneTargetAndReusedResponses(t *testing.T) {
 	}
 }
 func TestSessionLatencyDoesNotCallFreshConnectionsStable(t *testing.T) {
+	t.Parallel()
 	client := fixtureClient(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
@@ -106,6 +112,7 @@ func (c responseDeadline) Err() error {
 	return nil
 }
 func TestSessionLatencyThirdCompletedResponseAtDeadlineKeepsMedian(t *testing.T) {
+	t.Parallel()
 	base, expire := context.WithCancel(context.Background())
 	defer expire()
 	ctx := responseDeadline{base}

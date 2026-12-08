@@ -3,21 +3,39 @@ import AppKit
 /// 与线路最终稿一致的 NSButton；值样式共享给工具栏、测试和所有编辑浮层。
 public final class PaxRouteButton: NSButton {
   public enum Style { case secondary, primary, quiet }
-  public var style: Style { didSet { needsDisplay = true } }
+  public var style: Style {
+    didSet {
+      syncMaterialSurface()
+      needsDisplay = true
+    }
+  }
   public override var title: String {
     didSet {
       setAccessibilityLabel(title)
       invalidateIntrinsicContentSize()
+      glassForeground?.needsDisplay = true
+      needsDisplay = true
+    }
+  }
+  public override var isEnabled: Bool {
+    didSet {
+      glassForeground?.needsDisplay = true
       needsDisplay = true
     }
   }
   public var showsDisclosure = false {
     didSet {
       invalidateIntrinsicContentSize()
+      glassForeground?.needsDisplay = true
       needsDisplay = true
     }
   }
-  public var isCapsule = false { didSet { needsDisplay = true } }
+  public var isCapsule = false {
+    didSet {
+      syncMaterialSurface()
+      needsDisplay = true
+    }
+  }
   /// Shows activity before the title while keeping cancellation buttons enabled.
   public var isLoading = false {
     didSet {
@@ -26,11 +44,20 @@ public final class PaxRouteButton: NSButton {
       activity.isAnimating = isLoading
       invalidateIntrinsicContentSize()
       needsLayout = true
+      glassForeground?.needsDisplay = true
       needsDisplay = true
     }
   }
   private let activity = PaxActivityIndicator(frame: .zero)
   private var hovered = false
+  private var glassSurface: PaxMaterialSurface?
+  private var glassForeground: PaxRouteButtonForeground?
+  private nonisolated(unsafe) var accessibilityObserver: NSObjectProtocol?
+  private var usesGlassMaterial: Bool {
+    style != .quiet
+      && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+      && PaxMaterialTier.current != .sequoia15
+  }
   public init(
     _ title: String, symbol: String? = nil, style: Style = .secondary, target: AnyObject? = nil,
     action: Selector? = nil
@@ -50,6 +77,22 @@ public final class PaxRouteButton: NSButton {
     setAccessibilityLabel(title)
     activity.isHidden = true
     addSubview(activity)
+    syncMaterialSurface()
+    accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.syncMaterialSurface()
+        self?.needsDisplay = true
+      }
+    }
+  }
+  deinit {
+    if let accessibilityObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)
+    }
   }
   @available(*, unavailable) public required init?(coder: NSCoder) { fatalError("代码构建") }
   public override var intrinsicContentSize: NSSize {
@@ -67,6 +110,7 @@ public final class PaxRouteButton: NSButton {
   }
   public override func layout() {
     super.layout()
+    syncMaterialSurface()
     guard isLoading else { return }
     let size = PaxTheme.Control.navigationIcon
     let textWidth = (title as NSString).size(
@@ -87,13 +131,98 @@ public final class PaxRouteButton: NSButton {
   }
   public override func mouseEntered(with event: NSEvent) {
     hovered = true
+    glassForeground?.needsDisplay = true
     needsDisplay = true
+  }
+  public override var isHighlighted: Bool {
+    didSet {
+      guard isHighlighted != oldValue else { return }
+      PaxMotion.animatePress(self, pressed: isHighlighted)
+      glassForeground?.needsDisplay = true
+    }
   }
   public override func mouseExited(with event: NSEvent) {
     hovered = false
+    glassForeground?.needsDisplay = true
     needsDisplay = true
   }
+  private func syncMaterialSurface() {
+    guard usesGlassMaterial else {
+      glassSurface?.isHidden = true
+      return
+    }
+    let c = PaxTheme.Routes.self
+    let radius = isCapsule ? max(1, bounds.height / 2) : c.controlRadius
+    let surface: PaxMaterialSurface
+    if let existing = glassSurface {
+      surface = existing
+    } else {
+      let created = PaxMaterialSurface(
+        style: .regular,
+        cornerRadius: radius,
+        interactive: true,
+        role: .floatingControl)
+      created.passesThroughHits = true
+      let fg = PaxRouteButtonForeground(owner: self)
+      created.contentView = fg
+      addSubview(created, positioned: .below, relativeTo: activity)
+      glassSurface = created
+      glassForeground = fg
+      surface = created
+    }
+    surface.isHidden = false
+    surface.frame = bounds
+    surface.cornerRadius = radius
+    surface.tintColor = style == .primary ? c.selectedBlue : nil
+    glassForeground?.needsDisplay = true
+  }
+  fileprivate func drawForeground(in rect: NSRect) {
+    let c = PaxTheme.Routes.self
+    let color =
+      style == .primary
+      ? c.card : hovered || isHighlighted ? c.selectedBlue : contentTintColor ?? c.text
+    let alpha: CGFloat = isEnabled ? 1 : 0.45
+    let font = font ?? PaxTheme.Typography.caption()
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: font, .foregroundColor: color.withAlphaComponent(alpha),
+    ]
+    let textSize = (title as NSString).size(withAttributes: attrs)
+    let glyph =
+      imagePosition == .imageOnly
+      ? PaxTheme.Control.navigationIcon
+      : image == nil && !isLoading ? 0 : PaxTheme.Control.navigationIcon + PaxTheme.Spacing.xs
+    let textWidth = imagePosition == .imageOnly ? 0 : textSize.width
+    let disclosure = showsDisclosure ? PaxTheme.Control.navigationIcon + PaxTheme.Spacing.xs : 0
+    let x = (rect.width - textWidth - glyph - disclosure) / 2
+    if let image, !isLoading {
+      PaxRouteDrawing.icon(
+        image,
+        in: NSRect(
+          x: x, y: (rect.height - PaxTheme.Control.navigationIcon) / 2,
+          width: PaxTheme.Control.navigationIcon, height: PaxTheme.Control.navigationIcon),
+        color: color.withAlphaComponent(alpha))
+    }
+    if showsDisclosure,
+      let chevron = PaxRouteIcon.image("chevron.down", size: PaxTheme.Control.navigationIcon)
+    {
+      PaxRouteDrawing.icon(
+        chevron,
+        in: NSRect(
+          x: x + textWidth + glyph + PaxTheme.Spacing.xs,
+          y: (rect.height - PaxTheme.Control.navigationIcon) / 2,
+          width: PaxTheme.Control.navigationIcon, height: PaxTheme.Control.navigationIcon),
+        color: color.withAlphaComponent(alpha))
+    }
+    if imagePosition != .imageOnly {
+      (title as NSString).draw(
+        at: NSPoint(x: x + glyph, y: (rect.height - textSize.height) / 2), withAttributes: attrs)
+    }
+  }
   public override func draw(_ dirtyRect: NSRect) {
+    if usesGlassMaterial {
+      syncMaterialSurface()
+      return
+    }
     let c = PaxTheme.Routes.self
     let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
     let radius = isCapsule ? rect.height / 2 : c.controlRadius
@@ -115,44 +244,21 @@ public final class PaxRouteButton: NSButton {
         shape.stroke()
       }
     }
-    let color =
-      style == .primary
-      ? c.card : hovered || isHighlighted ? c.selectedBlue : contentTintColor ?? c.text
-    let alpha: CGFloat = isEnabled ? 1 : 0.45
-    let font = font ?? PaxTheme.Typography.caption()
-    let attrs: [NSAttributedString.Key: Any] = [
-      .font: font, .foregroundColor: color.withAlphaComponent(alpha),
-    ]
-    let textSize = (title as NSString).size(withAttributes: attrs)
-    let glyph =
-      imagePosition == .imageOnly
-      ? PaxTheme.Control.navigationIcon
-      : image == nil && !isLoading ? 0 : PaxTheme.Control.navigationIcon + PaxTheme.Spacing.xs
-    let textWidth = imagePosition == .imageOnly ? 0 : textSize.width
-    let disclosure = showsDisclosure ? PaxTheme.Control.navigationIcon + PaxTheme.Spacing.xs : 0
-    let x = (bounds.width - textWidth - glyph - disclosure) / 2
-    if let image, !isLoading {
-      PaxRouteDrawing.icon(
-        image,
-        in: NSRect(
-          x: x, y: (bounds.height - PaxTheme.Control.navigationIcon) / 2,
-          width: PaxTheme.Control.navigationIcon, height: PaxTheme.Control.navigationIcon),
-        color: color.withAlphaComponent(alpha))
-    }
-    if showsDisclosure,
-      let chevron = PaxRouteIcon.image("chevron.down", size: PaxTheme.Control.navigationIcon)
-    {
-      PaxRouteDrawing.icon(
-        chevron,
-        in: NSRect(
-          x: x + textWidth + glyph + PaxTheme.Spacing.xs,
-          y: (bounds.height - PaxTheme.Control.navigationIcon) / 2,
-          width: PaxTheme.Control.navigationIcon, height: PaxTheme.Control.navigationIcon),
-        color: color.withAlphaComponent(alpha))
-    }
-    if imagePosition != .imageOnly {
-      (title as NSString).draw(
-        at: NSPoint(x: x + glyph, y: (bounds.height - textSize.height) / 2), withAttributes: attrs)
-    }
+    drawForeground(in: bounds)
+  }
+}
+
+private final class PaxRouteButtonForeground: NSView {
+  private weak var owner: PaxRouteButton?
+  init(owner: PaxRouteButton) {
+    self.owner = owner
+    super.init(frame: .zero)
+    setAccessibilityElement(false)
+  }
+  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func draw(_ dirtyRect: NSRect) {
+    owner?.drawForeground(in: bounds)
   }
 }

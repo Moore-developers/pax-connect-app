@@ -26,6 +26,7 @@ func (b *timedBody) Read(p []byte) (int, error) {
 }
 func (b *timedBody) Close() error { b.closed = true; return nil }
 func TestDownloadWindowIsValidWithoutFullByteBudget(t *testing.T) {
+	t.Parallel()
 	var body *timedBody
 	client := fixtureClient(func(req *http.Request) (*http.Response, error) {
 		body = &timedBody{ctx: req.Context(), remaining: 512 * 1024}
@@ -39,6 +40,7 @@ func TestDownloadWindowIsValidWithoutFullByteBudget(t *testing.T) {
 	}
 }
 func TestDownloadCancellationNeverBecomesWindowSuccess(t *testing.T) {
+	t.Parallel()
 	client := fixtureClient(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: &timedBody{ctx: req.Context(), remaining: 512 * 1024}}, nil
 	})
@@ -62,6 +64,7 @@ func (b *truncatedDownloadBody) Read(p []byte) (int, error) {
 }
 func (b *truncatedDownloadBody) Close() error { return nil }
 func TestDownloadBodyClosureIsNotReportedAsBeforeHTTPSResponse(t *testing.T) {
+	t.Parallel()
 	client := fixtureClient(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: &truncatedDownloadBody{remaining: 8297775}}, nil
 	})

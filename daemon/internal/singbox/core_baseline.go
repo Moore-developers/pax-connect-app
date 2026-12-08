@@ -36,9 +36,11 @@ func (r *CoreRuntime) ReadObservationPage(ctx context.Context, q config.Observat
 			return config.ObservationBatch{Session: o.session, ResetRequired: true}
 		}
 		baseline.token = hex.EncodeToString(token[:])
-		for _, f := range o.flows {
-			baseline.flows = append(baseline.flows, f.fact)
-		}
+		o.mu.Unlock()
+		flows := o.snapshotActiveFlows()
+		o.mu.Lock()
+		baseline.highWater = o.sequence
+		baseline.flows = flows
 		o.baseline = baseline
 	}
 	baseline := o.baseline

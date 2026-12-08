@@ -10,6 +10,7 @@ import (
 )
 
 func TestSessionLimitsMapsCacheBandsClientsAndTrendFlags(t *testing.T) {
+	t.Parallel()
 	readMult := 4.8
 	readBase := 0.015
 	limits := &aiusage.SessionLimits{

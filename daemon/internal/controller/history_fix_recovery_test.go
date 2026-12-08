@@ -14,6 +14,7 @@ import (
 )
 
 func TestHistoryFixDNSTodayDirection(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	c := New("test", "test")
 	c.traffic = h.tr
@@ -41,6 +42,7 @@ func TestHistoryFixDNSTodayDirection(t *testing.T) {
 }
 
 func TestHistoryFixJournalGapSurvivesCrashAfterQuarantine(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTrafficHarness(t)
 	now := time.Now().UTC().Truncate(time.Hour)
@@ -55,7 +57,7 @@ func TestHistoryFixJournalGapSurvivesCrashAfterQuarantine(t *testing.T) {
 	if err := h.journal.Close(); err != nil {
 		t.Fatal(err)
 	}
-	bad := filepath.Join(h.dir, "journal", now.Add(-2*time.Hour).Format("2006010215")+".db")
+	bad := filepath.Join(h.dir, "journal", now.Add(-2*time.Hour).Format("2006010215")+".wal")
 	if err := os.WriteFile(bad, []byte("bad journal"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +118,7 @@ func TestHistoryFixJournalGapSurvivesCrashAfterQuarantine(t *testing.T) {
 }
 
 func TestHistoryFixIdentityArrivesDuringBacklogBeforeLaterCommit(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	unknown := &config.FlowFact{Key: "s/late", StartedAt: trafficEpoch, Direction: "unknown"}
 	records := make([]config.Observation, 0, trafficBatchRecords+1)
@@ -147,6 +150,7 @@ func TestHistoryFixIdentityArrivesDuringBacklogBeforeLaterCommit(t *testing.T) {
 }
 
 func TestHistoryFixBoundaryLegacyStillMarkedGap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	now := time.Now()

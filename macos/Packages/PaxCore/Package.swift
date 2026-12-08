@@ -5,7 +5,7 @@ import PackageDescription
 // 规则：不 import AppKit，可在纯单元测试里跑（code-standards.md §二）。
 let package = Package(
   name: "PaxCore",
-  platforms: [.macOS("26.0")],
+  platforms: [.macOS(.v15)],
   products: [.library(name: "PaxCore", targets: ["PaxCore"])],
   dependencies: [
     .package(path: "../PaxClient")

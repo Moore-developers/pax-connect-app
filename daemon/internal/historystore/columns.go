@@ -4,14 +4,25 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"sync/atomic"
 )
 
 // Columns owns the columnar log facts and their projections. Production Logs
 // shares its writer; OpenColumns is also the isolated conversion/test entry.
 type Columns struct {
 	*store
-	owner     *Logs
-	snapshots *columnSnapshots
+	owner        *Logs
+	snapshots    *columnSnapshots
+	commitSerial atomic.Uint64
+}
+
+// CommitSerial increases monotonically after every committed write transaction,
+// including byte-only metric updates that do not bump LogsRevision.
+func (c *Columns) CommitSerial() uint64 {
+	if c == nil {
+		return 0
+	}
+	return c.commitSerial.Load()
 }
 
 // ColumnsTx is valid only during Columns.Update; facts and projections share it.
@@ -22,6 +33,7 @@ type ColumnsTx struct {
 	objects    map[columnObjectKey]int64
 	events     map[string]bool
 	optionIDs  map[string]int64
+	removed    bool
 }
 
 // Ordinary owner batches contain128 observations. Gap repair can touch more
@@ -50,7 +62,8 @@ func OpenColumns(ctx context.Context, historyDir string, owner uint32) (*Columns
 			_ = s.Close()
 		}
 	}()
-	if err = s.quickCheck(ctx); err != nil {
+	var schemaVersion int
+	if err = w.QueryRowContext(ctx, "PRAGMA schema_version").Scan(&schemaVersion); err != nil {
 		return nil, err
 	}
 	if _, err = w.ExecContext(ctx, "PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL;"); err != nil {

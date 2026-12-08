@@ -298,6 +298,5 @@ func (s *ColumnSnapshot) TrafficRecent(ctx context.Context, f ColumnTrafficFilte
 	return out, err
 }
 
-// staleViews reports that WithRead exposes this revision through UNION views
-// (the writer has committed since), not plain tables. Call inside WithRead.
-func (s *ColumnSnapshot) staleViews() bool { return s.revision != s.state.revision }
+// staleViews is always false under WAL MVCC: snap_col_* views flatten directly onto indexed main tables.
+func (s *ColumnSnapshot) staleViews() bool { return false }

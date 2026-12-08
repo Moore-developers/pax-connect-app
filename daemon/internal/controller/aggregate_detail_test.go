@@ -14,6 +14,7 @@ import (
 )
 
 func TestAggregateDetailRetainsFrozenConnectionPages(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -60,6 +61,7 @@ func TestAggregateDetailRetainsFrozenConnectionPages(t *testing.T) {
 
 // Long windows retain their aggregate scope while paging the still-saved details.
 func TestAggregateLongWindowsExposeRetainedConnectionPages(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	at := time.Now().Add(-time.Minute)

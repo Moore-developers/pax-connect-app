@@ -196,6 +196,7 @@ message WatchEvent {
     CurrentPathCheck current_path_check = 17;
     AIUsageState ai_usage = 18;
     TrafficAlertState traffic_alerts = 19;
+    LogLiveDelta log_live_delta = 20;
   }
 }
 
@@ -661,6 +662,14 @@ message CurrentPathRecheckRequest { string request_id=1; OperationContext contex
 message HistoryDelta {
  HistoryState history=1; TrafficSnapshot traffic=2;
  repeated ProductLog recent_logs=3; bool replace_recent_logs=4;
+}
+// Real-time incremental log records pushed from the daemon's in-memory hot ring when
+// the logs page is visible. Clients verify generation equality before merging into page 1.
+message LogLiveDelta {
+ repeated LogRecord records=1;
+ uint64 log_deletion_generation=2;
+ string summary_generation=3;
+ string journal_generation=4;
 }
 message LogUpdateRequest {
  LogQuery filter=1; uint64 after_sequence=2;

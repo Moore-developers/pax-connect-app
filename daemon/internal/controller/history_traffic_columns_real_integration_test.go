@@ -77,6 +77,7 @@ func realColumnTrafficController(t *testing.T) *Controller {
 }
 
 func TestColumnTrafficRealRPCPerf(t *testing.T) {
+	t.Parallel()
 	c := realColumnTrafficController(t)
 	ctx := context.Background()
 	query, detailQuery := c.QueryTraffic, c.QueryTrafficDetail

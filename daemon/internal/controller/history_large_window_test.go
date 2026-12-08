@@ -13,6 +13,7 @@ import (
 )
 
 func TestDayLogQueryDoesNotBudgetRawDiagnosticsAsListSnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	now := time.Now()

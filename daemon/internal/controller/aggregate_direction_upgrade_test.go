@@ -15,6 +15,7 @@ import (
 // A flow may first be seen (bytes, identity) before routing has chosen its route.
 // Already committed bytes stay in their original attribution; later bytes use the observed route.
 func TestAggregateFollowsRouteResolvedAfterFirstObservation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {

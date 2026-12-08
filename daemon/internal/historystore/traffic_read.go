@@ -35,14 +35,29 @@ func (r *TrafficRead) Meta(ctx context.Context, key string) (string, bool, error
 }
 
 // Rows streams aggregates in [from,until), with an optional dimension filter. recent
-// selects 5-second boundary rows; false selects the 5-minute history.
+// selects tail cutoff rows; false selects the 5-minute history.
 func (r *TrafficRead) Rows(ctx context.Context, recent bool, from, until time.Time, dimensions []string, fn func(TrafficRow) error) error {
 	table := "traffic_5m"
 	if recent {
 		table = "recent_cuts"
 	}
+	return r.RowsForTable(ctx, table, from, until, dimensions, fn)
+}
+
+// RowsForTable streams aggregates from one of the rollup tables (traffic_5m, traffic_1h,
+// traffic_1d, or recent_cuts) in [from,until).
+func (r *TrafficRead) RowsForTable(ctx context.Context, table string, from, until time.Time, dimensions []string, fn func(TrafficRow) error) error {
+	switch table {
+	case "traffic_5m", "traffic_1h", "traffic_1d", "recent_cuts":
+	default:
+		return fmt.Errorf("historystore: invalid traffic table %q", table)
+	}
+	extraCol := ""
+	if table == "traffic_1h" || table == "traffic_1d" {
+		extraCol = ",last_bucket_ms"
+	}
 	query := `SELECT bucket_ms,dimension,object,route,direction,name,source_kind,route_name,up_bytes,down_bytes,new_conns,failures,
- latency_ms,latency_at_ms,max_latency_ms,latency_hist,rule_basis,search FROM ` + table + ` WHERE bucket_ms>=? AND bucket_ms<?`
+ latency_ms,latency_at_ms,max_latency_ms,latency_hist,rule_basis,search` + extraCol + ` FROM ` + table + ` WHERE bucket_ms>=? AND bucket_ms<?`
 	args := []any{from.UnixMilli(), until.UnixMilli()}
 	if len(dimensions) > 0 {
 		query += " AND dimension IN ("
@@ -73,7 +88,12 @@ func (r *TrafficRead) Rows(ctx context.Context, recent bool, from, until time.Ti
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var v TrafficRow
-		if err = rows.Scan(&v.BucketMs, &v.Dimension, &v.Object, &v.Route, &v.Direction, &v.Name, &v.SourceKind, &v.RouteName, &v.UpBytes, &v.DownBytes, &v.NewConns, &v.Failures, &v.LatencyMs, &v.LatencyAtMs, &v.MaxLatencyMs, &v.LatencyHist, &v.RuleBasis, &v.Search); err != nil {
+		if extraCol != "" {
+			err = rows.Scan(&v.BucketMs, &v.Dimension, &v.Object, &v.Route, &v.Direction, &v.Name, &v.SourceKind, &v.RouteName, &v.UpBytes, &v.DownBytes, &v.NewConns, &v.Failures, &v.LatencyMs, &v.LatencyAtMs, &v.MaxLatencyMs, &v.LatencyHist, &v.RuleBasis, &v.Search, &v.LastBucketMs)
+		} else {
+			err = rows.Scan(&v.BucketMs, &v.Dimension, &v.Object, &v.Route, &v.Direction, &v.Name, &v.SourceKind, &v.RouteName, &v.UpBytes, &v.DownBytes, &v.NewConns, &v.Failures, &v.LatencyMs, &v.LatencyAtMs, &v.MaxLatencyMs, &v.LatencyHist, &v.RuleBasis, &v.Search)
+		}
+		if err != nil {
 			return err
 		}
 		v.LegacyGap = v.Dimension == "route" && (v.SourceKind == "legacy" || legacyBefore > 0 && v.BucketMs < legacyBefore)

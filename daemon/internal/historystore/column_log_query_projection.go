@@ -45,34 +45,50 @@ func columnGroupEventEach(ctx context.Context, q columnQueryer, view, key, where
 	if err != nil {
 		return err
 	}
-	ordering := "e.at_ns ASC,e.seq ASC"
-	if order == 1 {
-		ordering = "e.at_ns ASC,e.event_id ASC"
-	}
+	// Drive strictly from col_e_<view>(<col>, at_ns, event_id) so SQLite streams in index order
+	// with zero TEMP B-TREE sort. For order==0 (at_ns ASC, seq ASC), only same-nanosecond ties
+	// are buffered and sorted by Sequence in Go.
+	ordering := "x.at_ns ASC,x.event_id ASC"
 	if order == 2 {
-		ordering = "e.at_ns DESC,e.event_id DESC"
+		ordering = "x.at_ns DESC,x.event_id DESC"
 	}
-	// A keyset cursor keeps a hot group linear as its event count grows.
-	var at, seq int64
+	var at int64
 	var id string
 	first := true
+	var tieBuf []config.HistoryEvent
+	var tieNS int64
+	flushTie := func() error {
+		if len(tieBuf) == 0 {
+			return nil
+		}
+		if len(tieBuf) > 1 {
+			sort.Slice(tieBuf, func(i, j int) bool {
+				if tieBuf[i].Sequence != tieBuf[j].Sequence {
+					return tieBuf[i].Sequence < tieBuf[j].Sequence
+				}
+				return tieBuf[i].ID < tieBuf[j].ID
+			})
+		}
+		for _, e := range tieBuf {
+			if er := fn(e); er != nil {
+				return er
+			}
+		}
+		tieBuf = tieBuf[:0]
+		return nil
+	}
 	for {
 		query := columnEventSelect() + " JOIN col_event_index x ON x.event_id=e.event_id WHERE x." + col + "<>'' AND x." + col + "=?" + where
 		a := append([]any{key}, args...)
 		if !first {
-			switch order {
-			case 0:
-				query += " AND (e.at_ns>? OR (e.at_ns=? AND e.seq>?))"
-				a = append(a, at, at, seq)
-			case 1:
-				query += " AND (e.at_ns>? OR (e.at_ns=? AND e.event_id>?))"
-				a = append(a, at, at, id)
-			case 2:
-				query += " AND (e.at_ns<? OR (e.at_ns=? AND e.event_id<?))"
-				a = append(a, at, at, id)
+			if order == 2 {
+				query += " AND (x.at_ns<? OR (x.at_ns=? AND x.event_id<?))"
+			} else {
+				query += " AND (x.at_ns>? OR (x.at_ns=? AND x.event_id>?))"
 			}
+			a = append(a, at, at, id)
 		}
-		query += " ORDER BY " + ordering + " LIMIT 128"
+		query += " ORDER BY " + ordering + " LIMIT 512"
 		rows, er := q.QueryContext(ctx, query, a...)
 		if er != nil {
 			return er
@@ -93,18 +109,31 @@ func columnGroupEventEach(ctx context.Context, q columnQueryer, view, key, where
 			return er
 		}
 		if len(batch) == 0 {
-			return nil
+			return flushTie()
 		}
-		for _, e := range batch {
-			if er = columnEventChildren(ctx, q, &e); er != nil {
-				return er
+		if er = columnEventsChildrenBatch(ctx, q, batch); er != nil {
+			return er
+		}
+		if order == 0 {
+			for _, e := range batch {
+				ns := e.At.UnixNano()
+				if len(tieBuf) > 0 && ns != tieNS {
+					if er = flushTie(); er != nil {
+						return er
+					}
+				}
+				tieNS = ns
+				tieBuf = append(tieBuf, e)
 			}
-			if er = fn(e); er != nil {
-				return er
+		} else {
+			for _, e := range batch {
+				if er = fn(e); er != nil {
+					return er
+				}
 			}
 		}
 		last := batch[len(batch)-1]
-		at, seq, id = last.At.UnixNano(), int64(last.Sequence), last.ID
+		at, id = last.At.UnixNano(), last.ID
 		first = false
 	}
 }
@@ -227,6 +256,9 @@ func (s *ColumnLogSelection) Options(ctx context.Context) (apps, routes, rules [
 // Objects computes totals over the complete filtered scope and applies only
 // directory-name search when selecting the returned rows.
 func (s *ColumnLogSelection) Objects(ctx context.Context, f ColumnLogFilter, search, selected string, offset, limit int) (items []ColumnLogObject, total, unknown, objects uint64, chosen *ColumnLogObject, err error) {
+	if fi, ft, fu, fo, fc, handled, fe := s.fastObjects(ctx, f, search, selected, offset, limit); handled {
+		return fi, ft, fu, fo, fc, fe
+	}
 	where, args := s.where(f)
 	id, name, symbol := s.ObjectExpressions(f.Dimension)
 	source := "SELECT " + id + " AS id," + name + " AS name," + symbol + " AS symbol,last_ns,k,0 AS idref FROM log_catalog l WHERE " + where

@@ -968,44 +968,98 @@ public nonisolated struct Pax_V1_TrafficPage: @unchecked Sendable {
 }
 
 /// Retained connections are newest first; omitted limit defaults to 20. Long-window totals remain aggregated.
-public nonisolated struct Pax_V1_TrafficDetailRequest: Sendable {
+public nonisolated struct Pax_V1_TrafficDetailRequest: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var rowID: String = String()
+  public var rowID: String {
+    get {_storage._rowID}
+    set {_uniqueStorage()._rowID = newValue}
+  }
 
-  public var connectionKey: String = String()
+  public var connectionKey: String {
+    get {_storage._connectionKey}
+    set {_uniqueStorage()._connectionKey = newValue}
+  }
 
-  public var readToken: String = String()
+  public var readToken: String {
+    get {_storage._readToken}
+    set {_uniqueStorage()._readToken = newValue}
+  }
 
-  public var cursor: String = String()
+  public var cursor: String {
+    get {_storage._cursor}
+    set {_uniqueStorage()._cursor = newValue}
+  }
 
-  public var limit: UInt32 = 0
+  public var limit: UInt32 {
+    get {_storage._limit}
+    set {_uniqueStorage()._limit = newValue}
+  }
 
-  public var dnsGroupID: String = String()
+  public var dnsGroupID: String {
+    get {_storage._dnsGroupID}
+    set {_uniqueStorage()._dnsGroupID = newValue}
+  }
 
   /// Full retained pool: filter before grouping/paging; target_group_id expands one group.
-  public var groupConnections: Bool = false
+  public var groupConnections: Bool {
+    get {_storage._groupConnections}
+    set {_uniqueStorage()._groupConnections = newValue}
+  }
 
-  public var targetGroupID: String = String()
+  public var targetGroupID: String {
+    get {_storage._targetGroupID}
+    set {_uniqueStorage()._targetGroupID = newValue}
+  }
 
-  public var connectionSearch: String = String()
+  public var connectionSearch: String {
+    get {_storage._connectionSearch}
+    set {_uniqueStorage()._connectionSearch = newValue}
+  }
 
-  public var connectionExit: String = String()
+  public var connectionExit: String {
+    get {_storage._connectionExit}
+    set {_uniqueStorage()._connectionExit = newValue}
+  }
 
-  public var connectionRule: String = String()
+  public var connectionRule: String {
+    get {_storage._connectionRule}
+    set {_uniqueStorage()._connectionRule = newValue}
+  }
 
-  public var relatedID: String = String()
+  public var relatedID: String {
+    get {_storage._relatedID}
+    set {_uniqueStorage()._relatedID = newValue}
+  }
 
   /// target / connections / bytes / exit; empty defaults to connections descending.
-  public var connectionSort: String = String()
+  public var connectionSort: String {
+    get {_storage._connectionSort}
+    set {_uniqueStorage()._connectionSort = newValue}
+  }
 
-  public var connectionAscending: Bool = false
+  public var connectionAscending: Bool {
+    get {_storage._connectionAscending}
+    set {_uniqueStorage()._connectionAscending = newValue}
+  }
+
+  /// Optional stateless fallback when read_token is empty or expired.
+  public var fallbackQuery: Pax_V1_TrafficQuery {
+    get {_storage._fallbackQuery ?? Pax_V1_TrafficQuery()}
+    set {_uniqueStorage()._fallbackQuery = newValue}
+  }
+  /// Returns true if `fallbackQuery` has been explicitly set.
+  public var hasFallbackQuery: Bool {_storage._fallbackQuery != nil}
+  /// Clears the value of `fallbackQuery`. Subsequent reads from it will return its default value.
+  public mutating func clearFallbackQuery() {_uniqueStorage()._fallbackQuery = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Pax_V1_TrafficBasis: Sendable {
@@ -3016,94 +3070,167 @@ nonisolated extension Pax_V1_TrafficPage: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Pax_V1_TrafficDetailRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TrafficDetailRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}row_id\0\u{3}connection_key\0\u{3}read_token\0\u{1}cursor\0\u{1}limit\0\u{3}dns_group_id\0\u{3}group_connections\0\u{3}target_group_id\0\u{3}connection_search\0\u{3}connection_exit\0\u{3}connection_rule\0\u{3}related_id\0\u{3}connection_sort\0\u{3}connection_ascending\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}row_id\0\u{3}connection_key\0\u{3}read_token\0\u{1}cursor\0\u{1}limit\0\u{3}dns_group_id\0\u{3}group_connections\0\u{3}target_group_id\0\u{3}connection_search\0\u{3}connection_exit\0\u{3}connection_rule\0\u{3}related_id\0\u{3}connection_sort\0\u{3}connection_ascending\0\u{3}fallback_query\0")
+
+  fileprivate class _StorageClass {
+    var _rowID: String = String()
+    var _connectionKey: String = String()
+    var _readToken: String = String()
+    var _cursor: String = String()
+    var _limit: UInt32 = 0
+    var _dnsGroupID: String = String()
+    var _groupConnections: Bool = false
+    var _targetGroupID: String = String()
+    var _connectionSearch: String = String()
+    var _connectionExit: String = String()
+    var _connectionRule: String = String()
+    var _relatedID: String = String()
+    var _connectionSort: String = String()
+    var _connectionAscending: Bool = false
+    var _fallbackQuery: Pax_V1_TrafficQuery? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _rowID = source._rowID
+      _connectionKey = source._connectionKey
+      _readToken = source._readToken
+      _cursor = source._cursor
+      _limit = source._limit
+      _dnsGroupID = source._dnsGroupID
+      _groupConnections = source._groupConnections
+      _targetGroupID = source._targetGroupID
+      _connectionSearch = source._connectionSearch
+      _connectionExit = source._connectionExit
+      _connectionRule = source._connectionRule
+      _relatedID = source._relatedID
+      _connectionSort = source._connectionSort
+      _connectionAscending = source._connectionAscending
+      _fallbackQuery = source._fallbackQuery
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.rowID) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.connectionKey) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.readToken) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.cursor) }()
-      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.limit) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.dnsGroupID) }()
-      case 7: try { try decoder.decodeSingularBoolField(value: &self.groupConnections) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.targetGroupID) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self.connectionSearch) }()
-      case 10: try { try decoder.decodeSingularStringField(value: &self.connectionExit) }()
-      case 11: try { try decoder.decodeSingularStringField(value: &self.connectionRule) }()
-      case 12: try { try decoder.decodeSingularStringField(value: &self.relatedID) }()
-      case 13: try { try decoder.decodeSingularStringField(value: &self.connectionSort) }()
-      case 14: try { try decoder.decodeSingularBoolField(value: &self.connectionAscending) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._rowID) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._connectionKey) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._readToken) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._cursor) }()
+        case 5: try { try decoder.decodeSingularUInt32Field(value: &_storage._limit) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._dnsGroupID) }()
+        case 7: try { try decoder.decodeSingularBoolField(value: &_storage._groupConnections) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._targetGroupID) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._connectionSearch) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._connectionExit) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._connectionRule) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._relatedID) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._connectionSort) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._connectionAscending) }()
+        case 15: try { try decoder.decodeSingularMessageField(value: &_storage._fallbackQuery) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.rowID.isEmpty {
-      try visitor.visitSingularStringField(value: self.rowID, fieldNumber: 1)
-    }
-    if !self.connectionKey.isEmpty {
-      try visitor.visitSingularStringField(value: self.connectionKey, fieldNumber: 2)
-    }
-    if !self.readToken.isEmpty {
-      try visitor.visitSingularStringField(value: self.readToken, fieldNumber: 3)
-    }
-    if !self.cursor.isEmpty {
-      try visitor.visitSingularStringField(value: self.cursor, fieldNumber: 4)
-    }
-    if self.limit != 0 {
-      try visitor.visitSingularUInt32Field(value: self.limit, fieldNumber: 5)
-    }
-    if !self.dnsGroupID.isEmpty {
-      try visitor.visitSingularStringField(value: self.dnsGroupID, fieldNumber: 6)
-    }
-    if self.groupConnections != false {
-      try visitor.visitSingularBoolField(value: self.groupConnections, fieldNumber: 7)
-    }
-    if !self.targetGroupID.isEmpty {
-      try visitor.visitSingularStringField(value: self.targetGroupID, fieldNumber: 8)
-    }
-    if !self.connectionSearch.isEmpty {
-      try visitor.visitSingularStringField(value: self.connectionSearch, fieldNumber: 9)
-    }
-    if !self.connectionExit.isEmpty {
-      try visitor.visitSingularStringField(value: self.connectionExit, fieldNumber: 10)
-    }
-    if !self.connectionRule.isEmpty {
-      try visitor.visitSingularStringField(value: self.connectionRule, fieldNumber: 11)
-    }
-    if !self.relatedID.isEmpty {
-      try visitor.visitSingularStringField(value: self.relatedID, fieldNumber: 12)
-    }
-    if !self.connectionSort.isEmpty {
-      try visitor.visitSingularStringField(value: self.connectionSort, fieldNumber: 13)
-    }
-    if self.connectionAscending != false {
-      try visitor.visitSingularBoolField(value: self.connectionAscending, fieldNumber: 14)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._rowID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._rowID, fieldNumber: 1)
+      }
+      if !_storage._connectionKey.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._connectionKey, fieldNumber: 2)
+      }
+      if !_storage._readToken.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._readToken, fieldNumber: 3)
+      }
+      if !_storage._cursor.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._cursor, fieldNumber: 4)
+      }
+      if _storage._limit != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._limit, fieldNumber: 5)
+      }
+      if !_storage._dnsGroupID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._dnsGroupID, fieldNumber: 6)
+      }
+      if _storage._groupConnections != false {
+        try visitor.visitSingularBoolField(value: _storage._groupConnections, fieldNumber: 7)
+      }
+      if !_storage._targetGroupID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._targetGroupID, fieldNumber: 8)
+      }
+      if !_storage._connectionSearch.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._connectionSearch, fieldNumber: 9)
+      }
+      if !_storage._connectionExit.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._connectionExit, fieldNumber: 10)
+      }
+      if !_storage._connectionRule.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._connectionRule, fieldNumber: 11)
+      }
+      if !_storage._relatedID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._relatedID, fieldNumber: 12)
+      }
+      if !_storage._connectionSort.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._connectionSort, fieldNumber: 13)
+      }
+      if _storage._connectionAscending != false {
+        try visitor.visitSingularBoolField(value: _storage._connectionAscending, fieldNumber: 14)
+      }
+      try { if let v = _storage._fallbackQuery {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Pax_V1_TrafficDetailRequest, rhs: Pax_V1_TrafficDetailRequest) -> Bool {
-    if lhs.rowID != rhs.rowID {return false}
-    if lhs.connectionKey != rhs.connectionKey {return false}
-    if lhs.readToken != rhs.readToken {return false}
-    if lhs.cursor != rhs.cursor {return false}
-    if lhs.limit != rhs.limit {return false}
-    if lhs.dnsGroupID != rhs.dnsGroupID {return false}
-    if lhs.groupConnections != rhs.groupConnections {return false}
-    if lhs.targetGroupID != rhs.targetGroupID {return false}
-    if lhs.connectionSearch != rhs.connectionSearch {return false}
-    if lhs.connectionExit != rhs.connectionExit {return false}
-    if lhs.connectionRule != rhs.connectionRule {return false}
-    if lhs.relatedID != rhs.relatedID {return false}
-    if lhs.connectionSort != rhs.connectionSort {return false}
-    if lhs.connectionAscending != rhs.connectionAscending {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._rowID != rhs_storage._rowID {return false}
+        if _storage._connectionKey != rhs_storage._connectionKey {return false}
+        if _storage._readToken != rhs_storage._readToken {return false}
+        if _storage._cursor != rhs_storage._cursor {return false}
+        if _storage._limit != rhs_storage._limit {return false}
+        if _storage._dnsGroupID != rhs_storage._dnsGroupID {return false}
+        if _storage._groupConnections != rhs_storage._groupConnections {return false}
+        if _storage._targetGroupID != rhs_storage._targetGroupID {return false}
+        if _storage._connectionSearch != rhs_storage._connectionSearch {return false}
+        if _storage._connectionExit != rhs_storage._connectionExit {return false}
+        if _storage._connectionRule != rhs_storage._connectionRule {return false}
+        if _storage._relatedID != rhs_storage._relatedID {return false}
+        if _storage._connectionSort != rhs_storage._connectionSort {return false}
+        if _storage._connectionAscending != rhs_storage._connectionAscending {return false}
+        if _storage._fallbackQuery != rhs_storage._fallbackQuery {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

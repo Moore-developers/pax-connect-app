@@ -23,6 +23,7 @@ func (m *memoryCatalog) Save(_ context.Context, c config.Catalog) error {
 	return nil
 }
 func TestPreviewCancelConfirmAndOfflineSelection(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New("test", "")
@@ -66,6 +67,7 @@ func TestPreviewCancelConfirmAndOfflineSelection(t *testing.T) {
 }
 
 func TestCancelledPreviewNeverWritesAndStaleCommitRejected(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New("test", "")
@@ -88,6 +90,7 @@ func TestCancelledPreviewNeverWritesAndStaleCommitRejected(t *testing.T) {
 }
 
 func TestHelloAdvertisesOnlyAvailableRouteActions(t *testing.T) {
+	t.Parallel()
 	c := New("test", "")
 	ctx := context.Background()
 	hello, err := c.Hello(ctx, &paxv1.HelloRequest{ProtocolVersion: ProtocolVersion})
@@ -114,6 +117,7 @@ func TestHelloAdvertisesOnlyAvailableRouteActions(t *testing.T) {
 }
 
 func TestImportSelectsFirstOnlyWhenNoExistingSelection(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)
@@ -152,6 +156,7 @@ func TestImportSelectsFirstOnlyWhenNoExistingSelection(t *testing.T) {
 }
 
 func TestSubscriptionDeniedRemainsSpecificAtProductRPC(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{err: subfetch.ErrForbidden})
 	_, err := c.PreviewRoutes(context.Background(), &paxv1.PreviewRoutesRequest{Source: "https://example.test/sub", IsSubscription: true})
 	if status.Convert(err).Message() != "fetch_forbidden" {

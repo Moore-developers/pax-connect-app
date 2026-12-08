@@ -11,6 +11,7 @@ import (
 )
 
 func TestLogsApplicationsOnlyInstalledUserBundlesAndOthersRemainInSystem(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	var e error
@@ -56,6 +57,7 @@ func TestLogsApplicationsOnlyInstalledUserBundlesAndOthersRemainInSystem(t *test
 }
 
 func TestCancelledApplicationScanDoesNotPoisonNextLogRead(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	c.history = &historyOwner{}
 	ctx, cancel := context.WithCancel(context.Background())

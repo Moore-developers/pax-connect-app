@@ -13,6 +13,7 @@ import (
 )
 
 func TestRouteDocumentPreservesFieldsAndPrivateBoundary(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	document := `{"type":"hysteria2","tag":"Document","server":"example.test","server_port":443,"password":"PRIVATE-DOCUMENT-SECRET","tls":{"enabled":true,"server_name":"example.test"},"connect_timeout":"7s"}`
@@ -36,6 +37,7 @@ func TestRouteDocumentPreservesFieldsAndPrivateBoundary(t *testing.T) {
 }
 
 func TestSubscriptionDocumentEditStaysInPlaceAndSurvivesRefresh(t *testing.T) {
+	t.Parallel()
 	fetcher := &fakeFetcher{}
 	c, _ := newSubscriptionController(t, fetcher)
 	ctx := context.Background()
@@ -91,6 +93,7 @@ func TestSubscriptionDocumentEditStaysInPlaceAndSurvivesRefresh(t *testing.T) {
 }
 
 func TestLegacyCatalogMigratesWithoutLosingIdentity(t *testing.T) {
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +140,7 @@ func TestLegacyCatalogMigratesWithoutLosingIdentity(t *testing.T) {
 }
 
 func TestInvalidDocumentsNeverWriteOrLeakValues(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)
@@ -158,6 +162,7 @@ func TestInvalidDocumentsNeverWriteOrLeakValues(t *testing.T) {
 }
 
 func TestDocumentRequestIDDoesNotRepeatMutation(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)
@@ -199,6 +204,7 @@ func TestDocumentRequestIDDoesNotRepeatMutation(t *testing.T) {
 }
 
 func TestRenameKeepsConnectionVersionAndDocument(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)
@@ -230,6 +236,7 @@ func TestRenameKeepsConnectionVersionAndDocument(t *testing.T) {
 }
 
 func TestMigrationFailureLeavesOriginalFile(t *testing.T) {
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +265,7 @@ func TestMigrationFailureLeavesOriginalFile(t *testing.T) {
 }
 
 func TestExplicitDocumentRemovalSurvivesSourceRefresh(t *testing.T) {
+	t.Parallel()
 	fetcher := &fakeFetcher{}
 	c, _ := newSubscriptionController(t, fetcher)
 	ctx := context.Background()
@@ -310,6 +318,7 @@ func TestExplicitDocumentRemovalSurvivesSourceRefresh(t *testing.T) {
 }
 
 func TestBackupFailurePreventsMigration(t *testing.T) {
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -340,6 +349,7 @@ func TestBackupFailurePreventsMigration(t *testing.T) {
 }
 
 func TestDocumentTLSHintRequiresConsentAndIdentityChangeInvalidatesIt(t *testing.T) {
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

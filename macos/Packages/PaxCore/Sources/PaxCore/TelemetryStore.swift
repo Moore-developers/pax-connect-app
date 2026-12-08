@@ -27,6 +27,10 @@ public final class TelemetryStore {
     isPageVisible(page) && (page != .traffic || trafficTabActive)
   }
   public var refreshV2: Bool { capabilities.contains("history.refresh.v2") }
+  public var liveLogPushAvailable: Bool {
+    connected && capabilities.contains("history.logs.live_push.v1")
+  }
+  @ObservationIgnored public var onLiveLogDelta: (@MainActor (LogLiveDelta) -> Void)?
   public func queryCounts() -> (requests: Int, cancellations: Int) {
     (queries.requests, queries.cancellations)
   }
@@ -153,6 +157,13 @@ public final class TelemetryStore {
         case .historyDelta(let delta):
           acceptHistory(delta.history)
           if delta.replaceRecentLogs { recentLogs = delta.recentLogs }
+        case .logLiveDelta(let delta):
+          if delta.logDeletionGeneration == history.logDeletionGeneration
+            && (history.summaryGeneration.isEmpty || delta.summaryGeneration == history.summaryGeneration)
+            && (history.journalGeneration.isEmpty || delta.journalGeneration == history.journalGeneration)
+          {
+            onLiveLogDelta?(delta)
+          }
         case .aiUsage(let state): aiUsage = state
         default: break
         }
@@ -178,7 +189,14 @@ public final class TelemetryStore {
       refreshV2
       ? history.trafficDeletionGeneration != next.trafficDeletionGeneration
       : logsInvalid
-    let trafficInvalid = trafficDataInvalid || logsInvalid
+    let scopedRemoval =
+      refreshV2 && next.logRemovalBeforeMs > 0
+      && next.summaryGeneration == history.summaryGeneration
+      && next.journalGeneration == history.journalGeneration
+    let todayStartMs = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
+    let logsInvalidatesTodayTraffic =
+      logsInvalid && !(scopedRemoval && next.logRemovalBeforeMs <= todayStartMs)
+    let trafficInvalid = trafficDataInvalid || logsInvalidatesTodayTraffic
     if logsInvalid {
       generation &+= 1
       invalidationGeneration &+= 1
@@ -188,10 +206,6 @@ public final class TelemetryStore {
     if trafficDataInvalid { trafficDataInvalidationGeneration &+= 1 }
     if trafficInvalid { trafficInvalidationGeneration &+= 1 }
     if logsInvalid || trafficInvalid {
-      let scopedRemoval =
-        refreshV2 && next.logRemovalBeforeMs > 0
-        && next.summaryGeneration == history.summaryGeneration
-        && next.journalGeneration == history.journalGeneration
       queries.invalidate(
         logs: logsInvalid, traffic: trafficInvalid, trafficFacts: trafficDataInvalid,
         logsRemovedBefore: scopedRemoval
@@ -263,12 +277,10 @@ public final class TelemetryStore {
   public func recordDetail(_ q: LogDetailFilter) async throws -> HistoryLogDetail {
     guard available, logViewsAvailable else { throw ClientError.unavailable }
     let session = sessionGeneration
-    let previousHistory = history
     let value = try await recordDetailQuery(q)
     try Task.checkCancellation()
-    guard connected, session == sessionGeneration,
-      !logsInvalidated(since: previousHistory, from: q.query.from)
-    else {
+    // 后台实时日志推送不应撤销已按精确 recordID 取回的详情快照。
+    guard connected, session == sessionGeneration else {
       throw CancellationError()
     }
     return value
@@ -276,10 +288,9 @@ public final class TelemetryStore {
   public func detail(_ id: String) async throws -> HistoryLogDetail {
     guard available else { throw ClientError.unavailable }
     let session = sessionGeneration
-    let invalidation = invalidationGeneration
     let value = try await detailQuery(id)
     try Task.checkCancellation()
-    guard connected, session == sessionGeneration, invalidation == invalidationGeneration else {
+    guard connected, session == sessionGeneration else {
       throw CancellationError()
     }
     return value

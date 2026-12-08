@@ -75,6 +75,9 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 		return err
 	}
 	defer func() { _ = listener.Close() }()
+	if ringSrv, ringErr := startRingServer(o, r); ringErr == nil && ringSrv != nil {
+		defer ringSrv.Close()
+	}
 	if err = h.copyRules(o); err != nil {
 		return err
 	}

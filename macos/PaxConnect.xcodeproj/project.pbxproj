@@ -404,7 +404,7 @@
 				<key>LOCALIZATION_PREFERS_STRING_CATALOGS</key>
 				<string>YES</string>
 				<key>MACOSX_DEPLOYMENT_TARGET</key>
-				<string>26.0</string>
+				<string>15.0</string>
 				<key>MTL_ENABLE_DEBUG_INFO</key>
 				<string>INCLUDE_SOURCE</string>
 				<key>MTL_FAST_MATH</key>
@@ -518,7 +518,7 @@
 				<key>LOCALIZATION_PREFERS_STRING_CATALOGS</key>
 				<string>YES</string>
 				<key>MACOSX_DEPLOYMENT_TARGET</key>
-				<string>26.0</string>
+				<string>15.0</string>
 				<key>MTL_ENABLE_DEBUG_INFO</key>
 				<string>NO</string>
 				<key>MTL_FAST_MATH</key>
@@ -583,7 +583,7 @@
 					<string>@executable_path/../Frameworks</string>
 				</array>
 				<key>MACOSX_DEPLOYMENT_TARGET</key>
-				<string>26.0</string>
+				<string>15.0</string>
 				<key>MARKETING_VERSION</key>
 				<string>0.1.0</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
@@ -646,7 +646,7 @@
 					<string>@executable_path/../Frameworks</string>
 				</array>
 				<key>MACOSX_DEPLOYMENT_TARGET</key>
-				<string>26.0</string>
+				<string>15.0</string>
 				<key>MARKETING_VERSION</key>
 				<string>0.1.0</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>

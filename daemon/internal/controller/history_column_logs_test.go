@@ -17,6 +17,7 @@ import (
 // Acceptance: SQL count/order/filter/page and complete returned rows equal the
 // production projection for complete, from-cut, until-cut and route-cut groups.
 func TestColumnLogWindowDifferential(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := openColumnProjectionTest(t)
 	batch := columnProjectionFixture()
@@ -222,6 +223,7 @@ func sortLogEvents(events []config.HistoryEvent) {
 // Acceptance: one streaming group can consume a large event stream while its
 // mutable reducer owns only scalar facts. The result equals the same production fold.
 func TestColumnLogHotGroupReducer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := openColumnProjectionTest(t)
 	at := time.Now().Add(-time.Hour)

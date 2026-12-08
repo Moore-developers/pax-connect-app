@@ -74,6 +74,7 @@ func cfSave(t *testing.T, c *Controller, req *pb.StartCFValidationRequest, token
 	return cfTracked(t, c, ack.OperationId)
 }
 func TestCFValidatedSaveFreezesPrivateDraftAndReplays(t *testing.T) {
+	t.Parallel()
 	c, req := cfValidationFixture(t, &fakeTester{duration: 5 * time.Millisecond})
 	view, _ := c.GetRouteEditView(context.Background(), &pb.GetRouteEditorRequest{RouteId: req.RouteId})
 	raw := view.DocumentJson
@@ -108,6 +109,7 @@ func TestCFValidatedSaveFreezesPrivateDraftAndReplays(t *testing.T) {
 	}
 }
 func TestCFValidatedSaveRejectsChangedBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"route", "config", "network", "network-return", "expired", "draft", "chain"} {
 		t.Run(change, func(t *testing.T) {
 			c, req := cfValidationFixture(t, &fakeTester{duration: time.Millisecond})
@@ -202,6 +204,7 @@ func TestCFValidatedSaveRejectsChangedBoundaries(t *testing.T) {
 	}
 }
 func TestCFValidationFailureAndCancelCannotSave(t *testing.T) {
+	t.Parallel()
 	for _, cancel := range []bool{false, true} {
 		t.Run(map[bool]string{false: "failed", true: "cancelled"}[cancel], func(t *testing.T) {
 			tester := &fakeTester{err: errors.New("failed")}
@@ -231,6 +234,7 @@ func TestCFValidationFailureAndCancelCannotSave(t *testing.T) {
 }
 
 func TestCFValidationCapacityRejectsBeforeProbeAndExpires(t *testing.T) {
+	t.Parallel()
 	c, req := cfValidationFixture(t, &fakeTester{duration: time.Millisecond})
 	c.cf.mu.Lock()
 	for i := 0; i < 100; i++ {

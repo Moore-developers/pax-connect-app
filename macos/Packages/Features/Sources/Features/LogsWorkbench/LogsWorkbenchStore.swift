@@ -133,6 +133,8 @@ final class LogsWorkbenchStore {
     var symbol: String = ""
   }
   @ObservationIgnored var queryTask: Task<Void, Never>?
+  @ObservationIgnored var prefetchTask: Task<Void, Never>?
+  @ObservationIgnored var tabCache: [TabCacheKey: TabSnapshot] = [:]
   // The bounds of the committed snapshot survive changes to the next query.
   var seenSnapshot: (history: HistoryState, from: Date?, session: UInt64)?
   var resetDirectoryOrder = true
@@ -147,9 +149,42 @@ final class LogsWorkbenchStore {
       || (telemetry.connected && seenSnapshot.session != telemetry.sessionGeneration)
   }
   var telemetry: TelemetryStore?
-  var liveRecords: [LogRecord] = []
+  @ObservationIgnored private var liveRecordByID: [String: LogRecord] = [:]
+  @ObservationIgnored private var liveObjectByID: [String: ObjectRow] = [:]
+  @ObservationIgnored var seenLiveRecordIDs: Set<String> = []
+  var liveRecords: [LogRecord] = [] {
+    didSet {
+      var map: [String: LogRecord] = [:]
+      map.reserveCapacity(liveRecords.count)
+      for r in liveRecords { map[r.id] = r }
+      liveRecordByID = map
+    }
+  }
   var visibleRecords: [LogRecord] { privacyInvalid ? [] : liveRecords }
-  var liveObjects: [ObjectRow] = []
+  func record(for id: String) -> LogRecord? {
+    privacyInvalid ? nil : liveRecordByID[id]
+  }
+  var liveObjects: [ObjectRow] = [] {
+    didSet {
+      var map: [String: ObjectRow] = [:]
+      map.reserveCapacity(liveObjects.count)
+      for o in liveObjects { map[o.id] = o }
+      liveObjectByID = map
+    }
+  }
+  func object(for id: String) -> ObjectRow? {
+    if telemetry != nil {
+      if privacyInvalid { return nil }
+      if directoryIsSyncing, let telemetry, let directoryHistory,
+        telemetry.logsInvalidated(since: directoryHistory, from: directoryStart)
+      {
+        return nil
+      }
+      if id == "all" { return .init(id: "all", title: allTitle, count: Int(liveTotal)) }
+      return liveObjectByID[id]
+    }
+    return objects.first { $0.id == id }
+  }
   var liveTotal: UInt64 = 0
   var eventCursor = ""
   var objectCursor = ""
@@ -166,6 +201,9 @@ final class LogsWorkbenchStore {
   var rangeIndex = 0
   var includeDNS = false
   private var directoryMemory: [Dimension: (query: String, object: String)] = [:]
+  func rememberedObject(for dim: Dimension) -> String {
+    directoryMemory[dim]?.object ?? "all"
+  }
   var allTitle: String { allTitle(context: .chinese) }
   func allTitle(context: PresentationContext) -> String {
     dimension == .system
@@ -290,22 +328,34 @@ final class LogsWorkbenchStore {
   func perform(_ intent: Intent) {
     switch intent {
     case .dimension(let value):
-      resetDirectoryOrder = true
+      saveCurrentTabSnapshot()
       directoryMemory[dimension] = (query, selectedObject)
       dimension = value
-      liveRecords = []
-      liveObjects = []
-      liveTotal = 0
-      recordTotal = 0
+      query = directoryMemory[value]?.query ?? ""
+      selectedObject = directoryMemory[value]?.object ?? "all"
+      let cacheKey = currentTabCacheKey(dimension: value, query: query, selectedObject: selectedObject)
+      let restored = restoreTabSnapshot(for: cacheKey)
+      if restored.hit {
+        if restored.fresh {
+          return
+        }
+        // Stale-while-revalidate: keep showing cached tab with 0 white flash, silently refresh.
+        scheduleReload(fresh: true)
+        return
+      }
+      resetDirectoryOrder = true
+      if !initialized {
+        liveRecords = []
+        liveObjects = []
+        liveTotal = 0
+        recordTotal = 0
+      }
       objectCursor = ""
       eventCursor = ""
       directoryToken = ""
       pageIndex = 0
       pageCursors = [""]
-      query = directoryMemory[value]?.query ?? ""
-      selectedObject = directoryMemory[value]?.object ?? "all"
       selectedEvent = nil
-      initialized = false
     case .search(let value):
       resetDirectoryOrder = true
       query = value
@@ -320,9 +370,10 @@ final class LogsWorkbenchStore {
       return
     case .level(let value):
       level = value
-      liveRecords = []
-      recordTotal = 0
-      initialized = false
+      if !initialized {
+        liveRecords = []
+        recordTotal = 0
+      }
       reading = false
       selectedEvent = nil
     case .select(let id):

@@ -19,6 +19,7 @@ func (f *readOnlyRulesCore) ReadRoutingRules(context.Context) (config.RoutingRul
 	return config.RoutingRulesSnapshot{State: "active", At: time.Now(), Rules: []config.RoutingRule{{ID: "kernel-private", Order: 1, Match: "私有网络地址", Action: "直连", Source: "内核配置"}}}, nil
 }
 func TestRoutingRulesRPCDoesNotStartOrMutateCore(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	core := &readOnlyRulesCore{}
 	c.ConfigureCoreSession(core)
@@ -51,6 +52,7 @@ func TestRoutingRulesRPCDoesNotStartOrMutateCore(t *testing.T) {
 }
 
 func TestRoutingRulesOffShowsLocalPolicyWithoutCore(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	hello, err := c.Hello(context.Background(), &pb.HelloRequest{ProtocolVersion: ProtocolVersion})
 	if err != nil {

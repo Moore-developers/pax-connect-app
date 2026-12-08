@@ -17,16 +17,41 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   let gettingStarted = GettingStartedView()
   let onboarding = OnboardingStore(
     key: "pax.first-run.v1." + (ProcessInfo.processInfo.environment["PAX_SOCKET"] ?? "production"))
-  var onboardingUsage: AIUsageViewController?
+  private var _onboardingUsage: AIUsageViewController?
+  var onboardingUsage: AIUsageViewController? {
+    if _onboardingUsage == nil, let host = lazyTabs[4] {
+      _onboardingUsage = host.materialize() as? AIUsageViewController
+    }
+    return _onboardingUsage
+  }
   var onboardingRoutes: RoutesStore?
   var onboardingData: AIUsageDataStore?
 
   private let tooltip = PaxChartTooltipCoordinator()
   private let navigation: WorkbenchNavigation
-  private let routes: RouteWorkbenchViewController
-  private let routing: RoutingWorkbenchViewController?
-  private let logs: LogsWorkbenchViewController?
-  private let settings: SettingsWorkbenchViewController?
+  private var _routes: RouteWorkbenchViewController?
+  private var routes: RouteWorkbenchViewController {
+    if let r = _routes { return r }
+    let r = (lazyTabs[1]?.materialize() as? RouteWorkbenchViewController)!
+    _routes = r
+    return r
+  }
+  private var _routing: RoutingWorkbenchViewController?
+  private var routing: RoutingWorkbenchViewController? {
+    if _routing == nil, let host = lazyTabs[2] {
+      _routing = host.materialize() as? RoutingWorkbenchViewController
+    }
+    return _routing
+  }
+  private var _logs: LogsWorkbenchViewController?
+  private var logs: LogsWorkbenchViewController? {
+    if _logs == nil, let host = lazyTabs[3] {
+      _logs = host.materialize() as? LogsWorkbenchViewController
+    }
+    return _logs
+  }
+  private var _settings: SettingsWorkbenchViewController?
+  private var lazyTabs: [Int: LazyTabHostViewController] = [:]
   private weak var demoStore: WorkbenchDemoStore?
   public init(store: WorkbenchDemoStore, language: InterfaceLanguageStore? = nil) {
     self.language = language
@@ -35,14 +60,15 @@ public final class WorkbenchShellViewController: NSSplitViewController {
     let icons = WorkbenchObjectIcons()
     dashboard = WorkbenchDashboardViewController(store: store, tooltip: tooltip, objectIcons: icons)
     navigation = WorkbenchNavigation()
-    routes = RouteWorkbenchViewController(session: store, tooltip: tooltip)
+    let routes = RouteWorkbenchViewController(session: store, tooltip: tooltip)
+    self._routes = routes
     let routing = RoutingWorkbenchViewController(
       session: store, tooltip: tooltip, objectIcons: icons)
-    self.routing = routing
+    self._routing = routing
     let logs = LogsWorkbenchViewController(session: store, objectIcons: icons)
-    self.logs = logs
+    self._logs = logs
     let settings = SettingsWorkbenchViewController(language: language)
-    self.settings = settings
+    self._settings = settings
     super.init(nibName: nil, bundle: nil)
     pages.tabStyle = .unspecified
     pages.addTabViewItem(NSTabViewItem(viewController: dashboard))
@@ -55,7 +81,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
     let usage = AIUsageViewController(
       store: AIUsageStore(preview: true, english: language?.context.language == .english),
       tooltip: tooltip, session: store)
-    onboardingUsage = usage
+    _onboardingUsage = usage
     pages.addTabViewItem(NSTabViewItem(viewController: usage))
     pages.addTabViewItem(
       NSTabViewItem(viewController: settings))
@@ -72,7 +98,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
     aiProfiles: AIProfilesStore? = nil, aiUsage: AIUsageDataStore? = nil,
     dashboardSources: DashboardSources? = nil, refresh: PaxRefresh? = nil,
     mcpAccess: MCPAccessActions? = nil, language: InterfaceLanguageStore? = nil,
-    trafficAlerts: TrafficAlertsStore? = nil
+    trafficAlerts: TrafficAlertsStore? = nil, appUpdate: AppUpdateStore? = nil
   ) {
     self.language = language
     let icons = WorkbenchObjectIcons(telemetry: telemetry)
@@ -85,88 +111,115 @@ public final class WorkbenchShellViewController: NSSplitViewController {
       routes: routes, connection: connection, telemetry: telemetry, sources: dashboardSources,
       refresh: refresh, tooltip: tooltip, objectIcons: icons)
     navigation = WorkbenchNavigation()
-    self.routes = RouteWorkbenchViewController(
-      store: RouteWorkbenchStore(routes: routes, connection: connection, refresh: refresh),
-      tooltip: tooltip)
-    let inactive = WorkbenchDemoStore()
-    inactive.perform(.selectScenario(.off))
-    let routing: RoutingWorkbenchViewController
-    if let telemetry {
-      routing = RoutingWorkbenchViewController(
-        telemetry: telemetry, connection: connection, tooltip: tooltip, objectIcons: icons,
-        refresh: refresh)
-    } else {
-      routing = RoutingWorkbenchViewController(
-        session: inactive, tooltip: tooltip, backendAvailable: false, objectIcons: icons)
-    }
-    self.routing = routing
-    let logs = LogsWorkbenchViewController(
-      store: telemetry.map(LogsWorkbenchStore.init(telemetry:))
-        ?? LogsWorkbenchStore(backendAvailable: false), connection: connection, objectIcons: icons,
-      refresh: refresh)
-    self.logs = logs
-    let settings = SettingsWorkbenchViewController(
-      measurement: MeasurementSettingsViewController(routes: routes), telemetry: telemetry,
-      privacyRoutes: routes, mcpAccess: mcpAccess, connection: connection, language: language,
-      trafficAlerts: trafficAlerts)
-    self.settings = settings
     super.init(nibName: nil, bundle: nil)
     pages.tabStyle = .unspecified
     pages.addTabViewItem(NSTabViewItem(viewController: dashboard))
-    pages.addTabViewItem(NSTabViewItem(viewController: self.routes))
-    pages.addTabViewItem(NSTabViewItem(viewController: routing))
-    pages.addTabViewItem(NSTabViewItem(viewController: logs))
-    let usage = AIUsageViewController(
-      store: AIUsageStore(configuration: aiProfiles, data: aiUsage), tooltip: tooltip,
-      connection: connection, refresh: refresh)
-    onboardingUsage = usage
-    pages.addTabViewItem(NSTabViewItem(viewController: usage))
-    pages.addTabViewItem(NSTabViewItem(viewController: settings))
-    let about = AboutViewController(store: AboutStore(connection: connection))
-    pages.addTabViewItem(NSTabViewItem(viewController: about))
+    let routesHost = LazyTabHostViewController { [weak self] in
+      guard let self else { return NSViewController() }
+      let vc = RouteWorkbenchViewController(
+        store: RouteWorkbenchStore(routes: routes, connection: connection, refresh: refresh),
+        tooltip: self.tooltip)
+      self._routes = vc
+      return vc
+    }
+    let routingHost = LazyTabHostViewController { [weak self] in
+      guard let self else { return NSViewController() }
+      let vc: RoutingWorkbenchViewController
+      if let telemetry {
+        vc = RoutingWorkbenchViewController(
+          telemetry: telemetry, connection: connection, tooltip: self.tooltip, objectIcons: icons,
+          refresh: refresh)
+      } else {
+        let inactive = WorkbenchDemoStore()
+        inactive.perform(.selectScenario(.off))
+        vc = RoutingWorkbenchViewController(
+          session: inactive, tooltip: self.tooltip, backendAvailable: false, objectIcons: icons)
+      }
+      self._routing = vc
+      return vc
+    }
+    let logsHost = LazyTabHostViewController { [weak self] in
+      guard let self else { return NSViewController() }
+      let vc = LogsWorkbenchViewController(
+        store: telemetry.map(LogsWorkbenchStore.init(telemetry:))
+          ?? LogsWorkbenchStore(backendAvailable: false), connection: connection,
+        objectIcons: icons, refresh: refresh)
+      if let telemetry {
+        vc.onRoute = { [weak self] id in
+          guard let self else { return }
+          guard self.routes.store.node(id) != nil else {
+            let context = self.language?.context ?? .chinese
+            self.showHistoryMessage(context.text("logs.removed_route"), context: context)
+            return
+          }
+          self.navigation.select(1)
+          self.routes.presentWorkbenchModal(
+            RouteDetailController(store: self.routes.store, id: id, tooltip: self.tooltip))
+        }
+        vc.onTraffic = { [weak self] key in
+          guard let self else { return }
+          self.navigation.select(2)
+          var q = TrafficDetailQuery()
+          q.connectionKey = key
+          q.groupConnections = true
+          Task { [weak self] in
+            do {
+              let detail = try await telemetry.trafficDetail(q)
+              guard let self else { return }
+              self.routing?.presentWorkbenchModal(
+                WorkbenchTrafficDetailController(
+                  detail: detail, dimension: .application, telemetry: telemetry,
+                  tooltip: self.tooltip, icons: self.routing?.objectIcons,
+                  ruleStore: self.routing?.store, connectionKey: key,
+                  context: self.language?.context ?? .chinese
+                ))
+            } catch {
+              let context = self?.language?.context ?? .chinese
+              self?.showHistoryMessage(
+                ProductErrorPresentation.display(error, context: context), context: context)
+            }
+          }
+        }
+      }
+      self._logs = vc
+      return vc
+    }
+    let usageHost = LazyTabHostViewController { [weak self] in
+      guard let self else { return NSViewController() }
+      let vc = AIUsageViewController(
+        store: AIUsageStore(configuration: aiProfiles, data: aiUsage), tooltip: self.tooltip,
+        connection: connection, refresh: refresh)
+      self._onboardingUsage = vc
+      return vc
+    }
+    let settingsHost = LazyTabHostViewController { [weak self] in
+      let vc = SettingsWorkbenchViewController(
+        measurement: MeasurementSettingsViewController(routes: routes), telemetry: telemetry,
+        privacyRoutes: routes, mcpAccess: mcpAccess, connection: connection, language: language,
+        trafficAlerts: trafficAlerts)
+      self?._settings = vc
+      return vc
+    }
+    let aboutHost = LazyTabHostViewController {
+      AboutViewController(store: AboutStore(connection: connection, update: appUpdate))
+    }
+    lazyTabs = [
+      1: routesHost, 2: routingHost, 3: logsHost, 4: usageHost, 5: settingsHost, 6: aboutHost,
+    ]
+    for index in 1...6 {
+      if let host = lazyTabs[index] {
+        pages.addTabViewItem(NSTabViewItem(viewController: host))
+      }
+    }
     installNavigation()
     installDashboardLinks()
     observeLanguage()
     installOnboarding()
-    if let telemetry {
-      logs.onRoute = { [weak self] id in
-        guard let self else { return }
-        guard self.routes.store.node(id) != nil else {
-          let context = self.language?.context ?? .chinese
-          self.showHistoryMessage(context.text("logs.removed_route"), context: context)
-          return
-        }
-        self.navigation.select(1)
-        self.routes.presentWorkbenchModal(
-          RouteDetailController(store: self.routes.store, id: id, tooltip: self.tooltip))
-      }
-      logs.onTraffic = { [weak self] key in
-        guard let self else { return }
-        self.navigation.select(2)
-        var q = TrafficDetailQuery()
-        q.connectionKey = key
-        q.groupConnections = true
-        Task { [weak self] in
-          do {
-            let detail = try await telemetry.trafficDetail(q)
-            guard let self else { return }
-            self.routing?.presentWorkbenchModal(
-              WorkbenchTrafficDetailController(
-                detail: detail, dimension: .application, telemetry: telemetry,
-                tooltip: self.tooltip, icons: self.routing?.objectIcons,
-                ruleStore: self.routing?.store, connectionKey: key
-              ))
-          } catch {
-            let context = self?.language?.context ?? .chinese
-            self?.showHistoryMessage(
-              ProductErrorPresentation.display(error, context: context), context: context)
-          }
-        }
-      }
+    if telemetry != nil {
       dashboard.onShowLogs = { [weak self] in self?.navigation.select(3) }
-      dashboard.onLog = { [weak self, weak logs] id in
+      dashboard.onLog = { [weak self] id in
         self?.navigation.select(3)
-        logs?.showEvent(id)
+        self?.logs?.showEvent(id)
       }
     }
   }
@@ -179,7 +232,13 @@ public final class WorkbenchShellViewController: NSSplitViewController {
         demoStore?.presentationContext = context
         navigation.apply(context)
         updateOnboarding()
-        for child in pages.children { child.applyInterfaceLanguage(context) }
+        for child in pages.children {
+          if let host = child as? LazyTabHostViewController {
+            host.setPendingLanguage(context)
+          } else {
+            child.applyInterfaceLanguage(context)
+          }
+        }
         onPresentationChange?(context)
       }
     } onChange: { [weak self] in
@@ -203,7 +262,10 @@ public final class WorkbenchShellViewController: NSSplitViewController {
       self?.tooltip.close()
       self?.liveTelemetry?.selectPage(
         index == 0 ? .dashboard : index == 2 ? .traffic : index == 3 ? .logs : nil)
-      if index >= 0 { self?.pages.selectedTabViewItemIndex = index }
+      if index >= 0 {
+        self?.lazyTabs[index]?.materialize()
+        self?.pages.selectedTabViewItemIndex = index
+      }
       if let self, self.onboarding.path != nil {
         if index == 4 { self.onboarding.choose(.models) }
         if index == 1 { self.onboarding.choose(.network) }
@@ -372,5 +434,44 @@ private final class WorkbenchNavigation: NSViewController {
     loadViewIfNeeded()
     (view as? PaxSidebar)?.select(index)
     onNavigate?(index)
+  }
+}
+
+/// Defers constructing non-initial tab controllers until first selection.
+@MainActor
+private final class LazyTabHostViewController: NSViewController {
+  private var factory: (() -> NSViewController)?
+  private(set) var content: NSViewController?
+  private var pendingLanguage: PresentationContext?
+
+  init(_ factory: @escaping () -> NSViewController) {
+    self.factory = factory
+    super.init(nibName: nil, bundle: nil)
+  }
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("代码构建") }
+
+  override func loadView() {
+    view = NSView()
+  }
+
+  @discardableResult
+  func materialize() -> NSViewController {
+    if let content { return content }
+    let vc = factory?() ?? NSViewController()
+    factory = nil
+    content = vc
+    loadViewIfNeeded()
+    addChild(vc)
+    vc.view.frame = view.bounds
+    vc.view.autoresizingMask = [.width, .height]
+    view.addSubview(vc.view)
+    if let pendingLanguage { vc.applyInterfaceLanguage(pendingLanguage) }
+    return vc
+  }
+
+  func setPendingLanguage(_ context: PresentationContext) {
+    pendingLanguage = context
+    content?.applyInterfaceLanguage(context)
   }
 }

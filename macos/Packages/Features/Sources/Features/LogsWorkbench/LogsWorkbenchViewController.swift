@@ -86,7 +86,8 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
         rowHeight: PaxTheme.Logs.directoryRow, headerHeight: 0, rounded: false,
         rowSeparators: false, selectionInset: PaxTheme.Table.selectionInset,
         background: PaxTheme.Logs.directoryFill),
-      selection: store.telemetry == nil ? .single : .browse)
+      selection: store.telemetry == nil ? .single : .browse,
+      scrollMode: .fixedHeader)
     events = PaxDataTable(
       columns: [
         .init("时间", width: PaxTheme.Logs.timeColumn, growth: 0, symbol: "clock", sortable: false),
@@ -198,6 +199,8 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
     observe()
   }
   private func wireActions() {
+    tabs.usesMaterialChrome = true
+    level.usesMaterialChrome = true
     tabs.onSelect = { [weak self] index in
       let dimension: LogsWorkbenchStore.Dimension = [.application, .domain, .system][index]
       self?.closeInspector()
@@ -245,38 +248,16 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
     }
     directory.canSelectRow = { $0 != "group" }
     directory.cellProvider = { [weak self] id, column in
-      guard let self,
-        let content = logObjectCell(
-          id: id, column: column, store: self.store, icons: self.objectIcons,
-          context: self.interfaceCopy.context)
-      else { return nil }
-      guard self.store.telemetry != nil, column == 0 else { return content }
-      return PaxDataTable.reusableContent(
-        content,
-        reuseKey: logObjectCellKey(id: id, store: self.store, context: self.interfaceCopy.context))
+      guard let self else { return nil }
+      return logObjectCell(
+        id: id, column: column, store: self.store, icons: self.objectIcons,
+        context: self.interfaceCopy.context)
     }
     directory.cellUpdater = { [weak self] existing, id, column in
       guard let self, self.store.telemetry != nil else { return false }
-      if column == 1 {
-        if id == self.store.requestedObject && id != self.store.selectedObject {
-          return !(existing is NSTextField)
-        }
-        guard let label = existing as? NSTextField,
-          let object = self.store.objects.first(where: { $0.id == id })
-        else { return false }
-        let value = String(object.count)
-        if label.stringValue != value { label.stringValue = value }
-        return true
-      }
-      return PaxDataTable.updateContent(
-        existing,
-        reusing: logObjectCellKey(id: id, store: self.store, context: self.interfaceCopy.context)
-      ) {
-        logObjectCell(
-          id: id, column: column, store: self.store, icons: self.objectIcons,
-          context: self.interfaceCopy.context)
-          ?? NSView()
-      }
+      return updateLogObjectCell(
+        existing, id: id, column: column, store: self.store, icons: self.objectIcons,
+        context: self.interfaceCopy.context)
     }
     let chooseObject: (String) -> Void = { [weak self] id in
       self?.store.perform(.object(id))
@@ -296,18 +277,11 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
       }
       table.onActivate = { [weak self] id in self?.showDetail(id) }
       table.cellProvider = { [weak self] id, column in
-        guard let self, let content = self.cell(id, column: column) else { return nil }
-        guard self.store.telemetry != nil, !(content is NSTextField) else { return content }
-        return PaxDataTable.reusableContent(content, reuseKey: self.transferCellKey(id))
+        self?.cell(id, column: column)
       }
       table.cellUpdater = { [weak self] existing, id, column in
-        guard let self, self.store.telemetry != nil, let content = self.cell(id, column: column)
-        else { return false }
-        if let label = existing as? NSTextField, let next = content as? NSTextField {
-          updateLogTextCell(label, from: next)
-          return true
-        }
-        return PaxDataTable.updateContent(existing, reusing: self.transferCellKey(id)) { content }
+        guard let self, self.store.telemetry != nil else { return false }
+        return self.updateEventCell(existing, id: id, column: column)
       }
     }
   }
@@ -456,7 +430,7 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
   func focusSearch() { view.window?.makeFirstResponder(search) }
   @objc private func searchChanged() { store.perform(.search(search.stringValue)) }
   func showEvent(_ id: String) {
-    guard store.requestedObject == nil, !store.isLoading, let telemetry = store.telemetry,
+    guard store.requestedObject == nil, let telemetry = store.telemetry,
       presentedViewControllers?.isEmpty != false
     else {
       return
@@ -464,12 +438,13 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
     invalidateDetailRequest()
     let request = detailGeneration
     let session = telemetry.sessionGeneration
-    let previousHistory = telemetry.history
+    let capturedDimension = store.dimension
     let filter = store.filter()
     let readToken = store.readToken
     let selectedRecord = store.visibleRecords.first(where: { $0.id == id })
     let perspective: LogDetailPresentation.Perspective =
-      store.dimension == .domain ? .domain : store.dimension == .system ? .system : .application
+      capturedDimension == .domain
+      ? .domain : capturedDimension == .system ? .system : .application
     detailTask = Task { [weak self] in
       do {
         let detail: HistoryLogDetail
@@ -477,19 +452,24 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
           let record = selectedRecord,
           !record.recordID.isEmpty
         {
+          // 无状态按 recordID 直查，不依赖易过期的列表 readToken。
           var q = LogDetailFilter()
           q.recordID = record.recordID
           q.query = filter
-          q.query.readToken = readToken
-          detail = try await telemetry.recordDetail(q)
+          q.query.readToken = ""
+          if let found = try? await telemetry.recordDetail(q) {
+            detail = found
+          } else {
+            detail = try await telemetry.detail(record.eventID.isEmpty ? id : record.eventID)
+          }
         } else {
           detail = try await telemetry.detail(id)
         }
+        // 已按精确 recordID/id 取回详情：后台实时日志推送刷新 readToken/history 不应吞掉用户触发的双击或右键详情。
         guard let self, !Task.isCancelled, self.detailGeneration == request,
           session == telemetry.sessionGeneration,
-          !telemetry.logsInvalidated(since: previousHistory, from: filter.from),
-          telemetry.connected, telemetry.isShown(.logs, focus: pageRefresh == nil),
-          self.store.filter() == filter, self.store.readToken == readToken,
+          telemetry.connected, telemetry.isShown(.logs, focus: false),
+          self.store.dimension == capturedDimension,
           self.presentedViewControllers?.isEmpty != false
         else { return }
         let controller = LogEventDetailController(
@@ -507,9 +487,22 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
           pane.autoresizingMask = [.width, .height]
           pane.frame = self.inspectorHost.bounds
           self.inspectorHost.addSubview(pane)
+          let wasHidden = self.inspectorHost.isHidden
           self.inspectorHost.isHidden = false
           self.inspectorWidth?.constant = PaxTheme.Logs.inspectorWidth
           self.cardTrailing?.constant = -PaxTheme.Logs.inspectorWidth - PaxTheme.Spacing.medium
+          if wasHidden {
+            self.inspectorHost.wantsLayer = true
+            if let layer = self.inspectorHost.layer {
+              PaxMotion.animateLayer(
+                layer, keyPath: "opacity", from: Float(0), to: Float(1), preset: .smooth,
+                key: "pax.inspector.opacity")
+              let fromT = CATransform3DMakeTranslation(24, 0, 0)
+              PaxMotion.animateLayer(
+                layer, keyPath: "transform", from: fromT, to: CATransform3DIdentity,
+                preset: .smooth, key: "pax.inspector.slide")
+            }
+          }
         } else {
           self.presentWorkbenchModal(controller)
         }

@@ -275,38 +275,43 @@ public final class RoutesStore {
     }
   }
   private func apply(_ snapshot: DaemonSnapshot, replaySourceFailures: Bool = true) {
-    physicalEgress = snapshot.physicalEgress
+    setIf(&physicalEgress, snapshot.physicalEgress)
     let poolSupported = capabilities.contains("measurement.exit_pool.v1")
-    exitPoolState = poolSupported ? snapshot.exitPoolState : nil
-    routeMeasurementProgress =
+    setIf(&exitPoolState, poolSupported ? snapshot.exitPoolState : nil)
+    setIf(
+      &routeMeasurementProgress,
       poolSupported
-      ? Dictionary(
-        uniqueKeysWithValues: snapshot.routeMeasurementProgress.filter { progress in
-          snapshot.testingRouteIDs.contains(progress.routeID)
-            && snapshot.routes.contains {
-              $0.id == progress.routeID && $0.configRevision == progress.testedConfigRevision
-            }
-            && (snapshot.physicalEgress?.network.isEmpty != false || progress.network.isEmpty
-              || progress.network == snapshot.physicalEgress?.network)
-        }.map { ($0.routeID, $0) }) : [:]
+        ? Dictionary(
+          uniqueKeysWithValues: snapshot.routeMeasurementProgress.filter { progress in
+            snapshot.testingRouteIDs.contains(progress.routeID)
+              && snapshot.routes.contains {
+                $0.id == progress.routeID && $0.configRevision == progress.testedConfigRevision
+              }
+              && (snapshot.physicalEgress?.network.isEmpty != false || progress.network.isEmpty
+                || progress.network == snapshot.physicalEgress?.network)
+          }.map { ($0.routeID, $0) }) : [:])
     let measurementAdvanced = snapshot.routes.contains { next in
       guard let previous = routes.first(where: { $0.id == next.id }) else { return false }
       return (next.testSummary != nil && previous.testSummary != next.testSummary)
         || (next.exitSummary != nil && previous.exitSummary != next.exitSummary)
         || (next.downloadSummary != nil && previous.downloadSummary != next.downloadSummary)
     }
-    routes = snapshot.routes
+    setIf(&routes, snapshot.routes)
     exitIP.resolve(routes, &message)
     let previousSources = subscriptions
     let validSources = Set(snapshot.subscriptions.map { "subscription:" + $0.id })
-    actionFeedbacks = actionFeedbacks.filter {
-      !$0.key.hasPrefix("subscription:") || validSources.contains($0.key)
-    }
-    feedbackOrder = feedbackOrder.filter {
-      !$0.key.hasPrefix("subscription:") || validSources.contains($0.key)
-    }
-    subscriptions = snapshot.subscriptions
-    refreshFailures = refreshFailures.filter { id, _ in subscriptions.contains { $0.id == id } }
+    setIf(
+      &actionFeedbacks,
+      actionFeedbacks.filter {
+        !$0.key.hasPrefix("subscription:") || validSources.contains($0.key)
+      })
+    setIf(
+      &feedbackOrder,
+      feedbackOrder.filter {
+        !$0.key.hasPrefix("subscription:") || validSources.contains($0.key)
+      })
+    setIf(&subscriptions, snapshot.subscriptions)
+    setIf(&refreshFailures, refreshFailures.filter { id, _ in subscriptions.contains { $0.id == id } })
     for source in subscriptions {
       let previous = previousSources.first { $0.id == source.id }
       if source.lastError != previous?.lastError
@@ -317,29 +322,28 @@ public final class RoutesStore {
       }
     }
     if capabilities.contains("subscriptions.refresh") {
-      refreshing = Dictionary(
-        uniqueKeysWithValues: subscriptions.filter { !$0.refreshOperationID.isEmpty }.map {
-          ($0.id, $0.refreshOperationID)
-        })
+      setIf(
+        &refreshing,
+        Dictionary(
+          uniqueKeysWithValues: subscriptions.filter { !$0.refreshOperationID.isEmpty }.map {
+            ($0.id, $0.refreshOperationID)
+          }))
     }
-    groups = snapshot.routeGroups
-    testingRouteIDs = Set(snapshot.testingRouteIDs)
-    testOperationIDs =
-      capabilities.contains("measurement.test_cancel.v1")
-      ? snapshot.testOperationIDs.filter { testingRouteIDs.contains($0.key) } : [:]
-    latencyOperationID = poolSupported ? snapshot.latencyOperationID : ""
-    exitOperationIDs = snapshot.exitOperationIDs
-    downloadingRouteIDs = Set(snapshot.downloadingRouteIDs)
-    downloadOperationID = snapshot.downloadOperationID
-    downloadQueue =
-      capabilities.contains("routes.download.single_queue") ? snapshot.downloadQueue : nil
+    setIf(&groups, snapshot.routeGroups)
+    setIf(&testingRouteIDs, Set(snapshot.testingRouteIDs))
+    setIf(&testOperationIDs, capabilities.contains("measurement.test_cancel.v1") ? snapshot.testOperationIDs.filter { testingRouteIDs.contains($0.key) } : [:])
+    setIf(&latencyOperationID, poolSupported ? snapshot.latencyOperationID : "")
+    setIf(&exitOperationIDs, snapshot.exitOperationIDs)
+    setIf(&downloadingRouteIDs, Set(snapshot.downloadingRouteIDs))
+    setIf(&downloadOperationID, snapshot.downloadOperationID)
+    setIf(&downloadQueue, capabilities.contains("routes.download.single_queue") ? snapshot.downloadQueue : nil)
     if measurementAdvanced || measurementError != snapshot.measurementError {
       actionFeedbacks["measurement"] = nil
     }
-    measurementError = snapshot.measurementError
-    selectedRouteID = snapshot.selectedRouteID
-    catalogRevision = snapshot.catalogRevision
-    pendingID = snapshot.pendingOperationID.isEmpty ? nil : snapshot.pendingOperationID
+    setIf(&measurementError, snapshot.measurementError)
+    setIf(&selectedRouteID, snapshot.selectedRouteID)
+    setIf(&catalogRevision, snapshot.catalogRevision)
+    setIf(&pendingID, snapshot.pendingOperationID.isEmpty ? nil : snapshot.pendingOperationID)
     if browsedID == nil { browsedID = routes.first?.id }
   }
   public func measurement(_ request: MeasurementRequest) async throws -> MeasurementReply {

@@ -12,6 +12,7 @@ import (
 )
 
 func TestGeoUpdateThreeSourcesAtomicAndBrowser(t *testing.T) {
+	t.Parallel()
 	c, repo := routingController(t)
 	c.routing.decode = func(raw []byte) ([]config.RoutingEntry, string, error) {
 		if string(raw) == "bad" {
@@ -77,6 +78,7 @@ func TestGeoUpdateThreeSourcesAtomicAndBrowser(t *testing.T) {
 }
 
 func TestGoogleGeoExtendsOldCacheWithoutReplacingCN(t *testing.T) {
+	t.Parallel()
 	c, repo := routingController(t)
 	old := config.RoutingEntry{ID: "saved-cn", Method: "source", Target: "geosite-cn", Enabled: true, Match: []byte(`{"domain":["saved.example.cn"]}`)}
 	c.routing.library.Packages[1].GeoContent = []config.RoutingEntry{old}

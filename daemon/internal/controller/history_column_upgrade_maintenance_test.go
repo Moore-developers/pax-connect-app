@@ -13,6 +13,7 @@ import (
 // Conversion failure must not bypass the owner's ordinary retention/vacuum
 // work. This is separate from the storage-level frozen-evidence check.
 func TestColumnUpgradeFailedOwnerMaintainsRetention(t *testing.T) {
+	t.Parallel()
 	h := newLogsHarness(t)
 	ctx := context.Background()
 	if err := h.logs.Update(ctx, func(tx *historystore.LogsTx) error {
@@ -44,6 +45,7 @@ func TestColumnUpgradeFailedOwnerMaintainsRetention(t *testing.T) {
 // The production owner, without an extra test-side vacuum, finishes reclaim
 // for an already upgraded database. A restarted job resumes the saved phase.
 func TestColumnUpgradeOwnerReclaimsReadyDatabase(t *testing.T) {
+	t.Parallel()
 	h := newLogsHarness(t)
 	ctx := context.Background()
 	if err := h.logs.Update(ctx, func(tx *historystore.LogsTx) error {

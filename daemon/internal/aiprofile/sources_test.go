@@ -11,6 +11,7 @@ import (
 )
 
 func TestAccountDiscoveryNeedsNoProfileAndNeverWritesCLIFiles(t *testing.T) {
+	t.Parallel()
 	for _, cli := range []CLI{Claude, Codex} {
 		t.Run(string(cli), func(t *testing.T) {
 			home, _ := filepath.EvalSymlinks(t.TempDir())
@@ -63,6 +64,7 @@ func TestAccountDiscoveryNeedsNoProfileAndNeverWritesCLIFiles(t *testing.T) {
 }
 
 func TestReturningToAccountStopsOldProfileAndSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -107,6 +109,7 @@ func TestReturningToAccountStopsOldProfileAndSurvivesRestart(t *testing.T) {
 }
 
 func TestOfficialDefaultAPIToRelayPreservesUnrelatedSettings(t *testing.T) {
+	t.Parallel()
 	for _, cli := range []CLI{Claude, Codex} {
 		t.Run(string(cli), func(t *testing.T) {
 			files := []nativeFile{{Name: "settings.json", Exists: true, Data: []byte(`{"env":{"ANTHROPIC_API_KEY":"old","KEEP" : "value"},"permissions" : {"allow":["Read"]}}`)}}
@@ -136,6 +139,7 @@ func TestOfficialDefaultAPIToRelayPreservesUnrelatedSettings(t *testing.T) {
 }
 
 func TestOfficialHostDoesNotMatchLookalikes(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"https://api.openai.com.evil.test/v1", "http://api.openai.com/v1", "https://api.openai.com:8443/v1", "https://api.openai.com/gateway"} {
 		if sourceOfEndpoint(Codex, raw) == "official_api" {
 			t.Fatal("claimed official route", raw)
@@ -144,6 +148,7 @@ func TestOfficialHostDoesNotMatchLookalikes(t *testing.T) {
 }
 
 func TestOfficialAPIKeyReplacementDoesNotCreateAnEmptyConfig(t *testing.T) {
+	t.Parallel()
 	files := []nativeFile{{Name: "config.toml"}, {Name: "auth.json", Exists: true, Data: []byte(`{"auth_mode":"apikey","OPENAI_API_KEY":"old"}`)}}
 	next, err := patchCurrent(Codex, files, "https://api.openai.com/v1", "new-key")
 	if err != nil || next[0].Exists {

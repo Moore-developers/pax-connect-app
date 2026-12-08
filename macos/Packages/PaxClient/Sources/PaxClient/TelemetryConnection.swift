@@ -72,25 +72,26 @@ extension DaemonConnection {
       HistoryLogDetail(try await service.getLogDetail(.with { $0.eventID = id }, options: options))
     }
   }
+  private static func trafficRequest(_ q: TrafficFilter) -> Pax_V1_TrafficQuery {
+    .with {
+      $0.dimension = q.dimension
+      $0.direction = q.direction
+      $0.window = q.window
+      if let until = q.until {
+        $0.until.seconds = Int64(until.timeIntervalSince1970)
+        $0.until.nanos = Int32(
+          (until.timeIntervalSince1970 - floor(until.timeIntervalSince1970)) * 1_000_000_000)
+      }
+      $0.search = q.search
+      $0.readToken = q.readToken
+      $0.cursor = q.cursor
+      $0.limit = q.limit
+      $0.groupApplications = q.groupApplications
+    }
+  }
   public func queryTraffic(_ q: TrafficFilter) async throws -> TrafficPage {
     try await historyRPC { service, options in
-      TrafficPage(
-        try await service.queryTraffic(
-          .with {
-            $0.dimension = q.dimension
-            $0.direction = q.direction
-            $0.window = q.window
-            if let until = q.until {
-              $0.until.seconds = Int64(until.timeIntervalSince1970)
-              $0.until.nanos = Int32(
-                (until.timeIntervalSince1970 - floor(until.timeIntervalSince1970)) * 1_000_000_000)
-            }
-            $0.search = q.search
-            $0.readToken = q.readToken
-            $0.cursor = q.cursor
-            $0.limit = q.limit
-            $0.groupApplications = q.groupApplications
-          }, options: options))
+      TrafficPage(try await service.queryTraffic(Self.trafficRequest(q), options: options))
     }
   }
   public func trafficDetail(_ q: TrafficDetailQuery) async throws -> TrafficDetail {
@@ -112,6 +113,9 @@ extension DaemonConnection {
             $0.readToken = q.readToken
             $0.cursor = q.cursor
             $0.limit = q.limit
+            if let fallback = q.fallbackQuery {
+              $0.fallbackQuery = Self.trafficRequest(fallback)
+            }
           }, options: options))
     }
   }
@@ -140,24 +144,33 @@ extension DaemonConnection {
       ).operationID
     }
   }
+  private static func hasCriteria(_ c: LogCriteria) -> Bool {
+    !c.kinds.isEmpty || !c.levels.isEmpty || !c.application.isEmpty || !c.domain.isEmpty
+      || !c.targetIP.isEmpty || !c.transports.isEmpty || c.port != 0 || !c.directions.isEmpty
+      || !c.route.isEmpty || !c.rulePackage.isEmpty || c.minLatencyMS != 0
+      || !c.dnsAnswerIP.isEmpty
+  }
+
   static func logRequest(_ q: LogFilter) -> Pax_V1_LogQuery {
     .with {
       $0.scope = q.scope
       $0.quick = q.quick
-      $0.criteria = .with {
-        $0.kinds = q.criteria.kinds
-        $0.levels = q.criteria.levels
-        $0.application = q.criteria.application
-        $0.domain = q.criteria.domain
-        $0.domainMode = q.criteria.domainMode
-        $0.targetIp = q.criteria.targetIP
-        $0.transports = q.criteria.transports
-        $0.port = q.criteria.port
-        $0.directions = q.criteria.directions
-        $0.route = q.criteria.route
-        $0.rulePackage = q.criteria.rulePackage
-        $0.minLatencyMs = q.criteria.minLatencyMS
-        $0.dnsAnswerIp = q.criteria.dnsAnswerIP
+      if Self.hasCriteria(q.criteria) {
+        $0.criteria = .with {
+          $0.kinds = q.criteria.kinds
+          $0.levels = q.criteria.levels
+          $0.application = q.criteria.application
+          $0.domain = q.criteria.domain
+          $0.domainMode = q.criteria.domainMode
+          $0.targetIp = q.criteria.targetIP
+          $0.transports = q.criteria.transports
+          $0.port = q.criteria.port
+          $0.directions = q.criteria.directions
+          $0.route = q.criteria.route
+          $0.rulePackage = q.criteria.rulePackage
+          $0.minLatencyMs = q.criteria.minLatencyMS
+          $0.dnsAnswerIp = q.criteria.dnsAnswerIP
+        }
       }
       $0.includeDns = q.includeDNS
       $0.view = q.view
@@ -173,8 +186,16 @@ extension DaemonConnection {
       $0.limit = q.limit
       $0.applicationWorkbenchPage = q.applicationWorkbenchPage
       $0.recoveryOffset = q.recoveryOffset
-      if let from = q.from { $0.from.seconds = Int64(from.timeIntervalSince1970) }
-      if let until = q.until { $0.until.seconds = Int64(until.timeIntervalSince1970) }
+      if let from = q.from {
+        let secs = floor(from.timeIntervalSince1970)
+        $0.from.seconds = Int64(secs)
+        $0.from.nanos = Int32((from.timeIntervalSince1970 - secs) * 1_000_000_000)
+      }
+      if let until = q.until {
+        let secs = floor(until.timeIntervalSince1970)
+        $0.until.seconds = Int64(secs)
+        $0.until.nanos = Int32((until.timeIntervalSince1970 - secs) * 1_000_000_000)
+      }
     }
   }
 }

@@ -39,3 +39,6 @@ skills-lock.json
 
 # Python 回放工具的本地缓存
 __pycache__/
+
+.scratch/
+output/

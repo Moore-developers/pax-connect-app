@@ -19,7 +19,7 @@ extension RoutingWorkbenchStore {
       symbol: "network", route: row.routeName,
       direction: row.direction == "direct" ? .direct : row.direction == "proxy" ? .proxy : .unknown,
       connections: [], upload: row.upload, download: row.download,
-      establishment: workbenchLatencySamples(row))
+      establishment: [])
     value.aggregateCount = Int(row.connections)
     value.aggregateBasis = TrafficRuleFormatting.latestTitle(row.latestMatch)
     value.latestLatency = TrafficFormatting.latestLatency(row)
@@ -93,7 +93,7 @@ extension RoutingWorkbenchStore {
       }
     }
     var filter = TrafficFilter()
-    filter.limit = 15
+    filter.limit = UInt32(livePageLimit)
     filter.dimension = ["application", "domain", "system"][dimension.rawValue]
     filter.direction = ["all", "proxy", "direct"][direction.rawValue]
     filter.window = period.window
@@ -143,6 +143,8 @@ extension RoutingWorkbenchStore {
       livePage = page
       liveError = ""
       now = page.asOf
+      saveCurrentTrafficTabSnapshot()
+      schedulePrefetchOtherTrafficTabs()
     } catch {
       if !Task.isCancelled && generation == liveGeneration {
         setLiveError(ProductFailure(error))

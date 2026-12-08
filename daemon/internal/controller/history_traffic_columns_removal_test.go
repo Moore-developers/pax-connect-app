@@ -13,6 +13,7 @@ import (
 // retained last-event evidence. Removing only that event clears the derived
 // correction, while an opened immutable detail can still use its old version.
 func TestColumnTrafficRemovalDropsExpiredCorrection(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	job, err := c.logJob()

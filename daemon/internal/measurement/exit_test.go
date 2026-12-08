@@ -15,6 +15,7 @@ type exitTransport func(*http.Request) (*http.Response, error)
 
 func (f exitTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestExitResponseIsBoundedAndValidated(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ body, ip, code string }{
 		{"ip=8.8.8.8\nloc=US\n", "8.8.8.8", ""},
 		{"ip=2606:4700:4700::1111\n", "2606:4700:4700::1111", ""},
@@ -40,6 +41,7 @@ type deadlineBody struct{ ctx context.Context }
 func (b deadlineBody) Read([]byte) (int, error) { <-b.ctx.Done(); return 0, b.ctx.Err() }
 func (b deadlineBody) Close() error             { return nil }
 func TestExitResponseBodyDeadlineRemainsTimeout(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 	defer cancel()
 	client := fixtureClient(func(r *http.Request) (*http.Response, error) {
@@ -52,6 +54,7 @@ func TestExitResponseBodyDeadlineRemainsTimeout(t *testing.T) {
 }
 
 func TestExitFailureClassificationIsSanitized(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		err  error
 		code string
@@ -67,6 +70,7 @@ func TestExitFailureClassificationIsSanitized(t *testing.T) {
 }
 
 func TestExitHasBoundedStrictHTTPSFallback(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	client := &http.Client{Transport: exitTransport(func(r *http.Request) (*http.Response, error) {
 		calls++

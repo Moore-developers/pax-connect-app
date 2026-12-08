@@ -86,6 +86,16 @@ public enum TrafficFormatting {
     }
   }
   public static func logDate(_ date: Date) -> String {
+    var sec = time_t(floor(date.timeIntervalSince1970))
+    var t = tm()
+    if localtime_r(&sec, &t) != nil {
+      let y = Int(t.tm_year) + 1900
+      let m = Int(t.tm_mon) + 1
+      let d = Int(t.tm_mday)
+      let h = Int(t.tm_hour)
+      let mn = Int(t.tm_min)
+      return "\(y < 1000 ? String(format: "%04d", y) : String(y))-\(m < 10 ? "0" : "")\(m)-\(d < 10 ? "0" : "")\(d) \(h < 10 ? "0" : "")\(h):\(mn < 10 ? "0" : "")\(mn)"
+    }
     let parts = Calendar(identifier: .gregorian).dateComponents(in: TimeZone.current, from: date)
     return String(
       format: "%04d-%02d-%02d %02d:%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0,
@@ -115,16 +125,44 @@ public enum TrafficFormatting {
       .replacingOccurrences(of: " MB", with: " M").replacingOccurrences(of: " KB", with: " K")
   }
   public static func bytes(_ value: UInt64) -> String {
-    let gb = Double(value) / 1_000_000_000
-    if gb >= 1 { return gb.formatted(.number.precision(.fractionLength(2))) + " GB" }
+    if value >= 1_000_000_000 {
+      // Exact 2 decimal places (half-to-even rounded); fall back to FormatStyle only for >= 1000 GB (grouping)
+      if value >= 1_000_000_000_000 {
+        return (Double(value) / 1_000_000_000).formatted(.number.precision(.fractionLength(2))) + " GB"
+      }
+      let scaled = Int((Double(value) / 10_000_000).rounded(.toNearestOrEven))
+      let whole = scaled / 100
+      let frac = scaled % 100
+      return frac < 10 ? "\(whole).0\(frac) GB" : "\(whole).\(frac) GB"
+    }
     if value >= 1_000_000 {
-      return (Double(value) / 1_000_000).formatted(.number.precision(.fractionLength(0...1)))
-        + " MB"
+      let scaled = Int((Double(value) / 100_000).rounded(.toNearestOrEven))
+      let whole = scaled / 10
+      let frac = scaled % 10
+      return frac == 0 ? "\(whole) MB" : "\(whole).\(frac) MB"
     }
     if value >= 1_000 {
-      return (Double(value) / 1_000).formatted(.number.precision(.fractionLength(0...1))) + " KB"
+      let scaled = Int((Double(value) / 100).rounded(.toNearestOrEven))
+      let whole = scaled / 10
+      let frac = scaled % 10
+      return frac == 0 ? "\(whole) KB" : "\(whole).\(frac) KB"
     }
     return "\(value) B"
+  }
+
+  /// Fast zero-DateFormatter-allocation timestamp formatting (`MM-dd HH:mm zzz`).
+  public static func hourReadout(_ date: Date, calendar: Calendar = .current) -> String {
+    let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
+    let m = parts.month ?? 0
+    let d = parts.day ?? 0
+    let h = parts.hour ?? 0
+    let mn = parts.minute ?? 0
+    let tz = calendar.timeZone.abbreviation(for: date) ?? ""
+    let mm = m < 10 ? "0\(m)" : "\(m)"
+    let dd = d < 10 ? "0\(d)" : "\(d)"
+    let hh = h < 10 ? "0\(h)" : "\(h)"
+    let min = mn < 10 ? "0\(mn)" : "\(mn)"
+    return tz.isEmpty ? "\(mm)-\(dd) \(hh):\(min)" : "\(mm)-\(dd) \(hh):\(min) \(tz)"
   }
 }
 

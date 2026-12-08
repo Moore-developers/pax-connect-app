@@ -5,7 +5,7 @@ import AppKit
   private let icon: NSImageView
   private var assignedImage: NSImage
   private let content: NSView
-  private let iconSize: CGFloat
+  private var iconSize: CGFloat
   private let gap: CGFloat
   public init(
     image: NSImage, content: NSView, iconSize: CGFloat = 20,
@@ -33,6 +33,28 @@ import AppKit
     assignedImage = image
     icon.image = PaxImageInk.normalized(image)
     icon.contentTintColor = image.isTemplate ? PaxTheme.Color.textSecondary : nil
+  }
+  public func update(
+    image: NSImage, iconSize: CGFloat, tint: NSColor?,
+    title: String? = nil, textColor: NSColor? = nil
+  ) {
+    if image !== assignedImage {
+      assignedImage = image
+      icon.image = PaxImageInk.normalized(image)
+    }
+    let targetTint = image.isTemplate ? tint : nil
+    if icon.contentTintColor != targetTint { icon.contentTintColor = targetTint }
+    if self.iconSize != iconSize {
+      self.iconSize = iconSize
+      needsLayout = true
+    }
+    if let label = content as? NSTextField {
+      if let title {
+        if label.stringValue != title { label.stringValue = title }
+        if label.toolTip != title { label.toolTip = title }
+      }
+      if let textColor, label.textColor != textColor { label.textColor = textColor }
+    }
   }
   public override var isFlipped: Bool { true }
   public override var intrinsicContentSize: NSSize {

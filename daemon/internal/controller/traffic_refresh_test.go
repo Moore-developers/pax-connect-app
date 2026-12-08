@@ -12,6 +12,7 @@ import (
 )
 
 func TestTrafficDimensionReuseAndResponseLatency(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -110,6 +111,7 @@ func TestTrafficDimensionReuseAndResponseLatency(t *testing.T) {
 }
 
 func TestTrafficBaseExpiresWithoutAnotherQuery(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	cache := newReadTokenCache()
 	cache.reads["expired"] = &historyRead{kind: "traffic", at: now.Add(-6 * time.Minute), timeUsed: now, aggregate: true, rows: []*pb.TrafficRow{{Name: "private.example"}}}
@@ -128,6 +130,7 @@ func TestTrafficBaseExpiresWithoutAnotherQuery(t *testing.T) {
 }
 
 func TestTrafficLatestLatencyIsNotMaximum(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

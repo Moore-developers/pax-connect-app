@@ -128,7 +128,7 @@ final class MCPAccessSettingsController: NSViewController, InterfaceLanguageCons
   }
 
   private func clientName(_ client: MCPAccessReport.Client) -> String {
-    client.id == "dsh-desktop" ? interfaceCopy.text("settings.mcp.dsh_desktop") : client.name
+    client.name
   }
   private func buttonTitle(_ client: MCPAccessReport.Client) -> String {
     switch client.state {
@@ -141,7 +141,9 @@ final class MCPAccessSettingsController: NSViewController, InterfaceLanguageCons
   }
 
   private func clientDescription(_ client: MCPAccessReport.Client) -> String {
-    let scope = client.id == "codex" ? interfaceCopy.text("settings.mcp.codex_scope") : ""
+    let scope =
+      ["codex", "dsh", "antigravity"].contains(client.id)
+      ? interfaceCopy.text("settings.mcp.codex_scope") : ""
     switch client.state {
     case "configured":
       return interfaceCopy.text(

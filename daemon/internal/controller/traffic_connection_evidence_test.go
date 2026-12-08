@@ -9,6 +9,7 @@ import (
 )
 
 func TestConnectionEvidenceKeepsLatestActualSamplesAndCompleteCounts(t *testing.T) {
+	t.Parallel()
 	g := &connectionTarget{value: &pb.TrafficConnectionGroup{}}
 	at := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
 	// Deliberately out of order, so the same result is required of direct and SQL reads.

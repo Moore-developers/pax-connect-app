@@ -70,15 +70,20 @@ public enum TrafficRuleFormatting {
       ?? (source.hasPrefix("Pax 包：") ? String(source.dropFirst("Pax 包：".count)) : "")
     let legacyBuiltin = values == nil && ["", "内核规则"].contains(source)
     let chinaSource =
-      ["Geo 基础包", "geosite-cn", "geoip-cn"].contains(recordedPackage) || legacyBuiltin
-    let privateSource = recordedPackage == "Geo 基础包" || legacyBuiltin
-    let googleSource = ["Geo 基础包", "geosite-google"].contains(recordedPackage) || legacyBuiltin
-    if chinaSource
+      ["Geo 基础包", "geosite-cn", "geoip-cn"].contains(recordedPackage)
+      || ["Geo 基础包", "geosite-cn", "geoip-cn"].contains(source) || legacyBuiltin
+    let privateSource =
+      recordedPackage == "Geo 基础包" || source == "Geo 基础包" || legacyBuiltin
+    let googleSource =
+      ["Geo 基础包", "geosite-google"].contains(recordedPackage)
+      || ["Geo 基础包", "geosite-google"].contains(source) || legacyBuiltin
+    if (chinaSource
       && ([
         "rule_set=geosite-cn", "rule_set=[geosite-cn]", "rule_set=geoip-cn", "rule_set=[geoip-cn]",
       ].contains(normalized)
         || (["source", "builtin"].contains(method ?? "") && target == "中国域名 / IP 规则")
-        || ["source=中国域名 / IP 规则", "builtin=中国域名 / IP 规则"].contains(rule))
+        || ["source=中国域名 / IP 规则", "builtin=中国域名 / IP 规则"].contains(rule)))
+      || rule == "中国域名 / IP 规则"
     {
       return context.text("traffic_format.1096e4f64f")
     }

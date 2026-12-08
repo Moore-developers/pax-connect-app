@@ -1,4 +1,4 @@
-package main
+package entrypoints
 
 import (
 	"context"
@@ -28,7 +28,7 @@ func clientActions(args []string) {
 	flags := flag.NewFlagSet("clients", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	if len(args) == 0 {
-		fail("invalid_arguments")
+		failLauncher("invalid_arguments")
 	}
 	action := args[0]
 	bundlePath := flags.String("app-bundle", "", "current bundle")
@@ -36,7 +36,7 @@ func clientActions(args []string) {
 	allow := flags.String("allow", "read", "initial permissions")
 	expected := flags.String("expected-state", "", "observed configuration state")
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || *bundlePath == "" {
-		fail("invalid_arguments")
+		failLauncher("invalid_arguments")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
@@ -47,11 +47,11 @@ func clientActions(args []string) {
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		fail("app_unavailable")
+		failLauncher("app_unavailable")
 	}
 	dir, err := mcpinstall.Directory()
 	if err != nil {
-		fail("app_unavailable")
+		failLauncher("app_unavailable")
 	}
 	launcher := filepath.Join(dir, "pax-mcp")
 	manager := mcpclientconfig.New(home, launcher)

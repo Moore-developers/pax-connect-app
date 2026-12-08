@@ -11,6 +11,7 @@ import (
 )
 
 func TestIPv4OnlyDiagnosisRequiresOnlyEnabledFamily(t *testing.T) {
+	t.Parallel()
 	p := config.RouteConfig{NodeProfile: config.NodeProfile{ID: "test", Name: "fixture", Server: "node.test"}}
 	capture := diagnosticCapture{profile: p, boundary: pathBoundary{status: pb.ProtectionStatus_PROTECTION_STATUS_PROTECTED}, report: &pb.TrafficPathDiagnostics{TargetRouteId: "test", RunningRouteId: "test"}}
 	report := network.PathReport{Findings: []network.PathFinding{
@@ -41,6 +42,7 @@ func TestIPv4OnlyDiagnosisRequiresOnlyEnabledFamily(t *testing.T) {
 }
 
 func TestIPv4OnlyCFCandidateIsInapplicableBeforeMeasurement(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	c.ConfigurePhysicalEgress(func(context.Context) (network.Physical, error) {
 		return network.Physical{Name: "en0", Index: 1, Epoch: "fixture", IPv6State: "link_local"}, nil
@@ -58,6 +60,7 @@ func TestIPv4OnlyCFCandidateIsInapplicableBeforeMeasurement(t *testing.T) {
 }
 
 func TestIPv4OnlyMeasurementFreezesBothHopsWithoutMutatingSavedRoute(t *testing.T) {
+	t.Parallel()
 	front := config.RouteConfig{NodeProfile: config.NodeProfile{Server: "front.test"}}
 	original := config.RouteConfig{NodeProfile: config.NodeProfile{Server: "last.test"}, Front: &front}
 	bound := bindRouteNetwork(original, network.Physical{Name: "en0", IPv6State: "link_local"})

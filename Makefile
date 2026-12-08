@@ -15,6 +15,7 @@
 #                 两者共用 TEST_TIMEOUT（默认 10m，如 TEST_TIMEOUT=20m）：Go 用 -timeout，
 #                 Swift 由 scripts/test-swift.py 超时终止并打印未结束的用例；均为单个测试进程的上限
 #   make relaunch 退出旧实例 → 删除已核验身份的旧 Debug bundle → make app → 启动新构建（scripts/relaunch.sh）
+#   make fast     极速增量 Debug 构建并重启（绕过 xcodebuild，单文件改动约 2s；scripts/fast-relaunch.sh）
 #   make ai-usage-rebuild [ARGS="-dry-run -dir DIR -home DIR"]
 #                 重建 ai_usage.db（先退出 App；备份 → 写入切换记录 → 重扫日志 → 对账 → 替换）。
 #                 -dry-run 只构建并输出报告，不替换、不写任何文件（daemon/cmd/pax-ai-usage-rebuild）
@@ -38,7 +39,7 @@ RUN ?=
 FILTER ?=
 FULL_REASON ?=
 
-.PHONY: all gen daemon app lint lint-size lint-go lint-swift test test-go test-swift check relaunch ai-usage-rebuild hooks clean
+.PHONY: all gen daemon app lint lint-size lint-go lint-swift test test-go test-swift check relaunch fast demo ai-usage-rebuild hooks clean
 
 all: daemon
 
@@ -82,7 +83,7 @@ ifeq ($(strip $(FULL_REASON)),)
 else
 	@dir="$$(git rev-parse --git-path pax-check-logs)"; mkdir -p "$$dir"; ts="$$(date +%Y%m%d-%H%M%S)"; \
 	 log="$$dir/$$ts-full-test.log"; echo "full test: 日志 $$log"; \
-	 set +e; $(MAKE) test-go test-swift EXCLUDE_SECONDARY=1 2>&1 | tee "$$log"; rc=$${PIPESTATUS[0]}; set -e; \
+	 set +e; python3 scripts/test-runner.py --timeout "$(TEST_TIMEOUT)" --exclude-secondary $(if $(filter 1 true yes,$(NO_CACHE)),--no-cache) 2>&1 | tee "$$log"; rc=$${PIPESTATUS[0]}; set -e; \
 	 if [ "$$rc" -eq 0 ]; then r=pass; else r=fail; fi; \
 	 printf '%s\t%s\t%s\t%s\n' "$$(date '+%Y-%m-%d %H:%M:%S')" "$(FULL_REASON)" "$$r" "$$log" >> "$$(git rev-parse --git-path pax-full-runs.log)"; \
 	 if [ "$$r" != pass ]; then echo "full test: 失败项："; grep -aE "Test Case '.*' failed|^✘ Test |^--- FAIL|^FAIL[[:space:]:]|^ERROR:|^error:|timed out|^  - " "$$log" | sort -u | head -40; fi; \
@@ -113,6 +114,12 @@ ai-usage-rebuild:
 
 relaunch:
 	./scripts/relaunch.sh
+
+fast:
+	./scripts/fast-relaunch.sh
+
+demo:
+	./scripts/demo-relaunch.sh
 
 hooks:
 	@echo "仓库不启用提交前检查；请手动运行 make lint / check / test"

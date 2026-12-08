@@ -21,6 +21,7 @@ import (
 // Opt-in native/socket acceptance host. Synthetic observations go through the
 // actual journal/SQLite pipeline; no fixture code enters the shipped binaries.
 func TestTrafficAlertsNativeFixture(t *testing.T) {
+	t.Parallel()
 	directory := os.Getenv("PAX_TRAFFIC_ALERTS_FIXTURE")
 	if directory == "" {
 		t.Skip("explicit isolated native acceptance only")

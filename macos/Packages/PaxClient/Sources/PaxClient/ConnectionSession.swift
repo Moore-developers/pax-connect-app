@@ -175,7 +175,7 @@ public actor ConnectionSession {
     version = envelope.snapshotVersion
     let urgent: Bool
     switch envelope.event {
-    case .operation, .currentPathCheck, .trafficAlerts: urgent = true
+    case .operation, .currentPathCheck, .trafficAlerts, .logLiveDelta: urgent = true
     case .historyDelta(let delta):
       urgent =
         delta.history.logDeletionGeneration != history.logDeletionGeneration

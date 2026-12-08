@@ -12,6 +12,7 @@ import (
 )
 
 func TestPersistedTrafficReadableOffWithoutCore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

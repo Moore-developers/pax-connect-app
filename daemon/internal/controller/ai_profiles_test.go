@@ -16,6 +16,7 @@ import (
 )
 
 func TestAIProfilesRealUserSocket(t *testing.T) {
+	t.Parallel()
 	root, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
 		t.Fatal(e)

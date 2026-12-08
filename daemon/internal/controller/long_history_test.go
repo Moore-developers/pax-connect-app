@@ -13,6 +13,7 @@ import (
 )
 
 func TestThirtyDayTrafficSurvivesDetailedFlowExpiryAndRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -66,6 +67,7 @@ func TestThirtyDayTrafficSurvivesDetailedFlowExpiryAndRestart(t *testing.T) {
 }
 
 func TestAggregateCutoffAndLateIdentityDoNotLoseOrDuplicateTraffic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {

@@ -14,6 +14,7 @@ import (
 // admit its records. The journal path reproduces it through the ingest plan, and the stored
 // log state stays byte-for-byte equal to the legacy accept path.
 func TestBaselineResetBelowCommittedSequenceIsSkipped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	h.l.route = New("test", "test").mapHistoryRoute

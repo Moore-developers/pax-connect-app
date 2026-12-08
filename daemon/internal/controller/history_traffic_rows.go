@@ -2,16 +2,18 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/historystore"
+	"pax-connect/daemon/internal/stats"
 )
 
 const (
 	trafficBucket5m = 5 * time.Minute
+	trafficBucket1h = time.Hour
+	trafficBucket1d = 24 * time.Hour
 	trafficBucket5s = 5 * time.Second
 	// coverageBytes holds the 300 one-second bits of a 5-minute bucket (5 little-endian words).
 	coverageBytes = 40
@@ -24,7 +26,7 @@ type trafficBatch struct {
 	receipts   []pendingEntry
 	searches   [2]map[historystore.TrafficKey]*trafficSearchIndex
 	tx         *historystore.TrafficTx
-	rows       [2]map[historystore.TrafficKey]*aggregateBucket // traffic_5m, recent_cuts
+	rows       [4]map[historystore.TrafficKey]*aggregateBucket // traffic_5m, recent_cuts, traffic_1h, traffic_1d
 	appDomains [2]map[historystore.AppDomainKey]*historystore.AppDomainRow
 	marks      map[string]*markEntry
 	coverage   map[int64][]byte
@@ -37,7 +39,7 @@ type markEntry struct {
 
 func newTrafficBatch(tx *historystore.TrafficTx) *trafficBatch {
 	return &trafficBatch{searches: [2]map[historystore.TrafficKey]*trafficSearchIndex{{}, {}}, tx: tx, marks: map[string]*markEntry{}, coverage: map[int64][]byte{},
-		rows:       [2]map[historystore.TrafficKey]*aggregateBucket{{}, {}},
+		rows:       [4]map[historystore.TrafficKey]*aggregateBucket{{}, {}, {}, {}},
 		appDomains: [2]map[historystore.AppDomainKey]*historystore.AppDomainRow{{}, {}}}
 }
 
@@ -58,17 +60,25 @@ func (b *trafficBatch) mark(ctx context.Context, key string) (*markEntry, error)
 	return e, nil
 }
 
-// merge applies one write to the row of the 5-minute (table 0) or millisecond (table 1) bucket of o.At.
-// It follows the historical write() of acceptAggregate: bytes and counters add up, latency feeds the histogram,
-// maximum and latest, and the rule basis gains one observation.
+// merge applies one write to the row of traffic_5m (0), recent_cuts (1, 1s), traffic_1h (2), or traffic_1d (3).
 func (b *trafficBatch) merge(ctx context.Context, table int, w trafficWrite, f config.FlowFact, o config.Observation) error {
-	step, name := trafficBucket5m, "traffic_5m"
-	if table == 1 {
+	var at time.Time
+	var name string
+	switch table {
+	case 0:
+		name = "traffic_5m"
+		at = o.At.UTC().Truncate(trafficBucket5m)
+	case 1:
 		name = "recent_cuts"
-	}
-	at := o.At.UTC().Truncate(step)
-	if table == 1 {
-		at = o.At.UTC().Truncate(time.Millisecond)
+		at = o.At.UTC().Truncate(time.Second)
+	case 2:
+		name = "traffic_1h"
+		at = o.At.UTC().Truncate(trafficBucket1h)
+	case 3:
+		name = "traffic_1d"
+		at = o.At.UTC().Truncate(trafficBucket1d)
+	default:
+		return fmt.Errorf("history traffic: invalid table %d", table)
 	}
 
 	key := historystore.TrafficKey{BucketMs: at.UnixMilli(), Dimension: w.id.Dimension, Object: w.id.Object, Route: w.id.Route, Direction: w.id.Direction}
@@ -82,6 +92,10 @@ func (b *trafficBatch) merge(ctx context.Context, table int, w trafficWrite, f c
 			row, ok, err = b.tx.Traffic5m(ctx, key)
 		case 1:
 			row, ok, err = b.tx.RecentCut(ctx, key)
+		case 2:
+			row, ok, err = b.tx.Traffic1h(ctx, key)
+		case 3:
+			row, ok, err = b.tx.Traffic1d(ctx, key)
 		}
 		if err != nil {
 			return err
@@ -98,14 +112,21 @@ func (b *trafficBatch) merge(ctx context.Context, table int, w trafficWrite, f c
 		// The row key has no source kind: sources that reach one object merge into one row.
 		w.id.Kind = betterSourceKind(v.Identity.Kind, w.id.Kind)
 	}
-	index := b.searches[table][key]
-	if index == nil {
-		index = newTrafficSearchIndex(v.Identity.Search)
-		b.searches[table][key] = index
+	if table < 2 {
+		index := b.searches[table][key]
+		if index == nil {
+			index = newTrafficSearchIndex(v.Identity.Search)
+			b.searches[table][key] = index
+		}
+		index.add(w.id.Search)
 	}
-	index.add(w.id.Search)
 	v.Identity = w.id
 	v.At = at
+	if table >= 2 {
+		if b5m := o.At.UTC().Truncate(trafficBucket5m).UnixMilli(); b5m > v.LastBucketMs {
+			v.LastBucketMs = b5m
+		}
+	}
 	v.Upload += w.up
 	v.Download += w.down
 	v.Connections += w.starts
@@ -116,10 +137,7 @@ func (b *trafficBatch) merge(ctx context.Context, table int, w trafficWrite, f c
 	}
 	mergeAggregateBases(v, bases)
 	if w.withLatency {
-		if v.Latency == nil {
-			v.Latency = map[int]uint64{}
-		}
-		v.Latency[latencyBin(w.latency)]++
+		v.Latency.Add(w.latency)
 		v.Maximum = max(v.Maximum, w.latency)
 		if !o.At.Before(v.LatestAt) {
 			v.Latest = w.latency
@@ -164,7 +182,7 @@ func (b *trafficBatch) mergeAppDomain(ctx context.Context, f config.FlowFact, o 
 	for table := range 2 {
 		at := o.At.UTC().Truncate(trafficBucket5m)
 		if table == 1 {
-			at = o.At.UTC().Truncate(time.Millisecond)
+			at = o.At.UTC().Truncate(time.Second)
 		}
 		key, targetName, ok := appDomainKey(f, at)
 		if !ok {
@@ -200,9 +218,11 @@ func (b *trafficBatch) mergeAppDomain(ctx context.Context, f config.FlowFact, o 
 func (b *trafficBatch) flush(ctx context.Context) error {
 	for table, rows := range b.rows {
 		for key, v := range rows {
-			for _, text := range b.searches[table][key].parts {
-				if err := b.tx.PutSearchEvidence(ctx, table, key, text); err != nil {
-					return err
+			if table < 2 {
+				for _, text := range b.searches[table][key].parts {
+					if err := b.tx.PutSearchEvidence(ctx, table, key, text); err != nil {
+						return err
+					}
 				}
 			}
 			// Keep the row's latest evidence for old readers; accumulated evidence is append-only.
@@ -215,6 +235,10 @@ func (b *trafficBatch) flush(ctx context.Context) error {
 				err = b.tx.PutTraffic5m(ctx, row)
 			case 1:
 				err = b.tx.PutRecentCut(ctx, row)
+			case 2:
+				err = b.tx.PutTraffic1h(ctx, row)
+			case 3:
+				err = b.tx.PutTraffic1d(ctx, row)
 			}
 			if err != nil {
 				return err
@@ -247,6 +271,13 @@ func (b *trafficBatch) flush(ctx context.Context) error {
 	for bucket, bits := range b.coverage {
 		if err := b.tx.PutCoverage(ctx, historystore.Coverage{BucketMs: bucket, Bits: bits}); err != nil {
 			return err
+		}
+	}
+	if len(b.rows[2]) > 0 {
+		if eligible, _, err := b.tx.Meta(ctx, "rollup_eligible"); err == nil && eligible == "1" {
+			if err := b.tx.SetMeta(ctx, "rollup_1h_active", "1"); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -296,24 +327,20 @@ func unixMilliOrZero(t time.Time) int64 {
 func encodeTrafficRow(key historystore.TrafficKey, v aggregateBucket) (historystore.TrafficRow, error) {
 	row := historystore.TrafficRow{TrafficKey: key, Name: v.Identity.Name, SourceKind: v.Identity.Kind, RouteName: v.Identity.RouteName,
 		UpBytes: int64(v.Upload), DownBytes: int64(v.Download), NewConns: int64(v.Connections), Failures: int64(v.Failed),
-		LatencyMs: int64(v.Latest), LatencyAtMs: unixMilliOrZero(v.LatestAt), MaxLatencyMs: int64(v.Maximum), Search: v.Identity.Search}
-	var err error
-	if len(v.Latency) > 0 {
-		if row.LatencyHist, err = json.Marshal(v.Latency); err != nil {
-			return row, fmt.Errorf("history traffic: encode histogram: %w", err)
-		}
+		LatencyMs: int64(v.Latest), LatencyAtMs: unixMilliOrZero(v.LatestAt), MaxLatencyMs: int64(v.Maximum), Search: v.Identity.Search,
+		LastBucketMs: v.LastBucketMs}
+	if !v.Latency.IsEmpty() {
+		row.LatencyHist = v.Latency.EncodeBinary()
 	}
 	if len(v.Bases) > 0 {
-		if row.RuleBasis, err = json.Marshal(v.Bases); err != nil {
-			return row, fmt.Errorf("history traffic: encode basis: %w", err)
-		}
+		row.RuleBasis = encodeRuleBases(v.Bases)
 	}
 	return row, nil
 }
 
-// decodeTrafficRow is the inverse of encodeTrafficRow, at millisecond time resolution.
+// decodeTrafficRow is the inverse of encodeTrafficRow, supporting both binary and legacy JSON payloads.
 func decodeTrafficRow(r historystore.TrafficRow) (aggregateBucket, error) {
-	v := aggregateBucket{LegacyGap: r.LegacyGap, At: time.UnixMilli(r.BucketMs).UTC(), Upload: uint64(r.UpBytes), Download: uint64(r.DownBytes),
+	v := aggregateBucket{LegacyGap: r.LegacyGap, At: time.UnixMilli(r.BucketMs).UTC(), LastBucketMs: r.LastBucketMs, Upload: uint64(r.UpBytes), Download: uint64(r.DownBytes),
 		Connections: uint64(r.NewConns), Failed: uint64(r.Failures), Latest: uint64(r.LatencyMs), Maximum: uint64(r.MaxLatencyMs),
 		Identity: aggregateIdentity{Dimension: r.Dimension, Object: r.Object, Name: r.Name, Kind: r.SourceKind, Route: r.Route,
 			RouteName: r.RouteName, Direction: r.Direction, Search: r.Search}}
@@ -321,14 +348,18 @@ func decodeTrafficRow(r historystore.TrafficRow) (aggregateBucket, error) {
 		v.LatestAt = time.UnixMilli(r.LatencyAtMs).UTC()
 	}
 	if len(r.LatencyHist) > 0 {
-		if err := json.Unmarshal(r.LatencyHist, &v.Latency); err != nil {
+		h, err := stats.DecodeLogHistogram32(r.LatencyHist)
+		if err != nil {
 			return v, err
 		}
+		v.Latency = h
 	}
 	if len(r.RuleBasis) > 0 {
-		if err := json.Unmarshal(r.RuleBasis, &v.Bases); err != nil {
+		bases, err := decodeRuleBases(r.RuleBasis)
+		if err != nil {
 			return v, err
 		}
+		v.Bases = bases
 	}
 	// Older stored decisions lack the outcome fields. The persisted bucket is
 	// already scoped to one actual route and direction.

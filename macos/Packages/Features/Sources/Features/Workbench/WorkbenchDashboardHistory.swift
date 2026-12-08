@@ -7,7 +7,7 @@ enum DashboardReadGroup: String, CaseIterable {
   var domains: Set<RefreshDomain> {
     switch self {
     case .today: [.trafficData]
-    case .analysis: [.traffic, .logs]
+    case .analysis: [.traffic]
     case .route: [.routeHistory]
     case .usage: [.aiUsage]
     case .activity: [.logs]
@@ -99,19 +99,28 @@ extension WorkbenchDashboardViewController {
           hour.addingTimeInterval(-Double(DashboardTrafficProjection.hourCount - 1) * 3600)
             < date.day
         {
-          // yesterday 与 today 均按午夜对齐；day 的滚动起点可能让5分钟桶跨整点偏移。
-          query.window = "yesterday"
-          do {
-            let yesterday = try await telemetry.traffic(query, force: true)
-            guard accepts(session, date: date), facts == telemetry.trafficDataInvalidationGeneration
-            else { return }
+          if let cached = live.cachedYesterday,
+            cached.date == date, cached.session == session, cached.facts == facts
+          {
             var trend = page
-            trend.trend = yesterday.trend + page.trend
+            trend.trend = cached.trend + page.trend
             live.trafficTrendPage = trend
-          } catch {
-            guard accepts(session, date: date), facts == telemetry.trafficDataInvalidationGeneration
-            else { return }
-            live.trafficTrendFailed = true
+          } else {
+            // yesterday 与 today 均按午夜对齐；day 的滚动起点可能让5分钟桶跨整点偏移。
+            query.window = "yesterday"
+            do {
+              let yesterday = try await telemetry.traffic(query, force: true)
+              guard accepts(session, date: date), facts == telemetry.trafficDataInvalidationGeneration
+              else { return }
+              live.cachedYesterday = (date, session, facts, yesterday.trend)
+              var trend = page
+              trend.trend = yesterday.trend + page.trend
+              live.trafficTrendPage = trend
+            } catch {
+              guard accepts(session, date: date), facts == telemetry.trafficDataInvalidationGeneration
+              else { return }
+              live.trafficTrendFailed = true
+            }
           }
         }
       } catch {

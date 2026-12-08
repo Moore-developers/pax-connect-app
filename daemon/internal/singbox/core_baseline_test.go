@@ -14,7 +14,7 @@ func TestLostObservationResetPagesFreezeAllActiveIdentities(t *testing.T) {
 	o := r.observations
 	for i := 0; i < 600; i++ {
 		key := fmt.Sprintf("flow-%d", i)
-		o.flows[key] = &observedFlow{fact: config.FlowFact{Key: key, StartedAt: time.Now()}}
+		o.setFlow(key, &observedFlow{fact: config.FlowFact{Key: key, StartedAt: time.Now()}})
 	}
 	o.sequence = 900
 	o.lostBefore = 500
@@ -23,7 +23,7 @@ func TestLostObservationResetPagesFreezeAllActiveIdentities(t *testing.T) {
 	if !first.ResetRequired || len(first.Baseline) != 256 || first.BaselineHighWater != 900 || first.NextCursor == "" {
 		t.Fatal("invalid baseline start", first)
 	}
-	delete(o.flows, "flow-0") // frozen state must not change between pages
+	o.deleteFlow("flow-0") // frozen state must not change between pages
 	q.ResetToken = first.ResetToken
 	q.Cursor = first.NextCursor
 	second := r.ReadObservationPage(context.Background(), q)

@@ -68,45 +68,57 @@ extension AIUsageViewController {
   }
 
   func showProfileMenu(_ p: AIProfile) {
-    profileMenu(p).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    let menu = profileMenu(p)
+    if let window = view.window {
+      let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+      let localPoint = view.convert(windowPoint, from: nil)
+      menu.popUp(positioning: nil, at: localPoint, in: view)
+    } else {
+      menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
   }
   func profileMenu(_ p: AIProfile) -> NSMenu {
     let menu = NSMenu()
+    menu.appearance = NSAppearance(named: .aqua)
     menu.autoenablesItems = false
-    let edit = NSMenuItem(
-      title: self.interfaceCopy.text("ai_usage.edit"), action: #selector(editProfileMenu(_:)),
-      keyEquivalent: "")
-    edit.target = self
-    edit.representedObject = p.id
-    menu.addItem(edit)
-    let logs = NSMenuItem(
-      title: interfaceCopy.text("ai_workbench.profile_logs"),
-      action: #selector(openProfileLogs(_:)), keyEquivalent: "")
-    logs.target = self
-    logs.representedObject = p.id
-    menu.addItem(logs)
-    let reprice = NSMenuItem(
-      title: self.interfaceCopy.text("ai_usage.reprice"), action: #selector(repriceProfileMenu(_:)),
-      keyEquivalent: "")
-    reprice.target = self
-    reprice.representedObject = p.id
-    menu.addItem(reprice)
-    let folder = NSMenuItem(
-      title: self.interfaceCopy.text("ai_usage.open_profile_folder"),
-      action: #selector(openProfileFolder(_:)), keyEquivalent: "")
-    folder.target = self
-    folder.representedObject = p.id
+    func makeItem(_ key: String, symbol: String, action: Selector) -> NSMenuItem {
+      let item = NSMenuItem(
+        title: self.interfaceCopy.text(key), action: action, keyEquivalent: "")
+      item.target = self
+      item.representedObject = p.id
+      item.image = PaxRouteIcon.image(symbol) ?? PaxIcon.image(symbol)
+      item.preferVisibleImage()
+      return item
+    }
+    menu.addItem(makeItem("ai_usage.edit", symbol: "pencil", action: #selector(editProfileMenu(_:))))
+    menu.addItem(
+      makeItem(
+        "ai_workbench.profile_logs", symbol: "arrow.up.arrow.down",
+        action: #selector(openProfileLogs(_:))))
+    menu.addItem(
+      makeItem(
+        "ai_usage.reprice", symbol: "dollarsign.arrow.circlepath",
+        action: #selector(repriceProfileMenu(_:))))
+    let folder = makeItem(
+      "ai_usage.open_profile_folder", symbol: "folder", action: #selector(openProfileFolder(_:)))
     folder.isEnabled = !store.preview
     menu.addItem(folder)
-    let remove = NSMenuItem(
-      title: self.interfaceCopy.text("ai_usage.delete_profile"),
-      action: #selector(deleteProfileMenu(_:)), keyEquivalent: "")
-    remove.target = self
-    remove.representedObject = p.id
+    menu.addItem(.separator())
+    let remove = makeItem(
+      "ai_usage.delete_profile", symbol: "trash", action: #selector(deleteProfileMenu(_:)))
     if store.isBound(p.id) {
       remove.isEnabled = false
       remove.toolTip = self.interfaceCopy.text("ai_usage.switch_bound_cli")
       remove.subtitle = self.interfaceCopy.text("ai_usage.switch_bound_cli")
+    } else {
+      remove.attributedTitle = NSAttributedString(
+        string: remove.title,
+        attributes: [
+          .foregroundColor: PaxTheme.DashboardColor.redLabel, .font: NSFont.menuFont(ofSize: 0),
+        ])
+      remove.image =
+        (PaxRouteIcon.image("trash") ?? PaxIcon.image("trash"))?.withSymbolConfiguration(
+          .init(hierarchicalColor: PaxTheme.DashboardColor.redLabel))
     }
     menu.addItem(remove)
     return menu

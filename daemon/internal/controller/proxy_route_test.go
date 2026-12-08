@@ -9,6 +9,7 @@ import (
 )
 
 func TestPurchasedProxyAddResultAndRetry(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	results, stop := operationSink(c)
 	defer stop()

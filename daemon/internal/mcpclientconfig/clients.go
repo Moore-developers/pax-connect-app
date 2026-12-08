@@ -19,11 +19,13 @@ type Client struct {
 }
 
 // Manager edits external MCP fields. Roots are resolved by the composition layer.
-type Manager struct{ Home, Launcher, CodexRoot, ClaudeRoot, DSHRoot string }
+type Manager struct{ Home, Launcher, CodexRoot, ClaudeRoot, DSHRoot, AntigravityRoot string }
 type target struct {
-	id, name, path, format string
-	inherited              string
-	available              bool
+	id, name, format string
+	paths            []string
+	inherited        string
+	available        bool
+	omitType         bool
 }
 
 // New uses the caller's effective environment, matching client configuration roots.
@@ -38,17 +40,24 @@ func New(home, launcher string) *Manager {
 	if v := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(v) {
 		claude = filepath.Join(v, ".claude.json")
 	}
-	return &Manager{Home: home, Launcher: launcher, CodexRoot: root("CODEX_HOME", ".codex"), ClaudeRoot: claude, DSHRoot: root("DSH_HOME", ".dsh")}
+	return &Manager{
+		Home:            home,
+		Launcher:        launcher,
+		CodexRoot:       root("CODEX_HOME", ".codex"),
+		ClaudeRoot:      claude,
+		DSHRoot:         root("DSH_HOME", ".dsh"),
+		AntigravityRoot: root("ANTIGRAVITY_CONFIG_DIR", ".gemini/config"),
+	}
 }
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
-func (m *Manager) targets() []target {
-	out := []target{
-		{id: "codex", name: "Codex", path: filepath.Join(m.CodexRoot, "config.toml"), format: "toml", available: exists(m.CodexRoot)},
-		{id: "claude-code", name: "Claude Code", path: m.ClaudeRoot, format: "json", available: exists(m.ClaudeRoot) || exists(filepath.Join(m.Home, ".claude"))},
-		{id: "dsh-desktop", name: "DSH 桌面", path: filepath.Join(m.DSHRoot, "profiles/desktop/cordis.patch.yml"), format: "yaml", inherited: filepath.Join(m.DSHRoot, "cordis.patch.yml"), available: exists(filepath.Join(m.DSHRoot, "profiles/desktop"))},
+func (m *Manager) dshProfilePaths() []string {
+	paths := []string{}
+	if exists(filepath.Join(m.DSHRoot, "profiles/desktop")) {
+		paths = append(paths, filepath.Join(m.DSHRoot, "profiles/desktop/cordis.patch.yml"))
 	}
 	profiles, _ := os.ReadDir(filepath.Join(m.DSHRoot, "profiles"))
+	cliPaths := []string{}
 	for _, p := range profiles {
 		if !p.IsDir() || p.Name() == "desktop" || p.Name() == "web" {
 			continue
@@ -57,9 +66,23 @@ func (m *Manager) targets() []target {
 		if !exists(filepath.Join(profile, "cordis.yml")) && !exists(filepath.Join(profile, "cordis.patch.yml")) {
 			continue
 		}
-		out = append(out, target{id: "dsh-cli:" + p.Name(), name: "DSH CLI · " + p.Name(), path: filepath.Join(m.DSHRoot, "profiles", p.Name(), "cordis.patch.yml"), format: "yaml", inherited: filepath.Join(m.DSHRoot, "cordis.patch.yml"), available: true})
+		cliPaths = append(cliPaths, filepath.Join(profile, "cordis.patch.yml"))
 	}
-	return out
+	sort.Strings(cliPaths)
+	return append(paths, cliPaths...)
+}
+func (m *Manager) targets() []target {
+	dshPaths := m.dshProfilePaths()
+	antigravityRoot := m.AntigravityRoot
+	if antigravityRoot == "" {
+		antigravityRoot = filepath.Join(m.Home, ".gemini/config")
+	}
+	return []target{
+		{id: "codex", name: "Codex", paths: []string{filepath.Join(m.CodexRoot, "config.toml")}, format: "toml", available: exists(m.CodexRoot)},
+		{id: "claude-code", name: "Claude Code", paths: []string{m.ClaudeRoot}, format: "json", available: exists(m.ClaudeRoot) || exists(filepath.Join(m.Home, ".claude"))},
+		{id: "dsh", name: "DSH", paths: dshPaths, format: "yaml", inherited: filepath.Join(m.DSHRoot, "cordis.patch.yml"), available: len(dshPaths) > 0},
+		{id: "antigravity", name: "Antigravity", paths: []string{filepath.Join(antigravityRoot, "mcp_config.json")}, format: "json", available: exists(antigravityRoot) || exists(filepath.Join(m.Home, ".gemini/antigravity")), omitType: true},
+	}
 }
 
 // Inspect performs read-only inspection; absence and errInvalid files are distinct.
@@ -71,8 +94,96 @@ func (m *Manager) Inspect() []Client {
 	return out
 }
 func (m *Manager) inspect(t target) Client {
-	file, err := readFile(t.path)
-	return m.inspectFile(t, file, err)
+	files := make([]observation, len(t.paths))
+	errs := make([]error, len(t.paths))
+	for i, path := range t.paths {
+		files[i], errs[i] = readFile(path)
+	}
+	return m.inspectTarget(t, files, errs)
+}
+
+func (m *Manager) inspectTarget(t target, files []observation, readErrors []error) Client {
+	if !t.available || len(t.paths) == 0 {
+		return Client{ID: t.id, Name: t.name, State: "not_found"}
+	}
+	if t.inherited != "" {
+		f, e := readFile(t.inherited)
+		if e != nil {
+			return Client{ID: t.id, Name: t.name, State: "unreadable"}
+		}
+		i, e := parse(f.data, "yaml")
+		if e != nil {
+			return Client{ID: t.id, Name: t.name, State: "invalid"}
+		}
+		parents, e := i.entries()
+		if e != nil {
+			return Client{ID: t.id, Name: t.name, State: "conflict"}
+		}
+		if len(parents) > 0 {
+			return Client{ID: t.id, Name: t.name, State: "inherited"}
+		}
+	}
+	if len(t.paths) == 1 {
+		return m.inspectFile(t, files[0], readErrors[0])
+	}
+	sub := make([]Client, len(t.paths))
+	for i := range t.paths {
+		sub[i] = m.inspectFile(t, files[i], readErrors[i])
+	}
+	return aggregateClients(t, sub)
+}
+
+func aggregateClients(t target, sub []Client) Client {
+	out := Client{ID: t.id, Name: t.name, State: "missing"}
+	for _, s := range []string{"unreadable", "invalid", "conflict"} {
+		for _, c := range sub {
+			if c.State == s {
+				out.State = s
+				return out
+			}
+		}
+	}
+	var perms, entryName string
+	configured, missing, outdated, disabled := 0, 0, 0, 0
+	for _, c := range sub {
+		if c.Permissions != "" {
+			if perms == "" {
+				perms = c.Permissions
+				entryName = c.EntryName
+			} else if perms != c.Permissions {
+				out.State = "conflict"
+				return out
+			}
+		}
+		switch c.State {
+		case "configured":
+			configured++
+		case "missing":
+			missing++
+		case "outdated":
+			outdated++
+		case "disabled":
+			disabled++
+		default:
+			out.State = "conflict"
+			return out
+		}
+	}
+	out.EntryName = entryName
+	out.Permissions = perms
+	switch {
+	case configured == len(sub):
+		out.State = "configured"
+	case missing == len(sub):
+		out.State = "missing"
+	case outdated > 0 || (configured > 0 && missing > 0):
+		out.State = "outdated"
+	case disabled > 0:
+		out.State = "disabled"
+	default:
+		out.State = "conflict"
+	}
+	return out
 }
 
 func (m *Manager) inspectFile(t target, file observation, readError error) Client {
@@ -95,27 +206,6 @@ func (m *Manager) inspectFile(t target, file observation, readError error) Clien
 	if err != nil {
 		c.State = "conflict"
 		return c
-	}
-	if t.inherited != "" {
-		f, e := readFile(t.inherited)
-		if e != nil {
-			c.State = "unreadable"
-			return c
-		}
-		i, e := parse(f.data, "yaml")
-		if e != nil {
-			c.State = "invalid"
-			return c
-		}
-		parents, e := i.entries()
-		if e != nil {
-			c.State = "conflict"
-			return c
-		}
-		if len(parents) > 0 {
-			c.State = "inherited"
-			return c
-		}
 	}
 	if len(entries) > 1 {
 		c.State = "conflict"
@@ -227,8 +317,12 @@ func (m *Manager) Connect(ctx context.Context, id, allow, expectedState string) 
 		if t.id != id {
 			continue
 		}
-		f, err := readFile(t.path)
-		c := m.inspectFile(t, f, err)
+		files := make([]observation, len(t.paths))
+		errs := make([]error, len(t.paths))
+		for i, path := range t.paths {
+			files[i], errs[i] = readFile(path)
+		}
+		c := m.inspectTarget(t, files, errs)
 		if c.State == "configured" {
 			return nil
 		}
@@ -238,25 +332,39 @@ func (m *Manager) Connect(ctx context.Context, id, allow, expectedState string) 
 		if c.State != "missing" && c.State != "outdated" && c.State != "disabled" {
 			return errors.New("configuration_conflict")
 		}
-		if err != nil {
-			return err
-		}
-		d, err := parse(f.data, t.format)
-		if err != nil {
-			return err
-		}
 		if c.Permissions != "" {
 			allow = c.Permissions
 		}
-		if err = d.merge(m.Launcher, id, allow); err != nil {
-			return err
+		type pendingWrite struct {
+			before observation
+			data   []byte
 		}
-		data, err := d.encode()
-		if err != nil {
-			return err
+		writes := []pendingWrite{}
+		for i := range t.paths {
+			if errs[i] != nil {
+				return errs[i]
+			}
+			sub := m.inspectFile(t, files[i], errs[i])
+			if sub.State == "configured" {
+				continue
+			}
+			d, err := parse(files[i].data, t.format)
+			if err != nil {
+				return err
+			}
+			if err = d.merge(m.Launcher, id, allow, t.omitType); err != nil {
+				return err
+			}
+			data, err := d.encode()
+			if err != nil {
+				return err
+			}
+			writes = append(writes, pendingWrite{before: files[i], data: data})
 		}
-		if err = replaceFile(ctx, m.Home, f, data); err != nil {
-			return err
+		for _, w := range writes {
+			if err := replaceFile(ctx, m.Home, w.before, w.data); err != nil {
+				return err
+			}
 		}
 		if after := m.inspect(t); after.State != "configured" {
 			return errors.New("configuration_verify_failed")

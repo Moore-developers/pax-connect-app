@@ -1,9 +1,9 @@
 import Foundation
 
 /// 概览「模型用量趋势」的值输入：费用与 Token 两套口径共用同一版式，卡片内用页签切换。缺测写「—」，不补 0。
-public struct PaxModelTrendModel: Equatable {
+public struct PaxModelTrendModel: Equatable, Codable, Sendable {
   /// 左栏「标签 … 数值」行（今日请求、Token 或费用、CLI 占比）。
-  public struct Fact: Equatable {
+  public struct Fact: Equatable, Codable, Sendable {
     public var label: String
     public var value: String
     public init(_ label: String, _ value: String) {
@@ -13,7 +13,7 @@ public struct PaxModelTrendModel: Equatable {
   }
 
   /// 一个口径的今日大数字、昨日 / 日均、附加行与近 7 日按天柱。
-  public struct Series: Equatable {
+  public struct Series: Equatable, Codable, Sendable {
     public var value: String
     public var yesterday: String
     public var average: String

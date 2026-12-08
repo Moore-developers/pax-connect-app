@@ -56,19 +56,45 @@ public final class PaxTransferView: NSView {
     }
   }
 
-  private let up: NSTextField, down: NSTextField
+  private let up: PaxAnimatedMetricLabel, down: PaxAnimatedMetricLabel
   private static let uploadArrow = PaxIcon.image("arrow.up", size: PaxTheme.Dashboard.bodyFont).map
   { PaxImageInk.normalized($0) }
   private static let downloadArrow = PaxIcon.image("arrow.down", size: PaxTheme.Dashboard.bodyFont)
     .map { PaxImageInk.normalized($0) }
   private let upIcon = NSImageView()
   private let downIcon = NSImageView()
+  private let uploadBar = CAGradientLayer()
+  private let downloadBar = CAGradientLayer()
   private var arrowInkBottom: CGFloat = 0
   private var tooltip: PaxChartTooltipCoordinator?
   private var readout: String
   private var proportion: Proportion
   private let stacksWhenNarrow: Bool
   public override var isFlipped: Bool { true }
+
+  private static func formatBytes(_ value: Double) -> String {
+    let bytes = UInt64(max(0, value.rounded()))
+    if bytes >= 1_000_000_000 {
+      let scaled = Int((Double(bytes) / 10_000_000).rounded(.toNearestOrEven))
+      let whole = scaled / 100
+      let frac = scaled % 100
+      return frac < 10 ? "\(whole).0\(frac) GB" : "\(whole).\(frac) GB"
+    }
+    if bytes >= 1_000_000 {
+      let scaled = Int((Double(bytes) / 100_000).rounded(.toNearestOrEven))
+      let whole = scaled / 10
+      let frac = scaled % 10
+      return frac == 0 ? "\(whole) MB" : "\(whole).\(frac) MB"
+    }
+    if bytes >= 1_000 {
+      let scaled = Int((Double(bytes) / 100).rounded(.toNearestOrEven))
+      let whole = scaled / 10
+      let frac = scaled % 10
+      return frac == 0 ? "\(whole) KB" : "\(whole).\(frac) KB"
+    }
+    return "\(bytes) B"
+  }
+
   public init(
     uploadText: String, downloadText: String, upload: Double, download: Double,
     tooltip: PaxChartTooltipCoordinator? = nil, accessibilityReadout: String? = nil,
@@ -79,24 +105,26 @@ public final class PaxTransferView: NSView {
     readout =
       accessibilityReadout ?? Self.readout(uploadText: uploadText, downloadText: downloadText)
     proportion = Proportion(upload: upload, download: download)
-    up = PaxText.label(
-      uploadText,
-      font: PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont, weight: .medium))
-    down = PaxText.label(
-      downloadText,
-      font: PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont, weight: .medium))
+    let font = PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont, weight: .medium)
+    up = PaxAnimatedMetricLabel(font: font, format: Self.formatBytes)
+    down = PaxAnimatedMetricLabel(font: font, alignment: .right, format: Self.formatBytes)
     super.init(frame: .zero)
-    for label in [up, down] {
-      label.cell?.usesSingleLineMode = true
-      label.lineBreakMode = .byTruncatingTail
-    }
-    down.alignment = .right
+    wantsLayer = true
+    let known = uploadText != "—"
+    up.setNumericValue(known ? upload : nil, fallback: uploadText, animated: false)
+    down.setNumericValue(known ? download : nil, fallback: downloadText, animated: false)
     upIcon.image = Self.uploadArrow
     downIcon.image = Self.downloadArrow
     upIcon.imageScaling = .scaleProportionallyUpOrDown
     downIcon.imageScaling = .scaleProportionallyUpOrDown
     upIcon.contentTintColor = PaxTheme.DashboardColor.uploadLabel
     downIcon.contentTintColor = PaxTheme.DashboardColor.greenLabel
+    for bar in [uploadBar, downloadBar] {
+      bar.startPoint = CGPoint(x: 0, y: 0.5)
+      bar.endPoint = CGPoint(x: 1, y: 0.5)
+      bar.cornerRadius = PaxTheme.Dashboard.transferGap
+      layer?.addSublayer(bar)
+    }
     for v in [upIcon, up, downIcon, down] { addSubview(v) }
     setAccessibilityElement(true)
     setAccessibilityRole(.image)
@@ -113,10 +141,10 @@ public final class PaxTransferView: NSView {
       self.tooltip?.close(from: self)
       self.tooltip = tooltip
     }
-    let uploadChanged = up.stringValue != uploadText
-    let downloadChanged = down.stringValue != downloadText
-    if uploadChanged { up.stringValue = uploadText }
-    if downloadChanged { down.stringValue = downloadText }
+    let known = uploadText != "—"
+    let uploadChanged = up.setNumericValue(known ? upload : nil, fallback: uploadText, animated: true)
+    let downloadChanged = down.setNumericValue(
+      known ? download : nil, fallback: downloadText, animated: true)
     if uploadChanged || downloadChanged { needsLayout = true }
     let nextReadout =
       accessibilityReadout ?? Self.readout(uploadText: uploadText, downloadText: downloadText)
@@ -127,15 +155,8 @@ public final class PaxTransferView: NSView {
     }
     let next = Proportion(upload: upload, download: download)
     guard proportion != next else { return }
-    let previousRects = transferRects
-    let colorsChanged =
-      proportion.uploadIsZero != next.uploadIsZero
-      || proportion.downloadIsZero != next.downloadIsZero
     proportion = next
-    let parts = transferRects
-    if colorsChanged || previousRects != parts {
-      setNeedsDisplay(parts[0].union(parts[1]))
-    }
+    updateBarLayers(animated: window != nil)
   }
 
   private static func readout(uploadText: String, downloadText: String) -> String {
@@ -180,13 +201,63 @@ public final class PaxTransferView: NSView {
       return
     }
     down.alignment = .right
-    up.frame = NSRect(
-      x: icon + gap, y: textY, width: max(1, bounds.width / 2 - icon - gap), height: line)
-    let dw = min(ceil(down.intrinsicContentSize.width) + gap, max(1, bounds.width / 2 - icon - gap))
+    let upNeed = ceil(up.intrinsicContentSize.width) + 2
+    let downNeed = ceil(down.intrinsicContentSize.width) + 2
+    let fixedChrome = icon * 2 + gap * 3
+    let available = max(2, bounds.width - fixedChrome)
+    let dw: CGFloat
+    let uw: CGFloat
+    if upNeed + downNeed <= available {
+      dw = downNeed
+      uw = max(upNeed, available - dw)
+    } else {
+      let half = available / 2
+      if downNeed < half {
+        dw = downNeed
+        uw = available - dw
+      } else if upNeed < half {
+        uw = upNeed
+        dw = available - uw
+      } else {
+        uw = half
+        dw = available - uw
+      }
+    }
     down.frame = NSRect(x: bounds.width - dw, y: textY, width: dw, height: line)
     downIcon.frame = NSRect(
       x: down.frame.minX - gap - icon, y: arrowInkBottom - imageHeight, width: icon,
       height: imageHeight)
+    up.frame = NSRect(
+      x: icon + gap, y: textY, width: max(1, min(uw, downIcon.frame.minX - gap - (icon + gap))),
+      height: line)
+    updateBarLayers(animated: false)
+  }
+  public override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    updateBarLayers(animated: false)
+  }
+  private func updateBarLayers(animated: Bool) {
+    let rects = transferRects
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      let empty = [PaxTheme.Table.line.cgColor, PaxTheme.Table.line.cgColor]
+      let upColors =
+        proportion.uploadIsZero ? empty : PaxTheme.DashboardColor.transferUpload.map(\.cgColor)
+      let downColors =
+        proportion.downloadIsZero ? empty : PaxTheme.DashboardColor.transferDownload.map(\.cgColor)
+      CATransaction.begin()
+      if animated {
+        CATransaction.setAnimationDuration(0.24)
+        CATransaction.setAnimationTimingFunction(
+          CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0))
+      } else {
+        CATransaction.setDisableActions(true)
+      }
+      uploadBar.frame = rects[0]
+      uploadBar.colors = upColors
+      downloadBar.frame = rects[1]
+      downloadBar.colors = downColors
+      CATransaction.commit()
+    }
   }
   public override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -216,21 +287,7 @@ public final class PaxTransferView: NSView {
         x: upWidth + d.transferGap, y: y, width: max(0, width - upWidth), height: d.transferHeight),
     ]
   }
-  public override func draw(_ dirtyRect: NSRect) {
-    let d = PaxTheme.Dashboard.self
-    for (index, rect) in transferRects.enumerated() {
-      let path = NSBezierPath(roundedRect: rect, xRadius: d.transferGap, yRadius: d.transferGap)
-      if index == 0 ? proportion.uploadIsZero : proportion.downloadIsZero {
-        PaxTheme.Table.line.setFill()
-        path.fill()
-      } else {
-        NSGradient(
-          colors: index == 0
-            ? PaxTheme.DashboardColor.transferUpload : PaxTheme.DashboardColor.transferDownload)?
-          .draw(in: path, angle: 0)
-      }
-    }
-  }
+  public override func draw(_ dirtyRect: NSRect) {}
 }
 
 /// 概览「流量分析」外壳：标题、维度与去向页签、空态。列表由调用方注入，

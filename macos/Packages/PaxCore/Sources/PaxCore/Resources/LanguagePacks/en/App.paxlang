@@ -24,6 +24,16 @@
     "app.minimum_window": "Minimum Window · 1000×680",
     "app.design_window": "Design Window · 1280×860",
     "app.help": "Help",
-    "app.getting_started": "Getting Started"
+    "app.getting_started": "Getting Started",
+    "app.backend_starting": "Starting backend…",
+    "app.menubar_starting": "Pax Connect · Starting backend",
+    "daemon_setup.enable": "Enable Background Service",
+    "daemon_setup.title": "System Authorization Required",
+    "daemon_setup.explanation": "Authorization is handled by macOS. Enter your password in the system prompt if requested. Connection continues after approval, or stays direct if cancelled.",
+    "daemon_setup.open_settings": "Open System Settings",
+    "daemon_setup.recheck": "Recheck Connection",
+    "daemon_setup.authorize_connect": "Authorize and Connect",
+    "daemon_setup.reregister": "Re-register Background Service",
+    "daemon_setup.retry_update": "Retry Update"
   }
 }

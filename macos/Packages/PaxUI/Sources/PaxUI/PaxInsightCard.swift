@@ -1,7 +1,7 @@
 import AppKit
 
 /// 「需要关注」「最近变化」一行的值输入。`symbol` 非空时行首是图标，否则行首是时间。
-public struct PaxInsightItem: Equatable, Identifiable {
+public struct PaxInsightItem: Equatable, Identifiable, Codable, Sendable {
   public var id: String
   public var symbol: String?
   public var time: String
@@ -26,7 +26,7 @@ public struct PaxInsightItem: Equatable, Identifiable {
   }
 }
 
-public struct PaxInsightModel: Equatable {
+public struct PaxInsightModel: Equatable, Codable, Sendable {
   public var items: [PaxInsightItem]
   public var emptyTitle: String
   public var updateFailed: Bool
@@ -260,7 +260,8 @@ public final class PaxActivityStrip: PaxCard {
   private let message = PaxText.label(
     "", font: PaxTheme.Typography.label(size: PaxTheme.Dashboard.bodyFont), secondary: true)
   private let dot = NSView()
-  private let slots = (0..<3).map { _ in ActivitySlot() }
+  private var slots = (0..<3).map { _ in ActivitySlot() }
+  private var lastModel: PaxInsightModel?
   private var name: String
   private var failure = ""
   private var failed = false
@@ -294,18 +295,44 @@ public final class PaxActivityStrip: PaxCard {
     }
   }
   public func apply(_ model: PaxInsightModel) {
+    guard lastModel != model else { return }
+    let hadItems = lastModel.map { !$0.items.isEmpty } ?? false
+    lastModel = model
     failed = model.updateFailed
     updateHeading()
     let text = model.items.isEmpty ? model.emptyTitle : ""
     if message.stringValue != text { message.stringValue = text }
-    for (index, slot) in slots.enumerated() {
-      let next = model.items.indices.contains(index) ? model.items[index] : nil
-      guard slot.item != next else { continue }
-      let previousWidth = slot.item == nil ? 0 : slot.intrinsicContentSize.width
-      slot.apply(next)
-      let width = next == nil ? 0 : slot.intrinsicContentSize.width
-      if previousWidth != width { needsLayout = true }
+
+    // 按事件 id 复用已有 ActivitySlot，未变化项不重建不重绘，仅平移位置；新入项轻淡入。
+    let incoming = Array(model.items.prefix(3))
+    let incomingIDs = Set(incoming.map(\.id))
+    var byID: [String: ActivitySlot] = [:]
+    var free: [ActivitySlot] = []
+    for slot in slots {
+      if let id = slot.item?.id, incomingIDs.contains(id) {
+        byID[id] = slot
+      } else {
+        free.append(slot)
+      }
     }
+    var ordered: [ActivitySlot] = []
+    var newlyInserted: [ActivitySlot] = []
+    for item in incoming {
+      if let reused = byID.removeValue(forKey: item.id) {
+        if reused.item != item { reused.apply(item) }
+        ordered.append(reused)
+      } else if let slot = free.popLast() {
+        slot.apply(item)
+        ordered.append(slot)
+        newlyInserted.append(slot)
+      }
+    }
+    for leftover in free {
+      leftover.apply(nil)
+      ordered.append(leftover)
+    }
+    slots = ordered
+    layoutSlots(animated: hadItems && window != nil, newlyInserted: newlyInserted)
   }
   public override func layout() {
     super.layout()
@@ -315,17 +342,41 @@ public final class PaxActivityStrip: PaxCard {
     heading.sizeToFit()
     heading.frame.origin = NSPoint(
       x: dot.frame.maxX + 7, y: (bounds.height - heading.frame.height) / 2)
-    var x = heading.frame.maxX + 12
+    let x = heading.frame.maxX + 12
     let messageHeight = message.intrinsicContentSize.height
     message.frame = NSRect(
       x: x, y: (bounds.height - messageHeight) / 2, width: max(1, bounds.width - pad - x),
       height: messageHeight)
+    layoutSlots(animated: false, newlyInserted: [])
+  }
+  private func layoutSlots(animated: Bool, newlyInserted: [ActivitySlot]) {
+    let pad = PaxTheme.Dashboard.inset
+    var x = heading.frame.maxX + 12
     let visible = slots.filter { !$0.isHidden }
+    let insertedSet = Set(newlyInserted.map(ObjectIdentifier.init))
     for (index, slot) in visible.enumerated() {
       let width = min(
         slot.intrinsicContentSize.width,
         max(0, (bounds.width - pad - x) / CGFloat(visible.count - index)))
-      slot.frame = NSRect(x: x, y: 0, width: width, height: bounds.height)
+      let nextFrame = NSRect(x: x, y: 0, width: width, height: bounds.height)
+      let oldPos = slot.layer?.presentation()?.position ?? slot.layer?.position
+      let isNew = insertedSet.contains(ObjectIdentifier(slot))
+      slot.wantsLayer = true
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      slot.frame = nextFrame
+      CATransaction.commit()
+      if animated, let layer = slot.layer {
+        if isNew {
+          PaxMotion.animateLayer(
+            layer, keyPath: "opacity", from: Float(0), to: Float(1), preset: .snappy,
+            key: "pax.activity.fade")
+        } else if let oldPos, oldPos != layer.position {
+          PaxMotion.animateLayer(
+            layer, keyPath: "position", from: oldPos, to: layer.position, preset: .snappy,
+            key: "pax.activity.slide")
+        }
+      }
       x += width + 16
     }
   }

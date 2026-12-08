@@ -17,9 +17,7 @@ context操作在受理前预留256项有界结果名额，活跃和10分钟内�
 
 `QueryRoutingProcesses`附应用和进程的字节排行。
 
-设置：[协议](settings-operations.md)。
-
-CF接口合同见[CF操作协议](cf-operations.md)。
+设置：[协议](settings-operations.md)；CF：[合同](cf-operations.md)；实时日志直推（`history.logs.live_push.v1`）：[合同](logs-live-push.md)。
 
 `network.operations.v1`提供StartConnectionDiagnostic、StartNetworkDiagnostic与StartEnvironmentSources；原同步RPC继续服务App，新入口仍由原pathDiagnostics/testOwner管理准入、取消、45秒/20秒预算和关停。InspectEnvironment(start)返回operation_id/expires_at；已有在途环境或资料重试返回environment_busy，不关闭其他会话。仅start返回短期browser_url，终态缓存清除URL；缺浏览器与App元数据的MCP投影见[M4合同](../changes/pax-mcp/tools-actions.md)。显式App代理/选路/测量/通道复查也登记owner=app，供跨客户端查取消；不把client_id作为鉴权。
 
@@ -112,7 +110,7 @@ RPC族、流量查询与能力见[服务索引](rpc-services.md)。
 
 `HistoryState.sqlite_storage` 每 5 秒读一次磁盘占用，随快照和历史推送更新。缺省为未知。大小变化不推进日志版本。口径见 [设置](../changes/pax-connect-network-control-plane/ui/specs/P05-settings.md#日志)。
 
-内部 `pax_core.proto` 另含 UpdateRouting（只改路由匹配表，不重启实例、不关旧连接）、ReadObservations / ReadUsage（只读、不传连接明细）、IdentifyTUNOwner（只识别）。
+内部 `pax_core.proto` 另含 UpdateRouting（只改路由匹配表，不重启实例、不关旧连接）、ReadObservations / StreamObservations（原生 Protobuf 观测与服务端微批流，兼容旧 JSON 字段） / ReadUsage（只读、不传连接明细）、IdentifyTUNOwner（只识别）。
 
 `ai.usage.buckets.timezone.v1`支持QueryAIUsageBuckets可选IANA timezone，日桶在原owner按该时区分组；缺省保留本机口径。AI日志在同一reader事务读取revision/generation与计数/合计/行。`ai.usage.logs.snapshot.v1`支持可选成对expected_revision/expected_generation，续页或缓存余项回源核验不符返回`query_changed`；不带水位保留App独立页合同。读取后跨generation仍返回`ai_usage_busy`，响应state保留该页事务的水位，不冒用稍后追加版本。
 
@@ -124,6 +122,7 @@ AI用量RPC限用户socket、5秒（重算30秒）、范围≤367天；不传正
 
 追加字段：`RouteExitSummary.error_params=8`（repeated string，与 ProductError.params 同义，ws 握手失败时放 HTTP 状态码等参数）；`Snapshot.external_tun=33`（`ExternalTUN{interface=1, target=2, at=3}`，定义在 `privacy.proto`；仅当非 Pax 的 utun 承接公网默认路由时非空，如 utun6 / 128.0/1）。
 
-`RoutingPackage.kind` 新值 `adblock`，见[广告包合同](../changes/pax-connect-network-control-plane/adblock.md)。
+`RoutingPackage.kind` 新值 `adblock`见[广告包合同](../changes/pax-connect-network-control-plane/adblock.md)。
 
-环境检测：InspectEnvironment(start/read/cancel/sources)为45秒短会话，Mac/真实浏览器独立采样，不绑定所选线路；取消/关窗关闭loopback。EnvironmentCheck/Probe字段见proto。字段/RPC唯一见api/network_diagnostics.proto，亦含ConnectionDiagnostic/TrafficPath，编号不变；行为见[网络诊断](../changes/pax-connect-network-control-plane/network-diagnostics.md)。本轮DNS复用Check的dns_path/dns_upstream及core观测JSON的DNSFact可选上游字段，不改proto；旧core缺字段保留未知，见[DNS路径](../changes/pax-connect-network-control-plane/network-diagnostics-dns-path.md)。
+环境检测：`InspectEnvironment(start/read/cancel/sources)`为45s短会话，Mac/浏览器独立采样，不绑线路；取消/关窗关loopback。字段/RPC见`api/network_diagnostics.proto`，行为见[网络诊断](../changes/pax-connect-network-control-plane/network-diagnostics.md)，DNS路径见[DNS路径](../changes/pax-connect-network-control-plane/network-diagnostics-dns-path.md)。
+`TrafficDetailRequest.fallback_query`(15)：无/过期`read_token`时daemon无状态重建详情快照。

@@ -32,7 +32,7 @@ import PaxUI
 
   private let summaryView = AISessionAdvisorSummaryView()
   private let filterRow = NSStackView()
-  private let emptyLabel = NSTextField(labelWithString: "正在读取会话数据…")
+  private let emptyLabel = NSTextField(labelWithString: "")
   private let listScroll = NSScrollView()
   private let tableView = NSTableView()
   private let drawer = AISessionAdvisorDrawerView()
@@ -54,7 +54,7 @@ import PaxUI
       refreshFull(resetHorizon: true)
     } else {
       isLoading = true
-      renderLoadingOrEmpty("正在读取会话数据…")
+      renderLoadingOrEmpty(interfaceCopy.text("ai_picker.loading_data"))
     }
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
@@ -188,10 +188,21 @@ import PaxUI
     let splitMinH = mainSplit.heightAnchor.constraint(greaterThanOrEqualToConstant: 560)
     let listBottomEq = listScroll.bottomAnchor.constraint(equalTo: mainSplit.bottomAnchor)
     let drawerBottomLeq = drawer.bottomAnchor.constraint(lessThanOrEqualTo: mainSplit.bottomAnchor)
+    // Keep ratio/min width non-required so wide drawer content never amplifies mainSplit width by 3×.
     let drawerWidthRatio = drawer.widthAnchor.constraint(
       equalTo: mainSplit.widthAnchor, multiplier: 1.0 / 3.0, constant: -8)
-    let drawerMinW = drawer.widthAnchor.constraint(greaterThanOrEqualToConstant: 260)
+    drawerWidthRatio.priority = .init(740)
+    let drawerMaxW = drawer.widthAnchor.constraint(
+      lessThanOrEqualTo: mainSplit.widthAnchor, multiplier: 0.42)
+    let drawerMinW = drawer.widthAnchor.constraint(greaterThanOrEqualToConstant: 240)
     drawerMinW.priority = .init(250)
+
+    summaryView.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    filterRow.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    filterRow.setClippingResistancePriority(.defaultLow, for: .horizontal)
+    mainSplit.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    listScroll.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    drawer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
     NSLayoutConstraint.activate([
       splitMinH,
@@ -204,10 +215,12 @@ import PaxUI
       drawer.topAnchor.constraint(equalTo: mainSplit.topAnchor),
       drawerBottomLeq,
       drawerWidthRatio,
+      drawerMaxW,
       drawerMinW,
     ])
 
     let body = NSStackView(views: [summaryView, filterRow, emptyLabel, mainSplit])
+    body.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     body.orientation = .vertical
     body.alignment = .leading
     body.spacing = 14

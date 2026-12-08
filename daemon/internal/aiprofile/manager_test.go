@@ -9,6 +9,7 @@ import (
 )
 
 func TestProfileSaveSurvivesRestartWithoutTouchingCLI(t *testing.T) {
+	t.Parallel()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +47,7 @@ func TestProfileSaveSurvivesRestartWithoutTouchingCLI(t *testing.T) {
 }
 
 func TestCodexImportAndSwitchPreserveNativeSettings(t *testing.T) {
+	t.Parallel()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	cli := filepath.Join(home, ".codex")
 	if err := os.Mkdir(cli, 0755); err != nil {
@@ -110,6 +112,7 @@ func TestCodexImportAndSwitchPreserveNativeSettings(t *testing.T) {
 }
 
 func TestCodexFailedSecondWriteRestoresCompleteGroup(t *testing.T) {
+	t.Parallel()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	dir := filepath.Join(home, ".codex")
 	if e := os.Mkdir(dir, 0700); e != nil {

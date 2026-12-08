@@ -63,7 +63,7 @@ public struct RefreshPolicy: Sendable {
     case .dashboard:
       return .init(
         domains: [.traffic, .logs, .routeHistory, .aiUsage], minInterval: 10, viewID: "dashboard")
-    case .traffic: return .init(domains: [.traffic, .logs], minInterval: 60, viewID: "traffic")
+    case .traffic: return .init(domains: [.traffic], minInterval: 60, viewID: "traffic")
     case .logs: return .init(domains: [.logs], minInterval: 5, viewID: "logs")
     case .aiOverview: return .init(domains: [.aiUsage], minInterval: 5, viewID: "ai_overview")
     case .aiSessions:

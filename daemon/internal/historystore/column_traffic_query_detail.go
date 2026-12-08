@@ -64,22 +64,28 @@ func (s *ColumnSnapshot) eachTrafficDetailFact(ctx context.Context, f ColumnTraf
 	return s.WithRead(ctx, func(q ColumnQuery) error {
 		f.stale = s.staleViews()
 		cte, args := columnTrafficScope(f, false)
-		query := cte + ` SELECT flow_key,CASE WHEN source_kind IN ('app','tool','system') THEN source_id ELSE application_id END,CASE WHEN source_kind IN ('app','tool','system') THEN source_name ELSE application END,pax_main_domain(domain),read_rule,read_rule_source,read_direction,read_route_id,read_route_name,pax_traffic_trigger(CASE WHEN source_kind IN ('app','tool','system') THEN source_name ELSE application END,domain,ip,read_rule),download,domain,ip,0,'',start_ns,0 FROM traffic_selected ORDER BY start_ns DESC,flow_key ASC`
+		var query string
 		if full {
-			// Probe each selected key directly, including each term of an older snapshot's UNION views.
-			query = cte + ` SELECT s.flow_key,CASE WHEN s.source_kind IN ('app','tool','system') THEN s.source_id ELSE s.application_id END,CASE WHEN s.source_kind IN ('app','tool','system') THEN s.source_name ELSE s.application END,pax_main_domain(s.domain),s.read_rule,s.read_rule_source,s.read_direction,s.read_route_id,s.read_route_name,'',s.download,s.domain,s.ip,coalesce((SELECT port FROM snap_col_identities WHERE id=(SELECT identity_id FROM snap_col_connections WHERE flow_key=s.flow_key)),0),coalesce((SELECT bytes_state FROM snap_col_connections WHERE flow_key=s.flow_key),''),s.start_ns,coalesce((SELECT upload FROM snap_col_connections WHERE flow_key=s.flow_key),0) FROM traffic_selected s ORDER BY s.start_ns DESC,s.flow_key ASC`
-		}
-		if full {
-			// Scalar probes keep older UNION snapshots keyed; do not materialize all facts by join.
-			query = strings.Replace(query, " FROM traffic_selected s ORDER BY", `,
-        s.process,s.source_kind,
-        coalesce((SELECT transport FROM snap_col_identities WHERE id=(SELECT identity_id FROM snap_col_connections WHERE flow_key=s.flow_key)),''),
-        s.read_failure,s.read_latency,s.read_latency_known,
-        CASE WHEN s.read_future=0 AND s.closed_ns IS NOT NULL THEN 1 ELSE 0 END,
-        CASE WHEN s.read_future=1 THEN 1 ELSE coalesce((SELECT state_unknown FROM snap_col_connections WHERE flow_key=s.flow_key),0) END
-        FROM traffic_selected s ORDER BY`, 1)
+			// Single indexed LEFT JOIN replaces 5 correlated scalar subqueries + Go UDFs per row.
+			query = cte + ` SELECT s.flow_key,
+				CASE WHEN s.source_kind IN ('app','tool','system') THEN s.source_id ELSE s.application_id END,
+				CASE WHEN s.source_kind IN ('app','tool','system') THEN s.source_name ELSE s.application END,
+				s.read_rule,s.read_rule_source,s.read_direction,s.read_route_id,s.read_route_name,
+				s.download,s.domain,s.ip,coalesce(i.port,0),coalesce(c.bytes_state,''),s.start_ns,coalesce(c.upload,0),
+				s.process,s.source_kind,coalesce(i.transport,''),s.read_failure,s.read_latency,s.read_latency_known,
+				CASE WHEN s.read_future=0 AND s.closed_ns IS NOT NULL THEN 1 ELSE 0 END,
+				CASE WHEN s.read_future=1 THEN 1 ELSE coalesce(c.state_unknown,0) END
+				FROM traffic_selected s
+				LEFT JOIN snap_col_connections c ON c.flow_key=s.flow_key
+				LEFT JOIN snap_col_identities i ON i.id=c.identity_id
+				ORDER BY s.start_ns DESC,s.flow_key ASC`
 		} else {
-			query = strings.Replace(query, " FROM traffic_selected ORDER BY", ",'','','','',0,0,0,0 FROM traffic_selected ORDER BY", 1)
+			query = cte + ` SELECT flow_key,
+				CASE WHEN source_kind IN ('app','tool','system') THEN source_id ELSE application_id END,
+				CASE WHEN source_kind IN ('app','tool','system') THEN source_name ELSE application END,
+				read_rule,read_rule_source,read_direction,read_route_id,read_route_name,
+				download,domain,ip,0,'',start_ns,0,'','','','',0,0,0,0
+				FROM traffic_selected ORDER BY start_ns DESC,flow_key ASC`
 		}
 		rows, err := q.QueryContext(ctx, query, args...)
 		if err != nil {
@@ -89,8 +95,12 @@ func (s *ColumnSnapshot) eachTrafficDetailFact(ctx context.Context, f ColumnTraf
 		for rows.Next() {
 			var v ColumnTrafficDetailFact
 			var down, up, started, latency int64
-			if err = rows.Scan(&v.Key, &v.ApplicationID, &v.Application, &v.Domain, &v.Rule, &v.Source, &v.Direction, &v.Route, &v.RouteName, &v.Trigger, &down, &v.Host, &v.IP, &v.Port, &v.BytesState, &started, &up, &v.Process, &v.SourceKind, &v.Transport, &v.Failure, &latency, &v.LatencyKnown, &v.Closed, &v.StateUnknown); err != nil {
+			if err = rows.Scan(&v.Key, &v.ApplicationID, &v.Application, &v.Rule, &v.Source, &v.Direction, &v.Route, &v.RouteName, &down, &v.Host, &v.IP, &v.Port, &v.BytesState, &started, &up, &v.Process, &v.SourceKind, &v.Transport, &v.Failure, &latency, &v.LatencyKnown, &v.Closed, &v.StateUnknown); err != nil {
 				return err
+			}
+			v.Domain = config.MainDomain(v.Host)
+			if !full {
+				v.Trigger = config.TrafficTrigger(config.FlowFact{Application: v.Application, Domain: v.Host, IP: v.IP, Rule: v.Rule})
 			}
 			v.Download = uint64(down)
 			v.Upload = uint64(up)

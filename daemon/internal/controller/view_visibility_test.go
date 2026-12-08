@@ -12,6 +12,7 @@ import (
 )
 
 func TestSetViewVisibilityRequiresWatchSubscriber(t *testing.T) {
+	t.Parallel()
 	c := New("test", "fp")
 	if _, err := c.SetViewVisibility(context.Background(), &paxv1.ViewVisibility{Views: []string{"traffic", "ai_logs"}}); err != nil {
 		t.Fatal(err)
@@ -29,6 +30,7 @@ func TestSetViewVisibilityRequiresWatchSubscriber(t *testing.T) {
 }
 
 func TestSetViewVisibilityRejectsUnknownView(t *testing.T) {
+	t.Parallel()
 	c := New("test", "fp")
 	_, err := c.SetViewVisibility(context.Background(), &paxv1.ViewVisibility{Views: []string{"nope"}})
 	if status.Code(err) != codes.InvalidArgument {
@@ -37,6 +39,7 @@ func TestSetViewVisibilityRejectsUnknownView(t *testing.T) {
 }
 
 func TestAIUsageStateMapsRevisionAndGeneration(t *testing.T) {
+	t.Parallel()
 	a := usageState(aiusage.State{Revision: 3, Generation: 2})
 	if a.Revision != 3 || a.Generation != 2 {
 		t.Fatalf("ai usage state: %+v", a)

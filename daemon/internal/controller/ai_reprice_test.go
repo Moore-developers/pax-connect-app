@@ -15,6 +15,7 @@ import (
 )
 
 func TestRepriceAIUsageUsesTheProfilesCurrentMultipliersFromTheStore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {

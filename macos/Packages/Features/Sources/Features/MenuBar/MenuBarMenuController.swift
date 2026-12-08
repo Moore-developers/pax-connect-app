@@ -40,6 +40,7 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
     onNavigate: @escaping (Destination) -> Void, onQuit: @escaping () -> Void
   ) {
     self.language = language
+    menu.appearance = NSAppearance(named: .aqua)
     session = MenuBarSession(routes: routes, connection: connection)
     navigate = onNavigate
     quit = onQuit

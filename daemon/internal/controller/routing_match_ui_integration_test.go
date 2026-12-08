@@ -164,6 +164,7 @@ func (d *routingMatchUIData) appendAndCheck(t testing.TB, ctx context.Context, p
 }
 
 func TestRoutingMatchFixtureRecordedScenarios(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := newRoutingMatchUIData(t, ctx, t.TempDir())
 	d.seed(t, ctx)
@@ -175,6 +176,7 @@ func TestRoutingMatchFixtureRecordedScenarios(t *testing.T) {
 // PAX_ROUTING_MATCH_UI_FIXTURE must name an existing empty private directory outside /tmp.
 // Writing "append-26" to command appends one rejection; appended marks successful token checks.
 func TestRoutingMatchNativeUIFixture(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_ROUTING_MATCH_UI_FIXTURE")
 	if dir == "" {
 		t.Skip("explicit synthetic local UI fixture only")

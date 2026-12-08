@@ -12,6 +12,7 @@ import (
 )
 
 func TestCancelledHistoryQueriesDoNotShareResults(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	for i := 0; i < 100; i++ {

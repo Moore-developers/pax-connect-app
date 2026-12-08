@@ -129,7 +129,7 @@ func (s *trafficSnapshot) buckets(ctx context.Context, from, until time.Time, di
 	var out []aggregateBucket
 	size := 0
 	err := s.eachBucket(ctx, from, until, dimensions, func(v aggregateBucket) error {
-		size += len(v.Identity.Search) + len(v.Identity.Name) + 512 + len(v.Latency)*64
+		size += len(v.Identity.Search) + len(v.Identity.Name) + 768
 		if size > 16<<20 {
 			return errors.New("history_query_busy")
 		}
@@ -151,8 +151,26 @@ func (s *trafficSnapshot) eachBucket(ctx context.Context, from, until time.Time,
 	}
 
 	boundary := until.Truncate(trafficBucket5m)
-	if err := s.read.Rows(ctx, false, from.Truncate(trafficBucket5m), boundary, dimensions, add); err != nil {
-		return err
+	from5m := from.Truncate(trafficBucket5m)
+	useRollup1h := false
+	if until.Sub(from) >= 48*time.Hour && from.UTC().Truncate(trafficBucket1h).Equal(from.UTC()) {
+		if raw, _, err := s.read.Meta(ctx, "rollup_1h_active"); err == nil && raw == "1" {
+			useRollup1h = true
+		}
+	}
+	if useRollup1h {
+		boundary1h := until.UTC().Truncate(trafficBucket1h)
+		if from.Before(boundary1h) {
+			if err := s.read.RowsForTable(ctx, "traffic_1h", from, boundary1h, dimensions, add); err != nil {
+				return err
+			}
+			from5m = boundary1h
+		}
+	}
+	if from5m.Before(boundary) {
+		if err := s.read.Rows(ctx, false, from5m, boundary, dimensions, add); err != nil {
+			return err
+		}
 	}
 	if until.After(boundary) {
 		if until.Before(s.now.Add(-10 * time.Minute)) {

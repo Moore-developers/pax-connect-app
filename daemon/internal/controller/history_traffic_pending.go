@@ -60,7 +60,7 @@ func pendingBuckets(entries []pendingEntry, from, until time.Time) []aggregateBu
 			}
 			mergeAggregateBases(&v, bases)
 			if w.withLatency {
-				v.Latency = map[int]uint64{latencyBin(w.latency): 1}
+				v.Latency.Add(w.latency)
 				v.Maximum, v.Latest, v.LatestAt = w.latency, w.latency, e.at
 			}
 			out = append(out, v)

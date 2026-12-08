@@ -12,6 +12,7 @@ import (
 )
 
 func TestColumnLogActivityProfile(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_COLUMN_LOG_PROFILE_DEST")
 	if dir == "" {
 		t.Skip("private upgraded target required")

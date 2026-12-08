@@ -2,7 +2,7 @@ import Foundation
 
 /// The query window a chart covers, never the first/last sample. `end` is the real cutoff
 /// (for "today" the capture time, not 24:00). `bucket` is set only for fixed-width buckets.
-public struct PaxTimeDomain: Equatable, Sendable {
+public struct PaxTimeDomain: Equatable, Codable, Sendable {
   public let start: Date
   public let end: Date
   public let bucket: TimeInterval?
@@ -52,7 +52,7 @@ public struct PaxTimeDomain: Equatable, Sendable {
 
 /// One observation. `value == nil` means "not collected"; 0 is a real zero.
 /// `stacked` is a second series piled on top of `value` (download over upload).
-public struct PaxTimeSeriesPoint: Equatable, Sendable {
+public struct PaxTimeSeriesPoint: Equatable, Codable, Sendable {
   public let sampleID: String?
   public let at: Date
   public let value: Double?
@@ -75,8 +75,8 @@ public struct PaxTimeSeriesPoint: Equatable, Sendable {
 }
 
 /// A domain with its points: the single input a host hands to the chart.
-public struct PaxTimeSeries: Equatable, Sendable {
-  public enum Axis: Equatable, Sendable { case time, samples }
+public struct PaxTimeSeries: Equatable, Codable, Sendable {
+  public enum Axis: String, Equatable, Codable, Sendable { case time, samples }
   public let axis: Axis
   public let domain: PaxTimeDomain
   public let points: [PaxTimeSeriesPoint]

@@ -16,6 +16,7 @@ import (
 )
 
 func TestObjectIconRPCExplicitFetchAndPrivacyClear(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, _ := newLogsTestController(t, dir)

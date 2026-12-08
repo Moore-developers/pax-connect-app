@@ -1,0 +1,325 @@
+import CryptoKit
+import Foundation
+import Observation
+
+/// 静态更新清单（`stable.json`），托管于官网或 GitHub Releases。
+public struct AppUpdateFeed: Codable, Equatable, Sendable {
+  public let schemaVersion: Int
+  public let version: String
+  public let build: String
+  public let minMacOS: String
+  public let singboxVersion: String
+  public let downloadURL: String
+  public let releaseNotesURL: String
+  public let releaseNotes: String
+  public let sha256: String
+  public let size: Int64
+  public let publishedAt: String
+  public let ed25519Signature: String
+
+  public init(
+    schemaVersion: Int = 1, version: String, build: String, minMacOS: String = "15.0",
+    singboxVersion: String = "", downloadURL: String, releaseNotesURL: String = "",
+    releaseNotes: String = "", sha256: String, size: Int64, publishedAt: String = "",
+    ed25519Signature: String = ""
+  ) {
+    self.schemaVersion = schemaVersion
+    self.version = version
+    self.build = build
+    self.minMacOS = minMacOS
+    self.singboxVersion = singboxVersion
+    self.downloadURL = downloadURL
+    self.releaseNotesURL = releaseNotesURL
+    self.releaseNotes = releaseNotes
+    self.sha256 = sha256
+    self.size = size
+    self.publishedAt = publishedAt
+    self.ed25519Signature = ed25519Signature
+  }
+}
+
+public enum AppUpdateState: Equatable, Sendable {
+  case idle
+  case checking
+  case upToDate(checkedAt: Date)
+  case available(AppUpdateFeed)
+  case downloading(AppUpdateFeed, progress: Double)
+  case verifying(AppUpdateFeed)
+  case readyToInstall(AppUpdateFeed, stagedApp: URL?, verifiedDMG: URL)
+  case installing(AppUpdateFeed)
+  case failed(String)
+}
+
+public struct AppUpdateStagedArtifacts: Equatable, Sendable {
+  public let stagedApp: URL?
+  public let verifiedDMG: URL
+  public init(stagedApp: URL?, verifiedDMG: URL) {
+    self.stagedApp = stagedApp
+    self.verifiedDMG = verifiedDMG
+  }
+}
+
+public enum AppUpdateVerifier {
+  public static func canonicalPayload(for feed: AppUpdateFeed) -> Data {
+    Data(
+      "pax-update-v1\n\(feed.version)\n\(feed.build)\n\(feed.sha256.lowercased())\n\(feed.size)\n"
+        .utf8)
+  }
+
+  public static func parseVersion(_ raw: String) -> [Int]? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let stripped = trimmed.hasPrefix("v") || trimmed.hasPrefix("V")
+      ? String(trimmed.dropFirst()) : trimmed
+    let parts = stripped.split(separator: ".").map(String.init)
+    guard !parts.isEmpty else { return nil }
+    var out: [Int] = []
+    for p in parts {
+      guard let v = Int(p), v >= 0 else { return nil }
+      out.append(v)
+    }
+    return out
+  }
+
+  /// 返回 remote 是否比 current 更新。
+  public static func isNewer(
+    remoteVersion: String, remoteBuild: String, currentVersion: String, currentBuild: String
+  ) -> Bool {
+    guard let r = parseVersion(remoteVersion), let c = parseVersion(currentVersion) else {
+      return false
+    }
+    let count = max(r.count, c.count)
+    for i in 0..<count {
+      let rv = i < r.count ? r[i] : 0
+      let cv = i < c.count ? c[i] : 0
+      if rv != cv { return rv > cv }
+    }
+    if let rb = Int(remoteBuild.trimmingCharacters(in: .whitespacesAndNewlines)),
+      let cb = Int(currentBuild.trimmingCharacters(in: .whitespacesAndNewlines))
+    {
+      return rb > cb
+    }
+    return false
+  }
+
+  public static func meetsMinimumMacOS(
+    _ minimum: String, current: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+  ) -> Bool {
+    guard let req = parseVersion(minimum) else { return true }
+    let cur = [current.majorVersion, current.minorVersion, current.patchVersion]
+    let count = max(req.count, cur.count)
+    for i in 0..<count {
+      let rv = i < req.count ? req[i] : 0
+      let cv = i < cur.count ? cur[i] : 0
+      if cv != rv { return cv > rv }
+    }
+    return true
+  }
+
+  public static func verifySignature(feed: AppUpdateFeed, publicKeyBase64: String) -> Bool {
+    let trimmedKey = publicKeyBase64.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmedSig = feed.ed25519Signature.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedKey.isEmpty, !trimmedSig.isEmpty,
+      let keyData = Data(base64Encoded: trimmedKey),
+      let sigData = Data(base64Encoded: trimmedSig),
+      let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: keyData)
+    else { return false }
+    return publicKey.isValidSignature(sigData, for: canonicalPayload(for: feed))
+  }
+
+  public static func verifyFileDigest(
+    fileURL: URL, expectedSHA256: String, expectedSize: Int64
+  ) throws -> Bool {
+    let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+    guard let fileSize = (attrs[.size] as? NSNumber)?.int64Value, fileSize == expectedSize else {
+      return false
+    }
+    let handle = try FileHandle(forReadingFrom: fileURL)
+    defer { try? handle.close() }
+    var hasher = SHA256()
+    while true {
+      let chunk = try handle.read(upToCount: 1 << 20) ?? Data()
+      if chunk.isEmpty { break }
+      hasher.update(data: chunk)
+    }
+    let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    return actual == expectedSHA256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  }
+}
+
+/// 自动检查 → 手动点击下载安装的应用更新状态机。
+@MainActor @Observable
+public final class AppUpdateStore {
+  private static let autoCheckKey = "dev.moore.PaxConnect.update.autoCheck"
+  private static let lastCheckKey = "dev.moore.PaxConnect.update.lastCheck"
+  private static let checkInterval: TimeInterval = 24 * 60 * 60
+
+  public private(set) var state: AppUpdateState = .idle
+  public private(set) var lastCheckedAt: Date?
+  public var autoCheckEnabled: Bool {
+    didSet { defaults.set(autoCheckEnabled, forKey: Self.autoCheckKey) }
+  }
+
+  public let currentVersion: String
+  public let currentBuild: String
+  private let defaults: UserDefaults
+  private let now: () -> Date
+  private let fetchFeed: @Sendable () async throws -> AppUpdateFeed
+  private let downloadAndVerify:
+    @Sendable (AppUpdateFeed, @escaping @Sendable (Double) -> Void) async throws ->
+      AppUpdateStagedArtifacts
+  private let installUpdate: @MainActor (AppUpdateFeed, AppUpdateStagedArtifacts) async throws -> Void
+  private let openReleasePage: @MainActor (URL) -> Void
+  private var activeTask: Task<Void, Never>?
+
+  public init(
+    currentVersion: String, currentBuild: String, defaults: UserDefaults = .standard,
+    now: @escaping () -> Date = Date.init,
+    fetchFeed: @escaping @Sendable () async throws -> AppUpdateFeed,
+    downloadAndVerify:
+      @escaping @Sendable (AppUpdateFeed, @escaping @Sendable (Double) -> Void) async throws ->
+      AppUpdateStagedArtifacts,
+    installUpdate: @escaping @MainActor (AppUpdateFeed, AppUpdateStagedArtifacts) async throws ->
+      Void,
+    openReleasePage: @escaping @MainActor (URL) -> Void = { _ in }
+  ) {
+    self.currentVersion = currentVersion
+    self.currentBuild = currentBuild
+    self.defaults = defaults
+    self.now = now
+    self.fetchFeed = fetchFeed
+    self.downloadAndVerify = downloadAndVerify
+    self.installUpdate = installUpdate
+    self.openReleasePage = openReleasePage
+    if defaults.object(forKey: Self.autoCheckKey) == nil {
+      autoCheckEnabled = true
+    } else {
+      autoCheckEnabled = defaults.bool(forKey: Self.autoCheckKey)
+    }
+    if let ts = defaults.object(forKey: Self.lastCheckKey) as? Double, ts > 0 {
+      lastCheckedAt = Date(timeIntervalSince1970: ts)
+    }
+  }
+
+  /// 启动后延迟静默检查：仅在开启自动检查且距上次检查超过 24 小时时执行，失败不打扰用户。
+  public func checkIfDue() {
+    guard autoCheckEnabled, activeTask == nil else { return }
+    if let lastCheckedAt, now().timeIntervalSince(lastCheckedAt) < Self.checkInterval {
+      return
+    }
+    runCheck(silent: true)
+  }
+
+  /// 手动触发检查更新。
+  public func checkNow() {
+    guard activeTask == nil else { return }
+    runCheck(silent: false)
+  }
+
+  private func runCheck(silent: Bool) {
+    if !silent { state = .checking }
+    activeTask = Task { [weak self] in
+      guard let self else { return }
+      defer { self.activeTask = nil }
+      do {
+        let feed = try await self.fetchFeed()
+        let checked = self.now()
+        self.lastCheckedAt = checked
+        self.defaults.set(checked.timeIntervalSince1970, forKey: Self.lastCheckKey)
+        guard feed.schemaVersion == 1,
+          AppUpdateVerifier.meetsMinimumMacOS(feed.minMacOS),
+          AppUpdateVerifier.isNewer(
+            remoteVersion: feed.version, remoteBuild: feed.build,
+            currentVersion: self.currentVersion, currentBuild: self.currentBuild)
+        else {
+          if !silent { self.state = .upToDate(checkedAt: checked) }
+          return
+        }
+        self.state = .available(feed)
+      } catch {
+        if !silent {
+          self.state = .failed("about.update.error_check")
+        }
+      }
+    }
+  }
+
+  /// 用户手动点击「下载更新」后才开始下载与强校验。
+  public func downloadAvailableUpdate() {
+    guard activeTask == nil, case .available(let feed) = state else { return }
+    state = .downloading(feed, progress: 0)
+    activeTask = Task { [weak self] in
+      guard let self else { return }
+      defer { self.activeTask = nil }
+      do {
+        let staged = try await self.downloadAndVerify(feed) { [weak self] progress in
+          Task { @MainActor [weak self] in
+            guard let self else { return }
+            if progress >= 1.0 {
+              self.state = .verifying(feed)
+            } else {
+              self.state = .downloading(feed, progress: max(0, min(1, progress)))
+            }
+          }
+        }
+        self.state = .readyToInstall(
+          feed, stagedApp: staged.stagedApp, verifiedDMG: staged.verifiedDMG)
+      } catch let err as AppUpdateError {
+        self.state = .failed(err.messageKey)
+      } catch {
+        self.state = .failed("about.update.error_download")
+      }
+    }
+  }
+
+  /// 用户手动点击「重启并安装」。
+  public func installReadyUpdate() {
+    guard activeTask == nil,
+      case .readyToInstall(let feed, let stagedApp, let verifiedDMG) = state
+    else { return }
+    state = .installing(feed)
+    activeTask = Task { [weak self] in
+      guard let self else { return }
+      defer { self.activeTask = nil }
+      do {
+        try await self.installUpdate(
+          feed, AppUpdateStagedArtifacts(stagedApp: stagedApp, verifiedDMG: verifiedDMG))
+      } catch let err as AppUpdateError {
+        self.state = .failed(err.messageKey)
+      } catch {
+        self.state = .failed("about.update.error_install")
+      }
+    }
+  }
+
+  public func openCurrentReleaseNotes() {
+    let urlString: String?
+    switch state {
+    case .available(let f), .downloading(let f, _), .verifying(let f),
+      .readyToInstall(let f, _, _), .installing(let f):
+      urlString = f.releaseNotesURL
+    default:
+      urlString = nil
+    }
+    if let urlString, let url = URL(string: urlString), url.scheme == "https" {
+      openReleasePage(url)
+    }
+  }
+}
+
+public enum AppUpdateError: Error, Equatable, Sendable {
+  case invalidFeed
+  case signatureInvalid
+  case digestMismatch
+  case bundleInvalid
+  case installFailed
+
+  public var messageKey: String {
+    switch self {
+    case .invalidFeed: return "about.update.error_check"
+    case .signatureInvalid: return "about.update.error_signature"
+    case .digestMismatch: return "about.update.error_digest"
+    case .bundleInvalid: return "about.update.error_bundle"
+    case .installFailed: return "about.update.error_install"
+    }
+  }
+}

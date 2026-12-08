@@ -13,6 +13,7 @@ func ev(key string, cli CLI, at int64, kind, id, name string, multiplier float64
 }
 
 func TestTimelineResolvesTheProfileAtTheRequestTime(t *testing.T) {
+	t.Parallel()
 	sec := func(s int64) time.Time { return time.Unix(s, 0) }
 	tl := newTimeline([]Event{
 		ev("a1", Claude, 100e9, "apply", "p1", "One", 1),
@@ -51,6 +52,7 @@ func TestTimelineResolvesTheProfileAtTheRequestTime(t *testing.T) {
 }
 
 func TestAppliedProfileAndPriceChangeEnterTheTimelineAndSurviveRestart(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -107,6 +109,7 @@ func TestAppliedProfileAndPriceChangeEnterTheTimelineAndSurviveRestart(t *testin
 }
 
 func TestFailedApplyDoesNotInventHistoricalOwnership(t *testing.T) {
+	t.Parallel()
 	m, _ := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -134,6 +137,7 @@ func TestFailedApplyDoesNotInventHistoricalOwnership(t *testing.T) {
 }
 
 func TestHistorySeedsAreExactIdempotentAndSortFirst(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -216,6 +220,7 @@ func TestHistorySeedsAreExactIdempotentAndSortFirst(t *testing.T) {
 }
 
 func TestHistoryRefusesWhileAnotherInstanceHoldsTheStore(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	if _, e := OpenHistory(filepath.Join(home, "state"), uint32(os.Geteuid()), false); e == nil {
 		t.Fatal("opened while the daemon's manager holds the lock")
@@ -224,6 +229,7 @@ func TestHistoryRefusesWhileAnotherInstanceHoldsTheStore(t *testing.T) {
 }
 
 func TestUsageOnlyDSHRejectsWritesWithoutReadingConfiguration(t *testing.T) {
+	t.Parallel()
 	home, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
 		t.Fatal(e)

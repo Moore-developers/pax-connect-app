@@ -15,6 +15,7 @@ import (
 
 // Explicit non-root UI fixture: real controller and private storage, no TUN or credentials.
 func TestRouteTLSUIFixture(t *testing.T) {
+	t.Parallel()
 	directory := os.Getenv("PAX_TLS_UI_DIRECTORY")
 	if directory == "" {
 		t.Skip("explicit UI fixture required")

@@ -327,6 +327,16 @@ extension HistoryDelta {
     replaceRecentLogs = v.replaceRecentLogs
   }
 }
+extension LogLiveDelta {
+  init(_ v: Pax_V1_LogLiveDelta) {
+    self.init(
+      records: v.records.map(LogRecord.init),
+      logDeletionGeneration: v.logDeletionGeneration,
+      summaryGeneration: v.summaryGeneration,
+      journalGeneration: v.journalGeneration
+    )
+  }
+}
 extension LogUpdatePage {
   init(_ v: Pax_V1_LogUpdatePage) {
     self.init()

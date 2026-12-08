@@ -104,9 +104,10 @@ func (r *CoreRuntime) runCurrentPath(ctx context.Context, lease *currentPathLeas
 		lease.mu.Lock()
 		source := lease.source
 		lease.mu.Unlock()
-		r.observations.mu.Lock()
+		r.observations.probeMu.Lock()
 		delete(r.observations.probes, source)
-		r.observations.mu.Unlock()
+		r.observations.probeActive.Store(len(r.observations.probes) > 0 || len(r.observations.probeIDs) > 0)
+		r.observations.probeMu.Unlock()
 	}()
 	proxyURL, _ := url.Parse("http://" + lease.mixed)
 	dialer := &net.Dialer{Timeout: 3 * time.Second, Control: func(_, address string, raw syscall.RawConn) error {
@@ -134,9 +135,10 @@ func (r *CoreRuntime) runCurrentPath(ctx context.Context, lease *currentPathLeas
 			lease.source = source
 			lease.mu.Unlock()
 			o := r.observations
-			o.mu.Lock()
+			o.probeMu.Lock()
 			o.probes[source] = lease
-			o.mu.Unlock()
+			o.probeActive.Store(true)
+			o.probeMu.Unlock()
 		}); err != nil {
 			return err
 		}
@@ -204,6 +206,10 @@ func (r *CoreRuntime) runCurrentPath(ctx context.Context, lease *currentPathLeas
 }
 
 func (o *coreObservations) captureProbe(e paxobs.Event) bool {
+	if !o.probeActive.Load() {
+		return false
+	}
+	o.probeMu.Lock()
 	lease := o.probeIDs[e.ID]
 	if e.Stage == "accepted" && e.Inbound == "mixed" {
 		if pending := o.probes[e.Source]; pending != nil {
@@ -212,8 +218,14 @@ func (o *coreObservations) captureProbe(e paxobs.Event) bool {
 		}
 	}
 	if lease == nil {
+		o.probeMu.Unlock()
 		return false
 	}
+	if e.Stage == "closed" {
+		delete(o.probeIDs, e.ID)
+		o.probeActive.Store(len(o.probes) > 0 || len(o.probeIDs) > 0)
+	}
+	o.probeMu.Unlock()
 	lease.mu.Lock()
 	if e.Stage == "routed" {
 		lease.actual = e.Outbound
@@ -223,9 +235,6 @@ func (o *coreObservations) captureProbe(e paxobs.Event) bool {
 		lease.hops = append(lease.hops, e.Outbound)
 	}
 	lease.mu.Unlock()
-	if e.Stage == "closed" {
-		delete(o.probeIDs, e.ID)
-	}
 	return true
 }
 

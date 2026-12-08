@@ -7,6 +7,7 @@ import (
 )
 
 func TestVersionNamedExecutableIsAttributedByProgramName(t *testing.T) {
+	t.Parallel()
 	path := "/Users/x/.local/share/claude/versions/2.1.301"
 	f := config.FlowFact{Process: path}
 	identifyHistoryApplication(&f)

@@ -12,6 +12,7 @@ public final class PaxSeriesLegend: NSView {
   }
   public var items: [Item] = [] {
     didSet {
+      guard items != oldValue else { return }
       invalidateIntrinsicContentSize()
       setAccessibilityLabel(items.map(\.text).joined(separator: "，"))
       needsDisplay = true

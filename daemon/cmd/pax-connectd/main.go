@@ -21,6 +21,8 @@ import (
 	"pax-connect/daemon/internal/cfoptimizer"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/controller"
+	"pax-connect/daemon/internal/coreclient"
+	"pax-connect/daemon/internal/entrypoints"
 	"pax-connect/daemon/internal/ipc"
 	"pax-connect/daemon/internal/measurement"
 	"pax-connect/daemon/internal/network"
@@ -37,6 +39,9 @@ import (
 var version = "0.1.0-dev"
 
 func main() {
+	if entrypoints.DispatchByArgv0(os.Args, version) {
+		return
+	}
 	userMode := flag.Bool("user", false, "run unprivileged with private user stores")
 	ownerPID := flag.Int("owner-pid", 0, "App process identity to watch")
 	printSocket := flag.Bool("print-user-socket", false, "print canonical user socket")
@@ -47,6 +52,7 @@ func main() {
 	showKernel := flag.Bool("kernel-version", false, "print embedded sing-box version")
 	socket := flag.String("socket", "", "private user Unix socket")
 	level := flag.String("log-level", "info", "debug|info|warn|error")
+	readyStdout := flag.Bool("ready-stdout", false, "write READY line to stdout when gRPC server starts")
 	flag.Parse()
 	if *showKernel {
 		fmt.Println(singbox.PinnedModuleVersion)
@@ -101,15 +107,41 @@ func main() {
 	logger, closeLog := operationalLogger(*level)
 	defer closeLog()
 	slog.SetDefault(logger)
-	if err := run(*socket, logger, *mixed, *ownerPID); err != nil {
+	if err := run(*socket, logger, *mixed, *ownerPID, *readyStdout); err != nil {
 		logger.Error("daemon stopped", "reason", "user_daemon_failed")
 		os.Exit(1)
 	}
 }
 
-func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int) (result error) {
+func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, readyStdout bool) (result error) {
+	startupBegin := time.Now()
 	lifetime, finish := context.WithCancel(context.Background())
 	defer finish()
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	resources := filepath.Join(filepath.Dir(filepath.Dir(executable)), "Resources", "rulesets")
+	rules := singbox.Rules{Directory: resources, GoogleHash: "992d7ba91ce9c6e1c248d9ef0d58b2a17281415526b6a560dce6368e4f72e1f2", GeositeHash: "2f4af0be08f2ff494a8fcdef992dc92a2267600ce26c9bba17421d1ce9a6715c", GeoIPHash: "ebee603fdf402314b44b9f653cdcf6d9cc9c41e84e2b3515e3123c5c920a93bc"}
+	// Compute binary hashes concurrently with directory/socket/store setup to keep startup off the serial SHA-256 path.
+	type fpRes struct {
+		val string
+		err error
+	}
+	fpCh := make(chan fpRes, 1)
+	go func() {
+		v, e := serviceFingerprint()
+		fpCh <- fpRes{v, e}
+	}()
+	type coreRes struct {
+		val *coreclient.Session
+		err error
+	}
+	coreCh := make(chan coreRes, 1)
+	go func() {
+		v, e := coreSession(ownerPID, rules, mixed)
+		coreCh <- coreRes{v, e}
+	}()
 	directory, err := userDataDirectory()
 	if err != nil {
 		return err
@@ -134,10 +166,11 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int) (re
 		return err
 	}
 	defer func() { _ = listener.Close() }()
-	fingerprint, err := serviceFingerprint()
-	if err != nil {
-		return err
+	fp := <-fpCh
+	if fp.err != nil {
+		return fp.err
 	}
+	fingerprint := fp.val
 	logger.Info("pax-connectd starting", "operation_id", "startup", "snapshot_version", 0, "version", version, "sing_box_version", singbox.PinnedModuleVersion, "protocol_version", controller.ProtocolVersion, "socket_owner", socketOwner(listener), "euid", os.Geteuid())
 	ctx, stop := signal.NotifyContext(lifetime, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
@@ -150,11 +183,6 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int) (re
 	state.ConfigureMeasurements(config.NewMeasurementStore(filepath.Join(directory, "route-measurements.json"), owner))
 	state.ConfigureTLS(config.NewTLSPolicyStore(filepath.Join(directory, "tls-policies.json"), owner))
 	state.ConfigureNetworkPrivacy(config.NewNetworkPrivacyStore(filepath.Join(directory, "network-privacy.json"), owner))
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	resources := filepath.Join(filepath.Dir(filepath.Dir(executable)), "Resources", "rulesets")
 	if err := state.ConfigureGeoRules(resources); err != nil {
 		return errors.New("geo_baseline_invalid")
 	}
@@ -164,11 +192,11 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int) (re
 	if err := state.ConfigureClaudeRules(ctx); err != nil {
 		return fmt.Errorf("claude_baseline_invalid: %w", err)
 	}
-	rules := singbox.Rules{Directory: resources, GoogleHash: "992d7ba91ce9c6e1c248d9ef0d58b2a17281415526b6a560dce6368e4f72e1f2", GeositeHash: "2f4af0be08f2ff494a8fcdef992dc92a2267600ce26c9bba17421d1ce9a6715c", GeoIPHash: "ebee603fdf402314b44b9f653cdcf6d9cc9c41e84e2b3515e3123c5c920a93bc"}
-	core, err := coreSession(ownerPID, rules, mixed)
-	if err != nil {
+	cr := <-coreCh
+	if cr.err != nil {
 		return errors.New("core_bundle_invalid")
 	}
+	core := cr.val
 	state.ConfigureCoreSession(core)
 	state.ConfigureRouteData(directory, owner)
 	storageStarted := time.Now()
@@ -313,6 +341,11 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int) (re
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
+	logger.Info("pax-connectd ready", "operation_id", "startup", "startup_ms", time.Since(startupBegin).Milliseconds())
+	if readyStdout {
+		_, _ = fmt.Fprintln(os.Stdout, "READY")
+		_ = os.Stdout.Close()
+	}
 	select {
 	case err := <-served:
 		if err != nil && !errors.Is(err, net.ErrClosed) {

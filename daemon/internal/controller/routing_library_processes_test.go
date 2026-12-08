@@ -18,6 +18,7 @@ import (
 )
 
 func TestRoutingCandidatesRankTrafficInBothViews(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, pipeline := newLogsTestController(t, newLogsTestDir(t))
 	const app = "/Applications/Example.app"
@@ -90,6 +91,7 @@ func TestRoutingCandidatesRankTrafficInBothViews(t *testing.T) {
 }
 
 func TestRoutingProcessRulePersistsWithoutCandidate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := routingController(t)
 	repo := config.NewRoutingLibraryStore(filepath.Join(newLogsTestDir(t), "rules.json"), uint32(os.Geteuid()))

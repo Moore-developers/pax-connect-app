@@ -272,17 +272,18 @@ import Testing
         latch.release.wait()
         return LocationExposure(
           systemEnabled: true, authorizationsReadable: true, browsers: [], apps: [])
-      })
+      },
+      pollInterval: .milliseconds(20))
     store.start()
-    // The run reaches the post-sampling scan wait after the 1s poll.
+    // The run reaches the post-sampling scan wait after the poll interval.
     for _ in 0..<400 where store.runState == .running && store.progressReport == nil {
       try? await Task.sleep(for: .milliseconds(10))
     }
-    try? await Task.sleep(for: .milliseconds(1300))
+    try? await Task.sleep(for: .milliseconds(80))
     store.cancel()
     let stoppedMessage = store.message
     latch.release.signal()
-    try? await Task.sleep(for: .milliseconds(200))
+    try? await Task.sleep(for: .milliseconds(50))
     #expect(store.runState == .stopped)
     #expect(store.message == stoppedMessage)
     #expect(!store.busy)

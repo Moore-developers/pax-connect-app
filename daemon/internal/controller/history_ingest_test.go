@@ -22,6 +22,7 @@ func decodeGap(t *testing.T, row historystore.Observation) journalGap {
 }
 
 func TestIngestPollsEveryFiveSecondsAndDrainsFullPagesImmediately(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	for range 600 {
 		h.core.add(testEpoch, "started", flow("a"), 0, 0)
@@ -55,6 +56,7 @@ func TestIngestPollsEveryFiveSecondsAndDrainsFullPagesImmediately(t *testing.T) 
 }
 
 func TestIngestRejectsOversizedCorePage(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.core.err = nil
 	for range 300 {
@@ -80,6 +82,7 @@ func (o *oversizedCore) ReadObservationPage(context.Context, config.ObservationR
 }
 
 func TestIngestCoreFailureBacksOffThenRecovers(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.core.add(testEpoch, "started", flow("a"), 0, 0)
 	h.settle()
@@ -111,6 +114,7 @@ func TestIngestCoreFailureBacksOffThenRecovers(t *testing.T) {
 }
 
 func TestIngestJournalFailureKeepsCursorBacksOffAndNeverDoubleCountsLive(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	a := flow("a")
 	h.core.flows = nil
@@ -151,6 +155,7 @@ func TestIngestJournalFailureKeepsCursorBacksOffAndNeverDoubleCountsLive(t *test
 }
 
 func TestIngestRestartResumesFromJournalCursorWithoutDuplicateRows(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.core.flows = []config.FlowFact{*flow("live")}
 	for range 5 {
@@ -186,6 +191,7 @@ func TestIngestRestartResumesFromJournalCursorWithoutDuplicateRows(t *testing.T)
 }
 
 func TestIngestRecordsGapOnLostSessionChangeAndReset(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		cause  func(*fakeCore)
@@ -248,6 +254,7 @@ func kinds(rows []historystore.Observation) []string {
 }
 
 func TestIngestJournalFailureDuringGapKeepsTheMarker(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.core.add(testEpoch, "started", flow("a"), 0, 0)
 	h.settle()
@@ -278,6 +285,7 @@ func (s *stuckCore) ReadObservationPage(_ context.Context, q config.ObservationR
 }
 
 func TestIngestForcesPollIntervalAfterEightSpinsWithoutProgress(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.in.core = &stuckCore{}
 	h.core.add(testEpoch, "started", flow("a"), 0, 0)

@@ -9,26 +9,35 @@ extension RoutingTrafficList {
     fail: @escaping @MainActor (String) -> Void
   ) -> Task<Void, Never>? {
     guard let telemetry = store.telemetry else { return nil }
-    let generation = store.liveGeneration
+    let capturedDimension = store.dimension
+    var fallback = TrafficFilter()
+    fallback.limit = UInt32(store.livePageLimit)
+    fallback.dimension = ["application", "domain", "system"][capturedDimension.rawValue]
+    fallback.direction = ["all", "proxy", "direct"][store.direction.rawValue]
+    fallback.window = store.period.window
+    fallback.search = store.search
+    fallback.groupApplications = capturedDimension == .application
     var query = TrafficDetailQuery()
     query.limit = 20
     query.groupConnections = true
     query.rowID = id
     query.readToken = store.livePage.readToken
+    query.fallbackQuery = fallback
     let dimension: TrafficDimension =
-      store.dimension == .system ? .system : store.dimension == .domain ? .domain : .application
+      capturedDimension == .system ? .system : capturedDimension == .domain ? .domain : .application
     return Task { [weak self] in
       do {
+        // 单次无状态直达 RPC：readToken 有效走快路径，为空或过期由 daemon 用 fallbackQuery 当场冻结新详情快照。
         let detail = try await telemetry.trafficDetail(query)
         guard let self, !Task.isCancelled, telemetry.isShown(page, focus: false),
-          self.store.liveGeneration == generation, self.store.livePage.readToken == query.readToken
+          self.store.dimension == capturedDimension
         else { return }
         present(
           WorkbenchTrafficDetailController(
             detail: detail, dimension: dimension, telemetry: telemetry, tooltip: self.tooltip,
-            icons: self.icons, ruleStore: self.store))
+            icons: self.icons, ruleStore: self.store, context: self.context))
       } catch {
-        if !Task.isCancelled, self?.store.liveGeneration == generation {
+        if !Task.isCancelled, self?.store.dimension == capturedDimension {
           fail(ProductErrorPresentation.display(error))
         }
       }

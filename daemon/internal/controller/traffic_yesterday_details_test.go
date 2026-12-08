@@ -12,6 +12,7 @@ import (
 )
 
 func TestYesterdayAndRetainedDetailCountHaveIndependentRanges(t *testing.T) {
+	t.Parallel()
 	f := newRecencyFixture(t).pinCalendar()
 	local := f.now.In(time.Local)
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())

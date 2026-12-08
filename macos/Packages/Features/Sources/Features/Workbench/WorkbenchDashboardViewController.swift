@@ -7,6 +7,7 @@ import PaxUI
 @MainActor
 public final class WorkbenchDashboardViewController: NSViewController, InterfaceLanguageConsumer {
   let interfaceCopy = InterfaceCopyBindings()
+  let regionObserver = PaxVisibleRegionObserver()
   var detailTask: Task<Void, Never>?
   var pageVisible = false
   var refreshOnNextEntry = true
@@ -26,8 +27,15 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
   var todayPage: TrafficPage {
     get {
       guard todayValid else { return TrafficPage() }
-      return telemetry.map { $0.trafficInvalidationGeneration != todayEvidenceGeneration } == true
-        ? savedTodayPage.withoutLogEvidence : savedTodayPage
+      guard let telemetry, telemetry.trafficInvalidationGeneration != todayEvidenceGeneration else {
+        return savedTodayPage
+      }
+      if savedTodayPage.from.timeIntervalSince1970 > 0,
+        !telemetry.logsInvalidated(since: savedTodayPage.history, from: savedTodayPage.from)
+      {
+        return savedTodayPage
+      }
+      return savedTodayPage.withoutLogEvidence
     }
     set {
       savedTodayPage = newValue
@@ -68,6 +76,9 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
   // Internal observer used by behavior tests; no production logging or counters.
   var onPresentRegion: ((String) -> Void)?
   var live = DashboardLiveState()
+  var warmSnapshot: DashboardWarmSnapshot?
+  public var hasWarmData: Bool { warmSnapshot != nil }
+  public func flushWarmCache() { DashboardWarmCache.shared.flushSync() }
   var onboardingActive = false
   var currentAction: DashboardInsightProjection.Action?
   let notice = PaxRouteText.label("", font: PaxTheme.Typography.caption(), secondary: true)
@@ -120,7 +131,18 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     analysis = Self.makeAnalysisCard()
     super.init(nibName: nil, bundle: nil)
     if let telemetry { analysisList.store.bind(telemetry, connection) }
+    analysisList.store.livePageLimit = PaxTheme.Dashboard.maximumRows
+    analysisList.store.autoScheduleLive = false
     analysisList.collecting = { [weak connection] in connection?.proxyEnabled == true }
+    if let snapshot = DashboardWarmCache.shared.loadIfToday(context: interfaceCopy.context) {
+      warmSnapshot = snapshot
+      if let route = snapshot.route { routeCard.apply(route) }
+      if let traffic = snapshot.traffic { trafficCard.apply(traffic) }
+      if let trend = snapshot.usageTrend, let rank = snapshot.usageRank {
+        usageCard.apply(trend, rank)
+      }
+      if let activity = snapshot.activity { changesCard.apply(activity) }
+    }
   }
   isolated deinit {
     for observer in calendarObservers { NotificationCenter.default.removeObserver(observer) }
@@ -227,6 +249,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     fallbackTasks.removeAll()
     analysisStore.stopLive()
     pageVisible = false
+    regionObserver.setVisible(false)
     pageRefresh?.pageDidDisappear(.dashboard)
     detailTask?.cancel()
     super.viewWillDisappear()
@@ -235,6 +258,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
   public override func viewWillAppear() {
     super.viewWillAppear()
     pageVisible = true
+    regionObserver.setVisible(telemetry?.windowVisible != false)
     reconcileCalendar()
     pageRefresh?.pageDidAppear(.dashboard, refreshOnEntry: refreshOnNextEntry)
     refreshOnNextEntry = false

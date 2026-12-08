@@ -13,11 +13,11 @@ extension PaxTheme.Dashboard {
 }
 
 /// 概览模型排行的值输入；费用与 Token 的排序和占比由调用方投影。
-public struct PaxModelRankModel: Equatable {
+public struct PaxModelRankModel: Equatable, Codable, Sendable {
   /// 排行固定六个位置，缺少的模型由卡片展示占位。
   public static let rowLimit = 6
 
-  public struct Row: Equatable {
+  public struct Row: Equatable, Codable, Sendable {
     public var id: String
     public var name: String
     public var clients: String

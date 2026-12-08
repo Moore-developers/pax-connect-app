@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 CONFIGURATION="${PAX_BUILD_CONFIGURATION:-Debug}"
 case "$CONFIGURATION" in Debug|Release) ;; *) echo "error: invalid build configuration" >&2; exit 1 ;; esac
 python3 scripts/quiesce-build-app.py "$PWD/build/DerivedData/Build/Products/$CONFIGURATION/PaxConnect.app"
-mkdir -p build
+mkdir -p build .tools/xcode-cache
 BUILD_NUMBER=$(python3 - <<'PY'
 import fcntl
 import plistlib
@@ -41,7 +41,38 @@ fi
 if [ -n "${PAX_RELEASE_VERSION:-}" ]; then
   set -- "$@" "MARKETING_VERSION=${PAX_RELEASE_VERSION}"
 fi
+# 启用 Xcode Compilation Cache（独立存于 .tools/xcode-cache 跨清理复用），强制仅编 arm64 并关闭 CLI 无需的 Index Store。
+set -- "$@" \
+  "ARCHS=arm64" \
+  "ONLY_ACTIVE_ARCH=YES" \
+  "COMPILATION_CACHE_ENABLE_CACHING=YES" \
+  "COMPILATION_CACHE_CAS_PATH=$PWD/.tools/xcode-cache" \
+  "COMPILER_INDEX_STORE_ENABLE=NO"
+if [ "$CONFIGURATION" = "Debug" ]; then
+  set -- "$@" "SWIFT_EMIT_LOC_STRINGS=NO"
+else
+  # Release 瘦身：剥离符号表、死代码消除、-Osize 与 Thin LTO。
+  set -- "$@" \
+    "DEPLOYMENT_POSTPROCESSING=YES" \
+    "STRIP_INSTALLED_PRODUCT=YES" \
+    "STRIP_STYLE=non-global" \
+    "COPY_PHASE_STRIP=YES" \
+    "DEAD_CODE_STRIPPING=YES" \
+    "SWIFT_OPTIMIZATION_LEVEL=-Osize" \
+    "GCC_OPTIMIZATION_LEVEL=s" \
+    "LLVM_LTO=YES_THIN"
+  if [ -z "${PAX_WITH_DSYM:-}" ]; then
+    # 本地 Release 候选不随 DMG 分发 .dSYM；需要符号表时可设 PAX_WITH_DSYM=1。
+    set -- "$@" "DEBUG_INFORMATION_FORMAT=dwarf"
+  fi
+fi
+
 xcodebuild -project macos/PaxConnect.xcodeproj -scheme PaxConnect \
   -configuration "$CONFIGURATION" -derivedDataPath build/DerivedData \
   -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile -skipPackageUpdates \
   CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" "$@" build
+
+# Debug 构建后清理无用日志，防止长期堆积（不影响增量编译命脉）。
+if [ "$CONFIGURATION" = "Debug" ]; then
+  rm -rf build/DerivedData/Logs build/DerivedData/Index.noindex
+fi

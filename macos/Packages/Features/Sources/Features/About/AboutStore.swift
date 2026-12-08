@@ -12,6 +12,7 @@ final class AboutStore {
     ("GeoLite2 / MaxMind", "about.geographic_data", "about.geolite_terms"),
   ]
   let connection: ConnectionStore?
+  let update: AppUpdateStore?
   let bundle: Bundle
   let version: String
   let build: String
@@ -22,10 +23,11 @@ final class AboutStore {
   let preview: Bool
 
   init(
-    connection: ConnectionStore? = nil, preview: Bool = false,
+    connection: ConnectionStore? = nil, update: AppUpdateStore? = nil, preview: Bool = false,
     bundle: Bundle = .main
   ) {
     self.connection = connection
+    self.update = update
     self.preview = preview
     self.bundle = bundle
     version =

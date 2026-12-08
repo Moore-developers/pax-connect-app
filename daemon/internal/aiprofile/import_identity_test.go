@@ -7,6 +7,7 @@ import (
 )
 
 func TestImportStableIDCannotOverwriteExistingProfile(t *testing.T) {
+	t.Parallel()
 	m, _ := claudeFixture(t)
 	w, err := m.Query(context.Background())
 	if err != nil {
@@ -36,6 +37,7 @@ func TestImportStableIDCannotOverwriteExistingProfile(t *testing.T) {
 }
 
 func TestSaveStableIDSameContentDoesNotCreateOrBump(t *testing.T) {
+	t.Parallel()
 	m, _ := claudeFixture(t)
 	req := Mutation{Action: "save", OperationID: "first", Profile: Profile{ID: "4eb87612-9a70-49d3-88e0-a54d40245269", Name: "Saved", BaseURL: "https://fixture.test", Multiplier: 1}, Key: "key"}
 	w, err := m.Mutate(context.Background(), req)

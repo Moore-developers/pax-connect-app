@@ -32,6 +32,7 @@ func lifecycleClient(t *testing.T) (paxv1.PaxServiceClient, context.Context, fun
 	return paxv1.NewPaxServiceClient(conn), ctx, func() { cancel(); _ = conn.Close() }
 }
 func TestRealBackgroundDownloadAfterClientAndUIExit(t *testing.T) {
+	t.Parallel()
 	client, ctx, closeClient := lifecycleClient(t)
 	defer closeClient()
 	before, err := client.GetSnapshot(ctx, &paxv1.GetSnapshotRequest{})
@@ -92,6 +93,7 @@ func TestRealBackgroundDownloadAfterClientAndUIExit(t *testing.T) {
 	}
 }
 func TestRealRestartPersistence(t *testing.T) {
+	t.Parallel()
 	client, ctx, closeClient := lifecycleClient(t)
 	defer closeClient()
 	snapshot, err := client.GetSnapshot(ctx, &paxv1.GetSnapshotRequest{})
@@ -117,6 +119,7 @@ func TestRealRestartPersistence(t *testing.T) {
 	t.Logf("ACCEPT F9 PASS restarted daemon dual=%d downloads=%d prefs=%d/%d/%d no pending replay", dual, download, prefs.LatencyParallel, prefs.ExitParallel, prefs.DownloadParallel)
 }
 func TestRealEmptyImportSelectsWithoutEnabling(t *testing.T) {
+	t.Parallel()
 	client, ctx, closeClient := lifecycleClient(t)
 	defer closeClient()
 	before, err := client.GetSnapshot(ctx, &paxv1.GetSnapshotRequest{})
@@ -163,6 +166,7 @@ func TestRealEmptyImportSelectsWithoutEnabling(t *testing.T) {
 // TestReadOnlyRepairEndpoint checks the development daemon without selecting,
 // downloading, enabling the proxy, or exposing private route documents.
 func TestReadOnlyRepairEndpoint(t *testing.T) {
+	t.Parallel()
 	socket := os.Getenv("PAX_REPAIR_READ_ONLY_SOCKET")
 	if socket != "/private/tmp/pax-network-acceptance/p.sock" {
 		t.Skip("named development socket required")

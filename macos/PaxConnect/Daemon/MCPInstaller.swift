@@ -6,7 +6,7 @@ import Foundation
 enum MCPInstaller {
   static func accessActions() -> MCPAccessActions {
     MCPAccessActions { action, client, allow, expected in
-      guard DaemonInstaller.validate() == nil else { throw Failure.invalidInstallation }
+      guard await DaemonInstaller.validateFull() == nil else { throw Failure.invalidInstallation }
       let bundle = Bundle.main.bundleURL.path
       return try await Task.detached {
         let process = Process()
@@ -38,7 +38,7 @@ enum MCPInstaller {
   }
 
   private static func run(refresh: Bool) async throws -> String {
-    guard DaemonInstaller.validate() == nil else { throw Failure.invalidInstallation }
+    guard await DaemonInstaller.validateFull() == nil else { throw Failure.invalidInstallation }
     let bundle = Bundle.main.bundleURL.path
     return try await Task.detached {
       let process = Process()

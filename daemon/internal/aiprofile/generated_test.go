@@ -10,6 +10,7 @@ import (
 )
 
 func TestProfileSaveAndImportDoNotGenerateNativeCopies(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -32,6 +33,7 @@ func TestProfileSaveAndImportDoNotGenerateNativeCopies(t *testing.T) {
 	}
 }
 func TestLegacyTemplatesCannotOverrideCurrentConfiguration(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -54,6 +56,7 @@ func TestLegacyTemplatesCannotOverrideCurrentConfiguration(t *testing.T) {
 	}
 }
 func TestFailedProfileSaveKeepsPreviousConnection(t *testing.T) {
+	t.Parallel()
 	m, _ := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -70,6 +73,7 @@ func TestFailedProfileSaveKeepsPreviousConnection(t *testing.T) {
 	}
 }
 func TestDSHInitializationAtProfileLimitLeavesStoreUsable(t *testing.T) {
+	t.Parallel()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	root := filepath.Join(home, "state")
 	dir := filepath.Join(home, ".dsh", "profiles", "desktop")
@@ -113,6 +117,7 @@ func TestDSHInitializationAtProfileLimitLeavesStoreUsable(t *testing.T) {
 }
 
 func TestFinderMetadataDoesNotDisableProfileLoading(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	if e := m.Close(); e != nil {
@@ -133,6 +138,7 @@ func TestFinderMetadataDoesNotDisableProfileLoading(t *testing.T) {
 }
 
 func TestCodexApplicationStatusIgnoresUnrelatedMCPChanges(t *testing.T) {
+	t.Parallel()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	dir := filepath.Join(home, ".codex")
 	if e := os.Mkdir(dir, 0700); e != nil {

@@ -8,6 +8,7 @@ import (
 )
 
 func TestTrafficIdentityBeforeCommitAppliesToWholeBatch(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	unknown := &config.FlowFact{Key: "s/late", StartedAt: trafficEpoch, Direction: "unknown"}
 	known := *unknown
@@ -25,6 +26,7 @@ func TestTrafficIdentityBeforeCommitAppliesToWholeBatch(t *testing.T) {
 }
 
 func TestTrafficIdentityAfterCommitKeepsEarlierAttribution(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := &config.FlowFact{Key: "s/late", StartedAt: trafficEpoch, Direction: "unknown"}
 	h.append(h.clock, true, h.obs(time.Second, "started", f, 10, 90))
@@ -44,6 +46,7 @@ func TestTrafficIdentityAfterCommitKeepsEarlierAttribution(t *testing.T) {
 }
 
 func TestTrafficIdentityBeyondTransactionPageIsResolvedBeforeCommit(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := &config.FlowFact{Key: "s/late-page", StartedAt: trafficEpoch, Direction: "unknown"}
 	records := []config.Observation{h.obs(time.Second, "started", f, 10, 90)}

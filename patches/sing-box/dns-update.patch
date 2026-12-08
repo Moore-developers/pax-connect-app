@@ -1,6 +1,6 @@
 --- a/dns/router.go
 +++ b/dns/router.go
-@@ -36,6 +36,7 @@
+@@ -38,6 +38,7 @@
  )
  
  type Router struct {
@@ -8,7 +8,7 @@
  	ctx                   context.Context
  	logger                logger.ContextLogger
  	transport             adapter.DNSTransportManager
-@@ -134,12 +135,7 @@
+@@ -142,12 +143,7 @@
  	switch stage {
  	case adapter.StartStateStart:
  		scope.Add(func() error {
@@ -22,7 +22,7 @@
  			return nil
  		})
  		monitor.Start("initialize DNS client")
-@@ -227,6 +223,8 @@
+@@ -235,6 +231,8 @@
  }
  
  func (r *Router) ValidateRuleSetMetadataUpdate(tag string, metadata adapter.RuleSetMetadata) error {
@@ -31,7 +31,7 @@
  	if len(r.rawRules) == 0 {
  		return nil
  	}
-@@ -237,11 +235,9 @@
+@@ -245,11 +243,9 @@
  	overrides := map[string]adapter.RuleSetMetadata{
  		tag: metadata,
  	}
@@ -43,7 +43,7 @@
  	if closing {
  		return nil
  	}
-@@ -1044,6 +1040,7 @@
+@@ -1052,6 +1048,7 @@
  }
  
  type dnsExchangeContext struct {
@@ -51,7 +51,7 @@
  	ctx           context.Context
  	rules         []adapter.DNSRule
  	legacyDNSMode bool
-@@ -1085,14 +1082,8 @@
+@@ -1093,14 +1090,8 @@
  			Question: message.Question,
  		}, nil
  	}
@@ -68,7 +68,7 @@
  	r.logger.DebugContext(ctx, "exchange ", FormatQuestion(message.Question[0].String()))
  	ctx, metadata := adapter.ExtendContext(ctx)
  	metadata.Destination = M.Socksaddr{}
-@@ -1111,6 +1102,7 @@
+@@ -1119,6 +1110,7 @@
  	edns0Option := message.IsEdns0()
  	metadata.QueryDNSSEC = edns0Option != nil && edns0Option.Do()
  	return &dnsExchangeContext{
@@ -76,7 +76,7 @@
  		ctx:           ctx,
  		rules:         rules,
  		legacyDNSMode: legacyDNSMode,
-@@ -1192,6 +1184,7 @@
+@@ -1271,6 +1263,7 @@
  	if exchangeCtx == nil {
  		return earlyResponse, err
  	}
@@ -84,7 +84,7 @@
  	ctx = exchangeCtx.ctx
  	var (
  		response  *mDNS.Msg
-@@ -1219,6 +1212,8 @@
+@@ -1303,6 +1296,8 @@
  		callback(earlyResponse, err)
  		return
  	}
@@ -93,7 +93,7 @@
  	ctx = exchangeCtx.ctx
  	if options.Transport != nil {
  		transport := options.Transport
-@@ -1247,14 +1242,9 @@
+@@ -1336,14 +1331,9 @@
  }
  
  func (r *Router) Lookup(ctx context.Context, domain string, options adapter.DNSQueryOptions) ([]netip.Addr, error) {

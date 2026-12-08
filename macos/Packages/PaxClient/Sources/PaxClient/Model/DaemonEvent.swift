@@ -4,6 +4,7 @@
 public enum DaemonEvent: Sendable {
   case trafficAlerts(TrafficAlertState)
   case historyDelta(HistoryDelta)
+  case logLiveDelta(LogLiveDelta)
   case currentPathCheck(CurrentPathCheck)
   case snapshot(DaemonSnapshot)
   case operation(OperationResult)

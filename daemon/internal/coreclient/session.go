@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"net"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -80,6 +82,10 @@ type Session struct {
 	lastIPv4Only        bool
 	lastRevision        uint64
 	connect             func(context.Context) (pb.PaxCoreClient, io.Closer, error)
+	ringDial            func(context.Context) (*net.UnixConn, error)
+	obsMu               sync.Mutex
+	obsClient           pb.PaxCoreClient
+	obsCloser           io.Closer
 }
 
 // New binds the expected signed bundle executable digest and App owner PID.

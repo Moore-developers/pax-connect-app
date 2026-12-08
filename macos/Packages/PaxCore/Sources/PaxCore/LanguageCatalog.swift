@@ -7,7 +7,45 @@ public struct LanguagePackCandidate: Sendable {
 }
 
 public struct LanguageCatalog: Sendable {
-  public let packs: [InterfaceLanguage: LanguagePack]
+  private final class Storage: @unchecked Sendable {
+    private let lock = NSLock()
+    private var loaded: [InterfaceLanguage: LanguagePack]
+    private let loader: (@Sendable (InterfaceLanguage) throws -> LanguagePack)?
+    init(
+      loaded: [InterfaceLanguage: LanguagePack],
+      loader: (@Sendable (InterfaceLanguage) throws -> LanguagePack)? = nil
+    ) {
+      self.loaded = loaded
+      self.loader = loader
+    }
+    func all() -> [InterfaceLanguage: LanguagePack] {
+      lock.lock()
+      defer { lock.unlock() }
+      return loaded
+    }
+    func pack(for locale: InterfaceLanguage) -> LanguagePack? {
+      lock.lock()
+      if let existing = loaded[locale] {
+        lock.unlock()
+        return existing
+      }
+      let load = loader
+      lock.unlock()
+      guard let load, let fresh = try? load(locale) else { return nil }
+      lock.lock()
+      loaded[locale] = fresh
+      lock.unlock()
+      return fresh
+    }
+  }
+
+  private let storage: Storage
+  public var packs: [InterfaceLanguage: LanguagePack] { storage.all() }
+
+  public func pack(for locale: InterfaceLanguage) -> LanguagePack? {
+    storage.pack(for: locale)
+  }
+
   public init(packs: [InterfaceLanguage: LanguagePack]) throws {
     guard let chinese = packs[.chinese], let english = packs[.english],
       Set(chinese.messages.keys) == Set(english.messages.keys)
@@ -21,31 +59,80 @@ public struct LanguageCatalog: Sendable {
         try Self.signature(c) == Self.signature(e)
       else { throw LanguagePackFailure("builtin_parameters_mismatch", key: key) }
     }
-    self.packs = packs
+    self.storage = Storage(loaded: packs)
+  }
+  private init(
+    prevalidated packs: [InterfaceLanguage: LanguagePack],
+    loader: (@Sendable (InterfaceLanguage) throws -> LanguagePack)? = nil
+  ) {
+    self.storage = Storage(loaded: packs, loader: loader)
   }
   public static func bundled() throws -> Self {
+    var packs: [InterfaceLanguage: LanguagePack] = [:]
+    for locale in InterfaceLanguage.allCases {
+      packs[locale] = try loadBundledLocale(locale, useCache: false)
+    }
+    return try Self(packs: packs)
+  }
+  /// Fast startup loader: loads ONLY the active locale (using a build-keyed single-file cache
+  /// when available) and loads any other locale lazily on demand if the user switches languages.
+  public static func bundledFast(initialLanguage: InterfaceLanguage = .chinese) throws -> Self {
+    let initial = try loadBundledLocale(initialLanguage, useCache: true)
+    return Self(
+      prevalidated: [initialLanguage: initial],
+      loader: { locale in try loadBundledLocale(locale, useCache: true) })
+  }
+  private static func mergedCacheURL(locale: InterfaceLanguage) -> URL? {
+    let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "dev"
+    guard !build.isEmpty else { return nil }
+    return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("Pax Connect", isDirectory: true)
+      .appendingPathComponent("lang-\(locale.rawValue)-\(build).json", isDirectory: false)
+  }
+  private static func loadBundledLocale(_ locale: InterfaceLanguage, useCache: Bool) throws
+    -> LanguagePack
+  {
+    if useCache, let cacheURL = mergedCacheURL(locale: locale),
+      let data = try? Data(contentsOf: cacheURL, options: .mappedIfSafe),
+      let cached = try? JSONDecoder().decode(LanguagePack.self, from: data),
+      cached.locale == locale, !cached.messages.isEmpty
+    {
+      return cached
+    }
     guard let root = Bundle.module.url(forResource: "LanguagePacks", withExtension: nil) else {
       throw LanguagePackFailure("builtin_pack_missing")
     }
-    var packs: [InterfaceLanguage: LanguagePack] = [:]
-    for locale in InterfaceLanguage.allCases {
-      let files = try FileManager.default.contentsOfDirectory(
-        at: root.appendingPathComponent(locale.rawValue), includingPropertiesForKeys: nil
-      )
-      .filter { $0.pathExtension == "paxlang" }.sorted { $0.path < $1.path }
-      var messages: [String: LanguageMessage] = [:]
-      for file in files {
-        let pack = try LanguagePack.decode(Data(contentsOf: file))
-        guard pack.locale == locale else { throw LanguagePackFailure("builtin_locale_mismatch") }
-        for (key, value) in pack.messages {
-          guard messages.updateValue(value, forKey: key) == nil else {
-            throw LanguagePackFailure("duplicate_builtin_key", key: key)
+    let files = try FileManager.default.contentsOfDirectory(
+      at: root.appendingPathComponent(locale.rawValue), includingPropertiesForKeys: nil
+    )
+    .filter { $0.pathExtension == "paxlang" }.sorted { $0.path < $1.path }
+    var messages: [String: LanguageMessage] = [:]
+    for file in files {
+      let pack = try LanguagePack.decode(Data(contentsOf: file))
+      guard pack.locale == locale else { throw LanguagePackFailure("builtin_locale_mismatch") }
+      for (key, value) in pack.messages {
+        guard messages.updateValue(value, forKey: key) == nil else {
+          throw LanguagePackFailure("duplicate_builtin_key", key: key)
+        }
+      }
+    }
+    let merged = LanguagePack(locale: locale, messages: messages)
+    if useCache, let cacheURL = mergedCacheURL(locale: locale) {
+      Task.detached(priority: .utility) {
+        let dir = cacheURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(
+          at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        if let data = try? JSONEncoder().encode(merged) {
+          let tmp = dir.appendingPathComponent(".lang-\(UUID().uuidString).tmp")
+          if FileManager.default.createFile(
+            atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600])
+          {
+            _ = try? FileManager.default.replaceItemAt(cacheURL, withItemAt: tmp)
           }
         }
       }
-      packs[locale] = LanguagePack(locale: locale, messages: messages)
     }
-    return try Self(packs: packs)
+    return merged
   }
   public func candidate(_ data: Data) throws -> LanguagePackCandidate {
     let pack = try LanguagePack.decode(data)
@@ -53,7 +140,7 @@ public struct LanguageCatalog: Sendable {
   }
   func candidate(_ pack: LanguagePack, tolerateChangedEntries: Bool) throws -> LanguagePackCandidate
   {
-    guard let builtin = packs[pack.locale] else {
+    guard let builtin = self.pack(for: pack.locale) else {
       throw LanguagePackFailure("unsupported_language")
     }
     var known: [String: LanguageMessage] = [:]
@@ -120,7 +207,9 @@ public struct LanguageCatalog: Sendable {
 public struct PresentationContext: Sendable {
   /// The compatibility default for pure callers; the app validates its catalog before launching.
   public static let chinese = PresentationContext(
-    language: .chinese, messages: (try? LanguageCatalog.bundled())?.packs[.chinese]?.messages ?? [:]
+    language: .chinese,
+    messages: (try? LanguageCatalog.bundledFast(initialLanguage: .chinese))?
+      .pack(for: .chinese)?.messages ?? [:]
   )
   public let language: InterfaceLanguage
   public let revision: UInt64

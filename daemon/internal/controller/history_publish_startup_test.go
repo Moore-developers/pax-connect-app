@@ -10,6 +10,7 @@ import (
 )
 
 func TestHistoryPublisherRetriesTrafficWhenStoreArrivesAfterFirstSnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := New("test", "test")
 	c.history = &historyOwner{}
@@ -36,6 +37,7 @@ func TestHistoryPublisherRetriesTrafficWhenStoreArrivesAfterFirstSnapshot(t *tes
 }
 
 func TestTrafficFailureDoesNotBlockLogSettingsPublication(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := New("test", "test")
 	c.history = &historyOwner{}

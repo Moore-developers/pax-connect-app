@@ -10,6 +10,7 @@ import (
 )
 
 func TestExitPoolBoundsActualRequestsAcrossClients(t *testing.T) {
+	t.Parallel()
 	lookup := NewExitLookup()
 	ctx, cancel := context.WithCancel(context.Background())
 	var workers sync.WaitGroup
@@ -42,6 +43,7 @@ func TestExitPoolBoundsActualRequestsAcrossClients(t *testing.T) {
 }
 
 func TestExitPoolQueueWaitDoesNotConsumeExecutionBudget(t *testing.T) {
+	t.Parallel()
 	q := NewExitLookup()
 	q.SetLimit(1, 0)
 	q.queryTimeout = 250 * time.Millisecond
@@ -84,6 +86,7 @@ func TestExitPoolQueueWaitDoesNotConsumeExecutionBudget(t *testing.T) {
 	}
 }
 func TestExitPoolLimitsFailedHTTPRequestsAndStopsOnNodeFault(t *testing.T) {
+	t.Parallel()
 	for _, node := range []bool{false, true} {
 		q := NewExitLookup()
 		calls := 0
@@ -110,6 +113,7 @@ func TestExitPoolLimitsFailedHTTPRequestsAndStopsOnNodeFault(t *testing.T) {
 	}
 }
 func TestExitPoolPhysicalPurposeDoesNotSpendRequestsOnGeography(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "cloudflare")
 	calls := 0
 	v, code := q.Query(context.Background(), fixtureClient(func(*http.Request) (*http.Response, error) { calls++; return geoResponse("ip=8.8.8.8\nloc=US\n"), nil }), ExitQuery{Scope: "physical", Purpose: "physical_ip"})
@@ -118,6 +122,7 @@ func TestExitPoolPhysicalPurposeDoesNotSpendRequestsOnGeography(t *testing.T) {
 	}
 }
 func TestExitPoolBusinessRateErrorWaitsUntilUTCReset(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ipapi.is")
 	now := time.Now().UTC()
 	q.now = func() time.Time { return now }
@@ -137,6 +142,7 @@ func TestExitPoolBusinessRateErrorWaitsUntilUTCReset(t *testing.T) {
 	}
 }
 func TestExitPoolFIFOAndCancelledWaiterDoNotBlockFollowingRequests(t *testing.T) {
+	t.Parallel()
 	q := NewExitLookup()
 	q.SetLimit(1, 0)
 	q.hedgeDelay = time.Second
@@ -193,6 +199,7 @@ func TestExitPoolFIFOAndCancelledWaiterDoNotBlockFollowingRequests(t *testing.T)
 }
 
 func TestExitPoolChargesEachObservedNATRequestOnce(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ip.sb")
 	clock := time.Now()
 	q.now = func() time.Time { clock = clock.Add(time.Nanosecond); return clock }
@@ -213,6 +220,7 @@ func TestExitPoolChargesEachObservedNATRequestOnce(t *testing.T) {
 	}
 }
 func TestExitPoolQuotaResetUsesUTCInLocalTimezone(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ipapi.is")
 	now := time.Date(2026, 10, 18, 1, 0, 0, 0, time.FixedZone("CST", 8*3600))
 	q.now = func() time.Time { return now }
@@ -229,6 +237,7 @@ func TestExitPoolQuotaResetUsesUTCInLocalTimezone(t *testing.T) {
 }
 
 func TestExitPoolSourceChangesRebindWithoutUsingGeoTargetAsSource(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ipwho.is")
 	ip := "8.8.8.8"
 	client := fixtureClient(func(*http.Request) (*http.Response, error) { return geoResponse(`{"ip":"` + ip + `"}`), nil })
@@ -261,6 +270,7 @@ func TestExitPoolSourceChangesRebindWithoutUsingGeoTargetAsSource(t *testing.T) 
 }
 
 func TestExitPoolExpiredSourceStateIsReclaimed(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "geojs")
 	clock := time.Now()
 	q.now = func() time.Time { return clock }
@@ -281,6 +291,7 @@ func TestExitPoolExpiredSourceStateIsReclaimed(t *testing.T) {
 }
 
 func TestExitPoolFreshScopesShareConservativeSourceLimits(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ip.sb")
 	clock := time.Now()
 	q.now = func() time.Time { return clock }
@@ -307,6 +318,7 @@ func TestExitPoolFreshScopesShareConservativeSourceLimits(t *testing.T) {
 }
 
 func TestExitPoolNodeFaultStopsExactIPEnrichment(t *testing.T) {
+	t.Parallel()
 	q := NewExitLookup()
 	var selected []exitProvider
 	for _, id := range []string{"cloudflare", "ipwho.is", "ip.sb"} {
@@ -336,6 +348,7 @@ func TestExitPoolNodeFaultStopsExactIPEnrichment(t *testing.T) {
 }
 
 func TestExitPoolBusyProviderRemainsEligibleBesideCoolingProvider(t *testing.T) {
+	t.Parallel()
 	q := NewExitLookup()
 	q.providers = q.providers[:2]
 	q.providers[0].slots = 1
@@ -373,6 +386,7 @@ func TestExitPoolBusyProviderRemainsEligibleBesideCoolingProvider(t *testing.T) 
 }
 
 func TestExitPoolLimitUsesCommittedRevisionOrder(t *testing.T) {
+	t.Parallel()
 	q := NewExitLookup()
 	q.SetLimit(2, 3)
 	q.SetLimit(1, 2) // Earlier save finishes applying after the newer save.
@@ -386,6 +400,7 @@ func TestExitPoolLimitUsesCommittedRevisionOrder(t *testing.T) {
 }
 
 func TestExitPoolAnonymousGuardCoversIPv6AndDailyBudgets(t *testing.T) {
+	t.Parallel()
 	for _, fixture := range []struct {
 		id, ip string
 		limit  int

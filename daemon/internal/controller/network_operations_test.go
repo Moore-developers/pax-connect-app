@@ -30,6 +30,7 @@ func trackedState(t *testing.T, c *Controller, id string, terminal bool) *pb.Ope
 }
 
 func TestNetworkOperationSurvivesDisconnectAndCancelsThroughOriginalOwner(t *testing.T) {
+	t.Parallel()
 	f := &fakeNetworkDiagnoser{entered: make(chan struct{}), release: make(chan struct{})}
 	c, _ := diagnosticController(t, f)
 	identity := operationIdentity(c)
@@ -69,6 +70,7 @@ func TestNetworkOperationSurvivesDisconnectAndCancelsThroughOriginalOwner(t *tes
 }
 
 func TestNetworkOperationRetainsTypedResultAcrossLaterOperations(t *testing.T) {
+	t.Parallel()
 	f := &fakeNetworkDiagnoser{entered: make(chan struct{}), release: make(chan struct{})}
 	c, _ := diagnosticController(t, f)
 	req := &pb.StartNetworkDiagnosticRequest{Mode: "quick", Context: operationIdentity(c)}
@@ -93,6 +95,7 @@ func TestNetworkOperationRetainsTypedResultAcrossLaterOperations(t *testing.T) {
 }
 
 func TestEnvironmentBusyPreservesOtherSession(t *testing.T) {
+	t.Parallel()
 	c := New("test", "")
 	// An existing session is enough to exercise admission; no real probes run.
 	c.tests = &testOwner{}
@@ -107,6 +110,7 @@ func TestEnvironmentBusyPreservesOtherSession(t *testing.T) {
 }
 
 func TestTrackedBatchKeepsPerRouteResultsAfterCatalogChanges(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	// Test both success and actual per-item failure without using network input.

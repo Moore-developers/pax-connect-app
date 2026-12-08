@@ -1,6 +1,6 @@
 --- a/route/route.go
 +++ b/route/route.go
-@@ -71,6 +71,7 @@
+@@ -70,6 +70,7 @@
  }
  
  func (r *Router) routeConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) (retErr error) {
@@ -8,7 +8,7 @@
  	paxobs.Emit(ctx, paxobs.Event{Stage: "accepted", Source: metadata.Source.String(), Inbound: metadata.InboundType, Network: metadata.Network, Domain: metadata.Destination.Fqdn, IP: metadata.Destination.Addr.String(), Port: metadata.Destination.Port})
  	defer func() {
  		if retErr != nil {
-@@ -78,7 +79,7 @@
+@@ -77,7 +78,7 @@
  			if R.IsRejected(retErr) {
  				stage = "rejected"
  			}
@@ -17,7 +17,7 @@
  			paxobs.Emit(ctx, paxobs.Event{Stage: "closed"})
  		}
  	}()
-@@ -228,6 +229,7 @@
+@@ -253,6 +254,7 @@
  }
  
  func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) (retErr error) {
@@ -25,7 +25,7 @@
  	paxobs.Emit(ctx, paxobs.Event{Stage: "accepted", Source: metadata.Source.String(), Inbound: metadata.InboundType, Network: metadata.Network, Domain: metadata.Destination.Fqdn, IP: metadata.Destination.Addr.String(), Port: metadata.Destination.Port})
  	defer func() {
  		if retErr != nil {
-@@ -235,7 +237,7 @@
+@@ -260,7 +262,7 @@
  			if R.IsRejected(retErr) {
  				stage = "rejected"
  			}
@@ -34,7 +34,7 @@
  			paxobs.Emit(ctx, paxobs.Event{Stage: "closed"})
  		}
  	}()
-@@ -434,6 +436,13 @@
+@@ -449,6 +451,13 @@
  			return result
  		case *R.RuleActionReject:
  			rejectErr := action.Error(r.ctx)
@@ -48,7 +48,7 @@
  			if rejectErr == nil && metadata.Network == N.NetworkICMP {
  				return continueResult
  			}
-@@ -720,7 +729,7 @@
+@@ -737,7 +746,7 @@
  		if actionType == C.RuleActionTypeRoute ||
  			actionType == C.RuleActionTypeReject ||
  			actionType == C.RuleActionTypeHijackDNS {
@@ -57,20 +57,21 @@
  			selectedRule = currentRule
  			selectedRuleIndex = currentRuleIndex
  			break match
-@@ -953,3 +962,10 @@
+@@ -955,4 +964,11 @@
+ 		r.logger.DebugContext(ctx, "resolved [", strings.Join(F.MapToString(metadata.DestinationAddresses), " "), "]")
  	}
  	return nil
- }
++}
 +
 +func processPath(info *adapter.ConnectionOwner) string {
 +	if info != nil {
 +		return info.ProcessPath
 +	}
 +	return ""
-+}
+ }
 --- a/route/conn.go
 +++ b/route/conn.go
-@@ -108,6 +108,13 @@
+@@ -119,6 +119,13 @@
  		remoteConn, err = this.DialContext(ctx, N.NetworkTCP, metadata.Destination)
  	}
  	paxobs.DialResult(ctx, err, false)
@@ -84,7 +85,7 @@
  	if err != nil {
  		var remoteString string
  		if len(metadata.DestinationAddresses) > 0 {
-@@ -164,6 +171,7 @@
+@@ -181,6 +188,7 @@
  
  func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dialer, conn N.PacketConn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
  	ctx = adapter.WithContext(ctx, &metadata)
@@ -92,7 +93,7 @@
  	var (
  		remotePacketConn   net.PacketConn
  		remoteConn         net.Conn
-@@ -188,6 +196,7 @@
+@@ -196,6 +204,7 @@
  			remoteConn, err = this.DialContext(ctx, N.NetworkUDP, metadata.Destination)
  		}
  		if err != nil {
@@ -100,7 +101,7 @@
  			var remoteString string
  			if len(metadata.DestinationAddresses) > 0 {
  				remoteString = "[" + strings.Join(common.Map(metadata.DestinationAddresses, netip.Addr.String), ",") + "]"
-@@ -217,6 +226,7 @@
+@@ -228,6 +237,7 @@
  			remotePacketConn, err = this.ListenPacket(ctx, metadata.Destination)
  		}
  		if err != nil {
@@ -108,12 +109,10 @@
  			var dialerString string
  			if outbound, isOutbound := this.(adapter.Outbound); isOutbound {
  				dialerString = " using outbound/" + outbound.Type() + "[" + outbound.Tag() + "]"
-@@ -225,6 +235,15 @@
- 			N.CloseOnHandshakeFailure(conn, onClose, err)
- 			m.logger.ErrorContext(ctx, err)
- 			return
-+		}
-+	}
+@@ -242,6 +252,15 @@
+ 			destinationAddress = netip.Addr{}
+ 		}
+ 	}
 +	if out, ok := this.(adapter.Outbound); ok && out.Type() == "direct" {
 +		ip := destinationAddress
 +		if !ip.IsValid() && metadata.Destination.IsIP() {
@@ -121,9 +120,11 @@
 +		}
 +		if ip.IsValid() {
 +			paxobs.Emit(ctx, paxobs.Event{Stage: "connected", IP: ip.String(), IPSource: "connected"})
- 		}
- 	}
++		}
++	}
  	err = N.ReportPacketConnHandshakeSuccess(conn, remotePacketConn)
+ 	if err != nil {
+ 		err = E.Cause(err, "report handshake success")
 --- a/route/process_cache.go
 +++ b/route/process_cache.go
 @@ -2,6 +2,8 @@
@@ -135,28 +136,30 @@
  	"net/netip"
  	"slices"
  	"strings"
-@@ -36,7 +38,19 @@
+@@ -36,9 +38,21 @@
  }
  
  func (r *Router) searchProcessInfo(ctx context.Context, metadata *adapter.InboundContext) {
--	if r.processSearcher == nil || metadata.ProcessInfo != nil || !r.isLocalSource(metadata.Source.Addr) {
+-	if r.processSearcher == nil || metadata.ProcessInfo != nil || !r.NeedFindProcess() || !r.isLocalSource(metadata.Source.Addr) {
 +	if metadata.ProcessInfo != nil {
 +		paxobs.Emit(ctx, paxobs.Event{Stage: "identity", Process: metadata.ProcessInfo.ProcessPath, ProcessStatus: "path_unavailable"})
 +		if metadata.ProcessInfo.ProcessPath != "" {
 +			paxobs.Emit(ctx, paxobs.Event{Stage: "identity", Process: metadata.ProcessInfo.ProcessPath, ProcessStatus: "identified"})
 +		}
-+		return
-+	}
-+	if r.processSearcher == nil {
+ 		return
+ 	}
++	if r.processSearcher == nil || !r.NeedFindProcess() {
 +		paxobs.Emit(ctx, paxobs.Event{Stage: "identity", ProcessStatus: "disabled"})
 +		return
 +	}
 +	if !r.isLocalSource(metadata.Source.Addr) {
 +		paxobs.Emit(ctx, paxobs.Event{Stage: "identity", ProcessStatus: "non_local"})
- 		return
- 	}
++		return
++	}
  	var originDestination netip.AddrPort
-@@ -47,10 +61,20 @@
+ 	if metadata.OriginDestination.IsValid() {
+ 		originDestination = metadata.OriginDestination.AddrPort()
+@@ -47,11 +61,21 @@
  	}
  	processInfo, err := r.findProcessInfoCached(ctx, metadata.Network, metadata.Source.AddrPort(), originDestination)
  	if err != nil {
@@ -170,13 +173,14 @@
  	}
  	metadata.ProcessInfo = processInfo
 +	status := "path_unavailable"
-+	if processInfo.ProcessPath != "" {
+ 	if processInfo.ProcessPath != "" {
 +		status = "identified"
 +	}
 +	paxobs.Emit(ctx, paxobs.Event{Stage: "identity", Process: processInfo.ProcessPath, ProcessStatus: status})
- 	if processInfo.ProcessPath != "" {
++	if processInfo.ProcessPath != "" {
  		if processInfo.UserName != "" {
  			r.logger.InfoContext(ctx, "found process path: ", processInfo.ProcessPath, ", user: ", processInfo.UserName)
+ 		} else if processInfo.UserId != -1 {
 --- a/route/dns.go
 +++ b/route/dns.go
 @@ -2,6 +2,7 @@
@@ -185,17 +189,17 @@
  	"context"
 +	"github.com/sagernet/sing-box/experimental/paxobs"
  	"net"
- 	"time"
  
-@@ -19,6 +20,7 @@
+ 	"github.com/sagernet/sing-box/adapter"
+@@ -17,6 +18,7 @@
  
  func (r *Router) hijackDNSStream(ctx context.Context, conn net.Conn, metadata adapter.InboundContext) error {
  	r.searchProcessInfo(ctx, &metadata)
 +	paxobs.Emit(ctx, paxobs.Event{Stage: "dns_control"})
- 	metadata.Destination = M.Socksaddr{}
  	err := N.ReportConnHandshakeSuccess(conn, conn)
  	if err != nil {
-@@ -39,6 +41,7 @@
+ 		return E.Cause(err, "report handshake success")
+@@ -31,6 +33,7 @@
  
  func (r *Router) hijackDNSPacket(ctx context.Context, conn N.PacketConn, packetBuffers []*N.PacketBuffer, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) error {
  	r.searchProcessInfo(ctx, &metadata)
@@ -203,7 +207,7 @@
  	err := N.ReportPacketConnHandshakeSuccess(conn, nil)
  	if err != nil {
  		N.ReleaseMultiPacketBuffer(packetBuffers)
-@@ -63,7 +66,9 @@
+@@ -55,7 +58,9 @@
  	r.searchProcessInfo(ctx, &metadata)
  	destination := metadata.Destination
  	metadata.Destination = M.Socksaddr{}
@@ -222,24 +226,24 @@
  	"encoding/binary"
 +	"github.com/sagernet/sing-box/experimental/paxobs"
  	"net"
- 
- 	"github.com/sagernet/sing-box/adapter"
-@@ -40,7 +41,13 @@
- 		return err
- 	}
- 	metadataInQuery := metadata
--	router.ExchangeAsync(adapter.WithContext(ctx, &metadataInQuery), &message, adapter.DNSQueryOptions{}, func(response *mDNS.Msg, err error) {
-+	process := ""
-+	if metadataInQuery.ProcessInfo != nil {
-+		process = metadataInQuery.ProcessInfo.ProcessPath
-+	}
-+	queryCtx, finish := paxobs.BeginDNS(ctx, &message, metadataInQuery.Network, metadataInQuery.InboundType, process)
-+	router.ExchangeAsync(adapter.WithContext(queryCtx, &metadataInQuery), &message, adapter.DNSQueryOptions{}, func(response *mDNS.Msg, err error) {
-+		finish(response, err)
- 		if err != nil {
- 			conn.Close()
- 			return
-@@ -127,7 +134,13 @@
+ 	"sync"
+ 	"time"
+@@ -47,7 +48,13 @@
+ 			return err
+ 		}
+ 		metadataInQuery := metadata
+-		router.ExchangeAsync(adapter.WithContext(ctx, &metadataInQuery), &message, adapter.DNSQueryOptions{}, func(response *mDNS.Msg, err error) {
++		process := ""
++		if metadataInQuery.ProcessInfo != nil {
++			process = metadataInQuery.ProcessInfo.ProcessPath
++		}
++		queryCtx, finish := paxobs.BeginDNS(ctx, &message, metadataInQuery.Network, metadataInQuery.InboundType, process)
++		router.ExchangeAsync(adapter.WithContext(queryCtx, &metadataInQuery), &message, adapter.DNSQueryOptions{}, func(response *mDNS.Msg, err error) {
++			finish(response, err)
+ 			if err != nil {
+ 				conn.Close()
+ 				return
+@@ -138,7 +145,13 @@
  				timeout.Update()
  			}
  			metadataInQuery := metadata
@@ -254,7 +258,7 @@
  				if err != nil {
  					cancel(err)
  					return
-@@ -197,7 +210,13 @@
+@@ -211,7 +224,13 @@
  				timeout.Update()
  			}
  			metadataInQuery := metadata

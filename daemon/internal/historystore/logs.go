@@ -74,6 +74,9 @@ func OpenLogs(ctx context.Context, historyDir string, owner uint32) (*Logs, Reco
 // Columns returns the same file and writer used by the production log owner.
 func (l *Logs) Columns() *Columns { return l.columns }
 
+// CommitSerial returns the monotonic write transaction counter for cache versioning.
+func (l *Logs) CommitSerial() uint64 { return l.columns.CommitSerial() }
+
 // ConfigureColumnProjector installs the controller's production rules before the
 // owner starts. Its callback shares the fact transaction and may not reenter Logs.
 func (l *Logs) ConfigureColumnProjector(fn func(context.Context, *ColumnsTx, ColumnImportBatch) error) {

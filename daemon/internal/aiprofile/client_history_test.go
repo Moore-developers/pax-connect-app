@@ -7,6 +7,7 @@ import (
 )
 
 func TestClientHistoryPagesOnlyRecordedConfigurationChanges(t *testing.T) {
+	t.Parallel()
 	m, _ := claudeFixture(t)
 	ctx := context.Background()
 	write := func(key string, cli CLI, kind, name string) {

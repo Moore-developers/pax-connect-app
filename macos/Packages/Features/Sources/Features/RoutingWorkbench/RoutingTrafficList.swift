@@ -32,7 +32,7 @@ final class RoutingTrafficList: NSObject {
       context.text("traffic_details.3669d1a3f0"), context.text("traffic_details.ebab9eed49"),
     ]
   }
-  private static let overviewGrowth: [CGFloat] = [0.24, 0.20, 0.24, 0.14, 0, 0.18]
+  private static let overviewGrowth: [CGFloat] = [0.22, 0.18, 0.21, 0.16, 0, 0.23]
   private static let symbols = [
     "app", "point.3.connected.trianglepath.dotted", "line.3.horizontal.decrease.circle",
     "timer", "number", "arrow.up.arrow.down",
@@ -120,7 +120,7 @@ final class RoutingTrafficList: NSObject {
           growth: style.scrollMode == .page
             ? overviewGrowth[index] : PaxTheme.Routing.columns[index],
           alignment: style.scrollMode == .page
-            ? (index == 3 || index == 5 ? .right : .left)
+            ? (index == 3 || index == 5 ? .center : .left)
             : (2...4).contains(index) ? .center : .left,
           symbol: style.scrollMode == .page ? nil : symbols[index],
           inset: style.scrollMode == .page
@@ -147,7 +147,7 @@ final class RoutingTrafficList: NSObject {
           title, width: columnWidth(index, style: style, context: context, system: true),
           growth: style.scrollMode == .page ? overviewGrowth[index] : widths[index],
           alignment: style.scrollMode == .page
-            ? (index == 3 || index == 5 ? .right : .left)
+            ? (index == 3 || index == 5 ? .center : .left)
             : (2...4).contains(index) ? .center : .left,
           symbol: style.scrollMode == .page ? nil : systemSymbols[index],
           inset: style.scrollMode == .page ? PaxTheme.Dashboard.cellInset : PaxTheme.Table.inset,
@@ -184,7 +184,9 @@ final class RoutingTrafficList: NSObject {
         ? PaxTheme.Table.inset
         : index == 0 || index == 5 ? PaxTheme.Dashboard.inset : PaxTheme.Dashboard.cellInset
     let padding = (2...4).contains(index) ? PaxTheme.Spacing.xs * 2 : inset + PaxTheme.Spacing.xs
-    return ceil(width) + PaxTheme.Control.navigationIcon + PaxTheme.Spacing.xs + padding
+    let computed = ceil(width) + PaxTheme.Control.navigationIcon + PaxTheme.Spacing.xs + padding
+    if isDashboard && index == 5 { return max(computed, 176) }
+    return computed
   }
 
   func applyLanguage(_ context: PresentationContext) {
@@ -289,12 +291,14 @@ final class RoutingTrafficList: NSObject {
     guard structureChanged || rowsChanged || emptyChanged else { return false }
 
     let table = activeTable
+    let useIdentityMoves = structureChanged && !scopeChanged && !renderedRows.isEmpty && !rows.isEmpty
     if structureChanged || emptyChanged {
       table.apply(
         rows: slots(rows.map(\.id), hasMore: hasMore, minimum: minimumRows),
-        emptyMessage: emptyMessage, reloading: [])
+        emptyMessage: emptyMessage, reloading: [],
+        reusingVisibleCells: true, animateMoves: useIdentityMoves)
     }
-    if renderedScope != nil && (scopeChanged || rowsChanged) {
+    if renderedScope != nil && (!structureChanged || useIdentityMoves) && (scopeChanged || rowsChanged) {
       let columns = activeColumns
       let changes = changedCells(
         in: rows, columns: columns, scope: scope, scopeChanged: scopeChanged)
@@ -385,7 +389,8 @@ final class RoutingTrafficList: NSObject {
         existing, reusing: DisplayKey(revision: self.context.revision, fact: key),
         updating: {
           updateRoutingTrafficCell(
-            $0, key: key, store: self.store, tooltip: self.tooltip, context: self.context)
+            $0, key: key, store: self.store, icons: self.icons, tooltip: self.tooltip,
+            context: self.context, rowActivationOnly: self.style.scrollMode == .page)
         },
         makeContent: { self.cell(id, column: column, key: key) ?? NSView() })
     }

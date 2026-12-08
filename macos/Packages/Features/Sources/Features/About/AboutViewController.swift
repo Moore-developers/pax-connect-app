@@ -12,6 +12,11 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
   private let content = NSStackView()
   private let scroll = NSScrollView()
   private let daemon = PaxText.label("", font: PaxTheme.Typography.time)
+  private var updateRow: PaxPreferenceRow?
+  private var updateActionButton: PaxRouteButton?
+  private var updateNotesButton: PaxRouteButton?
+  private var updateControlsWidth: NSLayoutConstraint?
+  private var autoCheckSwitch: NSSwitch?
   init(store: AboutStore) {
     self.store = store
     super.init(nibName: nil, bundle: nil)
@@ -65,6 +70,9 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
     let intro = NSStackView(views: [icon, identity, NSView()])
     intro.spacing = PaxTheme.Spacing.regular
     add(intro)
+    if let update = store.update {
+      add(makeUpdateGroup(update))
+    }
     add(
       interfaceCopy.group(
         PaxPreferenceGroup(
@@ -124,6 +132,113 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
   @objc private func openGeolocationProvider() {
     if let url = URL(string: "https://www.ip2location.io") { NSWorkspace.shared.open(url) }
   }
+  private func makeUpdateGroup(_ update: AppUpdateStore) -> NSView {
+    let notes = PaxRouteButton(
+      interfaceCopy.text("about.update.notes_action"), style: .quiet, target: self,
+      action: #selector(openUpdateNotes))
+    notes.setAccessibilityIdentifier("about-update-notes")
+    notes.isHidden = true
+    updateNotesButton = notes
+    let action = PaxRouteButton(
+      interfaceCopy.text("about.update.check_action"), target: self,
+      action: #selector(performUpdateAction))
+    action.setAccessibilityIdentifier("about-update-action")
+    updateActionButton = action
+    let controls = NSStackView(views: [notes, action])
+    controls.orientation = .horizontal
+    controls.alignment = .centerY
+    controls.spacing = PaxTheme.Spacing.tight
+    let width = controls.widthAnchor.constraint(equalToConstant: 0)
+    width.isActive = true
+    updateControlsWidth = width
+    let statusRow = PaxPreferenceRow(
+      title: interfaceCopy.text("about.update.status_title"), detail: "", control: controls,
+      style: .compact)
+    updateRow = statusRow
+    let toggle = NSSwitch()
+    toggle.state = update.autoCheckEnabled ? .on : .off
+    toggle.target = self
+    toggle.action = #selector(toggleAutoCheck(_:))
+    toggle.setAccessibilityIdentifier("about-update-auto-check")
+    autoCheckSwitch = toggle
+    let autoRow = interfaceCopy.preference(
+      title: "about.update.auto_check", detail: "about.update.auto_check_detail", control: toggle)
+    return interfaceCopy.group(
+      PaxPreferenceGroup(
+        title: "", symbol: "arrow.down.circle", rows: [statusRow, autoRow], style: .compact),
+      key: "about.update.group")
+  }
+  @objc private func performUpdateAction() {
+    guard let update = store.update else { return }
+    switch update.state {
+    case .available: update.downloadAvailableUpdate()
+    case .readyToInstall: update.installReadyUpdate()
+    default: update.checkNow()
+    }
+  }
+  @objc private func openUpdateNotes() {
+    store.update?.openCurrentReleaseNotes()
+  }
+  @objc private func toggleAutoCheck(_ sender: NSSwitch) {
+    store.update?.autoCheckEnabled = sender.state == .on
+  }
+  private func renderUpdate() {
+    guard let update = store.update, let updateRow, let action = updateActionButton else { return }
+    autoCheckSwitch?.state = update.autoCheckEnabled ? .on : .off
+    let title = interfaceCopy.text("about.update.status_title")
+    var detail = interfaceCopy.text("about.update.idle")
+    var buttonKey = "about.update.check_action"
+    var enabled = true
+    var showNotes = false
+    switch update.state {
+    case .idle:
+      break
+    case .checking:
+      detail = interfaceCopy.text("about.update.checking")
+      enabled = false
+    case .upToDate:
+      detail = interfaceCopy.text("about.update.up_to_date")
+    case .available(let feed):
+      detail =
+        feed.singboxVersion.isEmpty
+        ? interfaceCopy.text(
+          "about.update.available", ["version": feed.version, "build": feed.build])
+        : interfaceCopy.text(
+          "about.update.available_kernel",
+          ["version": feed.version, "build": feed.build, "kernel": feed.singboxVersion])
+      buttonKey = "about.update.download_action"
+      showNotes = !feed.releaseNotesURL.isEmpty
+    case .downloading(let feed, let progress):
+      let pct = String(Int((progress * 100).rounded()))
+      detail = interfaceCopy.text(
+        "about.update.downloading", ["version": feed.version, "percent": pct])
+      buttonKey = "about.update.download_action"
+      enabled = false
+    case .verifying:
+      detail = interfaceCopy.text("about.update.verifying")
+      buttonKey = "about.update.download_action"
+      enabled = false
+    case .readyToInstall(let feed, _, _):
+      detail = interfaceCopy.text("about.update.ready", ["version": feed.version])
+      buttonKey = "about.update.install_action"
+      showNotes = !feed.releaseNotesURL.isEmpty
+    case .installing:
+      detail = interfaceCopy.text("about.update.installing")
+      buttonKey = "about.update.install_action"
+      enabled = false
+    case .failed(let key):
+      detail = interfaceCopy.text(key)
+    }
+    updateRow.apply(title: title, detail: detail)
+    action.title = interfaceCopy.text(buttonKey)
+    action.isEnabled = enabled
+    updateNotesButton?.title = interfaceCopy.text("about.update.notes_action")
+    updateNotesButton?.isHidden = !showNotes
+    let notesWidth =
+      showNotes
+      ? (updateNotesButton?.intrinsicContentSize.width ?? 0) + PaxTheme.Spacing.tight : 0
+    updateControlsWidth?.constant = notesWidth + action.intrinsicContentSize.width
+  }
   private func renderIdentity() {
     version.stringValue = interfaceCopy.text(
       "about.version",
@@ -132,6 +247,7 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
         "build": store.build.isEmpty ? interfaceCopy.text("common.unknown") : store.build,
       ])
     daemon.stringValue = store.runningDaemon(context: interfaceCopy.context)
+    renderUpdate()
   }
   private func observe() {
     withObservationTracking {

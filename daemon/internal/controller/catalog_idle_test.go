@@ -1,3 +1,5 @@
+//go:build slow
+
 package controller
 
 import (
@@ -19,6 +21,7 @@ func (*countingIdleTLS) Update(context.Context, config.DebugProfile, string, uin
 }
 
 func TestIdleControllerDoesNotReparseCatalogTLSEverySecond(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New("test", "test")

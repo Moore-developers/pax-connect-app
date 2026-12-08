@@ -14,6 +14,7 @@ import (
 
 // Rankings and filters must account for retained records beyond the old 20-row page.
 func TestTrafficConnectionGroupsUseFullFrozenPool(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	at := time.Now().Add(-10 * time.Minute)
@@ -128,6 +129,7 @@ func TestTrafficConnectionGroupsUseFullFrozenPool(t *testing.T) {
 }
 
 func TestTrafficConnectionGroupUnknownTargets(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	at := time.Now().Add(-time.Minute)
@@ -156,6 +158,7 @@ func TestTrafficConnectionGroupUnknownTargets(t *testing.T) {
 
 // Evidence quality must survive full-target byte aggregation.
 func TestTrafficConnectionGroupByteQuality(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		states []string
 		want   string

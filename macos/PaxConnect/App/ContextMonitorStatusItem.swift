@@ -9,6 +9,7 @@ import PaxCore
 @MainActor
 final class ContextMonitorStatusItem: NSObject {
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+  private let context: () -> PresentationContext
   private let onToggleFloat: () -> Void
   private let onChangeMode: (AISessionMonitorMenuBarMode) -> Void
   private var currentMode: AISessionMonitorMenuBarMode = .onDemand
@@ -17,9 +18,11 @@ final class ContextMonitorStatusItem: NSObject {
   private static weak var hotKeyReceiver: ContextMonitorStatusItem?
 
   init(
+    context: @escaping () -> PresentationContext = { .chinese },
     onToggleFloat: @escaping () -> Void,
     onChangeMode: @escaping (AISessionMonitorMenuBarMode) -> Void
   ) {
+    self.context = context
     self.onToggleFloat = onToggleFloat
     self.onChangeMode = onChangeMode
     super.init()
@@ -29,7 +32,7 @@ final class ContextMonitorStatusItem: NSObject {
       button.action = #selector(handleClick(_:))
       button.sendAction(on: [.leftMouseUp, .rightMouseUp])
       button.setAccessibilityIdentifier("pax-context-status-item")
-      button.toolTip = "会话上下文浮窗（⌥⇧W）"
+      button.toolTip = context().text("ai_context_status.tooltip_default")
     }
     registerGlobalHotKey()
   }
@@ -70,24 +73,37 @@ final class ContextMonitorStatusItem: NSObject {
     item.isVisible = shouldShow
     guard shouldShow, let button = item.button else { return }
 
+    let ctx = context()
     let dotColor: NSColor
     let label: String
     if let rec = recovery {
       dotColor = NSColor.systemGreen
       label = "\(rec.toContextK)k"
-      button.toolTip = "已压缩至 \(rec.toContextK)k（省 \(rec.dropPercent)%）"
+      button.toolTip = ctx.text(
+        "ai_context_status.tooltip_compacted",
+        ["contextK": String(rec.toContextK), "drop": String(rec.dropPercent)])
     } else if let risk = topRisk {
       dotColor = risk.severity == .critical ? NSColor.systemRed : NSColor.systemOrange
       label = "\(risk.contextK)k"
-      button.toolTip = "\(risk.displayProject) · \(risk.badge)（\(risk.contextK)k / \(risk.limitK)k）"
+      button.toolTip = ctx.text(
+        "ai_context_status.tooltip_risk",
+        [
+          "project": risk.displayProject, "badge": risk.badge,
+          "contextK": String(risk.contextK), "limitK": String(risk.limitK),
+        ])
     } else if let latest = snapshot.latestItem {
       dotColor = NSColor.systemGreen
       label = "\(latest.contextK)k"
-      button.toolTip = "\(latest.displayProject) · 状态正常（\(latest.contextK)k / \(latest.limitK)k）"
+      button.toolTip = ctx.text(
+        "ai_context_status.tooltip_healthy",
+        [
+          "project": latest.displayProject,
+          "contextK": String(latest.contextK), "limitK": String(latest.limitK),
+        ])
     } else {
       dotColor = NSColor.secondaryLabelColor
-      label = "会话"
-      button.toolTip = "会话上下文浮窗（⌥⇧W）"
+      label = ctx.text("ai_context_status.label_default")
+      button.toolTip = ctx.text("ai_context_status.tooltip_default")
     }
 
     let attr = NSMutableAttributedString()
@@ -118,16 +134,18 @@ final class ContextMonitorStatusItem: NSObject {
   }
 
   private func showModeMenu(from button: NSStatusBarButton) {
+    let ctx = context()
     let menu = NSMenu()
-    let header = NSMenuItem(title: "菜单栏上下文显示方式", action: nil, keyEquivalent: "")
+    let header = NSMenuItem(
+      title: ctx.text("ai_context_status.menu_header"), action: nil, keyEquivalent: "")
     header.isEnabled = false
     menu.addItem(header)
     menu.addItem(.separator())
 
     let modes: [(AISessionMonitorMenuBarMode, String)] = [
-      (.onDemand, "仅需要处理时显示（默认）"),
-      (.always, "始终显示当前水位"),
-      (.hidden, "不在菜单栏单独显示"),
+      (.onDemand, ctx.text("ai_context_status.mode_on_demand")),
+      (.always, ctx.text("ai_context_status.mode_always")),
+      (.hidden, ctx.text("ai_context_status.mode_hidden")),
     ]
     for (mode, title) in modes {
       let item = NSMenuItem(title: title, action: #selector(selectMode(_:)), keyEquivalent: "")
@@ -137,7 +155,9 @@ final class ContextMonitorStatusItem: NSObject {
       menu.addItem(item)
     }
     menu.addItem(.separator())
-    let open = NSMenuItem(title: "展开会话上下文浮窗", action: #selector(toggleFromMenu), keyEquivalent: "")
+    let open = NSMenuItem(
+      title: ctx.text("ai_context_status.menu_open"), action: #selector(toggleFromMenu),
+      keyEquivalent: "")
     open.target = self
     menu.addItem(open)
 
@@ -181,7 +201,8 @@ final class ContextMonitorStatusItem: NSObject {
 extension AppDelegate {
   func setupContextMonitor() {
     guard contextPanel == nil else { return }
-    let panel = AISessionContextPanelController(store: aiContextMonitorStore)
+    let panel = AISessionContextPanelController(
+      store: aiContextMonitorStore, english: languageContext.language == .english)
     panel.onOpenSessionAnalysis = { [weak self] key in
       self?.windowController?.openAISessions(selecting: key)
     }
@@ -191,6 +212,7 @@ extension AppDelegate {
     contextPanel = panel
 
     let statusItem = ContextMonitorStatusItem(
+      context: { [weak self] in self?.languageContext ?? .chinese },
       onToggleFloat: { [weak self] in self?.contextPanel?.toggleExpanded() },
       onChangeMode: { [weak self] mode in
         self?.aiContextMonitorStore.menuBarMode = mode

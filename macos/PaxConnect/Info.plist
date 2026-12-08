@@ -29,5 +29,7 @@
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Pax Connect</string>
+	<key>PaxUpdatePublicKey</key>
+	<string>OIy+u8ibx5njpwbrOnfJ+VLHmeQH9wT8XZYK7ElHkO4=</string>
 </dict>
 </plist>

@@ -62,6 +62,7 @@ func (f *physicalFixture) stop(t *testing.T) {
 }
 
 func TestPhysicalObserverIdleSamplesOnlyAtFallbackFrequencyYetStaysFresh(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newPhysicalFixture(t, nil)
 		defer f.stop(t)
@@ -80,6 +81,7 @@ func TestPhysicalObserverIdleSamplesOnlyAtFallbackFrequencyYetStaysFresh(t *test
 }
 
 func TestPhysicalObserverSamplesOnRouteEventAndPublishesNewEpoch(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newPhysicalFixture(t, nil)
 		defer f.stop(t)
@@ -99,6 +101,7 @@ func TestPhysicalObserverSamplesOnRouteEventAndPublishesNewEpoch(t *testing.T) {
 }
 
 func TestPhysicalObserverFallsBackToPollingWhenSubscriptionFails(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"open_fails", "lost_later"} {
 		t.Run(scenario, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -134,6 +137,7 @@ func TestPhysicalObserverFallsBackToPollingWhenSubscriptionFails(t *testing.T) {
 }
 
 func TestWaitEpochChangeFollowsObserverWithoutOwnSampling(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newPhysicalFixture(t, nil)
 		defer f.stop(t)

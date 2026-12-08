@@ -14,6 +14,7 @@ import (
 // TestColumnProjectionReal explicitly converts an already-imported private copy.
 // Ordinary tests never open the user's databases or start the daemon/App.
 func TestColumnProjectionReal(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_COLUMNS_PROJECTION_DEST")
 	if dir == "" {
 		t.Skip("PAX_COLUMNS_PROJECTION_DEST is not set")
@@ -38,6 +39,7 @@ func TestColumnProjectionReal(t *testing.T) {
 }
 
 func TestColumnProjectionRealMembers(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_COLUMNS_PROJECTION_DEST")
 	if dir == "" {
 		t.Skip("PAX_COLUMNS_PROJECTION_DEST is not set")

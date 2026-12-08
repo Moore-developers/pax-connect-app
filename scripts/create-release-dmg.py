@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Create a Finder-laid-out disk image from a complete release stage."""
+import hashlib
+import os
 import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,6 +44,19 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
+def ensure_background(target: Path):
+    script = ROOT / 'scripts/dmg-background.swift'
+    digest = hashlib.sha256(script.read_bytes()).hexdigest()[:16]
+    cache_dir = ROOT / '.tools/dmg-cache'
+    cached = cache_dir / f'installer-{digest}.png'
+    if not cached.is_file():
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        tmp = cache_dir / f'installer-{digest}.tmp.png'
+        run('swift', str(script), str(tmp))
+        tmp.replace(cached)
+    shutil.copyfile(cached, target)
+
+
 def main():
     stage, output = (Path(arg).resolve() for arg in sys.argv[1:])
     if output.exists():
@@ -51,7 +67,9 @@ def main():
         raise SystemExit('请先在 Finder 推出「Pax Connect 安装」，再生成新的 DMG。')
     background = stage / '.background'
     background.mkdir(exist_ok=True)
-    run('swift', str(ROOT / 'scripts/dmg-background.swift'), str(background / 'installer.png'))
+    ensure_background(background / 'installer.png')
+    # ULMO (LZMA) is native on macOS 10.15+ (matches our 15.0+ baseline) and is 25-35% smaller than ULFO.
+    dmg_format = os.environ.get('PAX_DMG_FORMAT', 'ULMO')
     with tempfile.TemporaryDirectory(prefix='release-dmg-', dir=ROOT / 'build') as temporary:
         work = Path(temporary)
         writable = work / 'installer.dmg'
@@ -69,8 +87,8 @@ def main():
             run('sync')
         finally:
             run('hdiutil', 'detach', str(mount))
-        run('hdiutil', 'convert', str(writable), '-format', 'UDZO', '-o', str(output))
-    run('hdiutil', 'verify', str(output))
+        run('hdiutil', 'convert', '-quiet', str(writable), '-format', dmg_format, '-o', str(output))
+    run('hdiutil', 'verify', '-quiet', str(output))
 
 
 if __name__ == '__main__':

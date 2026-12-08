@@ -9,6 +9,7 @@ import (
 )
 
 func TestExitLookupAcceptsColdEndpointWithinOverallBudget(t *testing.T) {
+	t.Parallel()
 	lookup := NewExitLookup()
 	client := fixtureClient(func(r *http.Request) (*http.Response, error) {
 		timer := time.NewTimer(1650 * time.Millisecond)
@@ -28,6 +29,7 @@ func TestExitLookupAcceptsColdEndpointWithinOverallBudget(t *testing.T) {
 	}
 }
 func TestDownloadSlowSetupRetainsBoundedUsefulBodyWindow(t *testing.T) {
+	t.Parallel()
 	client := fixtureClient(func(r *http.Request) (*http.Response, error) {
 		timer := time.NewTimer(800 * time.Millisecond)
 		defer timer.Stop()
@@ -47,6 +49,7 @@ func TestDownloadSlowSetupRetainsBoundedUsefulBodyWindow(t *testing.T) {
 }
 
 func TestExitLookupSlowPreferredServiceDoesNotDelayHealthyAlternate(t *testing.T) {
+	t.Parallel()
 	lookup := NewExitLookup()
 	client := fixtureClient(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host == "ipwho.is" {
@@ -63,6 +66,7 @@ func TestExitLookupSlowPreferredServiceDoesNotDelayHealthyAlternate(t *testing.T
 	}
 }
 func TestExitLookupHedgedCancellationRemainsCancellation(t *testing.T) {
+	t.Parallel()
 	lookup := NewExitLookup()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -87,6 +91,7 @@ func TestExitLookupHedgedCancellationRemainsCancellation(t *testing.T) {
 }
 
 func TestExitLookupWaitsForHealthyBusyProvidersRatherThanReportingUnavailable(t *testing.T) {
+	t.Parallel()
 	lookup := NewExitLookup()
 	holding, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -133,6 +138,7 @@ func TestExitLookupWaitsForHealthyBusyProvidersRatherThanReportingUnavailable(t 
 }
 
 func TestExitLookupRetainsNodeFailureWithoutCoolingServices(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []*Failure{
 		{Code: "node_connection_reset", Stage: "node_connection"},
 		{Code: "node_ws_handshake_failed", Stage: "node_transport"},
@@ -154,6 +160,7 @@ func TestExitLookupRetainsNodeFailureWithoutCoolingServices(t *testing.T) {
 }
 
 func TestExitLookupBusyWaitHonorsCancellationAndDeadline(t *testing.T) {
+	t.Parallel()
 	for _, cancelled := range []bool{false, true} {
 		lookup := NewExitLookup()
 		for _, p := range exitProviders {
@@ -180,6 +187,7 @@ func TestExitLookupBusyWaitHonorsCancellationAndDeadline(t *testing.T) {
 }
 
 func TestExitLookupShortRateGateWaitsWithoutRetryingFailedRequests(t *testing.T) {
+	t.Parallel()
 	lookup := NewExitLookup()
 	now := time.Now()
 	for _, p := range exitProviders {

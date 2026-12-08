@@ -176,12 +176,15 @@ func (c *Controller) trafficRouteUsage(ctx context.Context, q *pb.RouteHistoryRe
 }
 
 func (c *Controller) trafficToday(ctx context.Context) (*pb.TrafficSnapshot, error) {
+	return c.trafficTodayCached(ctx)
+}
+
+func (c *Controller) computeTrafficToday(ctx context.Context, now time.Time) (*pb.TrafficSnapshot, error) {
 	snap, err := c.trafficSnapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = snap.read.Close() }()
-	now := c.now()
 	from, _, _ := calendarWindow("today", now)
 	buckets, err := snap.buckets(ctx, from, now, []string{"route"})
 	if err != nil {

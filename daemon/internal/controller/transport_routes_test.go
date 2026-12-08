@@ -10,6 +10,7 @@ import (
 )
 
 func TestWebTransportMatrixPreservesHostPathAndSNI(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range []string{"vmess", "vless", "trojan"} {
 		for _, transport := range []string{"ws", "httpupgrade"} {
 			t.Run(protocol+"/"+transport, func(t *testing.T) {
@@ -72,6 +73,7 @@ func TestWebTransportMatrixPreservesHostPathAndSNI(t *testing.T) {
 }
 
 func TestTransportMatrixRejectsXHTTPAndHY2WebTransport(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)

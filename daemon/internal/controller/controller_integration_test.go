@@ -20,6 +20,7 @@ import (
 )
 
 func TestSubscriptionsDoNotChangeSnapshotVersion(t *testing.T) {
+	t.Parallel()
 	listener := bufconn.Listen(1024 * 1024)
 	server := grpc.NewServer()
 	state := controller.New("test", "")
@@ -86,6 +87,7 @@ func (s *blockedStream) Send(*paxv1.WatchEvent) error {
 }
 
 func TestSlowSubscriberIsDisconnectedAtBound(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	state := controller.New("test", "")
@@ -115,6 +117,7 @@ func TestSlowSubscriberIsDisconnectedAtBound(t *testing.T) {
 }
 
 func TestGRPCSwitchPublishesAckSnapshotAndResult(t *testing.T) {
+	t.Parallel()
 	listener := bufconn.Listen(1024 * 1024)
 	server := grpc.NewServer()
 	state := controller.New("test", "")

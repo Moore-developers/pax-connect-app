@@ -16,6 +16,7 @@ import (
 // Invalid retired files must neither be opened nor stop the SQLite path.
 // The backup is still retained; ticket89 never deletes user data.
 func TestRetiredHistorySourcesStayUntouchedAcrossSQLiteRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	old := filepath.Join(dir, "observations")
@@ -111,6 +112,7 @@ func TestRetiredHistorySourcesStayUntouchedAcrossSQLiteRestart(t *testing.T) {
 }
 
 func TestFreshSQLiteStoresDoNotCreateImportState(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	tr := c.trafficJob()
@@ -132,6 +134,7 @@ func TestFreshSQLiteStoresDoNotCreateImportState(t *testing.T) {
 }
 
 func TestRetiredIncompleteImportMetadataRemainsPartial(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c := New("test", "test")

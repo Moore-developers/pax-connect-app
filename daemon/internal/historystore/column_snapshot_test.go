@@ -62,17 +62,6 @@ func TestColumnSnapshotMutationAndRollback(t *testing.T) {
 	}
 	got, ok, err := old.Connection(ctx, v.Fact.Key)
 	if err != nil || !ok || !reflect.DeepEqual(got, want) {
-		rows, e := c.snapshots.cache.Query("SELECT flow_key,_snap_from,_snap_until FROM v_col_connections")
-		if e == nil {
-			for rows.Next() {
-				var key string
-				var a, b int
-				if e = rows.Scan(&key, &a, &b); e == nil {
-					t.Logf("old key=%s from=%d until=%d", key, a, b)
-				}
-			}
-			_ = rows.Close()
-		}
 		t.Logf("rev=%d valid=%v", old.revision, old.Valid())
 		t.Fatalf("old changed: %+v %v %v", got, ok, err)
 	}
@@ -104,7 +93,7 @@ func TestColumnSnapshotMutationAndRollback(t *testing.T) {
 		}
 		return failure
 	})
-	if !errors.Is(err, failure) || c.snapshots.revision != rev {
+	if !errors.Is(err, failure) || c.snapshots.revision.Load() != rev {
 		t.Fatalf("rollback published %v", err)
 	}
 	got, _, err = latest.Connection(ctx, v.Fact.Key)
@@ -215,6 +204,9 @@ func TestColumnSnapshotDeletionAndCheckpoint(t *testing.T) {
 	if err != nil || !ok || !reflect.DeepEqual(event.Raw, []string{"raw"}) {
 		t.Fatalf("deleted evidence lost %+v %v %v", event, ok, err)
 	}
+	if err = old.Close(); err != nil {
+		t.Fatal(err)
+	}
 	var busy, log, checkpoint int
 	if err = c.w.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &log, &checkpoint); err != nil || busy != 0 || log != 0 {
 		t.Fatalf("checkpoint blocked: %d %d %d %v", busy, log, checkpoint, err)
@@ -222,43 +214,37 @@ func TestColumnSnapshotDeletionAndCheckpoint(t *testing.T) {
 }
 
 // Acceptance: charging by live SQLite pages evicts old references explicitly;
-// released and expired references no longer retain old evidence.
+// Eviction and TTL expiry release pinned WAL read transactions cleanly.
 func TestColumnSnapshotBudgetAndExpiry(t *testing.T) {
 	c, v := snapshotFixture(t)
 	ctx := context.Background()
-	v.Fact.DNS = &config.DNSFact{Answers: []string{string(make([]byte, 2000000))}}
-	if err := c.Update(ctx, func(tx *ColumnsTx) error { return tx.PutConnection(ctx, v) }); err != nil {
-		t.Fatal(err)
-	}
 	old, err := c.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.snapshots.budget = 512 << 10
-	v.Fact.DNS = &config.DNSFact{Answers: []string{"small"}}
-	if err = c.Update(ctx, func(tx *ColumnsTx) error { return tx.PutConnection(ctx, v) }); err != nil {
-		t.Fatal(err)
-	}
-	if old.Valid() {
-		t.Fatal("over-budget token retained")
-	}
-	if _, _, err = old.Connection(ctx, v.Fact.Key); !errors.Is(err, errColumnCursor) {
-		t.Fatalf("wrong eviction error %v", err)
-	}
-	c.snapshots.budget = columnVersionBudget
+	c.snapshots.maxRefs = 1
 	next, err := c.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	next.last = time.Now().Add(-121 * time.Second)
+	if old.Valid() {
+		t.Fatal("over-cap oldest token retained")
+	}
+	if _, _, err = old.Connection(ctx, v.Fact.Key); !errors.Is(err, errColumnCursor) {
+		t.Fatalf("wrong eviction error %v", err)
+	}
+	c.snapshots.maxRefs = columnSnapshotMaxRefs
+	next.lastNs.Store(time.Now().Add(-121 * time.Second).UnixNano())
 	if err = next.WithRead(ctx, func(ColumnQuery) error { return nil }); !errors.Is(err, errColumnCursor) {
 		t.Fatal(err)
 	}
 	if err = next.Close(); err != nil {
 		t.Fatal(err)
 	}
-	var n int
-	if err = c.snapshots.cache.QueryRow("SELECT count(*) FROM v_current").Scan(&n); err != nil || n != 0 {
-		t.Fatalf("current catalog retained %d %v", n, err)
+	c.snapshots.refsMu.Lock()
+	remaining := len(c.snapshots.refs)
+	c.snapshots.refsMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("snapshot refs retained %d", remaining)
 	}
 }

@@ -25,7 +25,7 @@ func logSystemCellText(_ record: LogRecord, column: Int, context: PresentationCo
 
 extension LogsWorkbenchViewController {
   func cell(_ id: String, column: Int) -> NSView? {
-    if let record = store.visibleRecords.first(where: { $0.id == id }) {
+    if let record = store.record(for: id) {
       let flow = record.flow
       let context = interfaceCopy.context
       if column == 0 {
@@ -61,21 +61,9 @@ extension LogsWorkbenchViewController {
           ?? self.interfaceCopy.text("interface_detail.2746d99580")
         return label
       default:
-        let metrics = record.metrics
-        guard ["complete", "partial"].contains(metrics.bytesState) else {
-          let row = NSStackView(views: [compactLabel("—")])
-          row.alignment = .centerY
-          return row
-        }
-        let upload = TrafficFormatting.bytes(metrics.upload)
-        let download = TrafficFormatting.bytes(metrics.download)
-        return PaxTrafficCells.transfer(
-          uploadText: upload, downloadText: download,
-          upload: Double(metrics.upload), download: Double(metrics.download),
-          note: TrafficFormatting.connectionMetricsNote(metrics, context: context),
-          accessibilityReadout: context.text(
-            "traffic.transfer_readout", ["up": upload, "down": download]),
-          stacksWhenNarrow: context.language == .english)
+        let cell = LogTransferCellView()
+        cell.update(record: record, context: context)
+        return cell
       }
     }
     guard let event = store.events.first(where: { $0.id == id }) else { return nil }
@@ -90,7 +78,7 @@ extension LogsWorkbenchViewController {
     }
   }
   func transferCellKey(_ id: String) -> [String] {
-    guard let metrics = store.visibleRecords.first(where: { $0.id == id })?.metrics else {
+    guard let metrics = store.record(for: id)?.metrics else {
       return []
     }
     return [
@@ -119,5 +107,136 @@ extension LogsWorkbenchViewController {
     label.maximumNumberOfLines = 1
     label.toolTip = value
     return label
+  }
+
+  /// Zero-allocation in-place update for recycled event/system table cells.
+  func updateEventCell(_ existing: NSView, id: String, column: Int) -> Bool {
+    guard let record = store.record(for: id) else { return false }
+    let context = interfaceCopy.context
+    if store.dimension != .system && column == 5 {
+      guard let transferCell = existing as? LogTransferCellView else { return false }
+      transferCell.update(record: record, context: context)
+      return true
+    }
+    guard let label = existing as? NSTextField else { return false }
+    let text: String
+    var tip: String?
+    var color: NSColor = PaxTheme.Color.text
+    if column == 0 {
+      let date = record.lastAt
+      let full = date.map(TrafficFormatting.logDate) ?? context.text("session_limits.7450cc5b16")
+      text =
+        (context.language == .english ? date.map(TrafficFormatting.logDateWithoutYear) : nil)
+        ?? full
+      tip = full
+    } else if store.dimension == .system {
+      if column == 2 {
+        text = FlowPresentation.recordedStatus(
+          record.flow,
+          fallback: ProductTextPresentation.recordTitle(record, context: context),
+          context: context)
+        tip = text
+        color = statusColor(record)
+      } else {
+        text = logSystemCellText(record, column: column, context: context)
+        tip = text
+      }
+    } else {
+      let flow = record.flow
+      switch column {
+      case 1:
+        text = store.recordIdentity(record, context: context)
+        tip = text
+      case 2:
+        text = FlowPresentation.recordedStatus(
+          flow,
+          fallback: ProductTextPresentation.recordTitle(record, context: context),
+          context: context)
+        tip = text
+        color = statusColor(record)
+      case 3:
+        text = flow.map { FlowPresentation.actualConnection($0, context: context) } ?? "—"
+        tip = text
+      case 4:
+        let ms = TrafficFormatting.milliseconds(flow.flatMap(TrafficFormatting.responseLatency))
+        text =
+          ms
+          + (flow?.purpose == "dns" && ms != "—"
+            ? self.interfaceCopy.text("interface_detail.21bf143e09") : "")
+        tip =
+          flow.map { FlowPresentation.latencyReason($0, context: context) }
+          ?? self.interfaceCopy.text("interface_detail.2746d99580")
+      default:
+        return false
+      }
+    }
+    if label.stringValue != text { label.stringValue = text }
+    if label.toolTip != tip { label.toolTip = tip }
+    if label.textColor != color { label.textColor = color }
+    return true
+  }
+
+  private func statusColor(_ record: LogRecord) -> NSColor {
+    let flow = record.flow
+    return flow?.direction == "blocked" || flow?.failure == "rule_rejected"
+      || flow?.stateUnknown == true
+      ? PaxTheme.Logs.warningText
+      : record.level == .error
+        ? PaxTheme.Logs.errorText
+        : record.level == .warning ? PaxTheme.Logs.warningText : PaxTheme.Color.text
+  }
+}
+
+/// Reusable transfer column view that toggles between transfer metrics and "—" without view rebuilds.
+@MainActor
+private final class LogTransferCellView: NSView {
+  private var transferView: NSView?
+  private var dashLabel: NSTextField?
+  override var isFlipped: Bool { true }
+  func update(record: LogRecord, context: PresentationContext) {
+    let metrics = record.metrics
+    guard ["complete", "partial"].contains(metrics.bytesState) else {
+      transferView?.isHidden = true
+      if dashLabel == nil {
+        let label = PaxText.label("—", font: PaxTheme.Typography.caption())
+        label.lineBreakMode = .byTruncatingTail
+        label.maximumNumberOfLines = 1
+        label.toolTip = "—"
+        addSubview(label)
+        dashLabel = label
+        needsLayout = true
+      }
+      dashLabel?.isHidden = false
+      return
+    }
+    dashLabel?.isHidden = true
+    let upload = TrafficFormatting.bytes(metrics.upload)
+    let download = TrafficFormatting.bytes(metrics.download)
+    let note = TrafficFormatting.connectionMetricsNote(metrics, context: context)
+    let readout = context.text("traffic.transfer_readout", ["up": upload, "down": download])
+    if let existing = transferView {
+      existing.isHidden = false
+      _ = PaxTrafficCells.updateTransfer(
+        existing, uploadText: upload, downloadText: download,
+        upload: Double(metrics.upload), download: Double(metrics.download),
+        tooltip: nil, note: note, accessibilityReadout: readout)
+    } else {
+      let view = PaxTrafficCells.transfer(
+        uploadText: upload, downloadText: download,
+        upload: Double(metrics.upload), download: Double(metrics.download),
+        note: note, accessibilityReadout: readout,
+        stacksWhenNarrow: context.language == .english)
+      addSubview(view)
+      transferView = view
+      needsLayout = true
+    }
+  }
+  override func layout() {
+    super.layout()
+    transferView?.frame = bounds
+    if let dash = dashLabel {
+      let h = dash.intrinsicContentSize.height
+      dash.frame = NSRect(x: 0, y: (bounds.height - h) / 2, width: bounds.width, height: h)
+    }
   }
 }

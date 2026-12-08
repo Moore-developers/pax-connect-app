@@ -5,7 +5,7 @@ import PackageDescription
 // 规则：只有 PaxClient 可以 import 本模块（code-standards.md §二）。
 let package = Package(
   name: "PaxProto",
-  platforms: [.macOS("26.0")],
+  platforms: [.macOS(.v15)],
   products: [.library(name: "PaxProto", targets: ["PaxProto"])],
   dependencies: [
     .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.3"),

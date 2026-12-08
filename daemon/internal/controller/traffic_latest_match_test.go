@@ -10,6 +10,7 @@ import (
 )
 
 func TestTrafficLatestMatchKeepsOneExitAndAllMetrics(t *testing.T) {
+	t.Parallel()
 	f := newRecencyFixture(t)
 	at := f.now.Add(-time.Minute)
 	old := config.FlowFact{Key: "latest/old", ApplicationID: "fixture.latest", Application: "Frozen App", Domain: "latest.test", RouteID: "direct", RouteName: "direct", Direction: "direct", StartedAt: at, RoutingMatchedAt: at.Add(time.Millisecond), Rule: "final", ResponseKnown: true, ResponseMS: 12}
@@ -47,6 +48,7 @@ func TestTrafficLatestMatchKeepsOneExitAndAllMetrics(t *testing.T) {
 }
 
 func TestLatestRejectedMatchAndFrozenTokenKeepTheirOwnWindow(t *testing.T) {
+	t.Parallel()
 	f := newRecencyFixture(t)
 	at := f.now.Add(-20 * time.Second)
 	fact := config.FlowFact{Key: "reject/first", ApplicationID: "fixture.reject", Application: "Frozen App", StartedAt: at, RoutingMatchedAt: at.Add(time.Millisecond), Direction: "blocked", Rule: "builtin=IPv6 流量", RuleSource: "Pax 包：Geo 基础包", Failure: "rule_rejected", EstablishmentState: "failed"}
@@ -86,6 +88,7 @@ func TestLatestRejectedMatchAndFrozenTokenKeepTheirOwnWindow(t *testing.T) {
 }
 
 func TestMinuteLegacyUnknownCannotYieldEarlierKnownDecision(t *testing.T) {
+	t.Parallel()
 	f := newRecencyFixture(t)
 	at := f.now.Add(-20 * time.Second)
 	known := config.FlowFact{Key: "legacy-known", ApplicationID: "fixture.unknown", Application: "Frozen App", StartedAt: at, RoutingMatchedAt: at.Add(time.Second), RouteID: "direct", Direction: "direct", Rule: "final"}

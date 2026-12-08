@@ -25,9 +25,17 @@ func (c *Controller) SetViewVisibility(_ context.Context, req *paxv1.ViewVisibil
 		next[id] = true
 	}
 	c.mu.Lock()
+	prevTraffic := c.views["dashboard"] || c.views["traffic"]
 	c.views = next
+	nextTraffic := next["dashboard"] || next["traffic"]
 	c.mu.Unlock()
 	c.aiUsageViewsChanged()
+	if nextTraffic && !prevTraffic {
+		select {
+		case c.logsChanged <- struct{}{}:
+		default:
+		}
+	}
 	return &emptypb.Empty{}, nil
 }
 

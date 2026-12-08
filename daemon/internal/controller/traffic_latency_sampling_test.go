@@ -14,6 +14,7 @@ import (
 )
 
 func TestLatencySamplingCoversWholeWindowAndFrozenDetail(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {

@@ -154,6 +154,7 @@ func projectColumnBatch(ctx context.Context, tx *historystore.ColumnsTx, b histo
 		add("activity", accessRecordID(key))
 	}
 
+	pruneOnly := len(b.Events) == 0 && len(b.Connections) == 0
 	for _, view := range []string{"activity", "access", "problems", "operations"} {
 		keys := make([]string, 0, len(touched[view]))
 		for key := range touched[view] {
@@ -161,7 +162,18 @@ func projectColumnBatch(ctx context.Context, tx *historystore.ColumnsTx, b histo
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-
+			if pruneOnly {
+				count, err := tx.GroupEventCount(ctx, view, key)
+				if err != nil {
+					return err
+				}
+				if count == 0 {
+					if err = tx.DeleteGroup(ctx, view, key); err != nil {
+						return err
+					}
+					continue
+				}
+			}
 			g, err := batchGroups.project(ctx, tx, view, key)
 			if err != nil {
 				return err

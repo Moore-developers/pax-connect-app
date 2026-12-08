@@ -34,6 +34,7 @@ func (f *fakeNetworkDiagnoser) DiagnoseNetwork(ctx context.Context, _ config.Rou
 }
 
 func TestNetworkDiagnosticProgressWhileRunningAndAfterCancellation(t *testing.T) {
+	t.Parallel()
 	f := &fakeNetworkDiagnoser{entered: make(chan struct{}), release: make(chan struct{})}
 	c, _ := diagnosticController(t, f)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -90,6 +91,7 @@ func diagnosticController(t *testing.T, f *fakeNetworkDiagnoser) (*Controller, *
 	return c, epoch
 }
 func TestNetworkDiagnosticCancellationReleasesAdmission(t *testing.T) {
+	t.Parallel()
 	f := &fakeNetworkDiagnoser{entered: make(chan struct{}), release: make(chan struct{})}
 	c, _ := diagnosticController(t, f)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -115,6 +117,7 @@ func TestNetworkDiagnosticCancellationReleasesAdmission(t *testing.T) {
 	}
 }
 func TestNetworkDiagnosticChangedNetworkInvalidatesEvidence(t *testing.T) {
+	t.Parallel()
 	f := &fakeNetworkDiagnoser{entered: make(chan struct{}), release: make(chan struct{})}
 	c, epoch := diagnosticController(t, f)
 	done := make(chan *pb.NetworkDiagnosticReport, 1)
@@ -135,6 +138,7 @@ func TestNetworkDiagnosticChangedNetworkInvalidatesEvidence(t *testing.T) {
 }
 
 func TestNetworkContextLabelsSavedIntentAndCandidateRules(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	c.privacy = &privacyOwner{value: config.NetworkPrivacy{Revision: 3, DNSMode: "strict", WebRTC: true}}
 	l := config.NewRoutingLibrary()
@@ -159,6 +163,7 @@ func TestNetworkContextLabelsSavedIntentAndCandidateRules(t *testing.T) {
 	}
 }
 func TestNetworkDiagnosticPolicyChangeInvalidatesEvidence(t *testing.T) {
+	t.Parallel()
 	f := &fakeNetworkDiagnoser{entered: make(chan struct{}), release: make(chan struct{})}
 	c, _ := diagnosticController(t, f)
 	c.privacy = &privacyOwner{value: config.DefaultNetworkPrivacy()}

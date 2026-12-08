@@ -10,6 +10,7 @@ import (
 )
 
 func TestClaudePackageIsDisabledOnUpgradeAndUsesExistingPackageCommands(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := New("fixture", "")
 	repo := &memoryRouting{value: config.NewRoutingLibrary()}
@@ -55,6 +56,7 @@ func TestClaudePackageIsDisabledOnUpgradeAndUsesExistingPackageCommands(t *testi
 }
 
 func TestAdblockBaselinePersistsOnceAndKeepsUserChoices(t *testing.T) {
+	t.Parallel()
 	c := New("fixture", "")
 	repo := &memoryRouting{value: config.NewRoutingLibrary()}
 	c.ConfigureRoutingLibrary(repo, func([]byte) ([]config.RoutingEntry, string, error) {
@@ -87,6 +89,7 @@ func TestAdblockBaselinePersistsOnceAndKeepsUserChoices(t *testing.T) {
 }
 
 func TestAdblockManagementOrderAndRollback(t *testing.T) {
+	t.Parallel()
 	l := config.NewRoutingLibrary()
 	ads := config.RoutingPackage{ID: config.AdblockPackageID, Name: "广告拦截", Kind: "adblock", Destination: "block", Source: config.AdblockSource, Version: "v1", Rules: []config.RoutingEntry{{ID: "ads", Method: "source", Enabled: true, Destination: "global", Match: []byte(`{"domain_suffix":["doubleclick.net"]}`)}}}
 	l.Packages = append(l.Packages[:1], ads, l.Packages[1])
@@ -118,6 +121,7 @@ func TestAdblockManagementOrderAndRollback(t *testing.T) {
 }
 
 func TestAdblockSourceRejectsChangedPredicateKinds(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{`{"process_name":["Safari"]}`, `{"ip_cidr":["0.0.0.0/0"]}`, `{"domain_suffix":[]}`, `{}`} {
 		if validAdblockEntries([]config.RoutingEntry{{Match: []byte(raw)}}) {
 			t.Fatal("accepted", raw)

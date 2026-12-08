@@ -1,7 +1,7 @@
 import AppKit
 
 /// 概览「当前线路」卡的值输入：线路身份、最近一次延迟与最近有效测量；缺测只写原因，不补 0。
-public struct PaxCurrentRouteModel: Equatable {
+public struct PaxCurrentRouteModel: Equatable, Codable, Sendable {
   public var name: String
   public var badge: String
   public var tags: [String]
@@ -46,6 +46,9 @@ public final class PaxCurrentRouteCard: PaxCard {
   }
   private var copy = Copy()
   private var model = PaxCurrentRouteModel()
+  private var hasApplied = false
+  private var lastTrendColor: NSColor?
+  private var lastTrendTitle: String?
   private let icon = PaxIconTile("wifi")
   private let title = PaxText.label("")
   private let badge = PaxTag("", style: .currentRoute)
@@ -110,9 +113,13 @@ public final class PaxCurrentRouteCard: PaxCard {
   @objc private func open() { onSwitch?() }
   public func applyCopy(_ copy: Copy) {
     self.copy = copy
+    hasApplied = false
+    lastTrendTitle = nil
     apply(model)
   }
   public func apply(_ model: PaxCurrentRouteModel) {
+    guard !hasApplied || self.model != model else { return }
+    hasApplied = true
     self.model = model
     title.stringValue = model.name.isEmpty ? copy.noSelection : model.name
     title.toolTip = title.stringValue
@@ -122,16 +129,21 @@ public final class PaxCurrentRouteCard: PaxCard {
     for view in [panel, splitLine] + labels + values { view.isHidden = noRoute }
     link.title = copy.switchRoute
     number.stringValue = model.rtt.map { String(Int($0.rounded())) } ?? "—"
-    number.textColor = model.rtt.map(PaxRTTColor.solid) ?? .secondaryLabelColor
+    let nextColor = model.rtt.map(PaxRTTColor.solid) ?? .secondaryLabelColor
+    number.textColor = nextColor
     delta.text = model.delta ?? "—"
     comparison.stringValue = [
       model.firstMeasurement ? nil : copy.comparison, model.measurementTime,
     ].compactMap { $0 }.joined(separator: " · ")
     note.stringValue = model.note
-    var style = PaxTimeSeriesStyle.latency(
-      title: copy.latencyTitle, color: number.textColor ?? PaxTheme.CurrentRoute.muted)
-    style.copy = copy.latencyCopy
-    trend.style = style
+    let trendColor = number.textColor ?? PaxTheme.CurrentRoute.muted
+    if lastTrendColor != trendColor || lastTrendTitle != copy.latencyTitle {
+      lastTrendColor = trendColor
+      lastTrendTitle = copy.latencyTitle
+      var style = PaxTimeSeriesStyle.latency(title: copy.latencyTitle, color: trendColor)
+      style.copy = copy.latencyCopy
+      trend.style = style
+    }
     trend.pinKey = model.pinKey
     trend.series = model.series
     trend.isHidden = model.series.points.isEmpty

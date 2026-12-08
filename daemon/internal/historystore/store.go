@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 
 	"modernc.org/sqlite"
@@ -46,8 +47,13 @@ func prepareDirectory(directory string, owner uint32) error {
 }
 
 func dataSource(path string, readOnly bool) string {
+	fastTest := os.Getenv("PAX_FAST_TEST_DB") == "1"
 	query := url.Values{}
 	query.Add("_pragma", "busy_timeout("+strconv.Itoa(busyTimeoutMs)+")")
+	query.Add("_pragma", "temp_store(MEMORY)")
+	if !fastTest {
+		query.Add("_pragma", "mmap_size(134217728)")
+	}
 	if readOnly {
 		query.Set("mode", "ro")
 		query.Add("_pragma", "query_only(1)")
@@ -55,7 +61,11 @@ func dataSource(path string, readOnly bool) string {
 		// across retained connection summaries and traffic ranges.
 		query.Add("_pragma", "cache_size(-16384)")
 	} else {
-		query.Add("_pragma", "synchronous(NORMAL)")
+		if fastTest {
+			query.Add("_pragma", "synchronous(OFF)")
+		} else {
+			query.Add("_pragma", "synchronous(NORMAL)")
+		}
 		query.Set("_txlock", "immediate")
 	}
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String()
@@ -129,10 +139,12 @@ func openReader(path string, conns int) (*sql.DB, error) {
 	return r, nil
 }
 
-// initialize checks integrity, fixes the persistent pragmas (auto_vacuum must
-// precede table creation) and creates or verifies the schema.
+// initialize checks schema and fixes the persistent pragmas (auto_vacuum must
+// precede table creation). Full B-tree quick_check is O(DB_size) and avoided on
+// startup; header/root corruption still fails SQLite reads below and triggers quarantine.
 func (s *store) initialize(ctx context.Context, spec storeSpec) error {
-	if err := s.quickCheck(ctx); err != nil {
+	var schemaVersion int
+	if err := s.w.QueryRowContext(ctx, "PRAGMA schema_version").Scan(&schemaVersion); err != nil {
 		return err
 	}
 	if _, err := s.w.ExecContext(ctx, "PRAGMA auto_vacuum=INCREMENTAL"); err != nil {
@@ -181,11 +193,6 @@ func checkVersion(ctx context.Context, q queryer, want int) error {
 		return fmt.Errorf("%w: have %s want %d", ErrSchemaVersion, value, want)
 	}
 	return nil
-}
-
-// quickCheck runs PRAGMA quick_check and reports errIntegrity unless the first row is "ok".
-func (s *store) quickCheck(ctx context.Context) error {
-	return quickCheck(ctx, s.w)
 }
 
 func quickCheck(ctx context.Context, db *sql.DB) error {

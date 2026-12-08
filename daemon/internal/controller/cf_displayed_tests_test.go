@@ -15,6 +15,7 @@ import (
 // The toolbar names its own displayed IPs. Neither an empty/replaced scan nor a
 // failed scan's temporary view may swallow these explicitly requested results.
 func TestCFDisplayedTestsPersistOutsideScan(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"empty_scan", "outside_scan", "old_network", "failed_scan"} {
 		for _, action := range []string{"check", "locate", "download"} {
 			t.Run(state+"/"+action, func(t *testing.T) {
@@ -143,6 +144,7 @@ func TestCFDisplayedTestsPersistOutsideScan(t *testing.T) {
 }
 
 func TestCFDisplayedDownloadRecordsUnreachableOutsideScan(t *testing.T) {
+	t.Parallel()
 	file := &memoryCFFile{}
 	c := scanFixture(t, file, cf.Probe{
 		TCP:      func(context.Context, string) (time.Duration, error) { return 0, errors.New("unreachable") },
@@ -171,6 +173,7 @@ func TestCFDisplayedDownloadRecordsUnreachableOutsideScan(t *testing.T) {
 }
 
 func TestCFDisplayedLocationReusesOtherNetworkCache(t *testing.T) {
+	t.Parallel()
 	document := cf.ScanDocument("old", nil, time.Now())
 	cached := cf.Location{City: "CachedCity", Source: "fixture", At: time.Now().Add(-time.Hour)}
 	document.Merge(cf.Record{IP: "104.16.0.1", Network: "old", Location: cached}, time.Now())

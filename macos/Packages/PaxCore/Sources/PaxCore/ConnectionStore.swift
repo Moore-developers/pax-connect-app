@@ -421,17 +421,23 @@ public final class ConnectionStore {
         connectionLogs = Array(delta.recentLogs.filter { $0.connection != nil }.suffix(500))
         recentLogs = Array(delta.recentLogs.filter { $0.connection == nil }.suffix(logCapacity))
       }
+    case .logLiveDelta:
+      break
     case .currentPathCheck(let check):
-      currentPathCheck = check
+      setIf(&currentPathCheck, check)
     case .snapshot(let snapshot):
-      currentPathCheck = snapshot.currentPathCheck
-      if status != snapshot.status { tlsSaveMessage = nil }
-      status = snapshot.status
-      pendingTargetRouteID = snapshot.pendingTargetRouteID
-      degradedReason = snapshot.degradedReason
-      externalTUN = snapshot.externalTUN
-      snapshotVersion = snapshot.snapshotVersion
-      pendingOperationID = snapshot.pendingOperationID.isEmpty ? nil : snapshot.pendingOperationID
+      setIf(&currentPathCheck, snapshot.currentPathCheck)
+      if status != snapshot.status {
+        tlsSaveMessage = nil
+        status = snapshot.status
+      }
+      setIf(&pendingTargetRouteID, snapshot.pendingTargetRouteID)
+      setIf(&degradedReason, snapshot.degradedReason)
+      setIf(&externalTUN, snapshot.externalTUN)
+      setIf(&snapshotVersion, snapshot.snapshotVersion)
+      setIf(
+        &pendingOperationID,
+        snapshot.pendingOperationID.isEmpty ? nil : snapshot.pendingOperationID)
       if let pendingEnableID,
         pendingOperationID != pendingEnableID || status == .protected || status == .degraded
       {
@@ -440,19 +446,19 @@ public final class ConnectionStore {
       if routes.map({ $0.tlsPolicy }) != snapshot.routes.map({ $0.tlsPolicy }) {
         tlsSaveMessage = nil
       }
-      if routesStore == nil { fallbackRoutes = snapshot.routes }
-      activeTLS = snapshot.activeTLS
-      degradedReasons = snapshot.degradedReasons
-      if let state = snapshot.aiUsage {
-        aiUsage = state
-      }
-      currentRoute = snapshot.currentRoute
-      todayTraffic = snapshot.todayTraffic
-      connectionSession = snapshot.connectionSession
-      connectionGeneration = snapshot.connectionGeneration
-      connectionLogs = Array(snapshot.recentLogs.filter { $0.connection != nil }.suffix(500))
-      connectionLogTruncated = snapshot.recentLogs.count >= 500
-      recentLogs = Array(snapshot.recentLogs.filter { $0.connection == nil }.suffix(logCapacity))
+      if routesStore == nil { setIf(&fallbackRoutes, snapshot.routes) }
+      setIf(&activeTLS, snapshot.activeTLS)
+      setIf(&degradedReasons, snapshot.degradedReasons)
+      if let state = snapshot.aiUsage { setIf(&aiUsage, state) }
+      setIf(&currentRoute, snapshot.currentRoute)
+      setIf(&todayTraffic, snapshot.todayTraffic)
+      setIf(&connectionSession, snapshot.connectionSession)
+      setIf(&connectionGeneration, snapshot.connectionGeneration)
+      setIf(
+        &connectionLogs, Array(snapshot.recentLogs.filter { $0.connection != nil }.suffix(500)))
+      setIf(&connectionLogTruncated, snapshot.recentLogs.count >= 500)
+      setIf(
+        &recentLogs, Array(snapshot.recentLogs.filter { $0.connection == nil }.suffix(logCapacity)))
     case .operation(let result):
       if pendingEnableID == result.operationID { pendingEnableID = nil }
       if completedResults[result.operationID] == nil { completedIDs.append(result.operationID) }

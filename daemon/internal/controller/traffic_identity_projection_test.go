@@ -13,6 +13,7 @@ import (
 )
 
 func TestStoredTrafficIdentityUsesOnlyExactObjectEvidence(t *testing.T) {
+	t.Parallel()
 	auth := "process:/System/Volumes/Preboot/Cryptexes/App/usr/libexec/AuthenticationServicesAgent"
 	for _, tc := range []struct {
 		in                    aggregateIdentity
@@ -32,6 +33,7 @@ func TestStoredTrafficIdentityUsesOnlyExactObjectEvidence(t *testing.T) {
 }
 
 func TestTrafficClassificationWindowsTotalsSearchAndLegacy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -80,13 +82,30 @@ func TestTrafficClassificationWindowsTotalsSearchAndLegacy(t *testing.T) {
 				}
 			}
 		}
-		legacy := historystore.TrafficRow{TrafficKey: historystore.TrafficKey{BucketMs: at.Add(-10 * time.Minute).Truncate(5 * time.Minute).UnixMilli(), Dimension: "domain", Object: "unknown", Route: "direct", Direction: "direct"}, Name: "未采集域名", SourceKind: "app", UpBytes: 7, DownBytes: 9, NewConns: 1}
+		legacyAt := at.Add(-10 * time.Minute).Truncate(5 * time.Minute)
+		legacy := historystore.TrafficRow{TrafficKey: historystore.TrafficKey{BucketMs: legacyAt.UnixMilli(), Dimension: "domain", Object: "unknown", Route: "direct", Direction: "direct"}, Name: "未采集域名", SourceKind: "app", UpBytes: 7, DownBytes: 9, NewConns: 1}
 		if err := tx.PutTraffic5m(ctx, legacy); err != nil {
 			return err
 		}
+		// Keep week/month 1h rollups consistent when the test runs near the top of an hour.
+		if !legacyAt.Truncate(time.Hour).Equal(at.Truncate(time.Hour)) {
+			legacy1h := legacy
+			legacy1h.BucketMs = legacyAt.Truncate(time.Hour).UnixMilli()
+			if err := tx.PutTraffic1h(ctx, legacy1h); err != nil {
+				return err
+			}
+		}
 		// The same legacy connection also had a saved source bucket.
 		legacy.Dimension, legacy.Object, legacy.Name = "application", "bundle:/Applications/Fixture.app", "Fixture"
-		return tx.PutTraffic5m(ctx, legacy)
+		if err := tx.PutTraffic5m(ctx, legacy); err != nil {
+			return err
+		}
+		if !legacyAt.Truncate(time.Hour).Equal(at.Truncate(time.Hour)) {
+			legacy1h := legacy
+			legacy1h.BucketMs = legacyAt.Truncate(time.Hour).UnixMilli()
+			return tx.PutTraffic1h(ctx, legacy1h)
+		}
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -74,8 +74,12 @@ func columnEventTexts(ctx context.Context, q columnQueryer, e *config.HistoryEve
 	if err != nil {
 		return err
 	}
+	return applyEventTexts(e, raw)
+}
+
+func applyEventTexts(e *config.HistoryEvent, raw []byte) error {
 	var v eventTexts
-	if err = json.Unmarshal(raw, &v); err != nil {
+	if err := json.Unmarshal(raw, &v); err != nil {
 		return err
 	}
 	e.TitleText = v.Title

@@ -20,16 +20,14 @@ extension PaxTimeSeriesChart {
   }
 
   public override func draw(_ dirtyRect: NSRect) {
-    updateSelectionDamage()
+    if usesGPUSparkline {
+      updateSparklineLayer(animate: false)
+      return
+    }
+    updatePlot()
     guard hasData, plot.width > 0, plot.height > 0 else { return }
     if density == .regular { drawGrid() }
-    if density == .regular, let hit = currentHit { drawCrosshair(hit) }
     for level in 0..<levels { drawSeries(level: level) }
-    if let hit = currentHit, let index = hit.index {
-      for level in 0..<levels {
-        PaxChartPlot.selection(at: point(index, level: level), color: style.colors[level])
-      }
-    }
     if density == .regular { drawTicks() }
   }
 

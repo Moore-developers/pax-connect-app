@@ -22,6 +22,7 @@ func (h *trafficHarness) appendRows(at time.Time, rows ...historystore.Observati
 }
 
 func TestTrafficSpanPollMarksTheWholeRange(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	base := time.Date(2026, 10, 26, 8, 10, 0, 0, time.UTC)
 	at := func(s int) time.Time { return base.Add(time.Duration(s) * time.Second) }
@@ -43,6 +44,7 @@ func TestTrafficSpanPollMarksTheWholeRange(t *testing.T) {
 }
 
 func TestTrafficRevisionMovesOnlyForStoredObservations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTrafficHarness(t)
 	signals := 0
@@ -86,6 +88,7 @@ func TestTrafficRevisionMovesOnlyForStoredObservations(t *testing.T) {
 }
 
 func TestTrafficDeletionMovesGenerationAndRevisionOnceAndSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTrafficHarness(t)
 	f := markedFlow("s/1/old")
@@ -126,6 +129,7 @@ func TestTrafficDeletionMovesGenerationAndRevisionOnceAndSurvivesRestart(t *test
 }
 
 func TestLogMetaSignalsThePublisherOnlyWhenItChanged(t *testing.T) {
+	t.Parallel()
 	c := New("test", "test")
 	drain := func() bool {
 		select {
@@ -152,6 +156,7 @@ func TestLogMetaSignalsThePublisherOnlyWhenItChanged(t *testing.T) {
 }
 
 func TestHistoryStatusChangesPushADeltaWithoutMovingAnyRevision(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := New("test", "test")
 	c.history = &historyOwner{}
@@ -176,6 +181,7 @@ func TestHistoryStatusChangesPushADeltaWithoutMovingAnyRevision(t *testing.T) {
 }
 
 func TestHistoryPublishCarriesTheRouteHistoryRevision(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c := New("test", "test")
 	c.history = &historyOwner{}
@@ -195,6 +201,7 @@ func TestHistoryPublishCarriesTheRouteHistoryRevision(t *testing.T) {
 }
 
 func TestAutoLatencyEveryNewPointMovesRouteHistoryRevisionAndWakesThePublisher(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	drain := func() bool {
 		select {
@@ -227,6 +234,7 @@ func TestAutoLatencyEveryNewPointMovesRouteHistoryRevisionAndWakesThePublisher(t
 }
 
 func TestRouteHistoryTrimOnReadMovesRevisionAndIsPersisted(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	if v := f.round(t); v != "recorded" {
 		t.Fatal(v)
@@ -256,6 +264,7 @@ func TestRouteHistoryTrimOnReadMovesRevisionAndIsPersisted(t *testing.T) {
 }
 
 func TestStoredCaptureRowsReachTheLogJobWithoutWaitingForItsFallbackTimer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, _ := newLogsTestController(t, dir)

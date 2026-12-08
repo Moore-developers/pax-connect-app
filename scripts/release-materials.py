@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Validate a release bundle and gather dependency notices beside it (never re-sign)."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import plistlib
@@ -21,6 +22,19 @@ def digest(*paths):
     for path in paths:
         value.update(path.read_bytes())
     return value.hexdigest()
+
+
+def verify_binary(contents: Path, binary: str):
+    executable = contents / 'MacOS' / binary
+    run('codesign', '--verify', '--strict', '--verbose=2', str(executable))
+    if run('lipo', '-archs', str(executable)) != 'arm64':
+        raise SystemExit(f'unexpected architecture: {binary}')
+    # Catch local dylib or build-directory references in distributed code.
+    libraries = run('otool', '-L', str(executable)).splitlines()[1:]
+    for line in libraries:
+        path = line.strip().split(' ', 1)[0]
+        if not path.startswith(('/System/Library/', '/usr/lib/', '@rpath/', '@executable_path/', '@loader_path/')):
+            raise SystemExit(f'nonportable library in {binary}: {path}')
 
 
 def gather_notices(destination):
@@ -59,29 +73,42 @@ def main():
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
     if info['CFBundleIdentifier'] != 'dev.moore.PaxConnect':
         raise SystemExit('wrong bundle identity')
-    if info['LSMinimumSystemVersion'] != '26.0':
+    if info['LSMinimumSystemVersion'] != '15.0':
         raise SystemExit('unexpected minimum system')
-    for binary in ('PaxConnect', 'pax-connectd', 'pax-core', 'pax-mcp', 'pax-mcp-launcher'):
-        executable = contents / 'MacOS' / binary
-        run('codesign', '--verify', '--strict', '--verbose=2', str(executable))
-        if run('lipo', '-archs', str(executable)) != 'arm64':
-            raise SystemExit(f'unexpected architecture: {binary}')
-        # Catch local dylib or build-directory references in distributed code.
-        libraries = run('otool', '-L', str(executable)).splitlines()[1:]
-        for line in libraries:
-            path = line.strip().split(' ', 1)[0]
-            if not path.startswith(('/System/Library/', '/usr/lib/', '@rpath/', '@executable_path/', '@loader_path/')):
-                raise SystemExit(f'nonportable library in {binary}: {path}')
-    run('codesign', '--verify', '--deep', '--strict', str(app))
+
+    binaries = ('PaxConnect', 'pax-connectd', 'pax-core', 'pax-mcp', 'pax-mcp-launcher')
+    go_binaries = ('pax-connectd', 'pax-core', 'pax-mcp', 'pax-mcp-launcher')
     resources = contents / 'Resources'
     plist = contents / 'Library/LaunchDaemons/dev.moore.pax-connect.daemon.plist'
-    checks = {
-        'core-fingerprint.txt': digest(contents / 'MacOS/pax-core'),
-        'daemon-fingerprint.txt': digest(contents / 'MacOS/pax-connectd', plist),
-    }
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        verify_futs = [pool.submit(verify_binary, contents, b) for b in binaries]
+        deep_fut = pool.submit(run, 'codesign', '--verify', '--deep', '--strict', str(app))
+        buildinfo_futs = {
+            name: pool.submit(run, 'go', 'version', '-m', str(contents / 'MacOS' / name))
+            for name in go_binaries
+        }
+        core_fp_fut = pool.submit(digest, contents / 'MacOS/pax-core')
+        daemon_fp_fut = pool.submit(digest, contents / 'MacOS/pax-connectd', plist)
+        mcp_fp_futs = {name: pool.submit(digest, contents / 'MacOS' / name)
+                       for name in ('pax-mcp', 'pax-mcp-launcher')}
+        notices_fut = pool.submit(gather_notices, output / 'licenses')
+
+        for fut in verify_futs:
+            fut.result()
+        deep_fut.result()
+        for name, fut in buildinfo_futs.items():
+            (output / f'{name}-buildinfo.txt').write_text(fut.result() + '\n')
+        checks = {
+            'core-fingerprint.txt': core_fp_fut.result(),
+            'daemon-fingerprint.txt': daemon_fp_fut.result(),
+        }
+        computed_mcp = {name: fut.result() for name, fut in mcp_fp_futs.items()}
+        missing = notices_fut.result()
+
     mcp_hashes = json.loads((resources / 'mcp-fingerprints.json').read_text())
-    for name in ('pax-mcp', 'pax-mcp-launcher'):
-        if mcp_hashes.get(name) != digest(contents / 'MacOS' / name):
+    for name, expected in computed_mcp.items():
+        if mcp_hashes.get(name) != expected:
             raise SystemExit(f'MCP fingerprint mismatch: {name}')
     for name, expected in checks.items():
         if (resources / name).read_text().strip() != expected:
@@ -90,14 +117,11 @@ def main():
     daemon_version = run(str(contents / 'MacOS/pax-connectd'), '--version')
     if daemon_version != version:
         raise SystemExit(f'daemon version mismatch: {daemon_version}')
-    for name in ('pax-connectd', 'pax-core', 'pax-mcp', 'pax-mcp-launcher'):
-        (output / f'{name}-buildinfo.txt').write_text(
-            run('go', 'version', '-m', str(contents / 'MacOS' / name)) + '\n')
     kernels = [run(str(contents / 'MacOS' / name), '--kernel-version')
                for name in ('pax-connectd', 'pax-core')]
     if len(set(kernels)) != 1 or kernels[0] != (resources / 'kernel-version.txt').read_text().strip():
         raise SystemExit('kernel version mismatch')
-    missing = gather_notices(output / 'licenses')
+
     manifest = {
         'version': info['CFBundleShortVersionString'], 'build': info['CFBundleVersion'],
         'bundleIdentifier': info['CFBundleIdentifier'], 'architecture': 'arm64',

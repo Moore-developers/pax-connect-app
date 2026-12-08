@@ -39,6 +39,7 @@ func (f *checkingCore) VerifyCurrentPath(ctx context.Context, q config.CurrentPa
 	return config.CurrentPathResult{CheckID: q.CheckID, State: "passed", CoreSession: "fixture", RuntimeVersion: 1, CompletedAt: time.Now()}, nil
 }
 func TestCurrentPathDoesNotDelayONAndManualRequestsShareAutomaticCheck(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	if _, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: route.Id, ExpectedRouteRevision: route.Revision}); err != nil {
@@ -91,6 +92,7 @@ func TestCurrentPathDoesNotDelayONAndManualRequestsShareAutomaticCheck(t *testin
 	_ = c.CloseProxy(context.Background())
 }
 func TestCurrentPathOFFCancelsWithoutResurrection(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	_, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: route.Id, ExpectedRouteRevision: route.Revision})

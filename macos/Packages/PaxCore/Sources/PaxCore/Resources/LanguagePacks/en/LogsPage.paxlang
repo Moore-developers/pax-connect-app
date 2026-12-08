@@ -10,7 +10,7 @@
     "logs.applications": "Applications",
     "logs.domains": "Domains",
     "logs.system": "System",
-    "logs.all_levels": "All Levels",
+    "logs.all_levels": "All",
     "logs.error": "Error",
     "logs.warning": "Warning",
     "logs.info": "Info",

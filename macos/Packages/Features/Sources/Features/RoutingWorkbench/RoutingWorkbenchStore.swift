@@ -118,6 +118,9 @@ final class RoutingWorkbenchStore {
   var libraryDomains: [String: [String]] = [:]
   @ObservationIgnored var liveQueryTask: Task<Void, Never>?
   @ObservationIgnored var liveRefreshPending = false
+  @ObservationIgnored var livePageLimit = 15
+  @ObservationIgnored var autoScheduleLive = true
+  @ObservationIgnored let tabCacheState = TrafficTabCacheState()
   private var savedLivePage = TrafficPage()
   @ObservationIgnored private var liveRowsByID: [String: TrafficRow] = [:]
   @ObservationIgnored private var liveFactsByID: [String: PaxCore.TrafficRow] = [:]
@@ -143,11 +146,10 @@ final class RoutingWorkbenchStore {
     savedLivePage.window == "today" && !Calendar.current.isDateInToday(savedLivePage.asOf)
   }
   var liveNeedsRead: Bool {
-    if liveDayChanged { return true }
-    return telemetry.map {
-      $0.trafficInvalidationGeneration != trafficGeneration
-        || ($0.connected && $0.sessionGeneration != trafficSession)
-    } ?? false
+    if liveDataInvalid { return true }
+    guard let t = telemetry, t.trafficInvalidationGeneration != trafficGeneration else { return false }
+    return savedLivePage.from.timeIntervalSince1970 <= 0
+      || t.logsInvalidated(since: savedLivePage.history, from: savedLivePage.from)
   }
   var liveDataInvalid: Bool {
     if liveDayChanged { return true }
@@ -229,6 +231,7 @@ final class RoutingWorkbenchStore {
   }
   func perform(_ intent: Intent) {
     if telemetry != nil, performLibraryIntent(intent) { return }
+    tabCacheState.lastSwitchFreshHit = false
     defer {
       if let telemetry {
         switch intent {
@@ -238,8 +241,11 @@ final class RoutingWorkbenchStore {
           liveFrozen = false
           livePaginated = false
           pendingLivePage = nil
-          scheduleLive(force: true)
-        case .search: scheduleLive(delay: true, force: true)
+          if autoScheduleLive && !tabCacheState.lastSwitchFreshHit {
+            scheduleLive(force: true)
+          }
+        case .search:
+          if autoScheduleLive { scheduleLive(delay: true, force: true) }
         default: break
         }
       }
@@ -247,28 +253,18 @@ final class RoutingWorkbenchStore {
     switch intent {
     case .tab(let value): tab = value
     case .dimension(let value):
-      if telemetry != nil && dimension != value {
-        liveLoading = true
-        livePage = TrafficPage()
-      }
-      dimension = value
+      if telemetry != nil && dimension != value { switchTrafficScope { dimension = value } }
+      else { dimension = value }
     case .period(let value):
-      if telemetry != nil && period != value {
-        liveLoading = true
-        livePage = TrafficPage()
-      }
-      period = value
+      if telemetry != nil && period != value { switchTrafficScope { period = value } }
+      else { period = value }
     case .direction(let value):
-      if telemetry != nil && direction != value {
-        liveLoading = true
-        livePage = TrafficPage()
-      }
-      direction = value
+      if telemetry != nil && direction != value { switchTrafficScope { direction = value } }
+      else { direction = value }
     case .search(let value):
       if tab == .traffic {
         search = value
         if telemetry != nil {
-          livePage = TrafficPage()
           liveLoading = true
           liveFrozen = false
           livePaginated = false

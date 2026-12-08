@@ -21,6 +21,7 @@ type aiUsageRig struct {
 }
 
 func TestAIUsageNativeRenamePushDoesNotAdvanceAccounting(t *testing.T) {
+	t.Parallel()
 	r := newAIUsageRig(t, false)
 	ctx := context.Background()
 	if err := os.WriteFile(r.log, []byte("{\"type\":\"ai-title\",\"sessionId\":\"empty\",\"aiTitle\":\"Original\"}\n"), 0600); err != nil {
@@ -144,6 +145,7 @@ func (r *aiUsageRig) settle(t *testing.T) {
 }
 
 func TestAIUsageForegroundIsAnyAIOrDashboardPageOnALiveWatch(t *testing.T) {
+	t.Parallel()
 	c := New("test", "fp")
 	show := func(views ...string) {
 		t.Helper()
@@ -179,6 +181,7 @@ func TestAIUsageForegroundIsAnyAIOrDashboardPageOnALiveWatch(t *testing.T) {
 }
 
 func TestOpeningAnAIPageWakesTheSlowCollectorWithoutAnyQueryLease(t *testing.T) {
+	t.Parallel()
 	r := newAIUsageRig(t, true)
 	r.settle(t) // first round done; the background cadence waits two minutes
 	r.writeSample(t)
@@ -218,6 +221,7 @@ func (r *aiUsageRig) appendRequest(t *testing.T, id string) {
 }
 
 func TestAIUsagePushCoalescesToOnePerSecondAndOnlyOnChange(t *testing.T) {
+	t.Parallel()
 	r := newAIUsageRig(t, false)
 	if state := r.next(t, 150*time.Millisecond); state != nil {
 		t.Fatalf("no change, no push: %+v", state)
@@ -253,6 +257,7 @@ func TestAIUsagePushCoalescesToOnePerSecondAndOnlyOnChange(t *testing.T) {
 }
 
 func TestAIUsageFirstFrameCarriesTheCurrentState(t *testing.T) {
+	t.Parallel()
 	r := newAIUsageRig(t, false)
 	r.writeSample(t)
 	if e := r.store.Scan(context.Background()); e != nil {
@@ -272,6 +277,7 @@ func TestAIUsageFirstFrameCarriesTheCurrentState(t *testing.T) {
 // A subscriber uses the last accepted Watch sequence as its cursor. AI changes must
 // occupy their own place in that same stream, between snapshots from other domains.
 func TestAIUsagePushAdvancesTheSharedWatchCursor(t *testing.T) {
+	t.Parallel()
 	r := newAIUsageRig(t, false)
 	ctx := context.Background()
 	if err := r.store.Scan(ctx); err != nil {

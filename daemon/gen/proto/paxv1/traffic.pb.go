@@ -1874,8 +1874,10 @@ type TrafficDetailRequest struct {
 	// target / connections / bytes / exit; empty defaults to connections descending.
 	ConnectionSort      string `protobuf:"bytes,13,opt,name=connection_sort,json=connectionSort,proto3" json:"connection_sort,omitempty"`
 	ConnectionAscending bool   `protobuf:"varint,14,opt,name=connection_ascending,json=connectionAscending,proto3" json:"connection_ascending,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Optional stateless fallback when read_token is empty or expired.
+	FallbackQuery *TrafficQuery `protobuf:"bytes,15,opt,name=fallback_query,json=fallbackQuery,proto3" json:"fallback_query,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TrafficDetailRequest) Reset() {
@@ -2004,6 +2006,13 @@ func (x *TrafficDetailRequest) GetConnectionAscending() bool {
 		return x.ConnectionAscending
 	}
 	return false
+}
+
+func (x *TrafficDetailRequest) GetFallbackQuery() *TrafficQuery {
+	if x != nil {
+		return x.FallbackQuery
+	}
+	return nil
 }
 
 type TrafficBasis struct {
@@ -3216,7 +3225,7 @@ const file_traffic_proto_rawDesc = "" +
 	"\x0fsystem_download\x18\x10 \x01(\x04R\x0esystemDownload\x120\n" +
 	"\x14other_process_upload\x18\x11 \x01(\x04R\x12otherProcessUpload\x124\n" +
 	"\x16other_process_download\x18\x12 \x01(\x04R\x14otherProcessDownload\x12:\n" +
-	"\x19other_process_connections\x18\x13 \x01(\x04R\x17otherProcessConnections\"\x92\x04\n" +
+	"\x19other_process_connections\x18\x13 \x01(\x04R\x17otherProcessConnections\"\xcf\x04\n" +
 	"\x14TrafficDetailRequest\x12\x15\n" +
 	"\x06row_id\x18\x01 \x01(\tR\x05rowId\x12%\n" +
 	"\x0econnection_key\x18\x02 \x01(\tR\rconnectionKey\x12\x1d\n" +
@@ -3235,7 +3244,8 @@ const file_traffic_proto_rawDesc = "" +
 	"\n" +
 	"related_id\x18\f \x01(\tR\trelatedId\x12'\n" +
 	"\x0fconnection_sort\x18\r \x01(\tR\x0econnectionSort\x121\n" +
-	"\x14connection_ascending\x18\x0e \x01(\bR\x13connectionAscending\"\xb1\x01\n" +
+	"\x14connection_ascending\x18\x0e \x01(\bR\x13connectionAscending\x12;\n" +
+	"\x0efallback_query\x18\x0f \x01(\v2\x14.pax.v1.TrafficQueryR\rfallbackQuery\"\xb1\x01\n" +
 	"\fTrafficBasis\x12\x12\n" +
 	"\x04rule\x18\x01 \x01(\tR\x04rule\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12 \n" +
@@ -3410,34 +3420,35 @@ var file_traffic_proto_depIdxs = []int32{
 	2,  // 24: pax.v1.TrafficPage.history:type_name -> pax.v1.HistoryState
 	10, // 25: pax.v1.TrafficPage.unknown_source:type_name -> pax.v1.TrafficRow
 	10, // 26: pax.v1.TrafficPage.dns_summary:type_name -> pax.v1.TrafficRow
-	23, // 27: pax.v1.TrafficLatencySample.at:type_name -> google.protobuf.Timestamp
-	23, // 28: pax.v1.TrafficConnectionGroup.last_at:type_name -> google.protobuf.Timestamp
-	14, // 29: pax.v1.TrafficConnectionGroup.rules:type_name -> pax.v1.TrafficBasis
-	8,  // 30: pax.v1.TrafficConnectionGroup.exits:type_name -> pax.v1.TrafficExit
-	7,  // 31: pax.v1.TrafficConnectionGroup.recent_responses:type_name -> pax.v1.TrafficResponsePoint
-	17, // 32: pax.v1.TrafficConnectionGroup.sources:type_name -> pax.v1.TrafficConnectionSource
-	18, // 33: pax.v1.TrafficConnectionGroup.addresses:type_name -> pax.v1.TrafficConnectionAddress
-	19, // 34: pax.v1.TrafficConnectionGroup.results:type_name -> pax.v1.TrafficConnectionResult
-	16, // 35: pax.v1.TrafficDetail.connection_groups:type_name -> pax.v1.TrafficConnectionGroup
-	14, // 36: pax.v1.TrafficDetail.connection_rules:type_name -> pax.v1.TrafficBasis
-	8,  // 37: pax.v1.TrafficDetail.connection_exits:type_name -> pax.v1.TrafficExit
-	7,  // 38: pax.v1.TrafficDetail.recent_responses:type_name -> pax.v1.TrafficResponsePoint
-	10, // 39: pax.v1.TrafficDetail.summary:type_name -> pax.v1.TrafficRow
-	4,  // 40: pax.v1.TrafficDetail.items:type_name -> pax.v1.FlowRecord
-	14, // 41: pax.v1.TrafficDetail.basis:type_name -> pax.v1.TrafficBasis
-	23, // 42: pax.v1.TrafficDetail.as_of:type_name -> google.protobuf.Timestamp
-	23, // 43: pax.v1.TrafficDetail.from:type_name -> google.protobuf.Timestamp
-	2,  // 44: pax.v1.TrafficDetail.history:type_name -> pax.v1.HistoryState
-	21, // 45: pax.v1.TrafficDetail.related:type_name -> pax.v1.TrafficRelated
-	4,  // 46: pax.v1.TrafficDetail.timings:type_name -> pax.v1.FlowRecord
-	11, // 47: pax.v1.TrafficDetail.trend:type_name -> pax.v1.TrafficPoint
-	22, // 48: pax.v1.TrafficDetail.dns_groups:type_name -> pax.v1.DNSTrafficGroup
-	23, // 49: pax.v1.DNSTrafficGroup.last_at:type_name -> google.protobuf.Timestamp
-	50, // [50:50] is the sub-list for method output_type
-	50, // [50:50] is the sub-list for method input_type
-	50, // [50:50] is the sub-list for extension type_name
-	50, // [50:50] is the sub-list for extension extendee
-	0,  // [0:50] is the sub-list for field type_name
+	6,  // 27: pax.v1.TrafficDetailRequest.fallback_query:type_name -> pax.v1.TrafficQuery
+	23, // 28: pax.v1.TrafficLatencySample.at:type_name -> google.protobuf.Timestamp
+	23, // 29: pax.v1.TrafficConnectionGroup.last_at:type_name -> google.protobuf.Timestamp
+	14, // 30: pax.v1.TrafficConnectionGroup.rules:type_name -> pax.v1.TrafficBasis
+	8,  // 31: pax.v1.TrafficConnectionGroup.exits:type_name -> pax.v1.TrafficExit
+	7,  // 32: pax.v1.TrafficConnectionGroup.recent_responses:type_name -> pax.v1.TrafficResponsePoint
+	17, // 33: pax.v1.TrafficConnectionGroup.sources:type_name -> pax.v1.TrafficConnectionSource
+	18, // 34: pax.v1.TrafficConnectionGroup.addresses:type_name -> pax.v1.TrafficConnectionAddress
+	19, // 35: pax.v1.TrafficConnectionGroup.results:type_name -> pax.v1.TrafficConnectionResult
+	16, // 36: pax.v1.TrafficDetail.connection_groups:type_name -> pax.v1.TrafficConnectionGroup
+	14, // 37: pax.v1.TrafficDetail.connection_rules:type_name -> pax.v1.TrafficBasis
+	8,  // 38: pax.v1.TrafficDetail.connection_exits:type_name -> pax.v1.TrafficExit
+	7,  // 39: pax.v1.TrafficDetail.recent_responses:type_name -> pax.v1.TrafficResponsePoint
+	10, // 40: pax.v1.TrafficDetail.summary:type_name -> pax.v1.TrafficRow
+	4,  // 41: pax.v1.TrafficDetail.items:type_name -> pax.v1.FlowRecord
+	14, // 42: pax.v1.TrafficDetail.basis:type_name -> pax.v1.TrafficBasis
+	23, // 43: pax.v1.TrafficDetail.as_of:type_name -> google.protobuf.Timestamp
+	23, // 44: pax.v1.TrafficDetail.from:type_name -> google.protobuf.Timestamp
+	2,  // 45: pax.v1.TrafficDetail.history:type_name -> pax.v1.HistoryState
+	21, // 46: pax.v1.TrafficDetail.related:type_name -> pax.v1.TrafficRelated
+	4,  // 47: pax.v1.TrafficDetail.timings:type_name -> pax.v1.FlowRecord
+	11, // 48: pax.v1.TrafficDetail.trend:type_name -> pax.v1.TrafficPoint
+	22, // 49: pax.v1.TrafficDetail.dns_groups:type_name -> pax.v1.DNSTrafficGroup
+	23, // 50: pax.v1.DNSTrafficGroup.last_at:type_name -> google.protobuf.Timestamp
+	51, // [51:51] is the sub-list for method output_type
+	51, // [51:51] is the sub-list for method input_type
+	51, // [51:51] is the sub-list for extension type_name
+	51, // [51:51] is the sub-list for extension extendee
+	0,  // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_traffic_proto_init() }

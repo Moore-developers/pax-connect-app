@@ -42,7 +42,7 @@
     "action.routes.import_input_ax": "Share links, subscription address, or configuration to import",
     "action.usage.timing_note": "Total duration = sending to completion; output TPS = output tokens ÷ total duration.",
     "action.cf.scan_ranges": "Scan Ranges",
-    "action.routing.matches_note": "Based on recorded matches at the time; counts include new connections only",
+    "action.routing.matches_note": "New connections only (recorded at match)",
     "action.traffic.search": "Search traffic",
     "action.routes.new_group": "New Group",
     "action.common.show_all": "Show All",

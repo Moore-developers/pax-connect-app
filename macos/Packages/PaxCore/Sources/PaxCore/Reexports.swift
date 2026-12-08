@@ -83,6 +83,7 @@ public typealias DownloadQueueState = PaxClient.DownloadQueueState
 public typealias CFIPLocation = PaxClient.CFIPLocation
 
 public typealias HistoryState = PaxClient.HistoryState
+public typealias LogLiveDelta = PaxClient.LogLiveDelta
 public typealias SQLiteStorageUsage = PaxClient.SQLiteStorageUsage
 public typealias LogFilter = PaxClient.LogFilter
 public typealias HistoryLogPage = PaxClient.HistoryLogPage

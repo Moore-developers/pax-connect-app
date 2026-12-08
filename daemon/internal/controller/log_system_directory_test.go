@@ -10,6 +10,7 @@ import (
 )
 
 func TestSystemDirectorySeparatesIndependentOperationsFromAccess(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	var e error
@@ -35,6 +36,7 @@ func TestSystemDirectorySeparatesIndependentOperationsFromAccess(t *testing.T) {
 }
 
 func TestSystemDirectoryLevelCountsCategoryPagingAndScopeStayConsistent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	var e error
@@ -91,6 +93,7 @@ func TestSystemDirectoryLevelCountsCategoryPagingAndScopeStayConsistent(t *testi
 }
 
 func TestSelectedObjectProofComesFromWholeDirectoryNotFirstPageOrSearch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	var e error

@@ -5,7 +5,7 @@ import PackageDescription
 // 规则：不碰主线程；不把 proto 类型暴露给上层（code-standards.md §二）。
 let package = Package(
   name: "PaxClient",
-  platforms: [.macOS("26.0")],
+  platforms: [.macOS(.v15)],
   products: [.library(name: "PaxClient", targets: ["PaxClient"])],
   dependencies: [
     .package(path: "../PaxProto"),

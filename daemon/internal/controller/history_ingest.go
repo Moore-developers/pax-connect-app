@@ -10,6 +10,7 @@ import (
 
 	"pax-connect/daemon/internal/cadence"
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/coreclient"
 	"pax-connect/daemon/internal/historystore"
 )
 
@@ -35,6 +36,11 @@ var (
 // observationPager is the non-consuming core cursor API used by the ingest goroutine.
 type observationPager interface {
 	ReadObservationPage(context.Context, config.ObservationRead) (config.ObservationBatch, error)
+}
+
+// observationStreamer is the optional push-streaming API supported by modern pax-core.
+type observationStreamer interface {
+	StreamObservations(context.Context, config.ObservationRead, func(config.ObservationBatch) error) error
 }
 
 // ingestJournal is the part of *historystore.Journal the ingest goroutine uses.
@@ -73,14 +79,16 @@ type historyIngest struct {
 	now            func() time.Time
 	wait           func(context.Context, time.Duration) bool
 	// onRows runs after a commit that stored observation or gap rows: the log job consumes them now.
-	onRows func()
-	route  func(*config.FlowFact) // freezes observed runtime identity before live/journal publication
+	onRows  func()
+	onBatch func(config.ObservationBatch, time.Time)
+	route   func(*config.FlowFact) // freezes observed runtime identity before live/journal publication
 
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	started        bool
-	spins          int                 // consecutive zero-delay steps without progress
+	started          bool
+	streamUnsupported bool
+	spins            int                 // consecutive zero-delay steps without progress
 	cursor         historystore.Cursor // last committed journal cursor; the next pull starts here
 	seeding        bool                // live state still needs a baseline
 	resetToken     string
@@ -114,6 +122,19 @@ func (in *historyIngest) start(ctx context.Context) {
 func (in *historyIngest) run(ctx context.Context) {
 	defer close(in.done)
 	for {
+		if !in.streamUnsupported {
+			if streamer, ok := in.core.(observationStreamer); ok {
+				if delay, handled := in.runStream(ctx, streamer); handled {
+					if delay > 0 {
+						in.maintain(ctx)
+					}
+					if !in.wait(ctx, delay) {
+						return
+					}
+					continue
+				}
+			}
+		}
 		delay := in.step(ctx)
 		if delay > 0 {
 			in.maintain(ctx)
@@ -121,6 +142,100 @@ func (in *historyIngest) run(ctx context.Context) {
 		if !in.wait(ctx, delay) {
 			return
 		}
+	}
+}
+
+func (in *historyIngest) ensureStarted(ctx context.Context) (time.Duration, bool) {
+	if !in.started {
+		if owner, ok := in.journal.(interface {
+			PendingLosses(context.Context) ([]historystore.Dropped, error)
+		}); ok {
+			if _, err := owner.PendingLosses(ctx); err != nil {
+				return in.journalFailed("history_journal_repair_failed"), false
+			}
+		}
+		cursor, _, err := in.journal.Cursor(ctx)
+		if err != nil {
+			return in.journalFailed("history_journal_cursor_failed"), false
+		}
+		in.cursor, in.started = cursor, true
+	}
+	if err := in.flushJournalLosses(ctx); err != nil {
+		return in.journalFailed("history_journal_repair_failed"), false
+	}
+	return 0, true
+}
+
+func (in *historyIngest) runStream(ctx context.Context, streamer observationStreamer) (time.Duration, bool) {
+	in.attemptStarted = time.Now()
+	if delay, ok := in.ensureStarted(ctx); !ok {
+		return delay, true
+	}
+	q := config.ObservationRead{Session: in.cursor.Session, After: in.cursor.Seq, Limit: ingestPageRecords, ResetToken: in.resetToken, Cursor: in.resetCursor}
+	if in.seeding && q.ResetToken == "" {
+		q.ResetToken = ingestSeedToken
+	}
+	var journalFailDelay time.Duration
+	err := streamer.StreamObservations(ctx, q, func(batch config.ObservationBatch) error {
+		if len(batch.Records) > ingestPageRecords {
+			return errObservationInvalid
+		}
+		in.freezeBatchRoutes(&batch)
+		in.coreDown = false
+		in.coreBackoff.reset()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		in.live.apply(batch, in.now())
+		if in.onBatch != nil && len(batch.Records) > 0 {
+			in.onBatch(batch, in.now())
+		}
+		plan := in.plan(batch)
+		in.trackSpan(batch.Session, batch.Collecting, in.now())
+		if err := in.commit(ctx, plan); err != nil {
+			journalFailDelay = in.journalFailed("history_journal_append_failed")
+			return err
+		}
+		in.journalRecovered()
+		if !plan.more {
+			in.maintain(ctx)
+		}
+		return nil
+	})
+	if errors.Is(err, coreclient.ErrStreamUnsupported) {
+		in.streamUnsupported = true
+		return 0, false
+	}
+	if ctx.Err() != nil {
+		return ingestPollInterval, true
+	}
+	if journalFailDelay > 0 {
+		return journalFailDelay, true
+	}
+	in.live.disconnect()
+	in.coverage.Store(nil)
+	in.resetToken, in.resetCursor = "", ""
+	if !in.coreDown {
+		slog.Debug("history ingest: core stream failed", "reason", "history_core_read_failed")
+	}
+	in.coreDown = true
+	return in.coreBackoff.next(), true
+}
+
+func (in *historyIngest) freezeBatchRoutes(batch *config.ObservationBatch) {
+	if in.route == nil {
+		return
+	}
+	// Core pages can share Flow pointers across retries. Never modify the source.
+	for i := range batch.Records {
+		if batch.Records[i].Flow != nil {
+			f := cloneFlowFact(*batch.Records[i].Flow)
+			in.route(&f)
+			batch.Records[i].Flow = &f
+		}
+	}
+	for i := range batch.Baseline {
+		in.route(&batch.Baseline[i])
 	}
 }
 
@@ -142,22 +257,8 @@ func (in *historyIngest) stop(ctx context.Context) error {
 // immediately, the poll interval when idle, or a backoff after a failure.
 func (in *historyIngest) step(ctx context.Context) time.Duration {
 	in.attemptStarted = time.Now()
-	if !in.started {
-		if owner, ok := in.journal.(interface {
-			PendingLosses(context.Context) ([]historystore.Dropped, error)
-		}); ok {
-			if _, err := owner.PendingLosses(ctx); err != nil {
-				return in.journalFailed("history_journal_repair_failed")
-			}
-		}
-		cursor, _, err := in.journal.Cursor(ctx)
-		if err != nil {
-			return in.journalFailed("history_journal_cursor_failed")
-		}
-		in.cursor, in.started = cursor, true
-	}
-	if err := in.flushJournalLosses(ctx); err != nil {
-		return in.journalFailed("history_journal_repair_failed")
+	if delay, ok := in.ensureStarted(ctx); !ok {
+		return delay
 	}
 	batch, err := in.read(ctx)
 	if err != nil {
@@ -178,6 +279,9 @@ func (in *historyIngest) step(ctx context.Context) time.Duration {
 	// Live state first: Watch keeps moving while the journal is failing, and its own
 	// watermark makes the later re-pull of the same records harmless.
 	in.live.apply(batch, in.now())
+	if in.onBatch != nil && len(batch.Records) > 0 {
+		in.onBatch(batch, in.now())
+	}
 	before, beforeReset := in.cursor, in.resetCursor
 	plan := in.plan(batch)
 	in.trackSpan(batch.Session, batch.Collecting, in.now())
@@ -214,17 +318,7 @@ func (in *historyIngest) read(ctx context.Context) (config.ObservationBatch, err
 		err = errObservationInvalid
 	}
 	if err == nil && in.route != nil {
-		// Core pages can share Flow pointers across retries. Never modify the source.
-		for i := range batch.Records {
-			if batch.Records[i].Flow != nil {
-				f := cloneFlowFact(*batch.Records[i].Flow)
-				in.route(&f)
-				batch.Records[i].Flow = &f
-			}
-		}
-		for i := range batch.Baseline {
-			in.route(&batch.Baseline[i])
-		}
+		in.freezeBatchRoutes(&batch)
 	}
 	return batch, err
 }
@@ -402,6 +496,7 @@ func (c *Controller) ConfigureHistoryIngest(ctx context.Context, directory strin
 			l.poke()
 		}
 	}
+	in.onBatch = c.observeLiveBatch
 	c.ingest = in
 	c.liveView.Store(in.live)
 	if t := c.trafficJob(); t != nil {

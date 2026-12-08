@@ -10,6 +10,7 @@ import (
 )
 
 func TestFailedMeasurementIsNotAZeroSample(t *testing.T) {
+	t.Parallel()
 	if got := sampleText(false, "0 B/s"); got != "—（无有效样本）" {
 		t.Fatal(got)
 	}
@@ -22,6 +23,7 @@ func TestFailedMeasurementIsNotAZeroSample(t *testing.T) {
 }
 
 func TestFailedRouteMeasurementHistoryDoesNotInventZeroLatency(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{err: errors.New("fixture failed")})
 	route := seedLocalRoute(t, c)
 	dir := newLogsTestDir(t)
@@ -79,6 +81,7 @@ func (f *delayedPowerEvidence) Power(context.Context, bool, uint64) error {
 	return nil
 }
 func TestPowerCancelledCallerDoesNotRaceHistoryOwner(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	f := &delayedPowerEvidence{started: make(chan struct{}), release: make(chan struct{})}
 	c.ConfigureCoreSession(f)

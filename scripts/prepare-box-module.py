@@ -10,7 +10,28 @@ import subprocess
 import sys
 
 root = Path(__file__).resolve().parent.parent
-version = 'v1.14.3'
+version = 'v1.14.8'
+output = root / '.tools/proxy-guard' / version
+destination = output / 'sing-box'
+stamp_file = output / '.prepared-stamp'
+
+def compute_stamp():
+    h = hashlib.sha256(version.encode())
+    h.update(Path(__file__).resolve().read_bytes())
+    patch_root = root / 'patches/sing-box'
+    for p in sorted(patch_root.rglob('*')):
+        if p.is_file():
+            h.update(str(p.relative_to(patch_root)).encode())
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+expected_stamp = compute_stamp()
+if (stamp_file.is_file() and stamp_file.read_text().strip() == expected_stamp
+        and (destination / 'common/settings/proxy_darwin.go').is_file()
+        and (destination / 'experimental/paxobs').is_dir()):
+    print(destination)
+    sys.exit(0)
+
 module = json.loads(subprocess.check_output(
     ['go', 'mod', 'download', '-json', 'github.com/sagernet/sing-box@' + version],
     cwd=root / 'daemon', env={k: v for k, v in os.environ.items() if k != 'GOFLAGS'}))
@@ -113,4 +134,7 @@ with (output / 'prepare.lock').open('w') as lock:
         staged_test.replace(test_target)
     owner_test = root / 'patches/sing-box/dns_packet_owner_darwin_test.go'
     (destination / 'common/process/pax_packet_owner_darwin_test.go').write_bytes(owner_test.read_bytes())
+    staged_stamp = stamp_file.with_suffix('.tmp')
+    staged_stamp.write_text(expected_stamp + '\n')
+    staged_stamp.replace(stamp_file)
 print(destination)

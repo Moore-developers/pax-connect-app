@@ -21,6 +21,7 @@ import (
 
 // Exercise actual Unix gRPC serialization and token continuation using private fixture data.
 func TestLogRetentionUnixRPC(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	c, p := newLogsTestController(t, newLogsTestDir(t))

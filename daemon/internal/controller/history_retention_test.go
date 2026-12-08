@@ -14,6 +14,7 @@ import (
 )
 
 func TestHourlyRetentionPrunesAndSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	for _, hours := range []uint32{1, 12, 24} {
 		t.Run(fmt.Sprint(hours), func(t *testing.T) {
 			ctx := context.Background()
@@ -57,6 +58,7 @@ func TestHourlyRetentionPrunesAndSurvivesRestart(t *testing.T) {
 }
 
 func TestLegacyRetentionNormalizesToSupportedHours(t *testing.T) {
+	t.Parallel()
 	for days, hours := range map[int]int{0: 24, 1: 24, 7: 24, 30: 24} {
 		meta := historyMetadata{Retention: days}
 		meta.normalizeRetention()
@@ -67,6 +69,7 @@ func TestLegacyRetentionNormalizesToSupportedHours(t *testing.T) {
 }
 
 func TestRetentionRejectsFormerLongPeriods(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	snap, e := c.GetSnapshot(ctx, &pb.GetSnapshotRequest{})
@@ -81,6 +84,7 @@ func TestRetentionRejectsFormerLongPeriods(t *testing.T) {
 }
 
 func TestExistingLogsRetentionAbove24HoursIgnoresRetiredImportMetadata(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, _ := newLogsTestController(t, dir)

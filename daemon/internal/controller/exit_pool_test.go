@@ -57,6 +57,7 @@ func waitPoolCondition(t *testing.T, check func() bool) {
 	t.Fatal("pool observation did not converge")
 }
 func TestExitPoolIndependentQueriesApplyLiveRequestLimit(t *testing.T) {
+	t.Parallel()
 	lookup := measurement.NewExitLookup()
 	f := &pooledExitFixture{lookup: lookup, entered: make(chan string, 8), release: make(chan struct{}, 8)}
 	c := newTestController(t, f)
@@ -132,6 +133,7 @@ func TestExitPoolIndependentQueriesApplyLiveRequestLimit(t *testing.T) {
 	}
 }
 func TestExitPoolCancelClearsIndependentQueriesAndWaiters(t *testing.T) {
+	t.Parallel()
 	lookup := measurement.NewExitLookup()
 	lookup.SetLimit(1, 0)
 	f := &pooledExitFixture{lookup: lookup, entered: make(chan string, 8), release: make(chan struct{})}
@@ -164,6 +166,7 @@ func TestExitPoolCancelClearsIndependentQueriesAndWaiters(t *testing.T) {
 }
 
 func TestExitPoolProgressCallbackNeverWaitsForBusyProductOwner(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	entered, release := make(chan struct{}), make(chan struct{})
 	go func() { _ = c.query(c.proxy.lifetime, func(context.Context) { close(entered); <-release }) }()
@@ -178,6 +181,7 @@ func TestExitPoolProgressCallbackNeverWaitsForBusyProductOwner(t *testing.T) {
 	}
 }
 func TestExitPoolEditedRouteCancelsOldQueryWithoutCommittingPartial(t *testing.T) {
+	t.Parallel()
 	lookup := measurement.NewExitLookup()
 	lookup.SetLimit(1, 0)
 	f := &pooledExitFixture{lookup: lookup, entered: make(chan string, 8), release: make(chan struct{})}
@@ -215,6 +219,7 @@ func TestExitPoolEditedRouteCancelsOldQueryWithoutCommittingPartial(t *testing.T
 }
 
 func TestExitPoolQueuedSingleTestsHaveRecoverableCancellationIDs(t *testing.T) {
+	t.Parallel()
 	f := &queuedLatency{started: make(chan time.Duration, 2), release: make(chan struct{})}
 	c := newTestController(t, f)
 	c.ConfigureExitLookup(measurement.NewExitLookup())
@@ -272,6 +277,7 @@ func TestExitPoolQueuedSingleTestsHaveRecoverableCancellationIDs(t *testing.T) {
 }
 
 func TestExitPoolDeletedQueuedTestDropsCancellationIdentity(t *testing.T) {
+	t.Parallel()
 	f := &queuedLatency{started: make(chan time.Duration, 2), release: make(chan struct{})}
 	c := newTestController(t, f)
 	c.ConfigureExitLookup(measurement.NewExitLookup())
@@ -312,6 +318,7 @@ func TestExitPoolDeletedQueuedTestDropsCancellationIdentity(t *testing.T) {
 }
 
 func TestExitPoolDeletedBatchTargetNeverStartsAfterNativeAdmission(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{}, 4)
 	c := newTestController(t, &fakeTester{started: started, duration: time.Millisecond})
 	c.ConfigureExitLookup(measurement.NewExitLookup())

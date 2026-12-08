@@ -30,6 +30,7 @@ func (f *singleQueueFixture) DownloadRoute(ctx context.Context, p config.RouteCo
 	return config.DownloadMeasurement{Bytes: 512 * 1024, Duration: time.Second, BytesPerSecond: 512 * 1024}, nil
 }
 func TestSingleDownloadsQueueAndBatchExcludesNewJobs(t *testing.T) {
+	t.Parallel()
 	f := &singleQueueFixture{started: make(chan string, 4), release: make(chan struct{}, 4)}
 	c := newTestController(t, f)
 	targets := seedMeasurementScope(t, c, 3)
@@ -69,6 +70,7 @@ func TestSingleDownloadsQueueAndBatchExcludesNewJobs(t *testing.T) {
 }
 
 func TestQueuedSingleDownloadCanCancelBeforeItsTurnAndShutdown(t *testing.T) {
+	t.Parallel()
 	f := &singleQueueFixture{started: make(chan string, 4), release: make(chan struct{}, 4)}
 	c := newTestController(t, f)
 	targets := seedMeasurementScope(t, c, 3)

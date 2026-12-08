@@ -51,8 +51,8 @@ func TestJournalCursorFallsBackWhenNewestFileIsCorruptOrEmpty(t *testing.T) {
 	if err := j.Close(); err != nil {
 		t.Fatal(err)
 	}
-	newest := filepath.Join(dir, "journal", "2026102609.db")
-	empty := filepath.Join(dir, "journal", "2026102610.db")
+	newest := filepath.Join(dir, "journal", "2026102609.wal")
+	empty := filepath.Join(dir, "journal", "2026102610.wal")
 	writeGarbage(t, newest)
 	if err := os.WriteFile(empty, nil, 0600); err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestJournalCursorFallsBackWhenNewestFileIsCorruptOrEmpty(t *testing.T) {
 	if len(dropped) != 1 || dropped[0].Reason != "corrupt" || !dropped[0].Hour.Equal(baseHour.Add(time.Hour)) {
 		t.Fatalf("dropped report: %+v", dropped)
 	}
-	if _, err = os.Stat(dropped[0].Quarantined); err != nil || !strings.Contains(dropped[0].Quarantined, ".db.corrupt-") {
+	if _, err = os.Stat(dropped[0].Quarantined); err != nil || !strings.Contains(dropped[0].Quarantined, ".wal.corrupt-") {
 		t.Fatalf("quarantine: %v", err)
 	}
 	if _, err = os.Stat(newest); !errors.Is(err, os.ErrNotExist) {
@@ -139,9 +139,7 @@ func TestJournalReadReportsCorruptMiddleFileUntilOwnerRepairs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writeGarbage(t, filepath.Join(dir, "journal", "2026102609.db"))
-	_ = os.Remove(filepath.Join(dir, "journal", "2026102609.db-wal"))
-	_ = os.Remove(filepath.Join(dir, "journal", "2026102609.db-shm"))
+	writeGarbage(t, filepath.Join(dir, "journal", "2026102609.wal"))
 	rows, err := j.ReadAfter(ctx, Cursor{}, 10)
 	var damage *JournalDamage
 	if !errors.As(err, &damage) || len(rows) != 0 {
@@ -181,8 +179,11 @@ func TestJournalSchemaMismatchStartsNewFile(t *testing.T) {
 	if err := j.Close(); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "journal", "2026102608.db")
-	if _, err := rawDB(t, path).Exec("UPDATE meta SET value='99' WHERE key='schema_version'"); err != nil {
+	path := filepath.Join(dir, "journal", "2026102608.wal")
+	var hdr [walHeaderSize]byte
+	copy(hdr[0:8], walMagic[:])
+	hdr[8] = 99 // foreign WAL schema version
+	if err := os.WriteFile(path, hdr[:], 0600); err != nil {
 		t.Fatal(err)
 	}
 	restarted := mustJournal(t, dir)
@@ -193,7 +194,7 @@ func TestJournalSchemaMismatchStartsNewFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	dropped := restarted.TakeDropped()
-	if len(dropped) != 1 || dropped[0].Reason != "schema" || !strings.Contains(dropped[0].Quarantined, ".db.schema-") {
+	if len(dropped) != 1 || dropped[0].Reason != "schema" || !strings.Contains(dropped[0].Quarantined, ".wal.schema-") {
 		t.Fatalf("dropped: %+v", dropped)
 	}
 	losses, err := restarted.PendingLosses(ctx)

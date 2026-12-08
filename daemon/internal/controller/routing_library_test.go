@@ -64,6 +64,7 @@ func saveRoutingPackage(t *testing.T, c *Controller, revision uint64, id, destin
 	return v
 }
 func TestRoutingManagementOffCommandsAndCAS(t *testing.T) {
+	t.Parallel()
 	c, repo := routingController(t)
 	ctx := context.Background()
 	initial, e := c.QueryRoutingLibrary(ctx, &emptypb.Empty{})
@@ -100,6 +101,7 @@ func TestRoutingManagementOffCommandsAndCAS(t *testing.T) {
 }
 
 func TestRoutingEditsPreserveSavedUnavailableAssignments(t *testing.T) {
+	t.Parallel()
 	c, repo := routingController(t)
 	ctx := context.Background()
 	claude := config.NewClaudeRoutingPackage()
@@ -130,6 +132,7 @@ func TestRoutingEditsPreserveSavedUnavailableAssignments(t *testing.T) {
 }
 
 func TestRoutingReferenceKeepsRoutesRemovedBySubscriptionRefresh(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	ctx := context.Background()
 	err := c.query(ctx, func(context.Context) {
@@ -155,6 +158,7 @@ func TestRoutingReferenceKeepsRoutesRemovedBySubscriptionRefresh(t *testing.T) {
 }
 
 func TestRoutingSubscriptionFailureKeepsVersionAndRollbackPersists(t *testing.T) {
+	t.Parallel()
 	c, repo := routingController(t)
 	f := &fakeFetcher{}
 	f.set("v1", nil)
@@ -196,6 +200,7 @@ func (f *hotRoutingCore) UpdateRouting(_ context.Context, l config.RoutingLibrar
 	return nil
 }
 func TestRoutingActiveUsesHotUpdateAndRecoversUncertainFailure(t *testing.T) {
+	t.Parallel()
 	c, repo := routingController(t)
 	core := &hotRoutingCore{}
 	c.ConfigureCoreSession(core)
@@ -221,6 +226,7 @@ func TestRoutingActiveUsesHotUpdateAndRecoversUncertainFailure(t *testing.T) {
 }
 
 func TestRoutingSubscriptionRenameDoesNotFetchOrLoseRollback(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	f := &fakeFetcher{}
 	f.set("v1", nil)

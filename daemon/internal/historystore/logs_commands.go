@@ -53,6 +53,9 @@ func (t *LogsTx) PruneCommands(ctx context.Context, beforeMs int64) (int, error)
 // ClearLogTables deletes every connection, event and diagnostic row. The event sequence in
 // sqlite_sequence is deliberately kept: a cleared log keeps its head watermark.
 func (t *LogsTx) ClearLogTables(ctx context.Context) error {
+	if t.columns != nil {
+		t.columns.removed = true
+	}
 	t.summaries = nil
 	t.columns.identities = nil
 	t.columns.objects = nil

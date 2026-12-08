@@ -48,6 +48,7 @@ type ColumnLogSelection struct {
 	Window                       ColumnLogWindow
 	completeSQL                  string
 	deferredDomainClassification bool
+	hasDelta                     bool
 }
 
 // ColumnLogStream exposes the same bounded event reducer input without
@@ -118,9 +119,25 @@ CREATE TEMP TABLE log_answer_delta AS SELECT * FROM snap_col_answers WHERE 0;
 		}
 	}
 	if w.View != "" {
+		skipBoundaryScan := false
+		if w.Route == "" && w.ConnectionKey == "" {
+			// Fast O(1) index min/max probe: when the query window strictly encloses all saved rows
+			// (e.g. rolling 24h view over retained data), no group can cross From or Until.
+			var minNS, maxNS sql.NullInt64
+			if q.QueryRowContext(ctx, "SELECT min(last_ns),max(last_ns) FROM snap_col_groups WHERE view=?", w.View).Scan(&minNS, &maxNS) == nil {
+				fromNS := max(columnQueryTime(w.From), columnCutoffLower(w.Cutoff))
+				untilNS := columnQueryTime(w.Until)
+				if !minNS.Valid || (minNS.Int64 > fromNS && maxNS.Int64 <= untilNS) {
+					var hasCut int
+					if q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM snap_col_groups WHERE view=? AND (first_ns<=? OR until_ns>?))", w.View, fromNS, untilNS).Scan(&hasCut) == nil && hasCut == 0 {
+						skipBoundaryScan = true
+					}
+				}
+			}
+		}
 		after := ""
 		afterNS := int64(math.MaxInt64)
-		for {
+		for !skipBoundaryScan {
 
 			query := `SELECT g.group_key,g.last_ns FROM snap_col_groups g WHERE g.view=? AND g.last_ns>? AND g.first_ns<=? AND (g.first_ns<=? OR g.last_ns>? OR (?='activity' AND g.until_ns>?)) AND (g.last_ns<? OR (g.last_ns=? AND g.group_key<?)) ORDER BY g.last_ns DESC,g.group_key DESC LIMIT 128`
 			args := []any{w.View, columnQueryTime(w.From), columnQueryTime(w.Until), max(columnQueryTime(w.From), columnCutoffLower(w.Cutoff)), columnQueryTime(w.Until), w.View, columnQueryTime(w.Until), afterNS, afterNS, after}
@@ -159,21 +176,33 @@ CREATE TEMP TABLE log_answer_delta AS SELECT * FROM snap_col_answers WHERE 0;
 					if er = s.putDelta(ctx, g); er != nil {
 						return nil, er
 					}
+					s.hasDelta = true
 				}
 			}
 			after = keys[len(keys)-1]
 		}
 	}
-	base := `SELECT g.* FROM snap_col_groups g WHERE g.view=? AND g.first_ns>? AND g.first_ns>=? AND g.last_ns<=? AND (g.view<>'activity' OR g.until_ns<=?) AND NOT EXISTS(SELECT 1 FROM log_delta d WHERE d.view=g.view AND d.group_key=g.group_key)`
+	base := `SELECT g.* FROM snap_col_groups g WHERE g.view=? AND g.last_ns>? AND g.last_ns<=? AND g.first_ns>? AND g.first_ns>=? AND (g.view<>'activity' OR g.until_ns<=?)`
+	if s.hasDelta {
+		base += ` AND NOT EXISTS(SELECT 1 FROM log_delta d WHERE d.view=g.view AND d.group_key=g.group_key)`
+	}
 	if w.Route != "" || w.ConnectionKey != "" {
 		base = bindLogSQL("SELECT g.* FROM snap_col_groups g JOIN log_scope t ON t.k=g.group_key WHERE g.view=? AND t.n=g.event_count AND (g.view<>'activity' OR g.until_ns<=?)", []any{w.View, columnQueryTime(w.Until)})
 	} else {
-		base = bindLogSQL(base, []any{w.View, columnQueryTime(w.From), columnQueryTime(w.Cutoff), columnQueryTime(w.Until), columnQueryTime(w.Until)})
+		base = bindLogSQL(base, []any{w.View, columnQueryTime(w.From), columnQueryTime(w.Until), columnQueryTime(w.From), columnQueryTime(w.Cutoff), columnQueryTime(w.Until)})
 	}
 	s.completeSQL = base
-	_, err = q.ExecContext(ctx, `CREATE TEMP VIEW log_groups AS `+base+` UNION ALL SELECT * FROM log_delta;
-CREATE TEMP VIEW log_identities AS SELECT * FROM snap_col_identities UNION ALL SELECT * FROM log_identity_delta;
-CREATE TEMP VIEW log_answers AS SELECT a.* FROM snap_col_answers a WHERE NOT EXISTS(SELECT 1 FROM log_delta d WHERE a.owner_kind=2 AND a.owner_key=d.view||char(0)||d.group_key) UNION ALL SELECT * FROM log_answer_delta;`)
+	groupsView := base
+	identitiesView := `SELECT * FROM snap_col_identities`
+	answersView := `SELECT * FROM snap_col_answers`
+	if s.hasDelta {
+		groupsView = base + ` UNION ALL SELECT * FROM log_delta`
+		identitiesView = `SELECT * FROM snap_col_identities UNION ALL SELECT * FROM log_identity_delta`
+		answersView = `SELECT a.* FROM snap_col_answers a WHERE NOT EXISTS(SELECT 1 FROM log_delta d WHERE a.owner_kind=2 AND a.owner_key=d.view||char(0)||d.group_key) UNION ALL SELECT * FROM log_answer_delta`
+	}
+	_, err = q.ExecContext(ctx, `CREATE TEMP VIEW log_groups AS `+groupsView+`;
+CREATE TEMP VIEW log_identities AS `+identitiesView+`;
+CREATE TEMP VIEW log_answers AS `+answersView+`;`)
 	if err != nil {
 		return nil, err
 	}

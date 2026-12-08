@@ -54,7 +54,7 @@ func (c *Controller) columnLogDetail(ctx context.Context, source logReads, q *pb
 		return out, nil
 	}
 	filter := q.Query
-	if filter == nil || filter.View == "" || filter.ReadToken == "" {
+	if filter == nil || filter.View == "" {
 		return nil, errors.New("invalid_filter")
 	}
 	r, _, err := c.columnLogRead(ctx, filter)
@@ -63,12 +63,14 @@ func (c *Controller) columnLogDetail(ctx context.Context, source logReads, q *pb
 	}
 	var out *pb.LogDetail
 	err = r.withColumnLogs(ctx, filter, func(s *historystore.ColumnLogSelection) error {
-		found, er := s.ContainsKey(ctx, columnLogFilter(filter), q.RecordId)
-		if er != nil {
-			return er
-		}
-		if !found {
-			return errors.New("history_expired")
+		if filter.ReadToken != "" {
+			found, er := s.ContainsKey(ctx, columnLogFilter(filter), q.RecordId)
+			if er != nil {
+				return er
+			}
+			if !found {
+				return errors.New("history_expired")
+			}
 		}
 		g, found, er := s.Group(ctx, q.RecordId)
 		if er != nil {

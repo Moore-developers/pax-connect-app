@@ -25,6 +25,7 @@ func modeOf(t *testing.T, path string) (os.FileMode, uint32) {
 }
 
 func TestStoresOpenWithPrivateModesAndPragmas(t *testing.T) {
+	t.Setenv("PAX_FAST_TEST_DB", "")
 	dir := historyDir(t)
 	ctx := context.Background()
 	logs := mustLogs(t, dir)
@@ -41,12 +42,12 @@ func TestStoresOpenWithPrivateModesAndPragmas(t *testing.T) {
 	if err := journal.Append(ctx, baseHour, []Observation{obs("s", 1)}, Cursor{"s", 1}); err != nil {
 		t.Fatal(err)
 	}
-	hourPath := filepath.Join(dir, "journal", "2026102608.db")
+	hourPath := filepath.Join(dir, "journal", "2026102608.wal")
 	for path, want := range map[string]os.FileMode{
 		dir: 0700, filepath.Join(dir, "journal"): 0700,
 		filepath.Join(dir, "logs.db"): 0600, filepath.Join(dir, "logs.db-wal"): 0600, filepath.Join(dir, "logs.db-shm"): 0600,
 		filepath.Join(dir, "traffic.db"): 0600, filepath.Join(dir, "traffic.db-wal"): 0600,
-		hourPath: 0600, hourPath + "-wal": 0600,
+		hourPath: 0600,
 	} {
 		if mode, owner := modeOf(t, path); mode != want || owner != uid() {
 			t.Fatalf("%s: mode %o owner %d, want %o owner %d", path, mode, owner, want, uid())
@@ -180,7 +181,7 @@ func TestUnsafeFilesAreRefused(t *testing.T) {
 		t.Fatalf("foreign-owned file accepted: %v", err)
 	}
 	j := mustJournal(t, dir)
-	if err := os.Symlink(victim, filepath.Join(dir, "journal", "2026102608.db-wal")); err != nil {
+	if err := os.Symlink(victim, filepath.Join(dir, "journal", "2026102608.wal")); err != nil {
 		t.Fatal(err)
 	}
 	if err := j.Append(ctx, baseHour, []Observation{obs("s", 1)}, Cursor{"s", 1}); !errors.Is(err, ErrUnsafeFile) {

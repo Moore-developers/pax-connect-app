@@ -35,6 +35,7 @@ import Observation
   private let openBrowser: @MainActor (URL) async -> Bool
   private let scanLocation: @Sendable () -> LocationExposure
   private let scanClaudeKeychain: (@Sendable () -> ClaudeKeychainReading)?
+  private let pollInterval: Duration
 
   public init(
     history: NetworkDiagnosticHistory? = nil,
@@ -47,11 +48,13 @@ import Observation
     browserPresentation: @escaping @MainActor () -> BrowserPresentation? = { nil },
     requestWithPresentation: (
       @Sendable (String, String, BrowserPresentation?) async throws -> EnvironmentDiagnosticReport
-    )? = nil
+    )? = nil,
+    pollInterval: Duration = .seconds(1)
   ) {
     self.history = history
     self.scanLocation = scanLocation
     self.scanClaudeKeychain = scanClaudeKeychain
+    self.pollInterval = pollInterval
     self.request =
       requestWithPresentation ?? { action, session, _ in try await request(action, session) }
     self.browserPresentation = browserPresentation
@@ -122,7 +125,7 @@ import Observation
         }
         let deadline = ContinuousClock.now.advanced(by: .seconds(55))
         while ContinuousClock.now < deadline {
-          try await Task.sleep(for: .seconds(1))
+          try await Task.sleep(for: pollInterval)
           let value = try await request("read", session, nil)
           guard generation == token, !Task.isCancelled else { throw CancellationError() }
           progressReport = value

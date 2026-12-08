@@ -13,6 +13,7 @@ import (
 )
 
 func TestRoutingApplicationsOnlyUserInstalledBundles(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 
 	ctx := context.Background()

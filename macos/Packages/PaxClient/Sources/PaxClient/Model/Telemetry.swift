@@ -362,6 +362,7 @@ public struct TrafficDetailQuery: Sendable, Equatable, Hashable {
   public var rowID: String = ""
   public var connectionKey: String = ""
   public var readToken: String = ""
+  public var fallbackQuery: TrafficFilter? = nil
   public var cursor: String = ""
   public var limit: UInt32 = 100
   public init() {}
@@ -399,6 +400,23 @@ public struct HistoryDelta: Sendable {
   public var recentLogs: [ProductLog] = []
   public var replaceRecentLogs = false
   public init() {}
+}
+public struct LogLiveDelta: Sendable, Equatable {
+  public var records: [LogRecord] = []
+  public var logDeletionGeneration: UInt64 = 0
+  public var summaryGeneration = ""
+  public var journalGeneration = ""
+  public init(
+    records: [LogRecord] = [],
+    logDeletionGeneration: UInt64 = 0,
+    summaryGeneration: String = "",
+    journalGeneration: String = ""
+  ) {
+    self.records = records
+    self.logDeletionGeneration = logDeletionGeneration
+    self.summaryGeneration = summaryGeneration
+    self.journalGeneration = journalGeneration
+  }
 }
 public struct LogUpdateRequest: Sendable {
   public var filter = LogFilter()

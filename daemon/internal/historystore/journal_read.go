@@ -10,11 +10,8 @@ import (
 	"time"
 )
 
-// openForRead opens a one-connection read-only pool on an hour file. It returns
-// nil without error for a missing or zero-byte uninitialised file. Corrupt
-// and unsupported files return errors for capture-owner recovery.
-func (j *Journal) openForRead(ctx context.Context, hour time.Time) (*sql.DB, error) {
-	path := j.path(hour)
+// openLegacyForRead opens a one-connection read-only SQLite pool on a legacy .db hour file.
+func (j *Journal) openLegacyForRead(ctx context.Context, path string) (*sql.DB, error) {
 	exists, err := guardExisting(path, j.owner)
 	if err != nil || !exists {
 		return nil, err
@@ -85,7 +82,12 @@ func (j *Journal) Cursor(ctx context.Context) (Cursor, bool, error) {
 }
 
 func (j *Journal) fileCursor(ctx context.Context, hour time.Time) (Cursor, bool, error) {
-	db, err := j.openForRead(ctx, hour)
+	path, legacy := j.segmentPath(hour)
+	if !legacy {
+		ok, c, err := scanWALFile(path, j.owner, nil)
+		return c, ok, err
+	}
+	db, err := j.openLegacyForRead(ctx, path)
 	if err != nil || db == nil {
 		return Cursor{}, false, err
 	}
@@ -155,10 +157,6 @@ func (j *Journal) ReadAfter(ctx context.Context, after Cursor, limit int) ([]Obs
 }
 
 // locate finds where to resume after a cursor: the file index and the rowid to read past.
-// The anchor is the newest row of the cursor's session with seq <= cursor.Seq, so an
-// empty-batch cursor (no exact row) or one beyond every stored seq never replays that
-// session's older records. If the session only has later seqs, reading starts at its
-// first row. If the session is unknown, reading starts at the oldest file.
 func (j *Journal) locate(ctx context.Context, files []JournalFile, after Cursor) (int, int64, error) {
 	weakFile, weakRowid, weak := 0, int64(0), false
 	for i := len(files) - 1; i >= 0; i-- {
@@ -186,7 +184,46 @@ func (j *Journal) locate(ctx context.Context, files []JournalFile, after Cursor)
 // seq <= c.Seq (rowid is that row, the newest such one); otherwise found reports that
 // the session has rows in this file, all with larger seqs, and rowid precedes the first.
 func (j *Journal) findRow(ctx context.Context, hour time.Time, c Cursor) (rowid int64, exact, found bool, err error) {
-	db, err := j.openForRead(ctx, hour)
+	path, legacy := j.segmentPath(hour)
+	if !legacy {
+		seen := newSeqSet()
+		var idx int64
+		var maxExact int64
+		var minAny int64
+		_, _, err = scanWALFile(path, j.owner, func(_ Cursor, recs []Observation) bool {
+			for _, r := range recs {
+				if seen.has(r.Session, r.Seq) {
+					continue
+				}
+				seen.add(r.Session, r.Seq)
+				idx++
+				if r.Session != c.Session {
+					continue
+				}
+				if !found {
+					minAny = idx - 1
+					found = true
+				}
+				if r.Seq <= c.Seq {
+					maxExact = idx
+					exact = true
+				}
+			}
+			return true
+		})
+		if err != nil {
+			return 0, false, false, err
+		}
+		if exact {
+			return maxExact, true, true, nil
+		}
+		if found {
+			return minAny, false, true, nil
+		}
+		return 0, false, false, nil
+	}
+
+	db, err := j.openLegacyForRead(ctx, path)
 	if err != nil || db == nil {
 		return 0, false, false, err
 	}
@@ -205,7 +242,35 @@ func (j *Journal) findRow(ctx context.Context, hour time.Time, c Cursor) (rowid 
 }
 
 func (j *Journal) readFile(ctx context.Context, hour time.Time, afterRowid int64, limit int) ([]Observation, error) {
-	db, err := j.openForRead(ctx, hour)
+	path, legacy := j.segmentPath(hour)
+	if !legacy {
+		seen := newSeqSet()
+		var out []Observation
+		var idx int64
+		_, _, err := scanWALFile(path, j.owner, func(_ Cursor, recs []Observation) bool {
+			for _, r := range recs {
+				if seen.has(r.Session, r.Seq) {
+					continue
+				}
+				seen.add(r.Session, r.Seq)
+				idx++
+				if idx <= afterRowid {
+					continue
+				}
+				out = append(out, r)
+				if len(out) >= limit {
+					return false
+				}
+			}
+			return true
+		})
+		if err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+
+	db, err := j.openLegacyForRead(ctx, path)
 	if err != nil || db == nil {
 		return nil, err
 	}
@@ -261,7 +326,30 @@ func (j *Journal) Tail(ctx context.Context) (Cursor, error) {
 		return Cursor{}, err
 	}
 	for i := len(files) - 1; i >= 0; i-- {
-		db, e := j.openForRead(ctx, files[i].Hour)
+		path, legacy := j.segmentPath(files[i].Hour)
+		if !legacy {
+			var last Cursor
+			var found bool
+			_, _, e := scanWALFile(path, j.owner, func(_ Cursor, recs []Observation) bool {
+				if n := len(recs); n > 0 {
+					last = Cursor{Session: recs[n-1].Session, Seq: recs[n-1].Seq}
+					found = true
+				}
+				return true
+			})
+			if isCorrupt(e) || errors.Is(e, ErrSchemaVersion) {
+				return Cursor{}, &JournalDamage{Hour: files[i].Hour, Cause: e}
+			}
+			if e != nil {
+				return Cursor{}, e
+			}
+			if found {
+				return last, nil
+			}
+			continue
+		}
+
+		db, e := j.openLegacyForRead(ctx, path)
 		if isCorrupt(e) || errors.Is(e, ErrSchemaVersion) {
 			return Cursor{}, &JournalDamage{Hour: files[i].Hour, Cause: e}
 		}

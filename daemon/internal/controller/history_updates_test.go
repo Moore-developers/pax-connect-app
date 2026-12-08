@@ -15,6 +15,7 @@ import (
 )
 
 func TestLogUpdatesIgnoreTrafficAndCountOnlyMatchingNewEvents(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	page, err := c.QueryLogs(ctx, &pb.LogQuery{})
@@ -49,6 +50,7 @@ func TestLogUpdatesIgnoreTrafficAndCountOnlyMatchingNewEvents(t *testing.T) {
 }
 
 func TestLogUpdateCursorSurvivesReplayAndResetsAfterClear(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, _ := newLogsTestController(t, dir)
@@ -89,6 +91,7 @@ func TestLogUpdateCursorSurvivesReplayAndResetsAfterClear(t *testing.T) {
 }
 
 func TestLogJournalRebuildsEqualCountRollbackChanges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, _ := newLogsTestController(t, dir)

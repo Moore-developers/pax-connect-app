@@ -17,6 +17,7 @@ import (
 // The reference reads original catalog fields and applies the production
 // domain/classification rules. It never consumes the optimized object rows.
 func TestPlanRealDirectoryDifferential(t *testing.T) {
+	t.Parallel()
 	dir, inventory := os.Getenv("PAX_PLAN_R_DIR"), os.Getenv("PAX_PLAN_INVENTORY")
 	if dir == "" || inventory == "" {
 		t.Skip("private real dataset and inventory required")

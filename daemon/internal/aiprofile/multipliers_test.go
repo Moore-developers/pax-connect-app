@@ -11,6 +11,7 @@ import (
 )
 
 func TestMultiplierInputIsRangeAndThreeDecimalChecked(t *testing.T) {
+	t.Parallel()
 	home, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
@@ -62,6 +63,7 @@ func TestMultiplierInputIsRangeAndThreeDecimalChecked(t *testing.T) {
 }
 
 func TestImportRejectsMoreThanThreeDecimals(t *testing.T) {
+	t.Parallel()
 	m, _ := claudeFixture(t)
 	w, e := m.Query(context.Background())
 	if e != nil {
@@ -74,6 +76,7 @@ func TestImportRejectsMoreThanThreeDecimals(t *testing.T) {
 }
 
 func TestTimelineYieldsPerModelMultipliersAndTheyFollowSnapshots(t *testing.T) {
+	t.Parallel()
 	tl := newTimeline([]Event{
 		{Key: "a", CLI: Claude, At: 100e9, Kind: "apply", Attribution: Attribution{ProfileID: "p1", Multiplier: 1, Models: map[string]float64{"m": 3}}},
 		{Key: "m1", At: 150e9, Kind: "metadata", Attribution: Attribution{ProfileID: "p1", Multiplier: 2, Models: map[string]float64{"m": .265}}},
@@ -93,6 +96,7 @@ func TestTimelineYieldsPerModelMultipliersAndTheyFollowSnapshots(t *testing.T) {
 }
 
 func TestModelMultipliersPersistInEventsAndSurviveRestart(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -143,6 +147,7 @@ func TestModelMultipliersPersistInEventsAndSurviveRestart(t *testing.T) {
 }
 
 func TestEventStoreMigratesFromVersionOneInPlace(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	ctx := context.Background()

@@ -15,6 +15,7 @@ import (
 // Exercise the real query/model/SQLite removal path, including a second page that
 // was not sent to the App before the database records disappeared.
 func TestTrafficDetailSnapshotSurvivesLogRemoval(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct{ window, removal string }{
 		{"day", "retention"}, {"day", "clear"},
 		{"today", "retention"}, {"today", "clear"},

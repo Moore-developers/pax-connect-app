@@ -26,6 +26,13 @@ struct DashboardLiveState {
   var trafficFailed = false
   var trafficTrendPage: TrafficPage?
   var trafficTrendFailed = false
+  var cachedYesterday:
+    (date: DashboardCalendarIdentity, session: UInt64, facts: UInt64, trend: [TrafficPoint])?
+  var cachedHourly:
+    (
+      asOf: Date, trendCount: Int, hourStart: Date, language: InterfaceLanguage,
+      samples: [PaxChartSample]
+    )?
 }
 
 extension WorkbenchDashboardViewController {
@@ -94,6 +101,10 @@ extension WorkbenchDashboardViewController {
   func applyRoute(routes: RoutesStore, connection: ConnectionStore, running: Bool) {
     onPresentRegion?("route")
     let route = overviewRoute(routes: routes, connection: connection, running: running)
+    if connection.connection != .connected, route == nil, let cached = warmSnapshot?.route {
+      routeCard.apply(cached)
+      return
+    }
     let badge =
       connection.connection != .connected
       ? interfaceCopy.text("dashboard.last_route")
@@ -117,6 +128,10 @@ extension WorkbenchDashboardViewController {
       routeModel.note += interfaceCopy.text("dashboard.trend_update_failed")
     }
     routeCard.apply(routeModel)
+    if connection.connection == .connected, route != nil {
+      warmSnapshot?.route = nil
+      DashboardWarmCache.shared.recordRoute(routeModel, context: interfaceCopy.context)
+    }
   }
 
   func applyActivity(problems: Bool = true, operations: Bool = true) {
@@ -132,14 +147,22 @@ extension WorkbenchDashboardViewController {
     let events = DashboardInsightProjection.changes(
       operations: fresh ? live.operations : [], context: interfaceCopy.context)
     let failed = live.problemsFailed || live.operationsFailed || logsUnavailable
-    changesCard.apply(
-      PaxInsightModel(
-        items: issues.prefix(1) + events + issues.dropFirst(),
-        emptyTitle: interfaceCopy.text(
-          failed
-            ? "dashboard.operations_unavailable"
-            : activityReady && live.operationsLoaded
-              ? "dashboard.no_operations" : "dashboard.operations_loading"), updateFailed: failed))
+    if !live.operationsLoaded, !failed, let cached = warmSnapshot?.activity {
+      changesCard.apply(cached)
+      return
+    }
+    let model = PaxInsightModel(
+      items: issues.prefix(1) + events + issues.dropFirst(),
+      emptyTitle: interfaceCopy.text(
+        failed
+          ? "dashboard.operations_unavailable"
+          : activityReady && live.operationsLoaded
+            ? "dashboard.no_operations" : "dashboard.operations_loading"), updateFailed: failed)
+    changesCard.apply(model)
+    if activityReady && live.operationsLoaded && !failed {
+      warmSnapshot?.activity = nil
+      DashboardWarmCache.shared.recordActivity(model, context: interfaceCopy.context)
+    }
   }
 
   func applyLiveAction() {
@@ -165,9 +188,36 @@ extension WorkbenchDashboardViewController {
   func applyTraffic() {
     onPresentRegion?("today")
     let page = todayLoaded && todayValid ? todayPage : nil
+    if page == nil, !live.trafficFailed, let cached = warmSnapshot?.traffic {
+      trafficCard.apply(cached)
+      return
+    }
+    let now = Date()
+    let trendSource = page == nil ? nil : (live.trafficTrendPage ?? page)
+    let hourStart = Calendar.current.dateInterval(of: .hour, for: now)?.start ?? .distantPast
+    let precomputedHourly: [PaxChartSample]?
+    if let trendSource {
+      if let cached = live.cachedHourly,
+        cached.asOf == trendSource.asOf, cached.trendCount == trendSource.trend.count,
+        cached.hourStart == hourStart, cached.language == interfaceCopy.context.language
+      {
+        precomputedHourly = cached.samples
+      } else {
+        let computed = DashboardTrafficProjection.hours(
+          page: trendSource, now: now, calendar: .current, context: interfaceCopy.context)
+        live.cachedHourly = (
+          trendSource.asOf, trendSource.trend.count, hourStart, interfaceCopy.context.language,
+          computed
+        )
+        precomputedHourly = computed
+      }
+    } else {
+      precomputedHourly = nil
+    }
     var model = DashboardTrafficProjection.card(
       snapshot: todaySnapshot, page: page, trendPage: page == nil ? nil : live.trafficTrendPage,
-      failed: live.trafficFailed || (telemetry.map { !$0.trafficAvailable } ?? false), now: Date(),
+      precomputedHourly: precomputedHourly,
+      failed: live.trafficFailed || (telemetry.map { !$0.trafficAvailable } ?? false), now: now,
       context: interfaceCopy.context)
     if page != nil && live.trafficTrendFailed {
       model.hourly = []
@@ -177,6 +227,10 @@ extension WorkbenchDashboardViewController {
       model.asOf += interfaceCopy.text("dashboard.update_failed")
     }
     trafficCard.apply(model)
+    if page != nil && !live.trafficFailed {
+      warmSnapshot?.traffic = nil
+      DashboardWarmCache.shared.recordTraffic(model, context: interfaceCopy.context)
+    }
   }
 
   func syncOverviewValidity() {
@@ -223,6 +277,14 @@ extension WorkbenchDashboardViewController {
       if live.usageFailed && live.usageLoaded {
         rank.caption += interfaceCopy.text("dashboard.update_failed")
       }
+      usageCard.apply(trend, rank)
+      if live.usageLoaded && !live.usageFailed {
+        warmSnapshot?.usageTrend = nil
+        warmSnapshot?.usageRank = nil
+        DashboardWarmCache.shared.recordUsage(
+          trend: trend, rank: rank, context: interfaceCopy.context)
+      }
+    } else if let trend = warmSnapshot?.usageTrend, let rank = warmSnapshot?.usageRank {
       usageCard.apply(trend, rank)
     } else {
       var trend = PaxModelTrendModel()

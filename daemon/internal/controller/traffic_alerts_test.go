@@ -16,6 +16,7 @@ import (
 )
 
 func TestTrafficAlertEpisodeDirectionsEscalationAndRecovery(t *testing.T) {
+	t.Parallel()
 	key := "app:example"
 	window := func(seconds uint32, up, down uint64, partial bool) alertWindow {
 		return alertWindow{seconds: seconds, rule: config.TrafficAlertRule{Enabled: true, Upload: 100, Download: 200}, until: trafficEpoch, partial: partial, sources: map[string]*alertSource{key: {name: "Example", kind: "app", up: up, down: down, routes: map[string]alertTransfer{"a": {up: up, down: down, name: "A"}}}}}
@@ -63,6 +64,7 @@ func TestTrafficAlertEpisodeDirectionsEscalationAndRecovery(t *testing.T) {
 }
 
 func TestTrafficAlertReadsExactShortAndSteppedLongAcrossRoutes(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	h.clock = trafficEpoch.Add(2*time.Hour + 2*time.Minute)
 	end := h.clock.Truncate(5 * time.Second)
@@ -178,6 +180,7 @@ func TestTrafficAlertReadsExactShortAndSteppedLongAcrossRoutes(t *testing.T) {
 }
 
 func TestTrafficAlertCacheSeesLateCommittedData(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	h.clock = trafficEpoch.Add(2*time.Hour + 2*time.Minute)
 	c := New("test", "test")
@@ -205,6 +208,7 @@ func TestTrafficAlertCacheSeesLateCommittedData(t *testing.T) {
 }
 
 func TestTrafficAlertWindowUsesDurationsAcrossMidnightAndDST(t *testing.T) {
+	t.Parallel()
 	loc, err := time.LoadLocation("America/Los_Angeles")
 	if err != nil {
 		t.Fatal(err)
@@ -225,6 +229,7 @@ func TestTrafficAlertWindowUsesDurationsAcrossMidnightAndDST(t *testing.T) {
 }
 
 func TestTrafficAlertSettingsCASFailureAndRestart(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -284,6 +289,7 @@ func TestTrafficAlertSettingsCASFailureAndRestart(t *testing.T) {
 }
 
 func TestTrafficAlertUncommittedTailAndUnknownSources(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	h.clock = trafficEpoch.Add(2 * time.Hour)
 	at := h.clock.Add(-10 * time.Second)
@@ -340,6 +346,7 @@ func TestTrafficAlertUncommittedTailAndUnknownSources(t *testing.T) {
 }
 
 func TestTrafficAlertPublishedRevisionTracksVisibleChangesOnly(t *testing.T) {
+	t.Parallel()
 	c := New("test", "test")
 	state := &pb.TrafficAlertState{Settings: alertSettingsProto(config.DefaultTrafficAlertSettings()), MonitorState: "disabled"}
 	c.publishTrafficAlerts(state)

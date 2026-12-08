@@ -14,6 +14,7 @@ import (
 // A five-minute 100-starts/s burst with distinct subdomains deliberately stresses
 // accumulated search evidence. It is synthetic, not measured user distribution.
 func TestHistoryFixAccumulatedSearchTransactionBudget(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	store := &timedTrafficAudit{Traffic: h.store.Traffic}
 	h.tr.store = store
@@ -62,6 +63,7 @@ func TestHistoryFixAccumulatedSearchTransactionBudget(t *testing.T) {
 }
 
 func TestHistoryFixIdentityRefreshRemainsBoundedDuringArrivals(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := trafficFlow("identity/load", func(f *config.FlowFact) { f.ApplicationID = "a.app"; f.Application = "A" })
 	records := make([]config.Observation, 0, 2*trafficBatchRecords)

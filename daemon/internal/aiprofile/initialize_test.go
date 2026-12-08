@@ -56,6 +56,7 @@ func firstPlan(t *testing.T, m *Manager, cli CLI, p Profile) (Plan, error) {
 	return m.Plan(context.Background(), PlanRequest{CLI: cli, ProfileID: p.ID, Revision: p.Revision, InspectionID: b.InspectionID, Initialize: true, ModelID: "fixture-model"})
 }
 func TestFirstAPICreationAndRestart(t *testing.T) {
+	t.Parallel()
 	for _, cli := range []CLI{Claude, Codex} {
 		t.Run(string(cli), func(t *testing.T) {
 			m, dir, p := firstAPIManager(t, cli, nil)
@@ -108,6 +109,7 @@ func TestFirstAPICreationAndRestart(t *testing.T) {
 	}
 }
 func TestFirstAPIPreservesExistingPreferences(t *testing.T) {
+	t.Parallel()
 	for _, cli := range []CLI{Claude, Codex} {
 		t.Run(string(cli), func(t *testing.T) {
 			name, raw := "settings.json", "{\n  \"permissions\": {\"allow\":[\"Read\"]},\n  \"env\": {\"KEEP\":\"value\"}\n}\n"
@@ -139,6 +141,7 @@ func TestFirstAPIPreservesExistingPreferences(t *testing.T) {
 	}
 }
 func TestFirstAPIRejectsAccountsAndMalformedTargets(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		cli   CLI
 		files map[string]string
@@ -172,6 +175,7 @@ func TestFirstAPIRejectsAccountsAndMalformedTargets(t *testing.T) {
 	}
 }
 func TestFirstAPIRejectsExternalCreation(t *testing.T) {
+	t.Parallel()
 	m, dir, p := firstAPIManager(t, Codex, nil)
 	plan, err := firstPlan(t, m, Codex, p)
 	if err != nil {
@@ -193,6 +197,7 @@ func TestFirstAPIRejectsExternalCreation(t *testing.T) {
 	}
 }
 func TestFirstAPIInterruptedMultiFileRestores(t *testing.T) {
+	t.Parallel()
 	m, dir, p := firstAPIManager(t, Codex, nil)
 	plan, err := firstPlan(t, m, Codex, p)
 	if err != nil {
@@ -218,6 +223,7 @@ func TestFirstAPIInterruptedMultiFileRestores(t *testing.T) {
 }
 
 func TestFirstAPIStopsFileCreationRaceAtCommit(t *testing.T) {
+	t.Parallel()
 	m, dir, p := firstAPIManager(t, Codex, nil)
 	plan, err := firstPlan(t, m, Codex, p)
 	if err != nil {
@@ -241,6 +247,7 @@ func TestFirstAPIStopsFileCreationRaceAtCommit(t *testing.T) {
 	}
 }
 func TestFirstClaudeAccountMarkerPreventsInitialization(t *testing.T) {
+	t.Parallel()
 	m, _, p := firstAPIManager(t, Claude, nil)
 	if err := os.WriteFile(filepath.Join(m.home, ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"fixture@example.test"}}`), 0600); err != nil {
 		t.Fatal(err)
@@ -253,6 +260,7 @@ func TestFirstClaudeAccountMarkerPreventsInitialization(t *testing.T) {
 	}
 }
 func TestFirstCodexNeedsExplicitModel(t *testing.T) {
+	t.Parallel()
 	m, _, p := firstAPIManager(t, Codex, nil)
 	b := bindingFor(t, m, Codex)
 	if _, err := m.Plan(context.Background(), PlanRequest{CLI: Codex, ProfileID: p.ID, Revision: p.Revision, InspectionID: b.InspectionID, Initialize: true}); err != Invalid {
@@ -261,6 +269,7 @@ func TestFirstCodexNeedsExplicitModel(t *testing.T) {
 }
 
 func TestFirstClaudeCustomDirectoryAccountMarker(t *testing.T) {
+	t.Parallel()
 	m, dir, p := firstAPIManager(t, Claude, map[string]string{".claude.json": `{"oauthAccount":{"emailAddress":"fixture@example.test"}}`})
 	m.directories = map[CLI]string{Claude: dir}
 	if b := bindingFor(t, m, Claude); b.State != "account" {
@@ -272,6 +281,7 @@ func TestFirstClaudeCustomDirectoryAccountMarker(t *testing.T) {
 }
 
 func TestBindingDoesNotReturnURLCredentials(t *testing.T) {
+	t.Parallel()
 	m, _, _ := firstAPIManager(t, Claude, map[string]string{"settings.json": `{"env":{"ANTHROPIC_BASE_URL":"https://person:secret@example.test/v1?key=secret","ANTHROPIC_AUTH_TOKEN":"fixture-key"}}`})
 	b := bindingFor(t, m, Claude)
 	if b.State != "invalid" || b.Endpoint != "" {

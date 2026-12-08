@@ -12,6 +12,7 @@ import (
 )
 
 func TestTrafficFrozenClockPreservesRequestedCutoff(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	epoch := time.Date(2021, 3, 14, 10, 0, 0, 0, time.UTC)
 	h.clock = epoch.Add(12 * time.Second)
@@ -40,6 +41,7 @@ func TestTrafficFrozenClockPreservesRequestedCutoff(t *testing.T) {
 }
 
 func TestTrafficCommittedCutoffExcludesLaterObservationInSameFiveSecondBucket(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := trafficFlow("s/cutoff", func(*config.FlowFact) {})
 	epoch := time.Now().Truncate(5 * time.Minute).Add(-5 * time.Minute)
@@ -69,6 +71,7 @@ func TestTrafficCommittedCutoffExcludesLaterObservationInSameFiveSecondBucket(t 
 }
 
 func TestTrafficReadMatchesPendingAndCommittedTotals(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	live := newLiveState()
 	h.tr.live = func() *liveState { return live }
@@ -106,6 +109,7 @@ func TestTrafficReadMatchesPendingAndCommittedTotals(t *testing.T) {
 }
 
 func TestTrafficReaderIsNotBlockedByUncommittedWrite(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	c := New("test", "test")
 	c.traffic = h.tr
@@ -141,6 +145,7 @@ func TestTrafficReaderIsNotBlockedByUncommittedWrite(t *testing.T) {
 }
 
 func TestTrafficCompactedPendingIsCountedOnceAcrossPartialCommits(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	live := newLiveState()
 	h.tr.live = func() *liveState { return live }
@@ -165,6 +170,7 @@ func TestTrafficCompactedPendingIsCountedOnceAcrossPartialCommits(t *testing.T) 
 }
 
 func TestTodayConnectionsKeepRetainedLongActiveConnectionWithOneHourLogs(t *testing.T) {
+	t.Parallel()
 	c, dir := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	midnight, _, _ := calendarWindow("today", time.Now())

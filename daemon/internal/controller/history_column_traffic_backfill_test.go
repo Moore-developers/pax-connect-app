@@ -14,6 +14,7 @@ import (
 // remains explicitly building while the same owner fills bounded batches. No
 // v3 import or all-facts startup model is needed for this derived-only upgrade.
 func TestColumnOwnerBackfillsTrafficEvidenceBeforeReady(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, err := historystore.OpenColumns(ctx, dir, uint32(os.Geteuid()))

@@ -14,6 +14,7 @@ import (
 )
 
 func TestPhysicalCacheRestoresWithinSixHoursWithoutNetworkRequests(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +59,7 @@ func TestPhysicalCacheRestoresWithinSixHoursWithoutNetworkRequests(t *testing.T)
 	}
 }
 func TestPhysicalCacheNetworkChangeCannotReturnPriorNetworkIP(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	var epoch atomic.Int32
 	epoch.Store(1)

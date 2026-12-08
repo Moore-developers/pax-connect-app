@@ -53,11 +53,11 @@
 +	}
 +	return owner, nil
  }
-
+ 
  func (f *darwinConnectionFinder) resetCache() {
 @@ -142,6 +190,10 @@
  }
-
+ 
  func buildDarwinSnapshot(network string) (darwinSnapshot, error) {
 +	return buildDarwinSnapshotForFamily(network, false)
 +}
@@ -74,11 +74,11 @@
 +		entries:   parseDarwinSnapshot(value, itemSize, preferIPv6),
  	}, nil
  }
-
+ 
 @@ -168,12 +220,12 @@
  	}
  }
-
+ 
 -func parseDarwinSnapshot(buf []byte, itemSize int) []darwinConnectionEntry {
 +func parseDarwinSnapshot(buf []byte, itemSize int, preferIPv6 bool) []darwinConnectionEntry {
  	entries := make([]darwinConnectionEntry, 0, (len(buf)-darwinXinpgenSize)/itemSize)
@@ -93,7 +93,7 @@
 @@ -181,7 +233,7 @@
  	return entries
  }
-
+ 
 -func parseDarwinConnectionEntry(inp []byte, so []byte) (darwinConnectionEntry, bool) {
 +func parseDarwinConnectionEntry(inp []byte, so []byte, preferIPv6 bool) (darwinConnectionEntry, bool) {
  	if len(inp) < darwinXsocketOffset || len(so) < structSize-darwinXsocketOffset {
@@ -112,13 +112,15 @@
  		return entry, true
 --- a/protocol/dns/handle.go
 +++ b/protocol/dns/handle.go
-@@ -3,12 +3,12 @@
+@@ -3,7 +3,6 @@
  import (
  	"context"
  	"encoding/binary"
 -	"github.com/sagernet/sing-box/experimental/paxobs"
  	"net"
-
+ 	"sync"
+ 	"time"
+@@ -11,6 +10,7 @@
  	"github.com/sagernet/sing-box/adapter"
  	C "github.com/sagernet/sing-box/constant"
  	"github.com/sagernet/sing-box/dns"
@@ -126,10 +128,12 @@
  	"github.com/sagernet/sing/common"
  	"github.com/sagernet/sing/common/buf"
  	"github.com/sagernet/sing/common/bufio"
-@@ -71,6 +71,30 @@
+@@ -80,6 +80,30 @@
+ 	writeAccess.Lock()
  	conn.Write(responseBuffer.Bytes())
- }
-
+ 	writeAccess.Unlock()
++}
++
 +type dnsPacketOwnerLookupKey struct{}
 +
 +// WithDNSPacketOwnerLookup refreshes the sending process for each captured datagram.
@@ -152,12 +156,10 @@
 +	}
 +	queryCtx, finish := paxobs.BeginDNS(ctx, message, metadata.Network, metadata.InboundType, process)
 +	return adapter.WithContext(queryCtx, &metadata), finish
-+}
-+
+ }
+ 
  func NewDNSPacketConnection(ctx context.Context, router adapter.DNSRouter, conn N.PacketConn, cachedPackets []*N.PacketBuffer, metadata adapter.InboundContext) error {
- 	metadata.Destination = M.Socksaddr{}
- 	frontHeadroom := N.CalculateFrontHeadroom(conn)
-@@ -133,13 +157,8 @@
+@@ -144,13 +168,8 @@
  				}
  				timeout.Update()
  			}
@@ -173,7 +175,7 @@
  				finish(response, err)
  				if err != nil {
  					cancel(err)
-@@ -209,13 +228,8 @@
+@@ -223,13 +242,8 @@
  				}
  				timeout.Update()
  			}
@@ -191,24 +193,23 @@
  					cancel(err)
 --- a/route/dns.go
 +++ b/route/dns.go
-@@ -2,13 +2,13 @@
-
+@@ -2,11 +2,12 @@
+ 
  import (
  	"context"
 -	"github.com/sagernet/sing-box/experimental/paxobs"
  	"net"
- 	"time"
-
+ 
  	"github.com/sagernet/sing-box/adapter"
- 	C "github.com/sagernet/sing-box/constant"
++	C "github.com/sagernet/sing-box/constant"
  	"github.com/sagernet/sing-box/dns"
 +	"github.com/sagernet/sing-box/experimental/paxobs"
  	dnsOutbound "github.com/sagernet/sing-box/protocol/dns"
  	R "github.com/sagernet/sing-box/route/rule"
  	E "github.com/sagernet/sing/common/exceptions"
-@@ -40,7 +40,17 @@
+@@ -32,7 +32,17 @@
  }
-
+ 
  func (r *Router) hijackDNSPacket(ctx context.Context, conn N.PacketConn, packetBuffers []*N.PacketBuffer, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) error {
 -	r.searchProcessInfo(ctx, &metadata)
 +	lookupOwner := r.dnsPacketOwnerLookup()
@@ -225,7 +226,7 @@
  	paxobs.Emit(ctx, paxobs.Event{Stage: "dns_control"})
  	err := N.ReportPacketConnHandshakeSuccess(conn, nil)
  	if err != nil {
-@@ -63,7 +73,11 @@
+@@ -55,7 +65,11 @@
  		r.logger.ErrorContext(ctx, E.Cause(err, "process DNS packet: unpack request"))
  		return
  	}
@@ -248,17 +249,17 @@
  	"net/netip"
  	"slices"
  	"strings"
-
+ 
  	"github.com/sagernet/sing-box/adapter"
  	"github.com/sagernet/sing-box/common/process"
 +	"github.com/sagernet/sing-box/experimental/paxobs"
  )
-
+ 
  type processCacheKey struct {
 @@ -37,6 +37,44 @@
  	return result, err
  }
-
+ 
 +// Only the native Darwin searcher needs to disambiguate shared UDP ports. The
 +// callback takes a fresh snapshot for each datagram, including on reused flows.
 +func (r *Router) dnsPacketOwnerLookup() func(context.Context, *adapter.InboundContext) {

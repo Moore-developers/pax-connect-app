@@ -25,6 +25,7 @@ func singleProvider(t *testing.T, id string) *ExitLookup {
 	return nil
 }
 func TestExitLookupNormalizesProviderSchemas(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ id, body, ip, asn string }{
 		{"ipwho.is", `{"ip":"8.8.8.8","country":"United States","country_code":"US","region":"California","city":"Mountain View","connection":{"isp":"Google","asn":15169}}`, "8.8.8.8", "AS15169"},
 		{"ip.sb", `{"ip":"8.8.4.4","country":"United States","region":"California","city":"Mountain View","asn":15169}`, "8.8.4.4", "AS15169"},
@@ -53,6 +54,7 @@ func TestExitLookupNormalizesProviderSchemas(t *testing.T) {
 	}
 }
 func TestExitLookupProviderFailuresCooldownAndRetryAfter(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ipwho.is")
 	now := time.Now()
 	q.now = func() time.Time { return now }
@@ -78,6 +80,7 @@ func TestExitLookupProviderFailuresCooldownAndRetryAfter(t *testing.T) {
 	}
 }
 func TestExitLookupRateLimitImmediatelyBacksOff(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ipwho.is")
 	now := time.Now()
 	q.now = func() time.Time { return now }
@@ -122,6 +125,7 @@ func cloudAndGeo(t *testing.T) *ExitLookup {
 	return q
 }
 func TestExitLookupPreservesIPAndRejectsWrongIPGeoEnrichment(t *testing.T) {
+	t.Parallel()
 	q := cloudAndGeo(t)
 	client := fixtureClient(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host == "www.cloudflare.com" {
@@ -135,6 +139,7 @@ func TestExitLookupPreservesIPAndRejectsWrongIPGeoEnrichment(t *testing.T) {
 	}
 }
 func TestExitLookupGeoCacheKeepsOriginalTimestampAndExpires(t *testing.T) {
+	t.Parallel()
 	q := cloudAndGeo(t)
 	q.cursor = 1
 	now := time.Now()
@@ -168,6 +173,7 @@ func TestExitLookupGeoCacheKeepsOriginalTimestampAndExpires(t *testing.T) {
 	}
 }
 func TestExitLookupBrokenNodeDoesNotPoisonOtherRoutes(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ipwho.is")
 	bad := fixtureClient(func(*http.Request) (*http.Response, error) {
 		return nil, &Failure{Code: "node_connection_refused", Stage: "node_connection"}
@@ -184,6 +190,7 @@ func TestExitLookupBrokenNodeDoesNotPoisonOtherRoutes(t *testing.T) {
 	}
 }
 func TestExitProviderParsersRejectBadIPControlsAndCloudflareColo(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{`{"ip":"127.0.0.1"}`, `{"ip":"192.168.1.2"}`, `{"ip":"bad"}`, `{"success":false,"ip":"8.8.8.8"}`, `{"ip":"8.8.8.8","error":{"reason":"bad"}}`} {
 		if _, code := parseGeoProvider("ipwho.is", []byte(body)); code == "" {
 			t.Fatal("invalid input accepted")
@@ -195,6 +202,7 @@ func TestExitProviderParsersRejectBadIPControlsAndCloudflareColo(t *testing.T) {
 	}
 }
 func TestExitLookupParentCancelNeverReturnsCachedOrCurrentSuccess(t *testing.T) {
+	t.Parallel()
 	q := NewExitLookup()
 	ctx, cancel := context.WithCancel(context.Background())
 	client := fixtureClient(func(*http.Request) (*http.Response, error) { cancel(); return geoResponse(`{"ip":"8.8.8.8"}`), nil })
@@ -204,6 +212,7 @@ func TestExitLookupParentCancelNeverReturnsCachedOrCurrentSuccess(t *testing.T) 
 	}
 }
 func TestExitLookupCloudflare429CannotBeOverwrittenByAlternateHost(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "cloudflare")
 	calls := 0
 	client := fixtureClient(func(r *http.Request) (*http.Response, error) {
@@ -224,6 +233,7 @@ func TestExitLookupCloudflare429CannotBeOverwrittenByAlternateHost(t *testing.T)
 }
 
 func TestLocateQueriesExactIPAndReusesRegionCache(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ipwho.is")
 	calls := 0
 	client := fixtureClient(func(r *http.Request) (*http.Response, error) {
@@ -245,6 +255,7 @@ func TestLocateQueriesExactIPAndReusesRegionCache(t *testing.T) {
 }
 
 func TestLocateRejectsSourceIPReturnedByExactIPProvider(t *testing.T) {
+	t.Parallel()
 	q := singleProvider(t, "ipwho.is")
 	client := fixtureClient(func(*http.Request) (*http.Response, error) {
 		return geoResponse(`{"ip":"8.8.8.8","country":"United States","region":"California","city":"Mountain View"}`), nil
@@ -256,6 +267,7 @@ func TestLocateRejectsSourceIPReturnedByExactIPProvider(t *testing.T) {
 }
 
 func TestExitLookupDetailKeepsFailureReason(t *testing.T) {
+	t.Parallel()
 	status := func(code int) Client {
 		return fixtureClient(func(*http.Request) (*http.Response, error) {
 			r := geoResponse("")

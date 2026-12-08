@@ -31,23 +31,7 @@ extension LogsWorkbenchViewController {
     search.setAccessibilityIdentifier("logs-object-search")
     search.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     search.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    let directoryDocument = WorkbenchDocument()
-    directoryDocument.translatesAutoresizingMaskIntoConstraints = false
-    directoryScroll.documentView = directoryDocument
-    directoryScroll.hasVerticalScroller = true
-    directoryScroll.autohidesScrollers = true
-    directoryScroll.drawsBackground = false
-    directoryDocument.widthAnchor.constraint(equalTo: directoryScroll.contentView.widthAnchor)
-      .isActive = true
-    directory.translatesAutoresizingMaskIntoConstraints = false
-    directoryDocument.addSubview(directory)
-    NSLayoutConstraint.activate([
-      directory.leadingAnchor.constraint(equalTo: directoryDocument.leadingAnchor),
-      directory.trailingAnchor.constraint(equalTo: directoryDocument.trailingAnchor),
-      directory.topAnchor.constraint(equalTo: directoryDocument.topAnchor),
-      directory.bottomAnchor.constraint(equalTo: directoryDocument.bottomAnchor),
-    ])
-    for item in [tabs, search, directoryScroll, directoryFooter] {
+    for item in [tabs, search, directory, directoryFooter] {
       item.translatesAutoresizingMaskIntoConstraints = false
       left.addSubview(item)
     }
@@ -60,11 +44,11 @@ extension LogsWorkbenchViewController {
       search.trailingAnchor.constraint(equalTo: tabs.trailingAnchor),
       search.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: PaxTheme.Spacing.tight),
       search.heightAnchor.constraint(equalToConstant: PaxTheme.Routes.controlHeight),
-      directoryScroll.leadingAnchor.constraint(equalTo: left.leadingAnchor),
-      directoryScroll.trailingAnchor.constraint(equalTo: left.trailingAnchor),
-      directoryScroll.topAnchor.constraint(
+      directory.leadingAnchor.constraint(equalTo: left.leadingAnchor),
+      directory.trailingAnchor.constraint(equalTo: left.trailingAnchor),
+      directory.topAnchor.constraint(
         equalTo: search.bottomAnchor, constant: PaxTheme.Spacing.tight),
-      directoryScroll.bottomAnchor.constraint(equalTo: directoryFooter.topAnchor),
+      directory.bottomAnchor.constraint(equalTo: directoryFooter.topAnchor),
       directoryFooter.leadingAnchor.constraint(equalTo: tabs.leadingAnchor),
       directoryFooter.trailingAnchor.constraint(equalTo: tabs.trailingAnchor),
       directoryFooter.bottomAnchor.constraint(equalTo: left.bottomAnchor),

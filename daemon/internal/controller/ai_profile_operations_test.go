@@ -49,6 +49,7 @@ func readProfileOperation(t *testing.T, c *Controller, id *pb.OperationContext) 
 	return op
 }
 func TestProfileSaveResultPrecedesModelsAndSurvivesRetry(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	s, c, _ := profileOperationFixture(t, profileTransport(func(r *http.Request) (*http.Response, error) {
@@ -104,6 +105,7 @@ func TestProfileSaveResultPrecedesModelsAndSurvivesRetry(t *testing.T) {
 	}
 }
 func TestProfileModelsCancellationIsOwnedByDaemon(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{}, 2)
 	s, c, _ := profileOperationFixture(t, profileTransport(func(r *http.Request) (*http.Response, error) {
 		entered <- struct{}{}
@@ -149,6 +151,7 @@ func TestProfileModelsCancellationIsOwnedByDaemon(t *testing.T) {
 	}
 }
 func TestProfileApplyRechecksExternalFilesAndDSHRejects(t *testing.T) {
+	t.Parallel()
 	s, c, home := profileOperationFixture(t, nil)
 	req := profileSave(c)
 	req.Context = nil
@@ -196,6 +199,7 @@ func TestProfileApplyRechecksExternalFilesAndDSHRejects(t *testing.T) {
 }
 
 func TestProfileConflictRetainsLatestRevision(t *testing.T) {
+	t.Parallel()
 	s, c, _ := profileOperationFixture(t, nil)
 	req := profileSave(c)
 	if _, err := s.MutateAIProfile(context.Background(), req); err != nil {

@@ -16,8 +16,8 @@ func fixture(t *testing.T) *Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &Manager{Home: home, Launcher: filepath.Join(home, "Library/Application Support/Pax Connect/bin/pax-mcp"), CodexRoot: filepath.Join(home, ".codex"), ClaudeRoot: filepath.Join(home, ".claude.json"), DSHRoot: filepath.Join(home, ".dsh")}
-	for _, dir := range []string{m.CodexRoot, filepath.Join(home, ".claude"), filepath.Join(m.DSHRoot, "profiles/desktop"), filepath.Join(m.DSHRoot, "profiles/headless")} {
+	m := &Manager{Home: home, Launcher: filepath.Join(home, "Library/Application Support/Pax Connect/bin/pax-mcp"), CodexRoot: filepath.Join(home, ".codex"), ClaudeRoot: filepath.Join(home, ".claude.json"), DSHRoot: filepath.Join(home, ".dsh"), AntigravityRoot: filepath.Join(home, ".gemini/config")}
+	for _, dir := range []string{m.CodexRoot, filepath.Join(home, ".claude"), filepath.Join(m.DSHRoot, "profiles/desktop"), filepath.Join(m.DSHRoot, "profiles/headless"), m.AntigravityRoot} {
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,9 @@ func TestConnectPreservesOtherClientsAndRepeatDoesNotWrite(t *testing.T) {
 	}
 	for _, target := range m.targets() {
 		t.Run(target.id, func(t *testing.T) {
-			write(t, target.path, inputs[target.format])
+			for _, p := range target.paths {
+				write(t, p, inputs[target.format])
+			}
 			before, err := parse([]byte(inputs[target.format]), target.format)
 			if err != nil {
 				t.Fatal(err)
@@ -63,32 +65,44 @@ func TestConnectPreservesOtherClientsAndRepeatDoesNotWrite(t *testing.T) {
 			if state.State != "configured" || state.Permissions != "diagnose,read" {
 				t.Fatal(state)
 			}
-			f, err := readFile(target.path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			after, err := parse(f.data, target.format)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if target.format != "yaml" {
-				key := "mcp_servers"
-				if target.format == "json" {
-					key = "mcpServers"
+			firstFiles := make([]observation, len(target.paths))
+			for i, p := range target.paths {
+				f, err := readFile(p)
+				if err != nil {
+					t.Fatal(err)
 				}
-				delete(after.object[key].(map[string]any), "pax")
-				if !reflect.DeepEqual(before.object, after.object) {
-					t.Fatal("non-Pax configuration changed")
+				firstFiles[i] = f
+				after, err := parse(f.data, target.format)
+				if err != nil {
+					t.Fatal(err)
 				}
-			} else if !bytes.Contains(f.data, []byte("# keep plugin comment")) || !bytes.Contains(f.data, []byte("secret: keep-me")) {
-				t.Fatal("existing plugin/comment lost")
+				if target.format != "yaml" {
+					key := "mcp_servers"
+					if target.format == "json" {
+						key = "mcpServers"
+					}
+					paxCfg := after.object[key].(map[string]any)["pax"].(map[string]any)
+					if target.id == "antigravity" {
+						if _, hasType := paxCfg["type"]; hasType {
+							t.Fatal("antigravity should omit redundant type field")
+						}
+					}
+					delete(after.object[key].(map[string]any), "pax")
+					if !reflect.DeepEqual(before.object, after.object) {
+						t.Fatal("non-Pax configuration changed")
+					}
+				} else if !bytes.Contains(f.data, []byte("# keep plugin comment")) || !bytes.Contains(f.data, []byte("secret: keep-me")) {
+					t.Fatal("existing plugin/comment lost")
+				}
 			}
 			if err = m.Connect(context.Background(), target.id, "read", "missing"); err != nil {
 				t.Fatal(err)
 			}
-			second, err := readFile(target.path)
-			if err != nil || !sameFile(f, second) {
-				t.Fatal("repeat rewrote configuration", err)
+			for i, p := range target.paths {
+				second, err := readFile(p)
+				if err != nil || !sameFile(firstFiles[i], second) {
+					t.Fatal("repeat rewrote configuration", err)
+				}
 			}
 			if state = client(t, m, target.id); state.Permissions != "diagnose,read" {
 				t.Fatal("repeat changed permissions", state)
@@ -96,7 +110,7 @@ func TestConnectPreservesOtherClientsAndRepeatDoesNotWrite(t *testing.T) {
 		})
 	}
 	backups, err := os.ReadDir(filepath.Join(m.Home, "Library/Application Support/Pax Connect/mcp-backups"))
-	if err != nil || len(backups) != 4 {
+	if err != nil || len(backups) != 5 {
 		t.Fatal("missing or duplicate backups", len(backups), err)
 	}
 }
@@ -183,13 +197,11 @@ func TestDSHInheritedRegistrationIsNotDuplicated(t *testing.T) {
 	global := filepath.Join(m.DSHRoot, "cordis.patch.yml")
 	raw := "- insert:\n    - id: inherited\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: pax\n        transport: stdio\n        command: '" + m.Launcher + "'\n"
 	write(t, global, raw)
-	for _, id := range []string{"dsh-desktop", "dsh-cli:headless"} {
-		if c := client(t, m, id); c.State != "inherited" {
-			t.Fatal(c)
-		}
-		if e := m.Connect(context.Background(), id, "read", "inherited"); e == nil {
-			t.Fatal("duplicated inherited config")
-		}
+	if c := client(t, m, "dsh"); c.State != "inherited" {
+		t.Fatal(c)
+	}
+	if e := m.Connect(context.Background(), "dsh", "read", "inherited"); e == nil {
+		t.Fatal("duplicated inherited config")
 	}
 }
 
@@ -213,16 +225,32 @@ func TestMissingFileConnectAndReportDoesNotExposeSecrets(t *testing.T) {
 	}
 }
 
-func TestDSHOnlyListsActualCLIProfiles(t *testing.T) {
+func TestDSHOnlyListsActualCLIProfilesAndSyncsPartialState(t *testing.T) {
 	m := fixture(t)
 	for _, name := range []string{"node_modules", "web"} {
 		if err := os.MkdirAll(filepath.Join(m.DSHRoot, "profiles", name), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, c := range m.Inspect() {
-		if c.ID == "dsh-cli:node_modules" || c.ID == "dsh-cli:web" {
-			t.Fatal("non-CLI directory exposed", c)
+	clients := m.Inspect()
+	if len(clients) != 4 {
+		t.Fatalf("expected 4 clients, got %d: %+v", len(clients), clients)
+	}
+	for _, c := range clients {
+		if c.ID == "dsh-desktop" || c.ID == "dsh-cli:node_modules" || c.ID == "dsh-cli:web" {
+			t.Fatal("unexpected split DSH entry exposed", c)
 		}
+	}
+	// Configure desktop only -> aggregated state should be outdated and sync missing headless preserving permissions.
+	desktopPath := filepath.Join(m.DSHRoot, "profiles/desktop/cordis.patch.yml")
+	write(t, desktopPath, "- insert:\n    - id: pax-mcp\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: pax\n        transport: stdio\n        command: '"+m.Launcher+"'\n        args: ['--client-id', 'dsh', '--allow', 'read,diagnose']\n")
+	if c := client(t, m, "dsh"); c.State != "outdated" || c.Permissions != "diagnose,read" {
+		t.Fatalf("expected partial DSH to report outdated with preserved permissions, got %+v", c)
+	}
+	if err := m.Connect(context.Background(), "dsh", "read", "outdated"); err != nil {
+		t.Fatal(err)
+	}
+	if c := client(t, m, "dsh"); c.State != "configured" || c.Permissions != "diagnose,read" {
+		t.Fatalf("expected DSH synced with preserved permissions, got %+v", c)
 	}
 }

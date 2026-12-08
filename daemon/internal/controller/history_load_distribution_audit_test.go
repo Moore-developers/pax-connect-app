@@ -138,6 +138,7 @@ func seedRepresentativeTraffic(t *testing.T, job *historyTraffic) {
 // TestPendingFiftyThousandSnapshotAudit exercises the real traffic snapshot seam,
 // including the pinned WAL, pending attribution and application identification.
 func TestPendingFiftyThousandSnapshotAudit(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	c := New("audit", "audit")
 	c.traffic = h.tr
@@ -195,6 +196,7 @@ func reportAuditTimings(t *testing.T, name string, timings []time.Duration, budg
 // TestRepresentativeMonthIPQueryAudit is the minimal C1 capacity loop: month reads
 // do not load logs, so the 45,000 log-event setup is deliberately absent here.
 func TestRepresentativeMonthIPQueryAudit(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	c := New("audit", "audit")
 	c.traffic = h.tr

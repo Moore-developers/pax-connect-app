@@ -11,6 +11,7 @@ import (
 // Codex keeps valid array tables alongside provider settings. Planning must not
 // panic or write files; applying must preserve everything outside URL and key.
 func TestCodexSwitchPreservesArrayTables(t *testing.T) {
+	t.Parallel()
 	for name, extra := range map[string]string{
 		"array":  "[[agents]]\nname = 'keep'\n",
 		"nested": "[[agents]]\nname = 'keep'\n[[agents.rules]]\ncommand = 'untouched'\n",

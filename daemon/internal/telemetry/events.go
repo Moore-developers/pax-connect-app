@@ -16,9 +16,12 @@ var urlPattern = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s]+`)
 // ScrubRaw retains diagnostic addresses, stripping credential fields and URL secrets.
 // Configuration/certificate bodies are omitted rather than optimistically scrubbed.
 func ScrubRaw(raw string) (string, bool, string) {
+	if raw == "" {
+		return "", false, "unrecognized_format"
+	}
 	lower := strings.ToLower(raw)
 	// Configuration-shaped and unknown free text cannot be proven credential-free.
-	if strings.ContainsAny(strings.ReplaceAll(raw, "[redacted]", "redacted"), "{}[]") || strings.Contains(lower, "bearer ") && !strings.Contains(lower, "authorization") {
+	if strings.ContainsAny(raw, "{}[]") && strings.ContainsAny(strings.ReplaceAll(raw, "[redacted]", "redacted"), "{}[]") || strings.Contains(lower, "bearer ") && !strings.Contains(lower, "authorization") {
 		return "", false, "unsafe_format"
 	}
 	allowed := false
@@ -35,20 +38,24 @@ func ScrubRaw(raw string) (string, bool, string) {
 	if strings.Contains(lower, "-----begin") || strings.Contains(raw, "\"uuid\"") || strings.Contains(raw, "\"private_key\"") || strings.Contains(raw, "\"outbounds\"") || strings.Contains(raw, "\"password\"") {
 		return "", false, "unsafe_configuration"
 	}
-	raw = authorizationPattern.ReplaceAllString(raw, "$1[redacted]")
-	raw = credentialPattern.ReplaceAllString(raw, "$1[redacted]")
-	raw = urlPattern.ReplaceAllStringFunc(raw, func(v string) string {
-		scheme, rest, ok := strings.Cut(v, "://")
-		if !ok {
-			return "[redacted]"
-		}
-		rest = strings.SplitN(rest, "?", 2)[0]
-		rest = strings.SplitN(rest, "#", 2)[0]
-		if n := strings.LastIndex(rest, "@"); n >= 0 {
-			rest = rest[n+1:]
-		}
-		return scheme + "://" + rest
-	})
+	if strings.ContainsAny(raw, ":=") {
+		raw = authorizationPattern.ReplaceAllString(raw, "$1[redacted]")
+		raw = credentialPattern.ReplaceAllString(raw, "$1[redacted]")
+	}
+	if strings.Contains(raw, "://") {
+		raw = urlPattern.ReplaceAllStringFunc(raw, func(v string) string {
+			scheme, rest, ok := strings.Cut(v, "://")
+			if !ok {
+				return "[redacted]"
+			}
+			rest = strings.SplitN(rest, "?", 2)[0]
+			rest = strings.SplitN(rest, "#", 2)[0]
+			if n := strings.LastIndex(rest, "@"); n >= 0 {
+				rest = rest[n+1:]
+			}
+			return scheme + "://" + rest
+		})
+	}
 	truncated := len(raw) > 4096
 	if truncated {
 		raw = raw[:4096]

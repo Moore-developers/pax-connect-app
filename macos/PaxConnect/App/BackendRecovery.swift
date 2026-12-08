@@ -30,14 +30,15 @@ extension AppDelegate {
         if let debugSocket = self.debugSocket {
           path = debugSocket
         } else {
-          guard DaemonInstaller.validate() == nil, let fingerprint = DaemonInstaller.fingerprint
+          guard await DaemonInstaller.validateForDaemonLaunch() == nil,
+            let fingerprint = DaemonInstaller.fingerprint
           else { throw ClientError.installationInvalid }
           path = try await self.launcher.start(fingerprint: fingerprint)
         }
         try Task.checkCancellation()
         self.paxdSocket = path
         await self.commandConnection.useSocket(path)
-        if self.windowController == nil { self.showLiveWindow() }
+        self.prepareLiveWindow()
         self.connectBackend()
         backendLog.info(
           "connection_started automatic=\(automatic) elapsed=\(String(describing: started.duration(to: .now)), privacy: .public)"
@@ -47,7 +48,7 @@ extension AppDelegate {
         let failure = error as? ClientError ?? .unknown
         self.publishBackend(.failed(failure))
         self.store.setBackendRecoveryInProgress(false)
-        if self.windowController == nil { self.showLiveWindow() }
+        self.revealLiveWindow(reason: "recovery_failed")
         backendLog.error(
           "recovery_failed automatic=\(automatic) reason=\(String(describing: failure), privacy: .public)"
         )
@@ -104,6 +105,11 @@ extension AppDelegate {
     switch update {
     case .ready:
       store.setBackendRecoveryInProgress(false)
+      revealLiveWindow(reason: "live_ready")
+      let elapsed = launchStarted.duration(to: .now)
+      let ms =
+        elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000
+      backendLog.notice("connection_ready elapsed_ms=\(ms, privacy: .public)")
       stableBackendTask?.cancel()
       stableBackendTask = Task { [weak self] in
         do { try await Task.sleep(for: .seconds(60)) } catch { return }
@@ -112,7 +118,6 @@ extension AppDelegate {
         else { return }
         self.automaticBackendRecoveryAvailable = true
       }
-      backendLog.info("connection_ready")
     case .retrying, .failed, .disconnected:
       stableBackendTask?.cancel()
       store.setBackendRecoveryInProgress(false)

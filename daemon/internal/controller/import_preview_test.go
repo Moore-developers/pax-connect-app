@@ -8,6 +8,7 @@ import (
 )
 
 func TestImportOnlySelectedAndEmptySelectionDoesNotCreateSource(t *testing.T) {
+	t.Parallel()
 	fetcher := &fakeFetcher{}
 	c, _ := newSubscriptionController(t, fetcher)
 	fetcher.set(subscriptionBody(vlessLink("One", "one.example.test", uuidA, "ws"), vlessLink("Two", "two.example.test", uuidB, "ws")), nil)
@@ -43,6 +44,7 @@ func TestImportOnlySelectedAndEmptySelectionDoesNotCreateSource(t *testing.T) {
 }
 
 func TestPreviewBelongsToClientAndAllowsFourPending(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)
@@ -78,6 +80,7 @@ func TestPreviewBelongsToClientAndAllowsFourPending(t *testing.T) {
 }
 
 func TestReimportUsesSourceDocumentAfterEditAndHide(t *testing.T) {
+	t.Parallel()
 	fetcher := &fakeFetcher{}
 	c, _ := newSubscriptionController(t, fetcher)
 	fetcher.set(vlessLink("Source", "source.example.test", uuidA, "ws"), nil)
@@ -119,6 +122,7 @@ func TestReimportUsesSourceDocumentAfterEditAndHide(t *testing.T) {
 }
 
 func TestConfirmImportRequestReplaysFinalResult(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)

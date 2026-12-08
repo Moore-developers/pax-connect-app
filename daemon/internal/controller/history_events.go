@@ -35,6 +35,7 @@ func (c *Controller) RecordEvent(ctx context.Context, e config.HistoryEvent) err
 	if err = job.Flush(ctx); err != nil {
 		return err
 	}
+	c.observeLiveEvent(e)
 	return nil
 }
 func (c *Controller) enqueueHistoryEvent(e config.HistoryEvent) {
@@ -48,5 +49,6 @@ func (c *Controller) enqueueHistoryEvent(e config.HistoryEvent) {
 	c.logsMu.Unlock()
 	if l != nil {
 		l.enqueue(e)
+		go c.observeLiveEvent(e)
 	}
 }

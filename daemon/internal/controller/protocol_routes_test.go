@@ -8,6 +8,7 @@ import (
 )
 
 func TestTrojanAndShadowsocksImportEditAndOfflineProbe(t *testing.T) {
+	t.Parallel()
 	for _, link := range []string{
 		"trojan://fixture-password@trojan.example.test:443?sni=trojan.example.test#Trojan",
 		"ss://YWVzLTEyOC1nY206Zml4dHVyZS1wYXNzd29yZA@ss.example.test:8388#Shadowsocks",
@@ -67,6 +68,7 @@ func TestTrojanAndShadowsocksImportEditAndOfflineProbe(t *testing.T) {
 }
 
 func TestInvalidShadowsocksMethodAndTrojanSecurityAreRejected(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	for _, link := range []string{

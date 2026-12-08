@@ -41,10 +41,12 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
   convenience init(
     detail: TrafficDetail, dimension: TrafficDimension, telemetry: TelemetryStore,
     tooltip: PaxChartTooltipCoordinator, icons: WorkbenchObjectIcons? = nil,
-    ruleStore: RoutingWorkbenchStore? = nil, connectionKey: String = ""
+    ruleStore: RoutingWorkbenchStore? = nil, connectionKey: String = "",
+    context: PresentationContext = .chinese
   ) {
     self.init(
-      snapshot: WorkbenchTrafficDetail(detail: detail, dimension: dimension), tooltip: tooltip,
+      snapshot: WorkbenchTrafficDetail(detail: detail, dimension: dimension, context: context),
+      tooltip: tooltip,
       icons: icons, ruleStore: ruleStore ?? RoutingWorkbenchStore(telemetry: telemetry))
     self.connectionKey = connectionKey
     liveTelemetry = telemetry

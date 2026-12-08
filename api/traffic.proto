@@ -152,6 +152,8 @@ message TrafficDetailRequest {
  string connection_exit=10; string connection_rule=11; string related_id=12;
  // target / connections / bytes / exit; empty defaults to connections descending.
  string connection_sort=13; bool connection_ascending=14;
+ // Optional stateless fallback when read_token is empty or expired.
+ TrafficQuery fallback_query=15;
 }
 
 message TrafficBasis { string rule = 1; string source = 2; uint64 connections = 3;string target=4;string route_name=5; string direction=6; }

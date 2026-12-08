@@ -24,6 +24,7 @@ import (
 // TestPlanRealRPC measures the same private-dataset requests used by the App.
 // A single sample is a probe check; two rounds of 50 are the planned benchmark.
 func TestPlanRealRPC(t *testing.T) {
+	t.Parallel()
 	dir, inventoryPath := os.Getenv("PAX_PLAN_R_DIR"), os.Getenv("PAX_PLAN_INVENTORY")
 	if dir == "" || inventoryPath == "" {
 		t.Skip("explicit private R dataset and inventory required")

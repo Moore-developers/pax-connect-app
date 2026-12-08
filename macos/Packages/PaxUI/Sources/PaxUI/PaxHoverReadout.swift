@@ -54,11 +54,25 @@ import AppKit
     owner = host
     let controller = NSViewController()
     let inset = PaxTheme.Spacing.card
-    let card = PaxCard(
-      insets: .init(top: inset, left: inset, bottom: inset, right: inset), style: cardStyle)
-    card.contentView = content
-    card.heightAnchor.constraint(equalTo: content.heightAnchor, constant: inset * 2).isActive = true
-    controller.view = card
+    if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+      // 释放原生 NSPopover 托管材质（26/27 Liquid Glass，15 原生 popover vibrancy），避免实底 PaxCard 遮挡。
+      let host = NSView()
+      host.addSubview(content)
+      content.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        content.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: inset),
+        content.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -inset),
+        content.topAnchor.constraint(equalTo: host.topAnchor, constant: inset),
+        content.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -inset),
+      ])
+      controller.view = host
+    } else {
+      let card = PaxCard(
+        insets: .init(top: inset, left: inset, bottom: inset, right: inset), style: cardStyle)
+      card.contentView = content
+      card.heightAnchor.constraint(equalTo: content.heightAnchor, constant: inset * 2).isActive = true
+      controller.view = card
+    }
     controller.view.layoutSubtreeIfNeeded()
     let size = controller.view.fittingSize
     let (anchor, edge) = placement(for: host, in: window, size: size)

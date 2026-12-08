@@ -17,7 +17,7 @@ import (
 const (
 	// logsPollInterval is only a safety net: ingest pokes the job as soon as it stores new rows.
 	logsPollInterval     = cadence.HistoryLogsFallback
-	logsBatchRecords     = 128
+	logsBatchRecords     = 1024
 	logsInboxCapacity    = 64
 	logsMetaTimeout      = 2 * time.Second
 	logsStopFlushTimeout = 3 * time.Second
@@ -464,6 +464,7 @@ func (c *Controller) ConfigureHistoryLogs(ctx context.Context, directory string,
 	c.logs = l
 	c.logsMu.Unlock()
 	c.syncLogSnapshot()
+	go c.prewarmLogRollup(context.Background())
 	return nil
 }
 
@@ -472,6 +473,12 @@ func (c *Controller) ConfigureHistoryLogs(ctx context.Context, directory string,
 func (c *Controller) acceptLogMeta(m historystore.LogsMeta) {
 	if prev := c.logState.Swap(&m); prev != nil && *prev == m {
 		return // nothing a reader could see moved
+	}
+	if c.logHot != nil {
+		c.logHot.invalidate(m)
+	}
+	if c.logRing != nil {
+		c.logRing.syncMeta(m)
 	}
 	select {
 	case c.logsChanged <- struct{}{}:

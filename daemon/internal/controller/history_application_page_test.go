@@ -13,6 +13,7 @@ import (
 )
 
 func TestApplicationWorkbenchPagingMatchesLegacySnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, pipeline := newLogsTestController(t, newLogsTestDir(t))
 	app := config.RoutingApplication{ID: "fixture.browser", Name: "Browser", Path: "/Applications/Fixture.app", Bundle: true}

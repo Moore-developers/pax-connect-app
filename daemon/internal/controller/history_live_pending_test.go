@@ -15,6 +15,7 @@ func liveBatch(records ...config.Observation) config.ObservationBatch {
 }
 
 func TestLiveKeepsPerFlowWindowAndClosedFlowsForAMinute(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	live := newLiveState()
 	a, b := markedFlow("s/1/a"), markedFlow("s/1/b")
@@ -68,6 +69,7 @@ func TestLiveKeepsPerFlowWindowAndClosedFlowsForAMinute(t *testing.T) {
 }
 
 func TestLiveFlowViewsShareNoPointersWithTheirSource(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	live := newLiveState()
 	closedAt, until := trafficEpoch.Add(3*time.Second), trafficEpoch.Add(4*time.Second)
@@ -96,6 +98,7 @@ func TestLiveFlowViewsShareNoPointersWithTheirSource(t *testing.T) {
 }
 
 func TestLivePendingDeltaMatchesTrafficJobAndDropsAfterCommit(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	live := newLiveState()
 	h.tr.live = func() *liveState { return live }
@@ -138,6 +141,7 @@ func TestLivePendingDeltaMatchesTrafficJobAndDropsAfterCommit(t *testing.T) {
 }
 
 func TestLivePendingFoldsOldEntriesAndRestoresFromJournal(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := markedFlow("s/1/o")
 	old := h.obs(0, "started", f, 4, 4)
@@ -176,6 +180,7 @@ func TestLivePendingFoldsOldEntriesAndRestoresFromJournal(t *testing.T) {
 }
 
 func TestLivePendingEntryCountIsCappedAndFoldedIntoPartialTotals(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := markedFlow("s/1/n")
 	live := newLiveState()
@@ -201,6 +206,7 @@ func TestLivePendingEntryCountIsCappedAndFoldedIntoPartialTotals(t *testing.T) {
 }
 
 func TestIngestEmptyReadsWriteNothingAndAnIdleSpanIsFlushedOncePerMinute(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.core.add(testEpoch, "started", flow("a"), 0, 0)
 	h.settle()
@@ -231,6 +237,7 @@ func TestIngestEmptyReadsWriteNothingAndAnIdleSpanIsFlushedOncePerMinute(t *test
 }
 
 func TestIngestSpanEndsOnCollectingFlipSessionChangeAndLongPause(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.core.add(testEpoch, "started", flow("a"), 0, 0)
 	h.settle()
@@ -265,6 +272,7 @@ func TestIngestSpanEndsOnCollectingFlipSessionChangeAndLongPause(t *testing.T) {
 }
 
 func TestIngestWakesTheLogJobOnlyForStoredRows(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	woken := 0
 	h.in.onRows = func() { woken++ }
@@ -306,6 +314,7 @@ func decodePoll(t *testing.T, row historystore.Observation) journalPoll {
 }
 
 func TestRestorePendingRebasesLiveRecordsOnCommittedCounters(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	f := trafficFlow("s/rebase", func(f *config.FlowFact) { f.ResponseKnown = true; f.ResponseMS = 123 })
 	first := h.obs(time.Second, "started", f, 10, 90)

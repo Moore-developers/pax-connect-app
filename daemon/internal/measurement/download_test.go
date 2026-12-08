@@ -10,6 +10,7 @@ import (
 )
 
 func TestDownloadRequiresFullBudgetAndCountsOnlyReceivedBytes(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		body string
 		code string
@@ -29,6 +30,7 @@ func TestDownloadRequiresFullBudgetAndCountsOnlyReceivedBytes(t *testing.T) {
 }
 
 func TestDownloadPreservesSanitizedNodeCertificateFailure(t *testing.T) {
+	t.Parallel()
 	client := &http.Client{Transport: exitTransport(func(*http.Request) (*http.Response, error) {
 		return nil, &Failure{Code: "tls_certificate_invalid", Reason: "untrusted"}
 	})}

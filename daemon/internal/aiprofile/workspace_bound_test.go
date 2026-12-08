@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkspaceResultLimitChecksUnderMutationLock(t *testing.T) {
+	t.Parallel()
 	m, _ := claudeFixture(t)
 	ids := []string{"4eb87612-9a70-49d3-88e0-a54d40245269", "5eb87612-9a70-49d3-88e0-a54d40245269"}
 	for i, id := range ids {

@@ -9,6 +9,7 @@ import (
 )
 
 func TestReplaceSubscriptionCommitsOnlyAfterSuccessfulFetch(t *testing.T) {
+	t.Parallel()
 	f := &fakeFetcher{}
 	f.set(vlessLink("Original", "node.test", uuidA, "ws"), nil)
 	c, _ := newSubscriptionController(t, f)

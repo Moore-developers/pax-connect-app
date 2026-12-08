@@ -12,13 +12,15 @@ enum DashboardTrafficProjection {
       (1_000_000_000_000, "TB"), (1_000_000_000, "GB"), (1_000_000, "MB"), (1_000, "KB"),
     ]
     let unit = units.first { bytes >= $0.scale } ?? (scale: 1, name: "B")
-    return (bytes / unit.scale).formatted(.number.precision(.fractionLength(0))) + " " + unit.name
+    let rounded = Int((bytes / unit.scale).rounded(.toNearestOrEven))
+    return "\(rounded) \(unit.name)"
   }
 
   /// 「今日流量」卡。`snapshot` 是 `Snapshot.today_traffic`（大数与占比），`page` 是今日窗口的
   /// 趋势点；`trendPage` 仅在凌晨提供跨日趋势。`page == nil` 表示尚未读到；`failed` 表示读取失败。
   static func card(
     snapshot: TrafficSnapshot?, page: TrafficPage?, trendPage: TrafficPage? = nil,
+    precomputedHourly: [PaxChartSample]? = nil,
     failed: Bool = false, now: Date,
     calendar: Calendar = .current, context: PresentationContext = .chinese
   ) -> PaxTodayTrafficModel {
@@ -26,7 +28,9 @@ enum DashboardTrafficProjection {
     // 大数与「截至」优先取今日窗口读到的合计（与流量页同源，代理关闭时仍是本地历史）；
     // 占比取 `Snapshot.today_traffic` 的三项去向。
     let measured = page.flatMap { $0.history.revision > 0 ? $0 : nil }
-    let hourly = hours(page: trendPage ?? page, now: now, calendar: calendar, context: context)
+    let hourly =
+      precomputedHourly
+      ?? hours(page: trendPage ?? page, now: now, calendar: calendar, context: context)
     let hasStats = page?.trend.contains { !$0.gap } == true
     // 缺统计显示「—」（模型默认值），不把没读到的数据写成 0 流量。
     if let measured {
@@ -89,14 +93,10 @@ enum DashboardTrafficProjection {
       download[hour] += point.download
       seen[hour] = true
     }
-    let date = DateFormatter()
-    date.calendar = calendar
-    date.timeZone = calendar.timeZone
-    date.dateFormat = "MM-dd HH:mm zzz"
     return (0..<hourCount).map { hour in
       let at = start.addingTimeInterval(Double(hour) * 3600)
       let label = DashboardFormat.clock(at, calendar: calendar)
-      let time = date.string(from: at)
+      let time = TrafficFormatting.hourReadout(at, calendar: calendar)
       guard seen[hour] else {
         var gap = PaxChartSample(label, values: [], at: at)
         gap.readout = [time, context.text("dashboard_value.missing_sample")]

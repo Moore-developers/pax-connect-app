@@ -10,6 +10,7 @@ import (
 )
 
 func TestSwitchPatchesCurrentClaudeFileWithoutTemplate(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	raw := `{ "env": {"ANTHROPIC_BASE_URL":"https://before.test","ANTHROPIC_AUTH_TOKEN":"before-key","OTHER":"new-value"}, "permissions":{"allow":["Read"]}, "model":"keep" }`
 	path := filepath.Join(home, ".claude", "settings.json")
@@ -36,6 +37,7 @@ func TestSwitchPatchesCurrentClaudeFileWithoutTemplate(t *testing.T) {
 }
 
 func TestCodexSwitchPreservesMCPAndCommentsExactly(t *testing.T) {
+	t.Parallel()
 	for _, inline := range []bool{false, true} {
 		t.Run(fmt.Sprint(inline), func(t *testing.T) {
 			home, _ := filepath.EvalSymlinks(t.TempDir())
@@ -85,6 +87,7 @@ func TestCodexSwitchPreservesMCPAndCommentsExactly(t *testing.T) {
 }
 
 func TestInvalidCurrentConfigurationNeverFallsBackToTemplate(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"", "{broken", `{"env":[],"model":"keep"}`, `{"env":{"ANTHROPIC_BASE_URL":"https://x.test","ANTHROPIC_AUTH_TOKEN":"one","ANTHROPIC_API_KEY":"two"}}`, `{"env":{"ANTHROPIC_BASE_URL":"https://x.test","ANTHROPIC_AUTH_TOKEN":"one","ANTHROPIC_AUTH_TOKEN":"two"}}`} {
 		t.Run(fmt.Sprint(len(raw)), func(t *testing.T) {
 			m, home := claudeFixture(t)
@@ -110,6 +113,7 @@ func TestInvalidCurrentConfigurationNeverFallsBackToTemplate(t *testing.T) {
 }
 
 func TestSwitchAfterPlanRejectsNewContent(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -129,6 +133,7 @@ func TestSwitchAfterPlanRejectsNewContent(t *testing.T) {
 }
 
 func TestDSHCurrentAPIFilesKeepCommentsAndAccountRecords(t *testing.T) {
+	t.Parallel()
 	for _, desktop := range []bool{false, true} {
 		t.Run(fmt.Sprint(desktop), func(t *testing.T) {
 			home, _ := filepath.EvalSymlinks(t.TempDir())
@@ -181,6 +186,7 @@ func TestDSHCurrentAPIFilesKeepCommentsAndAccountRecords(t *testing.T) {
 }
 
 func TestMissingFileCannotBeCreatedBySwitch(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -201,6 +207,7 @@ func TestMissingFileCannotBeCreatedBySwitch(t *testing.T) {
 }
 
 func TestCodexAmbiguousAuthRoutesRefuseProviderSwitch(t *testing.T) {
+	t.Parallel()
 	for _, route := range []string{"oauth", "header", "env-header", "shared-provider"} {
 		t.Run(route, func(t *testing.T) {
 			home, _ := filepath.EvalSymlinks(t.TempDir())
@@ -248,6 +255,7 @@ func TestCodexAmbiguousAuthRoutesRefuseProviderSwitch(t *testing.T) {
 }
 
 func TestDSHSharedKeyOrUnsupportedCredentialVersionCannotSwitch(t *testing.T) {
+	t.Parallel()
 	for _, variant := range []string{"shared", "version"} {
 		t.Run(variant, func(t *testing.T) {
 			home, _ := filepath.EvalSymlinks(t.TempDir())

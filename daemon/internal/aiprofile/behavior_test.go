@@ -47,6 +47,7 @@ func importClaude(t *testing.T, m *Manager) Workspace {
 	return w
 }
 func TestClaudeSwitchPreservesLatestSettingsWithoutCreatingSnapshot(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -85,6 +86,7 @@ func TestClaudeSwitchPreservesLatestSettingsWithoutCreatingSnapshot(t *testing.T
 	}
 }
 func TestNoSecretInProjectionAndMetadataEditDoesNotRequireApply(t *testing.T) {
+	t.Parallel()
 	m, _ := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]
@@ -117,6 +119,7 @@ func TestNoSecretInProjectionAndMetadataEditDoesNotRequireApply(t *testing.T) {
 	}
 }
 func TestDuplicateJSONAndSymlinkAreRejected(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	p := filepath.Join(home, ".claude", "settings.json")
 	if e := os.WriteFile(p, []byte(`{"env":{},"env":{"ANTHROPIC_BASE_URL":"https://x.test","ANTHROPIC_AUTH_TOKEN":"key"}}`), 0600); e != nil {
@@ -141,6 +144,7 @@ func TestDuplicateJSONAndSymlinkAreRejected(t *testing.T) {
 	}
 }
 func TestDSHAccountConfigurationCannotBeInitializedOrOverwritten(t *testing.T) {
+	t.Parallel()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	dir := filepath.Join(home, ".dsh", "profiles", "desktop")
 	if e := os.MkdirAll(dir, 0700); e != nil {
@@ -169,6 +173,7 @@ func TestDSHAccountConfigurationCannotBeInitializedOrOverwritten(t *testing.T) {
 	}
 }
 func TestInterruptedCodexGroupRecoversOnRestart(t *testing.T) {
+	t.Parallel()
 	if home := os.Getenv("PAX_AI_CRASH_HOME"); home != "" {
 		m, e := New(Options{Directory: filepath.Join(home, "state"), Home: home, Owner: uint32(os.Geteuid())})
 		if e != nil {
@@ -236,6 +241,7 @@ func TestInterruptedCodexGroupRecoversOnRestart(t *testing.T) {
 }
 
 func TestFIFOIsRejectedWithoutBlockingOwner(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	path := filepath.Join(home, ".claude", "settings.json")
 	if e := os.Remove(path); e != nil {
@@ -263,6 +269,7 @@ func TestFIFOIsRejectedWithoutBlockingOwner(t *testing.T) {
 	}
 }
 func TestUnknownDSHVersionCannotImportExistingAPIConfiguration(t *testing.T) {
+	t.Parallel()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	dir := filepath.Join(home, ".dsh")
 	if e := os.Mkdir(dir, 0700); e != nil {
@@ -290,6 +297,7 @@ func TestUnknownDSHVersionCannotImportExistingAPIConfiguration(t *testing.T) {
 }
 
 func TestTargetReplacedWithIdenticalContentInvalidatesPlan(t *testing.T) {
+	t.Parallel()
 	m, home := claudeFixture(t)
 	w := importClaude(t, m)
 	p := w.Profiles[0]

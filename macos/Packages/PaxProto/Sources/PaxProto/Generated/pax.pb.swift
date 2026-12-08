@@ -551,6 +551,14 @@ public nonisolated struct Pax_V1_WatchEvent: @unchecked Sendable {
     set {_uniqueStorage()._payload = .trafficAlerts(newValue)}
   }
 
+  public var logLiveDelta: Pax_V1_LogLiveDelta {
+    get {
+      if case .logLiveDelta(let v)? = _storage._payload {return v}
+      return Pax_V1_LogLiveDelta()
+    }
+    set {_uniqueStorage()._payload = .logLiveDelta(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Payload: Equatable, Sendable {
@@ -561,6 +569,7 @@ public nonisolated struct Pax_V1_WatchEvent: @unchecked Sendable {
     case currentPathCheck(Pax_V1_CurrentPathCheck)
     case aiUsage(Pax_V1_AIUsageState)
     case trafficAlerts(Pax_V1_TrafficAlertState)
+    case logLiveDelta(Pax_V1_LogLiveDelta)
 
   }
 
@@ -2707,6 +2716,26 @@ public nonisolated struct Pax_V1_HistoryDelta: Sendable {
   fileprivate var _traffic: Pax_V1_TrafficSnapshot? = nil
 }
 
+/// Real-time incremental log records pushed from the daemon's in-memory hot ring when
+/// the logs page is visible. Clients verify generation equality before merging into page 1.
+public nonisolated struct Pax_V1_LogLiveDelta: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var records: [Pax_V1_LogRecord] = []
+
+  public var logDeletionGeneration: UInt64 = 0
+
+  public var summaryGeneration: String = String()
+
+  public var journalGeneration: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Pax_V1_LogUpdateRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3962,7 +3991,7 @@ nonisolated extension Pax_V1_WatchRequest: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Pax_V1_WatchEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WatchEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{3}snapshot_version\0\u{2}\u{8}snapshot\0\u{2}\u{4}operation\0\u{4}\u{2}history_delta\0\u{3}current_path_check\0\u{3}ai_usage\0\u{3}traffic_alerts\0\u{b}status\0\u{b}traffic\0\u{b}log\0\u{b}connection\0\u{c}\u{b}\u{1}\u{c}\u{c}\u{1}\u{c}\u{d}\u{1}\u{c}\u{f}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{3}snapshot_version\0\u{2}\u{8}snapshot\0\u{2}\u{4}operation\0\u{4}\u{2}history_delta\0\u{3}current_path_check\0\u{3}ai_usage\0\u{3}traffic_alerts\0\u{3}log_live_delta\0\u{b}status\0\u{b}traffic\0\u{b}log\0\u{b}connection\0\u{c}\u{b}\u{1}\u{c}\u{c}\u{1}\u{c}\u{d}\u{1}\u{c}\u{f}\u{1}")
 
   fileprivate class _StorageClass {
     var _seq: UInt64 = 0
@@ -4079,6 +4108,19 @@ nonisolated extension Pax_V1_WatchEvent: SwiftProtobuf.Message, SwiftProtobuf._M
             _storage._payload = .trafficAlerts(v)
           }
         }()
+        case 20: try {
+          var v: Pax_V1_LogLiveDelta?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .logLiveDelta(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .logLiveDelta(v)
+          }
+        }()
         default: break
         }
       }
@@ -4121,6 +4163,10 @@ nonisolated extension Pax_V1_WatchEvent: SwiftProtobuf.Message, SwiftProtobuf._M
       case .trafficAlerts?: try {
         guard case .trafficAlerts(let v)? = _storage._payload else { preconditionFailure() }
         try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
+      }()
+      case .logLiveDelta?: try {
+        guard case .logLiveDelta(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
       }()
       case nil: break
       }
@@ -7882,6 +7928,51 @@ nonisolated extension Pax_V1_HistoryDelta: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs._traffic != rhs._traffic {return false}
     if lhs.recentLogs != rhs.recentLogs {return false}
     if lhs.replaceRecentLogs != rhs.replaceRecentLogs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pax_V1_LogLiveDelta: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LogLiveDelta"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}records\0\u{3}log_deletion_generation\0\u{3}summary_generation\0\u{3}journal_generation\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.records) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.logDeletionGeneration) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.summaryGeneration) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.journalGeneration) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.records.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.records, fieldNumber: 1)
+    }
+    if self.logDeletionGeneration != 0 {
+      try visitor.visitSingularUInt64Field(value: self.logDeletionGeneration, fieldNumber: 2)
+    }
+    if !self.summaryGeneration.isEmpty {
+      try visitor.visitSingularStringField(value: self.summaryGeneration, fieldNumber: 3)
+    }
+    if !self.journalGeneration.isEmpty {
+      try visitor.visitSingularStringField(value: self.journalGeneration, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_LogLiveDelta, rhs: Pax_V1_LogLiveDelta) -> Bool {
+    if lhs.records != rhs.records {return false}
+    if lhs.logDeletionGeneration != rhs.logDeletionGeneration {return false}
+    if lhs.summaryGeneration != rhs.summaryGeneration {return false}
+    if lhs.journalGeneration != rhs.journalGeneration {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

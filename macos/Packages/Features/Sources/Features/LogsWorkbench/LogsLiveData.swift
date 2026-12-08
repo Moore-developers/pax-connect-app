@@ -5,6 +5,9 @@ extension LogsWorkbenchStore {
   convenience init(telemetry: TelemetryStore) {
     self.init(events: [], backendAvailable: false)
     self.telemetry = telemetry
+    telemetry.onLiveLogDelta = { [weak self] delta in
+      self?.applyLiveDelta(delta)
+    }
   }
   func stopQueries() {
     queryTask?.cancel()
@@ -47,9 +50,11 @@ extension LogsWorkbenchStore {
     revokedIdentity = identity
     invalidationRecovery = initialized
     liveMessage = ""
+    clearTabCache()
     stopQueries()
     liveRecords = []
     liveObjects = []
+    seenLiveRecordIDs.removeAll(keepingCapacity: true)
     liveTotal = 0
     recordTotal = 0
     eventCursor = ""
@@ -71,6 +76,13 @@ extension LogsWorkbenchStore {
     await reload(fresh: true, followsLatest: !entering && !recovering)
   }
   func resetRange() {
+    let cached = restoreTabSnapshot(for: currentTabCacheKey())
+    if cached.hit {
+      schedulePrefetchOtherTabs()
+      if cached.fresh { return }
+      scheduleReload(fresh: false)
+      return
+    }
     rangeStart = nil
     rangeEnd = nil
     readToken = ""
@@ -180,6 +192,69 @@ extension LogsWorkbenchStore {
         }
       }
       if moreEvents || moreObjects || eventsOnly { q.readToken = readToken }
+      // Fast parallel path: on a cold full reload (tab switch / range change / initial open),
+      // fire QueryLogObjects and QueryLogs concurrently over the multiplexed HTTP/2 channel.
+      let canParallelize =
+        !moreEvents && !moreObjects && !directoryOnly && !eventsOnly && pageCursor == nil
+        && !invalidationRecovery && objectTarget == nil && q.readToken.isEmpty
+      if canParallelize {
+        var dirQ = base
+        dirQ.search = query
+        dirQ.cursor = ""
+        let frozenDirQ = dirQ
+        let pageQ = base
+        async let dirReq = telemetry.objects(frozenDirQ, force: fresh)
+        async let pageReq = telemetry.logs(pageQ, force: fresh)
+        let (directory, page) = try await (dirReq, pageReq)
+        guard !Task.isCancelled, generation == requestGeneration,
+          session == telemetry.sessionGeneration,
+          !telemetry.logsInvalidated(since: previousHistory, from: from),
+          !telemetry.logsInvalidated(since: page.history, from: from),
+          !followsLatest || !reading
+        else { return }
+        var objects = directory.items
+        if query.isEmpty, let selected = directory.selectedObject,
+          !objects.contains(where: { $0.id == selected.id })
+        {
+          objects.append(selected)
+        }
+        let rows = objects.map {
+          ObjectRow(
+            id: $0.id, title: $0.id == "unknown" ? dimension.unknown : $0.name,
+            count: Int($0.count), symbol: $0.symbol
+          )
+        }
+        var combined = rows
+        if dimension != .system {
+          combined = combined.map { ($0, $0.title.lowercased()) }.sorted { a, b in
+            if a.0.count != b.0.count { return a.0.count > b.0.count }
+            return a.1 == b.1 ? a.0.id < b.0.id : a.1.utf8.lexicographicallyPrecedes(b.1.utf8)
+          }.map(\.0)
+        }
+        if !resetDirectoryOrder {
+          let ranks = Dictionary(
+            uniqueKeysWithValues: directoryOrder.enumerated().map { ($0.element, $0.offset) })
+          combined = combined.enumerated().sorted {
+            let left = ranks[$0.element.id] ?? (ranks.count + $0.offset)
+            let right = ranks[$1.element.id] ?? (ranks.count + $1.offset)
+            return left < right
+          }.map(\.element)
+        }
+        self.restoreDirectorySelection(directory.selectedObject?.id)
+        self.directoryToken = directory.readToken
+        self.directoryStart = dirQ.from
+        self.directoryEnd = dirQ.until
+        self.directoryHistory = directory.history
+        self.resetDirectoryOrder = false
+        self.directoryOrder = combined.map(\.id)
+        self.liveTotal = directory.totalEvents
+        if self.liveObjects != combined { self.liveObjects = combined }
+        self.objectCursor = directory.nextCursor
+        acceptPage(page, filter: pageQ, session: session)
+        saveCurrentTabSnapshot()
+        schedulePrefetchOtherTabs()
+        return
+      }
       if !moreEvents && !eventsOnly {
         if directoryOnly && usesApplicationPages { q.readToken = readToken }
         if moreObjects {
@@ -215,12 +290,10 @@ extension LogsWorkbenchStore {
             if !result.contains(where: { $0.id == row.id }) { result.append(row) }
           } : rows
         if dimension != .system {
-          combined.sort { a, b in
-            if a.count != b.count { return a.count > b.count }
-            let an = a.title.lowercased()
-            let bn = b.title.lowercased()
-            return an == bn ? a.id < b.id : an.utf8.lexicographicallyPrecedes(bn.utf8)
-          }
+          combined = combined.map { ($0, $0.title.lowercased()) }.sorted { a, b in
+            if a.0.count != b.0.count { return a.0.count > b.0.count }
+            return a.1 == b.1 ? a.0.id < b.0.id : a.1.utf8.lexicographicallyPrecedes(b.1.utf8)
+          }.map(\.0)
         }
         if !resetDirectoryOrder {
           let ranks = Dictionary(
@@ -303,7 +376,10 @@ extension LogsWorkbenchStore {
       }
 
     } catch {
-      guard !Task.isCancelled, generation == requestGeneration,
+      if Task.isCancelled || error is CancellationError {
+        return
+      }
+      guard generation == requestGeneration,
         session == telemetry.sessionGeneration
       else { return }
       if usesApplicationPages, eventsOnly, !recoverPage, !privacyInvalid,
@@ -336,5 +412,7 @@ extension LogsWorkbenchStore {
     if invalidationRecovery { setLiveMessage("logs_read.recovered") } else { liveMessage = "" }
     invalidationRecovery = false
     initialized = true
+    saveCurrentTabSnapshot()
+    schedulePrefetchOtherTabs()
   }
 }

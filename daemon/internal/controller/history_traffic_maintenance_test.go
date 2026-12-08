@@ -36,6 +36,7 @@ func expiredRows(t *testing.T, h *trafficHarness) int {
 }
 
 func TestTrafficMaintenancePassesAreBoundedToTwoThousandRowsAndOneHundredMilliseconds(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTrafficHarness(t)
 	f := markedFlow("s/1/old")

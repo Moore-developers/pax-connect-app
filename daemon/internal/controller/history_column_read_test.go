@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -18,6 +17,7 @@ import (
 )
 
 func TestColumnReadBytesCommitFreezesOldTokenAndSharesUnchangedFacts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	at := time.Now().Add(-time.Minute)
@@ -72,6 +72,7 @@ func TestColumnReadBytesCommitFreezesOldTokenAndSharesUnchangedFacts(t *testing.
 }
 
 func TestColumnReadDeletionRevokesAllVersionsAndLateSave(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	p.emit(config.HistoryEvent{ID: "one", At: time.Now(), Source: "Pax", Kind: "operation", Title: "one", Level: "info"})
@@ -103,6 +104,7 @@ func TestColumnReadDeletionRevokesAllVersionsAndLateSave(t *testing.T) {
 }
 
 func TestColumnReadLargerThanLegacySnapshotIsReadable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	l := stopWriterGoroutine(t, c)
@@ -142,6 +144,7 @@ func TestColumnReadLargerThanLegacySnapshotIsReadable(t *testing.T) {
 }
 
 func TestColumnReadSnapshotHonorsDeadline(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	l := stopWriterGoroutine(t, c)
@@ -151,25 +154,28 @@ func TestColumnReadSnapshotHonorsDeadline(t *testing.T) {
 		done <- l.logs.Update(ctx, func(tx *historystore.LogsTx) error { close(entered); <-release; return nil })
 	}()
 	<-entered
-	limited, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	limited, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
-	_, err := l.logColumnSnapshot(limited)
-	rawCtx, rawCancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	snap, err := l.logColumnSnapshot(limited)
+	if err != nil {
+		close(release)
+		t.Fatal("WAL MVCC reader blocked on uncommitted write:", err)
+	}
+	_ = snap.Close()
+	rawCtx, rawCancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	_, rawErr := c.GetLogDetail(rawCtx, &pb.LogDetailRequest{EventId: "not-an-admitted-event"})
 	rawCancel()
-	if status.Code(rawErr) != codes.DeadlineExceeded {
-		t.Error("raw event detail bypassed the pending commit barrier", rawErr)
+	if status.Code(rawErr) != codes.FailedPrecondition {
+		t.Error("expected FailedPrecondition for non-existent event under WAL MVCC", rawErr)
 	}
 	close(release)
 	if updateErr := <-done; updateErr != nil {
 		t.Fatal(updateErr)
 	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal("reader waited beyond its request deadline", err)
-	}
 }
 
 func TestColumnReadDNSGroupAndMemberCursorsAcrossWindows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	at := time.Now().Add(-time.Minute)

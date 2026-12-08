@@ -76,6 +76,111 @@ public enum PaxMotion {
   /// 测试注入的时长倍数（0 = 全部即时）；生产代码不得修改，用后复位为 1。
   public static var durationScale: Double = 1
 
+  /// ProMotion 120Hz 显式帧率声明，用于 GPU 弹簧与位移合成动画。
+  public static let frameRateRange120 = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+
+  /// 物理弹簧预设（120Hz GPU 合成，零 CPU 逐帧重绘）。
+  public enum Spring: Sendable {
+    /// 滑块、胶囊、开关切换：干脆无拖尾。
+    case snappy
+    /// 浮层与展开面板：柔和连贯。
+    case smooth
+    /// 按钮按压微缩反馈：极速跟手。
+    case press
+    /// 图表悬停浮层采样点间滑动：高刚度顺滑。
+    case glide
+
+    public var stiffness: CGFloat {
+      switch self {
+      case .snappy: return 420
+      case .smooth: return 280
+      case .press: return 520
+      case .glide: return 650
+      }
+    }
+
+    public var damping: CGFloat {
+      switch self {
+      case .snappy: return 34
+      case .smooth: return 28
+      case .press: return 32
+      case .glide: return 46
+      }
+    }
+  }
+
+  /// 生成带 120Hz 帧率声明的 `CASpringAnimation`；减少动态效果或 `durationScale == 0` 时返回 `nil`。
+  public static func springAnimation(keyPath: String, preset: Spring = .snappy) -> CASpringAnimation? {
+    guard !reducesMotion, durationScale > 0 else { return nil }
+    let anim = CASpringAnimation(keyPath: keyPath)
+    anim.mass = 1
+    anim.stiffness = preset.stiffness
+    anim.damping = preset.damping
+    anim.duration = anim.settlingDuration * durationScale
+    anim.preferredFrameRateRange = frameRateRange120
+    return anim
+  }
+
+  /// 对 `CALayer` 的 GPU 属性（`position` / `bounds` / `transform` / `opacity`）执行 120Hz 弹簧动画。
+  public static func animateLayer(
+    _ layer: CALayer,
+    keyPath: String,
+    from: Any,
+    to: Any,
+    preset: Spring = .snappy,
+    key: String? = nil
+  ) {
+    guard let anim = springAnimation(keyPath: keyPath, preset: preset) else {
+      layer.removeAnimation(forKey: key ?? keyPath)
+      return
+    }
+    anim.fromValue = from
+    anim.toValue = to
+    layer.add(anim, forKey: key ?? keyPath)
+  }
+
+  /// 围绕视图中心执行 GPU 微缩按压反馈（不改 anchorPoint / frame，不影响 Auto Layout）。
+  public static func animatePress(_ view: NSView, pressed: Bool, scale: CGFloat = 0.97) {
+    view.wantsLayer = true
+    guard let layer = view.layer else { return }
+    let target: CATransform3D
+    if pressed && !reducesMotion && durationScale > 0 {
+      let cx = view.bounds.midX
+      let cy = view.bounds.midY
+      var t = CATransform3DMakeTranslation(cx, cy, 0)
+      t = CATransform3DScale(t, scale, scale, 1)
+      t = CATransform3DTranslate(t, -cx, -cy, 0)
+      target = t
+    } else {
+      target = CATransform3DIdentity
+    }
+    let from = layer.presentation()?.transform ?? layer.transform
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    layer.transform = target
+    CATransaction.commit()
+    animateLayer(layer, keyPath: "transform", from: from, to: target, preset: .press, key: "pax.press")
+  }
+
+  /// 解析二阶弹簧位移进度（0 → 1），供 120Hz `CADisplayLink` 驱动的平滑滑块与占比条使用。
+  public nonisolated static func springProgress(
+    elapsed: CFTimeInterval, stiffness: Double = 420, damping: Double = 32
+  ) -> Double {
+    guard elapsed > 0 else { return 0 }
+    let omega0 = sqrt(stiffness)
+    let zeta = damping / (2 * omega0)
+    if zeta < 1 {
+      let omegaD = omega0 * sqrt(1 - zeta * zeta)
+      let env = exp(-zeta * omega0 * elapsed)
+      let y = 1 - env * (cos(omegaD * elapsed) + (zeta * omega0 / omegaD) * sin(omegaD * elapsed))
+      return env < 0.001 ? 1 : y
+    } else {
+      let env = exp(-omega0 * elapsed)
+      let y = 1 - env * (1 + omega0 * elapsed)
+      return env < 0.001 ? 1 : y
+    }
+  }
+
   /// 唯一执行入口：按 step 运行 `changes`（对 `animator()` 或可动画属性赋值）。
   /// 时长为 0 时同步执行且同步回调；否则 completion 在动画结束或被新动画接管后各调用一次。
   public static func run(

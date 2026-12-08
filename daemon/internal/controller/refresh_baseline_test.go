@@ -30,6 +30,7 @@ func (s *refreshWatch) Send(e *pb.WatchEvent) error {
 	return nil
 }
 func TestRefreshIdleBaseline(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("PAX_REFRESH_BASELINE") != "1" {
 		t.Skip("explicit baseline observation")
 	}
@@ -58,6 +59,7 @@ func TestRefreshIdleBaseline(t *testing.T) {
 }
 
 func TestIdleHistoryDoesNotRepublishFullSnapshots(t *testing.T) {
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

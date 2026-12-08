@@ -1,7 +1,7 @@
 import AppKit
 
 /// 用量趋势卡的筛选值：都为 nil 是「全部」，只有 profileID 是整个 Profile，两者都有是 Profile 下的某个模型。
-public struct PaxUsageFilter: Equatable, Sendable {
+public struct PaxUsageFilter: Equatable, Codable, Sendable {
   public var profileID: String?
   public var modelID: String?
   public init(profileID: String? = nil, modelID: String? = nil) {
@@ -12,8 +12,8 @@ public struct PaxUsageFilter: Equatable, Sendable {
 }
 
 /// 一个 Profile 及其下可选模型。
-public struct PaxUsageFilterGroup: Equatable {
-  public struct Model: Equatable {
+public struct PaxUsageFilterGroup: Equatable, Codable, Sendable {
+  public struct Model: Equatable, Codable, Sendable {
     public var id: String
     public var name: String
     public init(id: String, name: String) {

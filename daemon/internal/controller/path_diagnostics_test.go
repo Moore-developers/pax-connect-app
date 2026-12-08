@@ -15,6 +15,7 @@ import (
 )
 
 func TestPathDiagnosticsDoesNotBlockStopAndMarksChangedCapture(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New("test", "")
@@ -94,6 +95,7 @@ func TestPathDiagnosticsDoesNotBlockStopAndMarksChangedCapture(t *testing.T) {
 }
 
 func TestConnectionDiagnosisRetainsFailedAttemptAndDoesNotProbeOnOpen(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	if _, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: route.Id, ExpectedRouteRevision: route.Revision}); err != nil {
@@ -135,6 +137,7 @@ func TestConnectionDiagnosisRetainsFailedAttemptAndDoesNotProbeOnOpen(t *testing
 }
 
 func TestConnectionDiagnosisFailedSwitchKeepsTargetDistinctFromRunningRoute(t *testing.T) {
+	t.Parallel()
 	core := &switchingCore{}
 	c, a, b := switchFixture(t, core)
 	c.ConfigurePathDiagnostics(func(context.Context, string) network.PathReport { return network.PathReport{} })
@@ -172,6 +175,7 @@ func (t *diagnosticTester) DiagnoseRoute(_ context.Context, p config.RouteConfig
 	return config.ConnectionProbe{NodeDuration: time.Millisecond, HTTPSDuration: 2 * time.Millisecond}
 }
 func TestConnectionDiagnosisDiscardsSuccessfulProbeAfterNetworkChange(t *testing.T) {
+	t.Parallel()
 	tester := &diagnosticTester{}
 	c := newTestController(t, tester)
 	route := seedLocalRoute(t, c)
@@ -222,6 +226,7 @@ func (*readOnlyTLSPolicy) Lookup(p config.RouteConfig) (config.TLSPolicyView, er
 	return config.SourceTLSPolicy(p), nil
 }
 func TestConnectionDiagnosisDoesNotPersistTLSPolicy(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	if _, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: route.Id, ExpectedRouteRevision: route.Revision}); err != nil {
@@ -246,6 +251,7 @@ func (s *observedSwitchingCore) ObserveCore(context.Context) (config.CoreObserva
 	return s.observation, nil
 }
 func TestConnectionDiagnosisRecheckDoesNotBorrowOldCoreSelection(t *testing.T) {
+	t.Parallel()
 	core := &switchingCore{}
 	c, a, b := switchFixture(t, core)
 	var active config.RouteConfig
@@ -274,6 +280,7 @@ func TestConnectionDiagnosisRecheckDoesNotBorrowOldCoreSelection(t *testing.T) {
 }
 
 func TestConnectionDiagnosisCancellationReleasesInspector(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	entered, exited := make(chan struct{}), make(chan struct{})
 	c.ConfigurePathDiagnostics(func(ctx context.Context, _ string) network.PathReport {

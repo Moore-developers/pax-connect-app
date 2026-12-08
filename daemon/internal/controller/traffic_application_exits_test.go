@@ -12,6 +12,7 @@ import (
 )
 
 func TestTrafficRowsMergeRulesBeforePagingAndSamples(t *testing.T) {
+	t.Parallel()
 	f := newRecencyFixture(t)
 	var records []config.Observation
 	for routeIndex, route := range []string{"route-a", "direct", "route-b"} {
@@ -108,6 +109,7 @@ func TestTrafficRowsMergeRulesBeforePagingAndSamples(t *testing.T) {
 }
 
 func TestTrafficApplicationProjectionMergesActualExitsBeforePaging(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newRecencyFixture(t)
 	f.now = controller.SetHistoryFixtureClock(f.c)

@@ -18,6 +18,7 @@ import (
 // TestHistoryStorageLoadAudit measures source-backed queries on the §11-3 load.
 // This is a synthetic load benchmark, not evidence of 24 hours of actual use.
 func TestHistoryStorageLoadAudit(t *testing.T) {
+	t.Parallel()
 	c := buildLogLoadFixtureWindow(t, 23*time.Hour+50*time.Minute)
 	ctx := context.Background()
 	job := c.trafficJob()
@@ -115,6 +116,7 @@ func (s *timedTrafficAudit) Update(ctx context.Context, fn func(*historystore.Tr
 }
 
 func TestTrafficTransactionBudgetAudit(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	store := &timedTrafficAudit{Traffic: h.store.Traffic}
 	h.tr.store = store

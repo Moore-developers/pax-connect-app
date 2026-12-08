@@ -38,11 +38,18 @@ enum PaxSurfaceHighlight {
   }
 }
 
-/// 绘制层在所有卡片内容之上；不挡点击、焦点或辅助访问。
+/// 绘制层在所有卡片内容之上；使用全局复用的 9-Slice `contentsCenter` 硬件拉伸，
+/// 窗口缩放或卡片高度变化时零位图重建、零主线程模糊开销。
 final class PaxInnerHighlight: NSView {
-  private var cachedImage: CGImage?
-  private var cachedSize = NSSize.zero
-  private var cachedScale: CGFloat = 0
+  private struct CacheKey: Hashable {
+    let appearance: NSAppearance.Name
+    let scale: CGFloat
+  }
+  @MainActor private static var sliceCache: [CacheKey: CGImage] = [:]
+  private static let sliceSize: CGFloat = 64
+  private static let capInset: CGFloat = 24
+
+  private var appliedKey: CacheKey?
   override var isFlipped: Bool { true }
   override var wantsUpdateLayer: Bool { true }
   override init(frame frameRect: NSRect) {
@@ -50,66 +57,63 @@ final class PaxInnerHighlight: NSView {
     wantsLayer = true
     layerContentsRedrawPolicy = .onSetNeedsDisplay
     layer?.zPosition = PaxTheme.Surface.highlightLayer
+    let unitCap = Self.capInset / Self.sliceSize
+    layer?.contentsCenter = CGRect(
+      x: unitCap, y: unitCap, width: 1 - unitCap * 2, height: 1 - unitCap * 2)
     setAccessibilityElement(false)
   }
   convenience init() { self.init(frame: .zero) }
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("代码构建") }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
-  override func setFrameSize(_ newSize: NSSize) {
-    let changed = frame.size != newSize
-    super.setFrameSize(newSize)
-    if changed { invalidateImage() }
-  }
   override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
-    invalidateImage()
+    appliedKey = nil
+    needsDisplay = true
   }
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    invalidateImage()
-  }
-  private func invalidateImage() {
-    cachedImage = nil
+    appliedKey = nil
     needsDisplay = true
   }
   override func updateLayer() {
     let scale = window?.backingScaleFactor ?? 1
-    if cachedImage == nil || cachedSize != bounds.size || cachedScale != scale {
-      cachedImage = makeImage(scale: scale)
-      cachedSize = bounds.size
-      cachedScale = scale
-    }
-    // Hand the bitmap to Core Animation directly. Drawing an NSImage here would
-    // replay image conversion/blending whenever AppKit redisplays the backing layer.
+    let key = CacheKey(appearance: effectiveAppearance.name, scale: scale)
+    guard appliedKey != key else { return }
+    appliedKey = key
+    let image = Self.sliceCache[key] ?? {
+      let created = makeNineSlice(scale: scale)
+      if let created { Self.sliceCache[key] = created }
+      return created
+    }()
     layer?.contentsScale = scale
-    layer?.contents = cachedImage
+    layer?.contents = image
   }
-  // One bitmap per card; resizing replaces it instead of accumulating size variants.
-  private func makeImage(scale: CGFloat) -> CGImage? {
-    guard bounds.width > 0, bounds.height > 0,
+  private func makeNineSlice(scale: CGFloat) -> CGImage? {
+    let size = NSSize(width: Self.sliceSize, height: Self.sliceSize)
+    guard
       let bitmap = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: Int(ceil(bounds.width * scale)),
-        pixelsHigh: Int(ceil(bounds.height * scale)), bitsPerSample: 8,
+        bitmapDataPlanes: nil, pixelsWide: Int(ceil(size.width * scale)),
+        pixelsHigh: Int(ceil(size.height * scale)), bitsPerSample: 8,
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
         bytesPerRow: 0, bitsPerPixel: 0),
       let context = NSGraphicsContext(bitmapImageRep: bitmap)
     else { return nil }
-    bitmap.size = bounds.size
+    bitmap.size = size
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(cgContext: context.cgContext, flipped: true)
     context.cgContext.clear(CGRect(x: 0, y: 0, width: bitmap.pixelsWide, height: bitmap.pixelsHigh))
     context.cgContext.translateBy(x: 0, y: CGFloat(bitmap.pixelsHigh))
     context.cgContext.scaleBy(x: scale, y: -scale)
-    drawHighlight()
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      let inset = PaxTheme.Layout.cardBorder
+      PaxSurfaceHighlight.draw(
+        in: NSRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset),
+        radius: PaxTheme.Radius.card - inset,
+        topOpacity: PaxTheme.Surface.cardTopHighlight,
+        sideOpacity: PaxTheme.Surface.cardSideHighlight)
+    }
     NSGraphicsContext.restoreGraphicsState()
     return bitmap.cgImage
-  }
-  private func drawHighlight() {
-    let inset = PaxTheme.Layout.cardBorder
-    PaxSurfaceHighlight.draw(
-      in: bounds.insetBy(dx: inset, dy: inset), radius: PaxTheme.Radius.card - inset,
-      topOpacity: PaxTheme.Surface.cardTopHighlight, sideOpacity: PaxTheme.Surface.cardSideHighlight
-    )
   }
 }

@@ -28,20 +28,23 @@ func init() {
 	})
 }
 
-// Close releases the snapshot cache after its readers and all owners stop.
+// Close releases the snapshot pool after its readers and all owners stop.
 func (c *Columns) Close() error {
 	columnSnapshotInit.Lock()
 	s := c.snapshots
 	columnSnapshotInit.Unlock()
 	if s != nil {
-		s.mu.Lock()
+		s.refsMu.Lock()
+		all := make([]*ColumnSnapshot, 0, len(s.refs))
 		for _, v := range s.refs {
-			v.valid.Store(false)
+			all = append(all, v)
 		}
 		s.refs = map[uint64]*ColumnSnapshot{}
+		s.refsMu.Unlock()
+		for _, v := range all {
+			v.closeConn()
+		}
 		_ = s.readers.Close()
-		_ = s.cache.Close()
-		s.mu.Unlock()
 	}
 	return c.store.Close()
 }

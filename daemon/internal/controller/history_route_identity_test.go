@@ -12,6 +12,7 @@ import (
 )
 
 func TestHistoryRouteSurvivesSavedEditAndRetirement(t *testing.T) {
+	t.Parallel()
 	c := New("test", "test")
 	c.data = &routeData{tags: map[string]string{}}
 	old := config.RouteConfig{NodeProfile: config.NodeProfile{ID: "route", Name: "Original"}, ResolvedConfigRevision: 3}
@@ -35,6 +36,7 @@ func TestHistoryRouteSurvivesSavedEditAndRetirement(t *testing.T) {
 }
 
 func TestIngestFreezesRouteBeforeJournalAndDoesNotMutateCorePage(t *testing.T) {
+	t.Parallel()
 	c := New("test", "test")
 	c.data = &routeData{tags: map[string]string{}}
 	p := config.RouteConfig{NodeProfile: config.NodeProfile{ID: "route", Name: "Original"}, ResolvedConfigRevision: 3}
@@ -71,6 +73,7 @@ func TestIngestFreezesRouteBeforeJournalAndDoesNotMutateCorePage(t *testing.T) {
 // The production journal processors must preserve identity even after the
 // runtime index and saved catalog are gone (including daemon restart/replay).
 func TestHistoryRouteFrozenJournalFeedsBothStores(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	c.data = &routeData{tags: map[string]string{}}
 	p := config.RouteConfig{NodeProfile: config.NodeProfile{ID: "route", Name: "Original"}, ResolvedConfigRevision: 3}
@@ -114,6 +117,7 @@ func TestHistoryRouteFrozenJournalFeedsBothStores(t *testing.T) {
 }
 
 func TestHistoryRouteDoesNotGuessNameFromSavedCatalog(t *testing.T) {
+	t.Parallel()
 	c := New("test", "test")
 	p := config.RouteConfig{NodeProfile: config.NodeProfile{ID: "route", Name: "Saved rename"}, ResolvedConfigRevision: 3}
 	c.current.Routes = []*pb.NodeProfile{{Id: p.ID, Name: p.Name, ConfigRevision: p.ResolvedConfigRevision}}

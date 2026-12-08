@@ -3,12 +3,13 @@ package controller
 import (
 	"crypto/sha256"
 	"encoding/hex"
-
-	"math"
+	"hash/fnv"
+	"strconv"
 	"strings"
 	"time"
 
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/stats"
 )
 
 // Aggregate data stays in the existing history database and observation transaction.
@@ -25,8 +26,9 @@ type aggregateBucket struct {
 	MutationAt                            time.Time
 	Identity                              aggregateIdentity
 	At                                    time.Time
+	LastBucketMs                          int64 `json:"-"`
 	Upload, Download, Connections, Failed uint64
-	Latency                               map[int]uint64 `json:",omitempty"`
+	Latency                               stats.LogHistogram32
 	Latest, Maximum                       uint64
 	LatestAt                              time.Time
 }
@@ -69,51 +71,20 @@ func aggregateID(v aggregateIdentity) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:16])
 }
-func latencyBin(ms uint64) int {
-	if ms == 0 {
-		return 0
-	}
-	// Fixed logarithmic bounds, at most 25% relative bucket width. The terminal
-	// bucket is unbounded and quantiles from it are clamped to the actual maximum.
-	bound := 1.0
-	for i := 1; i < 64; i++ {
-		if float64(ms) <= math.Ceil(bound) {
-			return i
-		}
-		bound *= 1.25
-	}
-	return 64
-}
-func latencyBound(bin int) uint64 {
-	if bin == 0 {
-		return 0
-	}
-	return uint64(math.Ceil(math.Pow(1.25, float64(bin-1))))
-}
-func mergeHistogram(to map[int]uint64, from map[int]uint64) {
-	for k, v := range from {
-		to[k] += v
-	}
-}
-func histogramCount(h map[int]uint64) uint64 {
-	var n uint64
-	for _, v := range h {
-		n += v
-	}
-	return n
-}
-func histogramQuantile(h map[int]uint64, percentile, maximum uint64) uint64 {
-	n := histogramCount(h)
-	if n == 0 {
-		return 0
-	}
-	rank := (n*percentile + 99) / 100
-	var seen uint64
-	for i := 0; i <= 64; i++ {
-		seen += h[i]
-		if seen >= rank {
-			return min(latencyBound(i), maximum)
-		}
-	}
-	return maximum
+
+// fastAggregateRowID produces a deterministic non-cryptographic uint64 hex row ID
+// for in-memory TrafficRow aggregation without SHA-256 or string-join allocations.
+func fastAggregateRowID(v aggregateIdentity) string {
+	h := fnv.New64a()
+	var sep = [1]byte{0}
+	_, _ = h.Write([]byte(v.Dimension))
+	_, _ = h.Write(sep[:])
+	_, _ = h.Write([]byte(v.Object))
+	_, _ = h.Write(sep[:])
+	_, _ = h.Write([]byte(v.Kind))
+	_, _ = h.Write(sep[:])
+	_, _ = h.Write([]byte(v.Route))
+	_, _ = h.Write(sep[:])
+	_, _ = h.Write([]byte(v.Direction))
+	return strconv.FormatUint(h.Sum64(), 16)
 }

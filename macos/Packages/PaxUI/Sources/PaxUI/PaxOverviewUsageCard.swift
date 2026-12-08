@@ -5,9 +5,7 @@ public final class PaxOverviewUsageCard: PaxCard {
   private let heading = PaxCardHeading("AI 模型用量", symbol: "chart.bar")
   private let summarySurface = NSView()
   private let summary = PaxText.label("", secondary: true)
-  private let picker = PaxRoutePicker(style: .filter)
   private let tabs = PaxTabs(["费用", "Token"])
-  private let link = PaxCompactButton("查看全部 ›", style: .text, target: nil, action: nil)
   private let chartTitle = PaxText.label("")
   private let rankTitle = PaxText.label("")
   private let order = PaxText.label("", secondary: true)
@@ -34,7 +32,7 @@ public final class PaxOverviewUsageCard: PaxCard {
   public init(tooltip: PaxChartTooltipCoordinator?) {
     super.init(insets: NSEdgeInsets())
     for view in [
-      heading, summarySurface, summary, picker, tabs, link, chartTitle, rankTitle, order,
+      heading, summarySurface, summary, tabs, chartTitle, rankTitle, order,
       footerLine,
       legend, chart, chartEmpty, divider, middle,
     ] as [NSView] { addSubview(view) }
@@ -61,23 +59,13 @@ public final class PaxOverviewUsageCard: PaxCard {
       PaxTheme.Chart.inputSeries, PaxTheme.Chart.outputSeries, PaxTheme.Chart.cacheSeries,
     ]
     chart.tooltipCoordinator = tooltip
-    picker.target = self
-    picker.action = #selector(selectFilter)
-    link.target = self
-    link.action = #selector(open)
     tabs.onSelect = { [weak self] index in
       self?.metric = index
       self?.render()
     }
     tabs.setAccessibilityIdentifier("model-trend-metric")
-    picker.setAccessibilityIdentifier("model-trend-model")
-    link.setAccessibilityIdentifier("model-rank-open")
   }
   @available(*, unavailable) public required init?(coder: NSCoder) { fatalError() }
-  @objc private func open() { onOpen?() }
-  @objc private func selectFilter() {
-    if let filter = PaxUsageFilterMenu.selection(of: picker) { onSelectFilter?(filter) }
-  }
 
   public func applyCopy(
     _ copy: PaxModelTrendCard.Copy, _ rankCopy: PaxModelRankCard.Copy, period: String,
@@ -89,7 +77,6 @@ public final class PaxOverviewUsageCard: PaxCard {
     self.leader = leader
     heading.text = copy.title
     rankTitle.stringValue = rankCopy.title
-    link.title = rankCopy.open
     tabs.apply(labels: copy.metrics)
     chart.seriesLabels = copy.series
     chart.summarize = copy.chartSummary
@@ -103,9 +90,6 @@ public final class PaxOverviewUsageCard: PaxCard {
     render()
   }
   private func render() {
-    PaxUsageFilterMenu.populate(
-      picker, groups: trend.groups, selection: trend.selection, allTitle: copy.all,
-      includeModels: false)
     tabs.selectedIndex = metric
     let series = metric == 0 ? trend.cost : trend.tokens
     chart.samples = series.days
@@ -163,28 +147,40 @@ public final class PaxOverviewUsageCard: PaxCard {
       field.toolTip = text.string
     }
     order.stringValue = copy.metrics[metric] + " ↓ / " + rankCopy.shares[metric]
-    for row in ranking {
-      for view in [row.name, row.bar, row.amount, row.share] as [NSView] {
-        view.removeFromSuperview()
-      }
-    }
-    ranking = []
     let values = metric == 0 ? rank.rows : rank.tokenRows
-    for (index, row) in values.enumerated() {
-      let name = PaxText.label(row.name, font: PaxTheme.Dashboard.readoutFont())
-      name.toolTip = row.name
+    while ranking.count < values.count {
+      let index = ranking.count
+      let name = PaxText.label("", font: PaxTheme.Dashboard.readoutFont())
       let bar = PaxShareBar(
-        segments: [.init(row.name, value: row.fraction)],
-        colors: [PaxTheme.Dashboard.rankColors[index]], striped: [0], total: 1)
-      let amount = PaxText.label(
-        metric == 0 ? row.cost : row.tokens,
-        font: PaxTheme.Dashboard.readoutFont(bold: true))
-      let share = PaxText.label(
-        row.percent, font: PaxTheme.Dashboard.readoutFont(size: 12), secondary: true)
+        segments: [], colors: [PaxTheme.Dashboard.rankColors[index % PaxTheme.Dashboard.rankColors.count]],
+        striped: [0], total: 1)
+      let amount = PaxText.label("", font: PaxTheme.Dashboard.readoutFont(bold: true))
+      let share = PaxText.label("", font: PaxTheme.Dashboard.readoutFont(size: 12), secondary: true)
       amount.alignment = .right
       share.alignment = .right
       for view in [name, bar, amount, share] as [NSView] { addSubview(view) }
       ranking.append((name, bar, amount, share))
+    }
+    for (index, row) in values.enumerated() {
+      let slot = ranking[index]
+      for view in [slot.name, slot.bar, slot.amount, slot.share] as [NSView] {
+        view.isHidden = false
+      }
+      if slot.name.stringValue != row.name { slot.name.stringValue = row.name }
+      slot.name.toolTip = row.name
+      slot.bar.update(
+        segments: [.init(row.name, value: row.fraction)],
+        colors: [PaxTheme.Dashboard.rankColors[index % PaxTheme.Dashboard.rankColors.count]],
+        striped: [0], total: 1)
+      let nextAmount = metric == 0 ? row.cost : row.tokens
+      if slot.amount.stringValue != nextAmount { slot.amount.stringValue = nextAmount }
+      if slot.share.stringValue != row.percent { slot.share.stringValue = row.percent }
+    }
+    for index in values.count..<ranking.count {
+      let slot = ranking[index]
+      for view in [slot.name, slot.bar, slot.amount, slot.share] as [NSView] {
+        view.isHidden = true
+      }
     }
     needsLayout = true
   }
@@ -202,16 +198,10 @@ public final class PaxOverviewUsageCard: PaxCard {
     let controlHeight: CGFloat = 28
     let controlY = headCenter - controlHeight / 2
     heading.frame = rect(pad, headY, 134, headHeight)
-    let linkW = link.intrinsicContentSize.width
-    link.frame = rect(bounds.width - pad - linkW, controlY, linkW, controlHeight)
     let tabW = tabs.intrinsicContentSize.width
-    tabs.frame = rect(link.frame.minX - tabW - 8, controlY, tabW, controlHeight)
-    let pickW = min(
-      PaxUsageFilterMenu.pickerWidth(for: picker) + 30,
-      max(70, tabs.frame.minX - heading.frame.maxX - 16))
-    picker.frame = rect(tabs.frame.minX - pickW - 8, controlY, pickW, controlHeight)
+    tabs.frame = rect(bounds.width - pad - tabW, controlY, tabW, controlHeight)
     let summarySize = summary.intrinsicContentSize
-    let summaryWidth = min(summarySize.width + 6, picker.frame.minX - heading.frame.maxX - 6)
+    let summaryWidth = min(summarySize.width + 6, tabs.frame.minX - heading.frame.maxX - 8)
     let summaryHeight: CGFloat = 20
     summarySurface.frame = rect(
       heading.frame.maxX, headCenter - summaryHeight / 2, summaryWidth, summaryHeight)
@@ -241,11 +231,12 @@ public final class PaxOverviewUsageCard: PaxCard {
     for (index, line) in rankLines.enumerated() {
       line.frame = rect(rx, top + 24 + CGFloat(index) * step, half, 1)
     }
+    let visibleRanking = ranking.filter { !$0.name.isHidden }
     let shareWidth =
-      (ranking.map { $0.share.intrinsicContentSize.width }.max() ?? 0).rounded(.up) + 4
+      (visibleRanking.map { $0.share.intrinsicContentSize.width }.max() ?? 0).rounded(.up) + 4
     let amountWidth =
-      (ranking.map { $0.amount.intrinsicContentSize.width }.max() ?? 0).rounded(.up) + 4
-    for (i, row) in ranking.enumerated() {
+      (visibleRanking.map { $0.amount.intrinsicContentSize.width }.max() ?? 0).rounded(.up) + 4
+    for (i, row) in visibleRanking.enumerated() {
       let y = top + 24 + CGFloat(i) * step
       let barX = rx + half * 0.34
       let shareX = rx + half - shareWidth

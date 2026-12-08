@@ -22,6 +22,7 @@ func (m *memoryPrivacy) Save(_ context.Context, v config.NetworkPrivacy) error {
 	return nil
 }
 func TestNetworkPrivacyCASAndSaveFailureDoNotChangeIntent(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	repo := &memoryPrivacy{value: config.DefaultNetworkPrivacy()}
 	c.ConfigureNetworkPrivacy(repo)
@@ -55,6 +56,7 @@ func (m *uncertainPrivacy) Save(_ context.Context, v config.NetworkPrivacy) erro
 	return errors.New("directory_sync_failed")
 }
 func TestNetworkPrivacyRereadRecoversUncertainDurability(t *testing.T) {
+	t.Parallel()
 	c, _ := routingController(t)
 	repo := &uncertainPrivacy{memoryPrivacy{value: config.DefaultNetworkPrivacy()}}
 	c.ConfigureNetworkPrivacy(repo)

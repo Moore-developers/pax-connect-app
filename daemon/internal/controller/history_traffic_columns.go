@@ -59,7 +59,18 @@ func (r *historyRead) columnTrafficOutputRow(ctx context.Context, row *pb.Traffi
 		return row, nil
 	}
 	copy := proto.Clone(row).(*pb.TrafficRow)
-	points, err := r.columnRecent(ctx, row.Id, "")
+	f := r.columnTrafficFilter(row.Id)
+	if r.cube != nil {
+		if points, ok := r.cube.recentForFilter(f, r.deletionGeneration, r.meta.ClearGeneration); ok {
+			if len(points) > 20 {
+				points = points[len(points)-20:]
+			}
+			copy.RecentResponses = points
+			copy.RecentResponsesState, copy.RecentResponsesError = r.recentResponsesState, r.recentResponsesError
+			return copy, nil
+		}
+	}
+	points, err := r.columnRecentFilter(ctx, f)
 	if err != nil {
 		if err.Error() == "history_cursor_expired" || ctx.Err() != nil {
 			return nil, err
@@ -70,6 +81,9 @@ func (r *historyRead) columnTrafficOutputRow(ctx context.Context, row *pb.Traffi
 	}
 	if len(points) > 20 {
 		points = points[len(points)-20:]
+	}
+	if r.cube != nil {
+		r.cube.seedRecent(f, points, r.deletionGeneration, r.meta.ClearGeneration)
 	}
 	copy.RecentResponses = points
 	copy.RecentResponsesState, copy.RecentResponsesError = r.recentResponsesState, r.recentResponsesError
@@ -88,6 +102,21 @@ func (r *historyRead) columnConnectionPage(ctx context.Context, q *pb.TrafficDet
 		return r.columnDNSDetail(ctx, q, out)
 	}
 	f := r.columnTrafficFilter(q.RowId)
+	if q.GroupConnections {
+		// Grouped connection detail replaces Items/RetainedConnectionCount/NextCursor
+		// in targetConnectionDetail; skip the wasted count+page queries.
+		if r.cube != nil {
+			if pts, ok := r.cube.recentForFilter(f, r.deletionGeneration, r.meta.ClearGeneration); ok {
+				out.RecentResponses = pts
+				out.RecentResponsesState, out.RecentResponsesError = r.recentResponsesState, r.recentResponsesError
+				return nil
+			}
+		}
+		var err error
+		out.RecentResponses, err = r.columnRecentFilter(ctx, f)
+		out.RecentResponsesState, out.RecentResponsesError = r.recentResponsesState, r.recentResponsesError
+		return err
+	}
 	total, err := r.columnSnapshot.TrafficConnectionCount(ctx, f)
 	if err != nil {
 		return err

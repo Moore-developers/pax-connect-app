@@ -11,6 +11,7 @@ import (
 )
 
 func TestIngestRunWaitsFivePollsAndExitsOnCancel(t *testing.T) {
+	t.Parallel()
 	h := newIngestHarness(t)
 	h.core.add(testEpoch, "started", flow("a"), 0, 0)
 	var waits []time.Duration
@@ -45,6 +46,7 @@ func (pagerSession) Clear(context.Context) error                     { return ni
 func (pagerSession) Shutdown(context.Context) error                  { return nil }
 
 func TestConfigureHistoryIngestCreatesJournalAndStopsCleanly(t *testing.T) {
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -73,6 +75,7 @@ func TestConfigureHistoryIngestCreatesJournalAndStopsCleanly(t *testing.T) {
 }
 
 func TestRetiredSourceDoesNotDelayCaptureStartup(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	dir := newLogsTestDir(t)

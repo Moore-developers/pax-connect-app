@@ -33,6 +33,7 @@ func liveFixture() config.ObservationBatch {
 }
 
 func TestLiveActiveCountMatchesHistoryTodayRules(t *testing.T) {
+	t.Parallel()
 	batch := liveFixture()
 	old := &pb.TrafficSnapshot{}
 	readHistoryGoldenPB(t, "live/history.pb", old)
@@ -51,6 +52,7 @@ func TestLiveActiveCountMatchesHistoryTodayRules(t *testing.T) {
 }
 
 func TestWatchActiveConnectionsComeFromLiveStateWhenIngestRuns(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	live := newLiveState()
 	live.apply(config.ObservationBatch{Session: "other", Collecting: true, ResetToken: "t", ResetRequired: true, BaselineComplete: true, Baseline: []config.FlowFact{*flow("1"), *flow("2"), *flow("3")}}, time.Now())
@@ -71,6 +73,7 @@ func TestWatchActiveConnectionsComeFromLiveStateWhenIngestRuns(t *testing.T) {
 }
 
 func TestLiveWindowHasTwelveFiveSecondPoints(t *testing.T) {
+	t.Parallel()
 	live := newLiveState()
 	now := testEpoch.Add(63 * time.Second) // the window covers the 12 buckets ending at 5 s .. 60 s
 	f := flow("a")
@@ -102,6 +105,7 @@ func TestLiveWindowHasTwelveFiveSecondPoints(t *testing.T) {
 }
 
 func TestLiveWatermarkSkipsReplayedRecordsAndKeepsCumulativeBytes(t *testing.T) {
+	t.Parallel()
 	live := newLiveState()
 	a := flow("a")
 	batch := config.ObservationBatch{Session: "s", Collecting: true, Records: []config.Observation{

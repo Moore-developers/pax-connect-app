@@ -13,6 +13,7 @@ import (
 )
 
 func TestCFLatestFailureMatchesOnlyAttemptedDraft(t *testing.T) {
+	t.Parallel()
 	tester := &fakeTester{duration: 150 * time.Millisecond}
 	c := newTestController(t, tester)
 	defer func() {

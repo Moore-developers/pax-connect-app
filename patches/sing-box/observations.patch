@@ -1,22 +1,23 @@
 --- a/route/route.go
 +++ b/route/route.go
-@@ -3,6 +3,7 @@
- import (
- 	"context"
- 	"errors"
-+	"github.com/sagernet/sing-box/experimental/paxobs"
+@@ -7,6 +7,8 @@
  	"net"
  	"net/netip"
+ 	"slices"
++
++	"github.com/sagernet/sing-box/experimental/paxobs"
  	"strings"
-@@ -41,6 +42,7 @@
+ 	"time"
+ 
+@@ -42,6 +44,7 @@
  
  // Deprecated: use RouteConnectionEx instead.
  func (r *Router) RouteConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext) error {
 +	ctx = paxobs.WithConnection(ctx)
  	done := make(chan any)
- 	err := r.routeConnection(ctx, conn, metadata, N.OnceClose(func(it error) {
+ 	r.RouteConnectionEx(ctx, conn, metadata, N.OnceClose(func(it error) {
  		close(done)
-@@ -56,6 +58,7 @@
+@@ -54,6 +57,7 @@
  }
  
  func (r *Router) RouteConnectionEx(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
@@ -24,7 +25,7 @@
  	err := r.routeConnection(ctx, conn, metadata, onClose)
  	if err != nil {
  		N.CloseOnHandshakeFailure(conn, onClose, err)
-@@ -67,7 +70,19 @@
+@@ -65,7 +69,19 @@
  	}
  }
  
@@ -45,15 +46,15 @@
  	//nolint:staticcheck
  	if metadata.InboundDetour != "" {
  		if metadata.LastInbound == metadata.InboundDetour {
-@@ -179,6 +194,7 @@
+@@ -211,6 +227,7 @@
  }
  
  func (r *Router) RoutePacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext) error {
 +	ctx = paxobs.WithConnection(ctx)
  	done := make(chan any)
- 	err := r.routePacketConnection(ctx, conn, metadata, N.OnceClose(func(it error) {
+ 	r.RoutePacketConnectionEx(ctx, conn, metadata, N.OnceClose(func(it error) {
  		close(done)
-@@ -199,6 +215,7 @@
+@@ -223,6 +240,7 @@
  }
  
  func (r *Router) RoutePacketConnectionEx(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
@@ -61,7 +62,7 @@
  	err := r.routePacketConnection(ctx, conn, metadata, onClose)
  	if err != nil {
  		N.CloseOnHandshakeFailure(conn, onClose, err)
-@@ -210,7 +227,19 @@
+@@ -234,7 +252,19 @@
  	}
  }
  
@@ -82,8 +83,8 @@
  	//nolint:staticcheck
  	if metadata.InboundDetour != "" {
  		if metadata.LastInbound == metadata.InboundDetour {
-@@ -525,6 +554,14 @@
- 	}
+@@ -531,6 +561,14 @@
+ 	metadata.OutboundChain = chain
  	metadataCopy := *metadata
  	result.NewTracker = func() tun.FlowTracker {
 +		// One identity per actual native flow, not per repeated pre-match call.
@@ -95,19 +96,20 @@
 +		paxobs.Emit(ctx, paxobs.Event{Stage: "accepted", Source: metadataCopy.Source.String(), Inbound: metadataCopy.InboundType, Network: metadataCopy.Network, Domain: metadataCopy.Domain, IP: metadataCopy.Destination.Addr.String(), Port: metadataCopy.Destination.Port, Process: process})
 +
  		r.logger.InfoContext(ctx, "pre-match: forward ", metadataCopy.Network, " connection from ", metadataCopy.Source.AddrString(), " to ", metadataCopy.Destination.AddrString(), " via outbound/", outbound.Type(), "[", outbound.Tag(), "]")
- 		flowTrackers := make([]tun.FlowTracker, 0, len(r.trackers)+1)
+ 		flowTrackers := make([]tun.FlowTracker, 0, len(r.trackers)+2)
  		flowTrackers = append(flowTrackers, newFlowLogger(ctx, r.logger, metadataCopy, outbound))
 --- a/route/conn.go
 +++ b/route/conn.go
-@@ -2,6 +2,7 @@
- 
- import (
- 	"context"
-+	"github.com/sagernet/sing-box/experimental/paxobs"
+@@ -6,6 +6,8 @@
  	"io"
  	"net"
  	"net/netip"
-@@ -96,6 +97,7 @@
++
++	"github.com/sagernet/sing-box/experimental/paxobs"
+ 	"os"
+ 	"slices"
+ 	"strings"
+@@ -104,6 +106,7 @@
  
  func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
  	ctx = adapter.WithContext(ctx, &metadata)
@@ -115,7 +117,7 @@
  	var (
  		remoteConn net.Conn
  		err        error
-@@ -105,6 +107,7 @@
+@@ -115,6 +118,7 @@
  	} else {
  		remoteConn, err = this.DialContext(ctx, N.NetworkTCP, metadata.Destination)
  	}
@@ -123,7 +125,7 @@
  	if err != nil {
  		var remoteString string
  		if len(metadata.DestinationAddresses) > 0 {
-@@ -142,6 +145,10 @@
+@@ -153,6 +157,10 @@
  			return
  		}
  		remoteConn = spoofConn
@@ -132,8 +134,8 @@
 +	if out, ok := this.(adapter.Outbound); ok && out.Type() == "direct" && !N.NeedHandshakeForWrite(remoteConn) && (metadata.Destination.IsIP() || len(metadata.DestinationAddresses) > 0) {
 +		paxobs.DialResult(ctx, nil, true)
  	}
- 	serverFirst := sniff.Skip(&metadata)
  	var done atomic.Bool
+ 	if closed, _ := m.kickWriteHandshake(ctx, remoteConn, conn, false, true, &done, onClose); closed {
 --- a/log/observable.go
 +++ b/log/observable.go
 @@ -2,6 +2,7 @@
@@ -185,9 +187,9 @@
  	"context"
 +	"github.com/sagernet/sing-box/experimental/paxobs"
  	"net"
+ 	"slices"
  	"sync/atomic"
- 	"time"
-@@ -16,16 +17,17 @@
+@@ -17,16 +18,17 @@
  )
  
  type TrackerMetadata struct {
@@ -215,7 +217,7 @@
  }
  
  type Tracker interface {
-@@ -37,9 +39,13 @@
+@@ -38,9 +40,13 @@
  	upload := new(atomic.Int64)
  	download := new(atomic.Int64)
  	tracker := &connTracker{
@@ -232,7 +234,7 @@
  	}
  	m.join(tracker)
  	return tracker
-@@ -49,9 +55,13 @@
+@@ -50,9 +56,13 @@
  	upload := new(atomic.Int64)
  	download := new(atomic.Int64)
  	tracker := &packetConnTracker{
@@ -249,7 +251,7 @@
  	}
  	m.join(tracker)
  	return tracker
-@@ -59,13 +69,16 @@
+@@ -60,26 +70,57 @@
  
  func (m *Manager) RoutedFlow(ctx context.Context, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) tun.FlowTracker {
  	return &flowTracker{
@@ -266,13 +268,19 @@
 +	if err != nil {
 +		id, _ = uuid.NewV4()
 +	}
- 	var (
- 		chain        []string
- 		next         string
-@@ -91,16 +104,35 @@
- 		}
- 		next = outboundGroup.Now()
- 	}
+ 	chain := common.Map(metadata.OutboundChain, adapter.Outbound.Tag)
++	forwardChain := append([]string(nil), chain...)
+ 	slices.Reverse(chain)
+-	outbound := metadata.OutboundChain[len(metadata.OutboundChain)-1]
++	var outboundTag, outboundType string
++	if len(metadata.OutboundChain) > 0 {
++		outbound := metadata.OutboundChain[len(metadata.OutboundChain)-1]
++		outboundTag = outbound.Tag()
++		outboundType = outbound.Type()
++	} else if matchOutbound != nil {
++		outboundTag = matchOutbound.Tag()
++		outboundType = matchOutbound.Type()
++	}
 +	process := ""
 +	if metadata.ProcessInfo != nil {
 +		process = metadata.ProcessInfo.ProcessPath
@@ -289,7 +297,7 @@
 +	if matchedRule != nil {
 +		rule = matchedRule.String()
 +	}
-+	paxobs.Emit(ctx, paxobs.Event{Stage: "routed", Source: metadata.Source.String(), Inbound: metadata.InboundType, Network: metadata.Network, Domain: domain, IP: ip, Port: metadata.Destination.Port, Process: process, Outbound: outbound, Chain: append([]string(nil), chain...), Rule: rule})
++	paxobs.Emit(ctx, paxobs.Event{Stage: "routed", Source: metadata.Source.String(), Inbound: metadata.InboundType, Network: metadata.Network, Domain: domain, IP: ip, Port: metadata.Destination.Port, Process: process, Outbound: outboundTag, Chain: forwardChain, Rule: rule})
 +
  	return TrackerMetadata{
 -		ID:           id,
@@ -297,24 +305,24 @@
 -		CreatedAt:    time.Now(),
 -		Upload:       upload,
 -		Download:     download,
--		Chain:        common.Reverse(chain),
+-		Chain:        chain,
 -		Rule:         matchedRule,
--		Outbound:     outbound,
--		OutboundType: outboundType,
+-		Outbound:     outbound.Tag(),
+-		OutboundType: outbound.Type(),
 +		ObservationContext: ctx,
 +		ID:                 id,
 +		Metadata:           metadata,
 +		CreatedAt:          time.Now(),
 +		Upload:             upload,
 +		Download:           download,
-+		Chain:              common.Reverse(chain),
++		Chain:              chain,
 +		Rule:               matchedRule,
-+		Outbound:           outbound,
++		Outbound:           outboundTag,
 +		OutboundType:       outboundType,
  	}
  }
  
-@@ -153,10 +185,13 @@
+@@ -132,10 +173,13 @@
  
  func (t *flowTracker) CountForward(n int) {
  	t.metadata.Upload.Add(int64(n))
@@ -338,7 +346,7 @@
  	"sync"
  	"time"
  
-@@ -98,6 +99,7 @@
+@@ -95,6 +96,7 @@
  		m.closedConnectionsAccess.Unlock()
  		return
  	}

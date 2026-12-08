@@ -7,21 +7,29 @@ import PaxCore
 protocol PaxdChild: AnyObject {
   var isRunning: Bool { get }
   var onExit: (@Sendable (Int32) -> Void)? { get set }
+  func waitUntilReady() async
   func terminate()
   func kill()
+}
+
+extension PaxdChild {
+  func waitUntilReady() async {}
 }
 
 @MainActor
 private final class PaxdProcess: PaxdChild {
   let process: Process
-  init(executable: URL, arguments: [String], output: Any = FileHandle.nullDevice) throws {
+  private let readyPipe: Pipe?
+  init(executable: URL, arguments: [String], output: Any? = nil, readyPipe: Pipe? = nil) throws {
+    self.readyPipe = readyPipe
     process = Process()
     process.executableURL = executable
     process.arguments = arguments
     process.standardInput = FileHandle.nullDevice
-    process.standardOutput = output
+    process.standardOutput = readyPipe ?? output ?? FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()
+    try? readyPipe?.fileHandleForWriting.close()
   }
   var onExit: (@Sendable (Int32) -> Void)? {
     didSet {
@@ -30,6 +38,14 @@ private final class PaxdProcess: PaxdChild {
     }
   }
   var isRunning: Bool { process.isRunning }
+  func waitUntilReady() async {
+    guard let readHandle = readyPipe?.fileHandleForReading else { return }
+    await Task.detached(priority: .userInitiated) {
+      // Blocks until pax-connectd writes "READY\n" and closes stdout (or exits).
+      _ = try? readHandle.readToEnd()
+      try? readHandle.close()
+    }.value
+  }
   func terminate() { if isRunning { process.terminate() } }
   func kill() { if isRunning { _ = Darwin.kill(process.processIdentifier, SIGKILL) } }
 }
@@ -55,9 +71,11 @@ final class PaxdLauncher {
     let executable = bundleURL.appendingPathComponent("Contents/MacOS/pax-connectd")
     self.ownerPID = ownerPID
     resolve = { try await Self.resolveSocket(executable) }
-    spawn = { try PaxdProcess(executable: executable, arguments: $0) }
+    spawn = {
+      try PaxdProcess(executable: executable, arguments: $0 + ["--ready-stdout"], readyPipe: Pipe())
+    }
     hello = { try await DaemonConnection(socketPath: $0).handshake() }
-    pause = { try await Task.sleep(for: .milliseconds(100)) }
+    pause = { try await Task.sleep(for: .milliseconds(15)) }
     now = { ContinuousClock.now }
   }
 
@@ -98,6 +116,7 @@ final class PaxdLauncher {
       }
     }
     do {
+      await process.waitUntilReady()
       let deadline = now().advanced(by: .seconds(12))
       while now() < deadline {
         try Task.checkCancellation()
@@ -149,7 +168,21 @@ final class PaxdLauncher {
   }
 
   private static func resolveSocket(_ executable: URL) async throws -> String {
-    // One canonical resolver lives in Go. This query does not start the daemon or touch stores.
+    // Fast path: match Go's ipc.UserSocketPath without spawning a 50MB subprocess.
+    let env = ProcessInfo.processInfo.environment
+    let dataDir: String
+    if let custom = env["PAX_DATA_DIR"], !custom.isEmpty {
+      dataDir = URL(fileURLWithPath: custom).standardizedFileURL.path
+    } else {
+      dataDir =
+        FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Pax Connect").path
+    }
+    if dataDir.hasPrefix("/") {
+      let candidate = (dataDir as NSString).appendingPathComponent("run/paxd.sock")
+      if candidate.utf8.count < 104 { return candidate }
+    }
+    // Fallback for long home paths (>103 bytes): delegate to Go canonical resolver.
     let pipe = Pipe()
     let query = try PaxdProcess(
       executable: executable, arguments: ["--print-user-socket"], output: pipe)
@@ -158,9 +191,9 @@ final class PaxdLauncher {
       try? pipe.fileHandleForReading.close()
       try? pipe.fileHandleForWriting.close()
     }
-    for _ in 0..<30 {
+    for _ in 0..<60 {
       if !query.isRunning { break }
-      try await Task.sleep(for: .milliseconds(100))
+      try await Task.sleep(for: .milliseconds(25))
     }
     guard !query.isRunning, query.process.terminationStatus == 0 else { throw ClientError.timeout }
     try pipe.fileHandleForWriting.close()

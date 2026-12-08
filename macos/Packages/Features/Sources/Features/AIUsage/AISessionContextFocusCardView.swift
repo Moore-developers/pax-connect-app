@@ -268,7 +268,10 @@ final class AISessionContextFocusCardView: NSView {
           : (isEnglish ? "Mute" : "忽略"),
         size: 11, weight: .medium,
         color: AISessionContextStyle.mutedInk, action: #selector(handleMute))
-      muteBtn.toolTip = "上下文压缩回落前不再提醒此会话"
+      muteBtn.toolTip =
+        isEnglish
+        ? "Pause alerts for this session until context drops"
+        : "上下文压缩回落前不再提醒此会话"
       muteBtn.setContentHuggingPriority(.required, for: .horizontal)
       muteBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
       views.append(muteBtn)
@@ -481,7 +484,9 @@ final class AISessionContextFocusCardView: NSView {
     onCopyPrompt?(
       AISessionMonitorPrompt(
         copyText: "\"ANTHROPIC_PROMPT_CACHE_TTL\": \"1h\"",
-        copiedNotice: "已复制 1h 缓存配置片段，粘贴到 ~/.claude/settings.json 即可"))
+        copiedNotice: isEnglish
+          ? "Copied 1h cache config snippet — paste into ~/.claude/settings.json"
+          : "已复制 1h 缓存配置片段，粘贴到 ~/.claude/settings.json 即可"))
   }
 
   @objc func handleMute() {

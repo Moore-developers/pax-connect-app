@@ -13,6 +13,7 @@ import (
 )
 
 func TestGroupSaveIsAtomicAndDoesNotChangeRouteVersion(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)
@@ -70,6 +71,7 @@ func TestGroupSaveIsAtomicAndDoesNotChangeRouteVersion(t *testing.T) {
 }
 
 func TestGroupValidationRejectsWholeDraft(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)
@@ -103,6 +105,7 @@ func TestGroupValidationRejectsWholeDraft(t *testing.T) {
 }
 
 func TestGroupsSurviveRestartAndDeleteOnlyMembership(t *testing.T) {
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -192,6 +195,7 @@ func (s *rejectingGroupStore) Save(ctx context.Context, c config.Catalog) error 
 	return s.memoryCatalog.Save(ctx, c)
 }
 func TestGroupWriteFailureLeavesPreviousGroups(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New("test", "")
@@ -219,6 +223,7 @@ func TestGroupWriteFailureLeavesPreviousGroups(t *testing.T) {
 }
 
 func TestGroupMembershipBudgetRejectsWholeTransaction(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	catalog := config.NewCatalog()

@@ -32,21 +32,20 @@ private enum FilterWidth {
 
 /// Retains filter controls while only the rows and matching totals are refreshed.
 @MainActor
-final class AIUsageLogView: NSView, NSTextFieldDelegate {
+final class AIUsageLogView: NSView {
   let interfaceCopy: InterfaceCopyBindings
   var context: PresentationContext { interfaceCopy.context }
   let store: AIUsageStore
   var onRequest: ((String) -> Void)?
   let cellActions = AIUsageActions()
   let status = PaxRoutePicker(style: .filter)
-  private lazy var cost = PaxFilterRange(title: context.text("ai_logs.77fe4ba3d2"))
-  private var minimum: PaxRouteField { cost.minimum }
-  private var maximum: PaxRouteField { cost.maximum }
-  private let costError = AIUsageLayout.label("", secondary: true)
   private let profile = PaxRoutePicker(style: .filter)
   private let model = PaxRoutePicker(style: .filter)
-  private var modelWidth: NSLayoutConstraint?
   private let client = PaxRoutePicker(style: .filter)
+  private var clientWidth: NSLayoutConstraint?
+  private var profileWidth: NSLayoutConstraint?
+  private var modelWidth: NSLayoutConstraint?
+  private var statusWidth: NSLayoutConstraint?
   private lazy var reset = PaxRouteButton(
     context.text("ai_logs.bce2377283"), style: .quiet, target: self, action: #selector(clear))
   private lazy var previous = PaxCompactButton(
@@ -105,20 +104,6 @@ final class AIUsageLogView: NSView, NSTextFieldDelegate {
       ], metrics: .init(),
       selection: .browse)
     super.init(frame: .zero)
-    for (field, placeholder, id) in [
-      (minimum, context.text("ai_logs.8b5f2a61b7"), "ai-log-min-cost"),
-      (maximum, context.text("ai_logs.8672864e90"), "ai-log-max-cost"),
-    ] {
-      field.placeholderString = placeholder
-      field.delegate = self
-      field.setAccessibilityIdentifier(id)
-      field.setAccessibilityLabel(
-        context.text("ai_logs.c0b69a3163") + placeholder + context.text("ai_logs.3b9fc50aab"))
-      field.toolTip = context.text("ai_logs.ec25b4f178")
-      field.widthAnchor.constraint(greaterThanOrEqualToConstant: 84).isActive = true
-    }
-    costError.textColor = PaxTheme.Color.error
-    costError.isHidden = true
     status.setAccessibilityIdentifier("ai-log-result")
     reset.setAccessibilityIdentifier("ai-log-reset")
     reset.toolTip = context.text("ai_logs.755d15031a")
@@ -131,24 +116,14 @@ final class AIUsageLogView: NSView, NSTextFieldDelegate {
       picker.target = self
       picker.action = #selector(filterChanged(_:))
     }
-    cost.toolTip = context.text("ai_logs.27925a6ba8")
-    let fields: [NSView] = [cost, client, profile, model, status, reset]
+    let fields: [NSView] = [client, profile, model, status, reset]
     let filters = PaxFilterRow(fields)
-    // Keep the filter controls on one row at the minimum supported content width.
-    for (index, width) in [
-      0: FilterWidth.cost,
-      1: FilterWidth.client,
-      2: FilterWidth.profile,
-      3: FilterWidth.model,
-      4: FilterWidth.status,
-      5: FilterWidth.reset,
-    ] {
-      let constraint = fields[index].widthAnchor.constraint(equalToConstant: width)
-      if index == 0 { constraint.priority = .defaultHigh }
-      if index == 3 { modelWidth = constraint }
-      constraint.isActive = true
-    }
-    cost.widthAnchor.constraint(greaterThanOrEqualToConstant: FilterWidth.costMin).isActive = true
+    clientWidth = client.widthAnchor.constraint(equalToConstant: FilterWidth.client)
+    profileWidth = profile.widthAnchor.constraint(equalToConstant: FilterWidth.profile)
+    modelWidth = model.widthAnchor.constraint(equalToConstant: FilterWidth.model)
+    statusWidth = status.widthAnchor.constraint(equalToConstant: FilterWidth.status)
+    for c in [clientWidth, profileWidth, modelWidth, statusWidth] { c?.isActive = true }
+    reset.widthAnchor.constraint(greaterThanOrEqualToConstant: FilterWidth.reset).isActive = true
     emptyCard.contentView = empty
     emptyCard.heightAnchor.constraint(equalToConstant: emptyHeight).isActive = true
     empty.heightAnchor.constraint(equalToConstant: emptyHeight - PaxTheme.Spacing.card * 2)
@@ -156,7 +131,7 @@ final class AIUsageLogView: NSView, NSTextFieldDelegate {
     let foot = AIUsageLayout.stack(
       [countLabel, NSView(), previous, pageLabel, next], vertical: false)
     let body = AIUsageLayout.stack([
-      filters, costError, readStatus, summaryView, table, emptyCard, foot,
+      filters, readStatus, summaryView, table, emptyCard, foot,
     ])
     body.spacing = PaxTheme.Spacing.regular
     body.translatesAutoresizingMaskIntoConstraints = false
@@ -201,17 +176,10 @@ final class AIUsageLogView: NSView, NSTextFieldDelegate {
     empty.apply(
       title: context.text("ai_logs.2f9320dc76").isEmpty ? "" : context.text("ai_logs.2f9320dc76"),
       caption: "")
-    cost.applyTitle(context.text("ai_logs.77fe4ba3d2"))
     refresh()
     table.refreshVisibleCopy()
   }
   func refresh() {
-    for (field, value) in [(minimum, store.minimumCost), (maximum, store.maximumCost)] {
-      if field.currentEditor() == nil, costError.isHidden {
-        field.stringValue = AIUsageFormatting.costBoundInput(value)
-      }
-      field.isEnabled = store.preview || store.data?.costRangeSupported == true
-    }
     populate(
       profile, title: context.text("ai_logs.4e108572f4"),
       options: store.logProfileOptions(context: context),
@@ -220,7 +188,6 @@ final class AIUsageLogView: NSView, NSTextFieldDelegate {
       model, title: context.text("ai_logs.0164f80178"),
       options: store.models.map { ($0.id, $0.name) },
       selected: store.logModelID)
-    modelWidth?.constant = Self.pickerWidth(model, minimum: FilterWidth.model)
     populate(
       client, title: context.text("ai_logs.54438e1395"),
       options: AIClient.allCases.map { ($0.rawValue, $0.rawValue) },
@@ -240,8 +207,11 @@ final class AIUsageLogView: NSView, NSTextFieldDelegate {
         ("failed", context.text("ai_logs.28384d7afd")),
       ],
       selected: store.logResult.map { $0 ? "success" : "failed" })
-    reset.isEnabled =
-      store.hasLogFilters || !minimum.stringValue.isEmpty || !maximum.stringValue.isEmpty
+    clientWidth?.constant = Self.pickerWidth(client, minimum: FilterWidth.client)
+    profileWidth?.constant = Self.pickerWidth(profile, minimum: FilterWidth.profile)
+    modelWidth?.constant = Self.pickerWidth(model, minimum: FilterWidth.model)
+    statusWidth?.constant = Self.pickerWidth(status, minimum: FilterWidth.status)
+    reset.isEnabled = store.hasLogFilters
     matching = store.filteredLogs
     page = store.preview ? 0 : store.logPage
     summaryView.apply(
@@ -266,11 +236,12 @@ final class AIUsageLogView: NSView, NSTextFieldDelegate {
       request: request, modelName: store.model(request.modelID), column: column,
       presentationRevision: context.revision)
   }
-  /// Width at which the picker draws its selected title in full (title + insets), capped.
+  /// Width at which the picker draws its selected title in full (title + insets + chevron), capped.
   static func pickerWidth(_ picker: NSPopUpButton, minimum: CGFloat) -> CGFloat {
     let title = (picker.titleOfSelectedItem ?? "") as NSString
     let text = title.size(withAttributes: [.font: picker.font ?? PaxTheme.Typography.caption()])
-    let need = ceil(text.width) + PaxTheme.Routes.controlInset * 3 + 2
+    let chrome = PaxTheme.Routes.controlInset * 3 + PaxTheme.Routes.metaFont + 4
+    let need = ceil(text.width) + chrome
     return min(FilterWidth.modelMax, max(minimum, need))
   }
   private func renderRows() {
@@ -337,28 +308,7 @@ final class AIUsageLogView: NSView, NSTextFieldDelegate {
     default: break
     }
   }
-  func controlTextDidChange(_ notification: Notification) { applyCostRange() }
-  func controlTextDidEndEditing(_ notification: Notification) { applyCostRange() }
-  private func applyCostRange() {
-    reset.isEnabled =
-      store.hasLogFilters || !minimum.stringValue.isEmpty || !maximum.stringValue.isEmpty
-    do {
-      let bounds = try AIUsageFormatting.costBounds(
-        minimum: minimum.stringValue, maximum: maximum.stringValue)
-      costError.isHidden = true
-      guard bounds.minimum != store.minimumCost || bounds.maximum != store.maximumCost else {
-        return
-      }
-      store.perform(.logCostRange(bounds.minimum, bounds.maximum))
-    } catch {
-      costError.stringValue = error.message + context.text("ai_logs.dc02b05846")
-      costError.isHidden = false
-    }
-  }
   @objc private func clear() {
-    costError.isHidden = true
-    minimum.stringValue = ""
-    maximum.stringValue = ""
     store.perform(.resetLogFilters)
   }
   @objc private func previousPage() {

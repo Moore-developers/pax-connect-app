@@ -8,6 +8,7 @@ import (
 )
 
 func TestSQLiteStorageCountsOnlyActiveFamiliesAndCompanions(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name string) uint64 {
 		t.Helper()

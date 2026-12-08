@@ -181,7 +181,7 @@ var errMethodDenied = errors.New("core_method_denied")
 
 func allowMethod(method string) bool {
 	switch method {
-	case pb.PaxCore_UpdateRouting_FullMethodName, pb.PaxCore_VerifyCurrentPath_FullMethodName, pb.PaxCore_ReadObservations_FullMethodName, pb.PaxCore_ReadUsage_FullMethodName, pb.PaxCore_SelectRoute_FullMethodName, pb.PaxCore_SetPaused_FullMethodName, pb.PaxCore_Hello_FullMethodName, pb.PaxCore_ApplyProfile_FullMethodName, pb.PaxCore_ClearProfile_FullMethodName, pb.PaxCore_IdentifyTUNOwner_FullMethodName, pb.PaxCore_Shutdown_FullMethodName:
+	case pb.PaxCore_UpdateRouting_FullMethodName, pb.PaxCore_VerifyCurrentPath_FullMethodName, pb.PaxCore_ReadObservations_FullMethodName, pb.PaxCore_StreamObservations_FullMethodName, pb.PaxCore_ReadUsage_FullMethodName, pb.PaxCore_SelectRoute_FullMethodName, pb.PaxCore_SetPaused_FullMethodName, pb.PaxCore_Hello_FullMethodName, pb.PaxCore_ApplyProfile_FullMethodName, pb.PaxCore_ClearProfile_FullMethodName, pb.PaxCore_IdentifyTUNOwner_FullMethodName, pb.PaxCore_Shutdown_FullMethodName:
 		return true
 	}
 	// Exact service prefix prevents lookalike services from reaching a handler.

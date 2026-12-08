@@ -14,6 +14,7 @@ import (
 )
 
 func TestColumnLogObjectPaginationKeepsSelection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, pipeline := newLogsTestController(t, newLogsTestDir(t))
 	c.history.applicationInventory = &historyApplicationInventory{At: time.Now(), Apps: []config.RoutingApplication{{ID: "example.browser", Name: "Browser", Path: "/Applications/Browser.app", Bundle: true}}}
@@ -62,6 +63,7 @@ func TestColumnLogObjectPaginationKeepsSelection(t *testing.T) {
 }
 
 func TestColumnLogObjectPaginationFreezesDirectory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, pipeline := newLogsTestController(t, newLogsTestDir(t))
 	at := time.Now().Add(-time.Minute)

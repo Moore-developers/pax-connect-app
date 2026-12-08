@@ -19,6 +19,7 @@ func writeLegacy(t *testing.T, root, relative string, v any) {
 	}
 }
 func TestV1MigrationPreservesProfilesBindingsAndNativeFiles(t *testing.T) {
+	t.Parallel()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	root := filepath.Join(home, "AIProfiles")
 	old := filepath.Join(root, "v1")
@@ -84,6 +85,7 @@ func TestV1MigrationPreservesProfilesBindingsAndNativeFiles(t *testing.T) {
 	}
 }
 func TestFlatLegacyMigrationMovesOriginalAccountIntoSelectableProfile(t *testing.T) {
+	t.Parallel()
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	root := filepath.Join(home, "state")
 	dir := filepath.Join(home, ".dsh", "profiles", "desktop")
@@ -136,6 +138,7 @@ func TestFlatLegacyMigrationMovesOriginalAccountIntoSelectableProfile(t *testing
 }
 
 func TestMigrationInterruptedBeforeMetadataCommitResumesWithoutLosingSource(t *testing.T) {
+	t.Parallel()
 	if root := os.Getenv("PAX_MIGRATION_CRASH_ROOT"); root != "" {
 		_, e := New(Options{Directory: root, Home: filepath.Dir(root), Owner: uint32(os.Geteuid()), stateWriteHook: func(i int) error {
 			if i == 2 {

@@ -11,6 +11,7 @@ import (
 )
 
 func TestLogViewsAggregateBeforePagingAndLinkProblems(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	var err error
@@ -55,6 +56,7 @@ func TestLogViewsAggregateBeforePagingAndLinkProblems(t *testing.T) {
 }
 
 func TestLogViewsSnapshotDetailsAndIncrementalUseSameConnection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	var err error
@@ -93,6 +95,7 @@ func TestLogViewsSnapshotDetailsAndIncrementalUseSameConnection(t *testing.T) {
 }
 
 func TestLogViewsKeepBlockingWarningsAndOperationsDistinct(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	var err error
@@ -130,6 +133,7 @@ func TestLogViewsKeepBlockingWarningsAndOperationsDistinct(t *testing.T) {
 }
 
 func TestUnavailableRouteRejectionShowsNamedReasonInLogs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	at := time.Now()
@@ -172,6 +176,7 @@ func TestUnavailableRouteRejectionShowsNamedReasonInLogs(t *testing.T) {
 }
 
 func TestUnifiedActivityIncludesConnectionFailuresAndPaxOperations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	var err error
@@ -218,6 +223,7 @@ func TestUnifiedActivityIncludesConnectionFailuresAndPaxOperations(t *testing.T)
 }
 
 func TestUnifiedDetailRespectsFrozenHistoricalUntil(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	var err error

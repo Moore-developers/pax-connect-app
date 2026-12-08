@@ -13,6 +13,7 @@ import (
 // explicitly stopping a broken projection. Its cursor and cleanup continue;
 // queries report failure rather than reading an incomplete derived directory.
 func TestColumnProjectionFailureKeepsOwnerMoving(t *testing.T) {
+	t.Parallel()
 	h := newLogsHarness(t)
 	ctx := context.Background()
 	calls := 0

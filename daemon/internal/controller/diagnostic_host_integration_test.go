@@ -18,6 +18,7 @@ import (
 // Explicit read-only host check. Only three saved samples are probed without
 // TUN. Print stable protocol/status values, never private documents or names.
 func TestSavedRouteDiagnostics(t *testing.T) {
+	t.Parallel()
 	directory := os.Getenv("PAX_DIAGNOSTIC_DIRECTORY")
 	if directory == "" {
 		t.Skip("explicit host diagnostic only")

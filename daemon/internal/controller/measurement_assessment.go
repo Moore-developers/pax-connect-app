@@ -6,7 +6,6 @@ import (
 	"google.golang.org/grpc/status"
 	paxv1 "pax-connect/daemon/gen/proto/paxv1"
 	"pax-connect/daemon/internal/config"
-	"pax-connect/daemon/internal/measurement"
 	"sync"
 	"time"
 )
@@ -133,7 +132,7 @@ func (c *Controller) runAssessment(ctx context.Context, cancel context.CancelFun
 						if ctx.Err() != nil {
 							return
 						}
-						bounded, stop := context.WithTimeout(ctx, measurement.DownloadTimeout)
+						bounded, stop := context.WithTimeout(ctx, c.downloadTestTimeout())
 						select {
 						case <-c.tests.slots:
 						case <-bounded.Done():

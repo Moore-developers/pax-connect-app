@@ -14,6 +14,7 @@ import (
 )
 
 func TestClusteredLatencyRetainsEveryValidSample(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
@@ -75,6 +76,7 @@ func TestClusteredLatencyRetainsEveryValidSample(t *testing.T) {
 }
 
 func TestLatencyChartDoesNotDependOnTimingPage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {

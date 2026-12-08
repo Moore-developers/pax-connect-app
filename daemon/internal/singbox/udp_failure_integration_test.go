@@ -49,10 +49,10 @@ func TestUDPFailureProducesStructuredHistoryEvidence(t *testing.T) {
 				ctx := paxobs.WithConnection(paxobs.WithSink(context.Background(), o.capture))
 				paxobs.Emit(ctx, paxobs.Event{Stage: "accepted", Inbound: "tun", Network: "udp", IP: "192.0.2.1", Port: 443})
 				paxobs.Emit(ctx, paxobs.Event{Stage: "routed", Network: "udp", IP: "192.0.2.1", Outbound: "direct"})
-				manager := route.NewConnectionManager(logger.NOP())
+				manager := route.NewConnectionManager(context.Background(), logger.NOP())
 				manager.NewPacketConnection(ctx, failingUDPDialer{tc.err}, closingObservedPacket{ctx: ctx}, adapter.InboundContext{Network: "udp", UDPConnect: udpConnect, Destination: M.ParseSocksaddr("192.0.2.1:443")}, nil)
 				failed, closed := -1, -1
-				for i, e := range o.records {
+				for i, e := range o.snapshotRecords() {
 					if e.Kind == "failed" {
 						failed = i
 						if e.Flow.Failure != tc.code {

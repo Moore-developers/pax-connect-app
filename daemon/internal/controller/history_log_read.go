@@ -110,10 +110,21 @@ func validateLogRead(q *pb.LogQuery) error {
 
 // QueryLogs reads a frozen page of user-facing events; raw diagnostics are separate.
 func (c *Controller) QueryLogs(ctx context.Context, q *pb.LogQuery) (*pb.LogPage, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if _, err := c.logStore(ctx); err != nil {
 		return nil, historyError(err)
+	}
+	var hotVer logHotVersion
+	var hotKey string
+	if meta, ok := c.logStateSnapshot(); ok && c.logHot != nil {
+		hotVer = makeLogHotVersion(meta, c.publishedTrafficMeta().Collection, c.logsCommitSerial())
+		hotKey = logHotQueryKey(q, c.now())
+		if cached, hit := c.logHot.getPage(hotVer, hotKey); hit {
+			if c.readTokens.ensureLive(ctx, cached.ReadToken) == nil {
+				return cached, nil
+			}
+		}
 	}
 	out, err := c.queryColumnLogPage(ctx, q)
 	if err != nil {
@@ -122,15 +133,29 @@ func (c *Controller) QueryLogs(ctx context.Context, q *pb.LogQuery) (*pb.LogPage
 	if err := c.readTokens.ensureLive(ctx, out.ReadToken); err != nil {
 		return nil, historyError(err)
 	}
+	if hotKey != "" && c.logHot != nil {
+		c.logHot.putPage(hotVer, hotKey, out)
+	}
 	return out, nil
 }
 
 // QueryLogObjects indexes the entire saved event selection, independently of severity.
 func (c *Controller) QueryLogObjects(ctx context.Context, q *pb.LogQuery) (*pb.LogObjectPage, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if _, err := c.logStore(ctx); err != nil {
 		return nil, historyError(err)
+	}
+	var hotVer logHotVersion
+	var hotKey string
+	if meta, ok := c.logStateSnapshot(); ok && c.logHot != nil {
+		hotVer = makeLogHotVersion(meta, c.publishedTrafficMeta().Collection, c.logsCommitSerial())
+		hotKey = logHotQueryKey(q, c.now())
+		if cached, hit := c.logHot.getObjects(hotVer, hotKey); hit {
+			if c.readTokens.ensureLive(ctx, cached.ReadToken) == nil {
+				return cached, nil
+			}
+		}
 	}
 	out, err := c.queryColumnLogObjects(ctx, q)
 	if err != nil {
@@ -138,6 +163,9 @@ func (c *Controller) QueryLogObjects(ctx context.Context, q *pb.LogQuery) (*pb.L
 	}
 	if err := c.readTokens.ensureLive(ctx, out.ReadToken); err != nil {
 		return nil, historyError(err)
+	}
+	if hotKey != "" && c.logHot != nil {
+		c.logHot.putObjects(hotVer, hotKey, out)
 	}
 	return out, nil
 }

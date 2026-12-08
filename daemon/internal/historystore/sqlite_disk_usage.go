@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -44,14 +45,30 @@ func JournalDiskBytes(historyDirectory string, owner uint32) (uint64, error) {
 	}
 	var bytes uint64
 	for _, entry := range entries {
-		if !hourFile.MatchString(entry.Name()) {
+		name := entry.Name()
+		if !hourFile.MatchString(name) {
 			continue
 		}
-		segment, err := SQLiteDiskBytes(filepath.Join(dir, entry.Name()), owner)
+		fullPath := filepath.Join(dir, name)
+		if strings.HasSuffix(name, ".db") {
+			segment, err := SQLiteDiskBytes(fullPath, owner)
+			if err != nil {
+				return 0, err
+			}
+			bytes += segment
+			continue
+		}
+		info, err := os.Lstat(fullPath)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return 0, err
 		}
-		bytes += segment
+		if err := checkInfo(info, owner); err != nil {
+			return 0, err
+		}
+		bytes += uint64(info.Sys().(*syscall.Stat_t).Blocks) * 512
 	}
 	return bytes, nil
 }

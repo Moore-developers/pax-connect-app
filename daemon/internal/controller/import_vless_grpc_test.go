@@ -11,6 +11,7 @@ import (
 )
 
 func TestVLESSGRPCTLSRefreshKeepsIDsAndServiceNameOverrides(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fetcher := &fakeFetcher{}
 	c, _ := newSubscriptionController(t, fetcher)

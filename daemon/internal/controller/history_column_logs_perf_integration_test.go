@@ -22,6 +22,7 @@ import (
 // options/problem groups and token checks. PAX_COLUMN_PERF_UNIX=1 adds real
 // Unix gRPC transport; neither mode claims App UI timing.
 func TestColumnLogRPCPerformance(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_COLUMN_LOG_PERF_DEST")
 	if dir == "" {
 		t.Skip("private completed upgrade directory required")

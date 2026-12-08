@@ -118,7 +118,7 @@ func (r *CoreRuntime) Apply(profile string) error {
 	}
 	r.retired = nil
 	r.observations.mu.Lock()
-	r.observations.epoch++
+	r.observations.setEpochLocked(r.observations.epoch + 1)
 	r.observations.mu.Unlock()
 	r.iface = iface
 	if err := r.current().StartOrReloadService(r.ctx, string(raw), nil); err != nil {

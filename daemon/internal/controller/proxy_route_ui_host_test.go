@@ -16,6 +16,7 @@ import (
 
 // Explicit native UI/socket acceptance; all records are isolated from user data.
 func TestPurchasedProxyUIHost(t *testing.T) {
+	t.Parallel()
 	directory := os.Getenv("PAX_PROXY_UI_DIRECTORY")
 	if directory == "" {
 		t.Skip("explicit native UI only")

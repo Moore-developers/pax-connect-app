@@ -1,6 +1,9 @@
 import AppKit
 import Features
+import OSLog
 import PaxCore
+
+private let startupLog = Logger(subsystem: "dev.moore.PaxConnect", category: "startup")
 
 /// App 生命周期与依赖装配（architecture.md §10：App target 只做组装）。
 ///
@@ -19,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   lazy var trafficNotifications = TrafficAlertNotification(
     context: { [weak self] in self?.languageContext ?? .chinese },
     openRoutes: { [weak self] in self?.windowController?.openMenuDestination(.routes) })
+  lazy var appUpdateStore = AppUpdateDriver(
+    connection: store, language: { [weak self] in self?.languageContext ?? .chinese }
+  ).makeStore()
   private lazy var routesStore: RoutesStore = makeRoutesStore()
   private let diagnosticBrowser = DiagnosticBrowserOpener()
   private func makeRoutesStore() -> RoutesStore {
@@ -146,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     bundleURL: Bundle.main.bundleURL, ownerPID: ProcessInfo.processInfo.processIdentifier)
   private lazy var coreAuthorization = AppSessionStore(
     start: { [weak self] password in
-      guard let self, DaemonInstaller.validate() == nil else {
+      guard let self, await DaemonInstaller.validateFull() == nil else {
         throw AppSessionFailure.invalidBundle
       }
       try await self.coreLauncher.start(password: password)
@@ -170,6 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var workbenchWindow: WorkbenchWindowController?
   /// Demo and external sockets are explicit development entry points.
   private var usesWorkbench: Bool { ProcessInfo.processInfo.environment["PAX_MODE"] == "demo" }
+  let launchStarted = ContinuousClock.now
+  var windowRevealed = false
+  var revealWindowTask: Task<Void, Never>?
   var connectionGeneration: UInt64 = 0
   var connectionTask: Task<Void, Never>?
   var stableBackendTask: Task<Void, Never>?
@@ -177,7 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     do {
-      let catalog = try LanguageCatalog.bundled()
+      let initialLanguage = InterfaceLanguageStore.resolvedInitialLanguage()
+      let catalog = try LanguageCatalog.bundledFast(initialLanguage: initialLanguage)
       let directory = try FileManager.default.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       )
@@ -185,10 +195,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let repository = LanguagePackRepository(directory: directory, catalog: catalog)
       let language = InterfaceLanguageStore(catalog: catalog, repository: repository)
       self.language = language
-      Task { [weak self] in
-        await language.loadInstalled()
-        self?.finishLaunching()
-      }
+      Task { await language.loadInstalled() }
+      finishLaunching()
     } catch {
       let alert = NSAlert()
       alert.messageText = "语言资源无法读取 / Language resources unavailable"
@@ -198,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
   private func finishLaunching() {
-    menuBar = MenuBarController()
+    menuBar = MenuBarController(context: languageContext)
     if usesWorkbench {
       let window = WorkbenchWindowController(language: language)
       workbenchWindow = window
@@ -224,11 +232,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       NSApp.activate(ignoringOtherApps: true)
       return
     }
-    if debugSocket == nil { Task { await MCPInstaller.refresh() } }
+    if debugSocket == nil {
+      Task.detached(priority: .background) {
+        try? await Task.sleep(for: .seconds(2))
+        await MCPInstaller.refresh()
+      }
+    }
     launcher.onUnexpectedExit = { [weak self] code in
       self?.backendExited(code)
     }
+    prepareLiveWindow()
     recoverBackend()
+    if windowController?.hasWarmDashboardData == true {
+      revealLiveWindow(reason: "warm_snapshot")
+    } else {
+      revealWindowTask = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        self?.revealLiveWindow(reason: "deadline_400ms")
+      }
+    }
   }
 
   @objc private func previewStatusMenu() {
@@ -236,7 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menuBar?.showMenuPreview(in: view)
   }
 
-  func showLiveWindow() {
+  func prepareLiveWindow() {
+    guard windowController == nil else { return }
     let notifications = NSWorkspace.shared.notificationCenter
     notifications.addObserver(
       self, selector: #selector(willSleep(_:)), name: NSWorkspace.willSleepNotification, object: nil
@@ -252,8 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       routes: routesStore, connection: store, telemetry: telemetry,
       aiProfiles: aiProfilesStore,
       aiUsage: aiUsageStore, dashboardSources: DashboardSources(connection: commandConnection),
-      refresh: refresh, mcpAccess: mcpAccess, language: language, trafficAlerts: trafficAlertsStore)
-    window.showWindow(nil)
+      refresh: refresh, mcpAccess: mcpAccess, language: language, trafficAlerts: trafficAlertsStore,
+      appUpdate: debugSocket == nil ? appUpdateStore : nil)
     windowController = window
     menuBar?.attach(
       MenuBarMenuController(
@@ -270,7 +294,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           }
         }, onQuit: { NSApp.terminate(nil) }))
     setupContextMonitor()
+  }
+
+  func revealLiveWindow(reason: String) {
+    prepareLiveWindow()
+    guard !windowRevealed else { return }
+    windowRevealed = true
+    revealWindowTask?.cancel()
+    revealWindowTask = nil
+    windowController?.showWindow(nil)
     NSApp.activate(ignoringOtherApps: true)
+    let elapsed = launchStarted.duration(to: .now)
+    let ms =
+      elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000
+    startupLog.notice(
+      "startup_window_revealed reason=\(reason, privacy: .public) elapsed_ms=\(ms, privacy: .public)"
+    )
   }
 
   private func authorizeCore() {
@@ -380,6 +419,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    revealWindowTask?.cancel()
+    windowController?.flushWarmCache()
     contextObserveActive = false
     contextStatusItem?.stop()
     contextPanel?.stop()

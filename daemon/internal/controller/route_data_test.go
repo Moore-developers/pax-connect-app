@@ -17,6 +17,7 @@ import (
 )
 
 func TestHistoryQueryPagingPersistsAndRejectsStaleCursor(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -56,6 +57,7 @@ func TestHistoryQueryPagingPersistsAndRejectsStaleCursor(t *testing.T) {
 	}
 }
 func TestSavedChainResolvesFrozenMembersAndRejectsReferencedDelete(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	a := seedLocalRoute(t, c)
 	results, stop := operationSink(c)
@@ -118,6 +120,7 @@ func (t *captureChainTester) TestRoute(_ context.Context, p config.RouteConfig) 
 }
 
 func TestChainCFValidatesRequestedHopAndDoesNotMutateCatalog(t *testing.T) {
+	t.Parallel()
 	tester := &captureChainTester{values: make(chan config.RouteConfig, 4)}
 	c := newTestController(t, tester)
 	c.ConfigurePhysicalEgress(func(context.Context) (network.Physical, error) {
@@ -194,6 +197,7 @@ func TestChainCFValidatesRequestedHopAndDoesNotMutateCatalog(t *testing.T) {
 }
 
 func TestExpiredMeasurementIsNotReturnedWithoutNewTests(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	node := seedLocalRoute(t, c)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -227,6 +231,7 @@ func (s *failedUsageSession) ReadUsage(context.Context) (config.UsageSnapshot, e
 	return config.UsageSnapshot{Session: "s", Sequence: 1, At: time.Now(), ConnectionsKnown: true}, nil
 }
 func TestFinalUsageReadFailureDoesNotClaimCleanCheckpoint(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	node := seedLocalRoute(t, c)
 	root, e := filepath.EvalSymlinks(t.TempDir())

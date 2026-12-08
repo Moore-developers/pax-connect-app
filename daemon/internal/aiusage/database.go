@@ -50,6 +50,7 @@ CREATE INDEX IF NOT EXISTS requests_day ON requests(day);
 CREATE INDEX IF NOT EXISTS requests_profile ON requests(profile_id,at);
 CREATE INDEX IF NOT EXISTS requests_model ON requests(model,at);
 CREATE INDEX IF NOT EXISTS requests_cli ON requests(cli,at);
+CREATE INDEX IF NOT EXISTS requests_unpriced ON requests(cli,request_key) WHERE input_price IS NULL AND output_price IS NULL;
 ` + hourlySchema + `
 CREATE TABLE IF NOT EXISTS request_keys(key_hash BLOB PRIMARY KEY,at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS request_keys_at ON request_keys(at);
@@ -95,7 +96,11 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 	if e = f.Close(); e != nil {
 		return nil, ErrUnavailable
 	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_txlock=immediate"}
+	syncMode := "NORMAL"
+	if os.Getenv("PAX_FAST_TEST_DB") == "1" {
+		syncMode = "OFF"
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=synchronous(" + syncMode + ")&_txlock=immediate"}
 	w, e := sql.Open("sqlite", u.String())
 	if e != nil {
 		return nil, ErrUnavailable

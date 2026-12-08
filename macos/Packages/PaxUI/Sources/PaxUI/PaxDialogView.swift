@@ -46,12 +46,7 @@ public final class PaxDialogView: NSView {
     self.style = style
     super.init(frame: .zero)
     wantsLayer = true
-    layer?.backgroundColor =
-      (style == .overview ? PaxTheme.Color.workspace : PaxTheme.Routes.card).cgColor
-    layer?.cornerRadius = PaxTheme.Routes.dialogRadius
-    layer?.borderColor = PaxTheme.Routes.edge.cgColor
-    layer?.borderWidth = PaxTheme.Layout.cardBorder
-    layer?.masksToBounds = true
+    applySurface()
     titleField.font = PaxTheme.Typography.label(
       size: style == .event
         ? PaxTheme.Logs.detailTitle
@@ -168,10 +163,12 @@ public final class PaxDialogView: NSView {
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     updateOverviewCanvas()
+    applySurface()
   }
   public override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     updateOverviewCanvas()
+    applySurface()
   }
   private func updateOverviewCanvas() {
     if style == .overview {
@@ -238,11 +235,33 @@ public final class PaxDialogView: NSView {
     if style != .overview { bodyScroll.contentView.scroll(to: .zero) }
     invalidateContentSize()
   }
+
+  private func applySurface() {
+    let inPopover = window?.className.contains("Popover") == true
+    let usesPopoverMaterial =
+      inPopover && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      if usesPopoverMaterial {
+        layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.borderWidth = 0
+        body.color = .clear
+      } else {
+        let surface = style == .overview ? PaxTheme.Color.workspace : PaxTheme.Routes.card
+        layer?.backgroundColor = surface.cgColor
+        layer?.cornerRadius = PaxTheme.Routes.dialogRadius
+        layer?.borderColor = PaxTheme.Routes.edge.cgColor
+        layer?.borderWidth = PaxTheme.Layout.cardBorder
+        layer?.masksToBounds = true
+        body.color = surface
+      }
+    }
+  }
 }
 private final class DialogDocument: NSView { override var isFlipped: Bool { true } }
 private final class RouteBodyClip: NSClipView {
   var color = PaxTheme.Routes.card { didSet { needsDisplay = true } }
   override func draw(_ dirtyRect: NSRect) {
+    guard color != .clear else { return }
     color.setFill()
     dirtyRect.fill()
   }

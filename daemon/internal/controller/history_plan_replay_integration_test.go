@@ -21,6 +21,7 @@ import (
 // TestPlanJournalReplay verifies a real journal segment through both actual
 // production owners. One second is preparation/diagnosis, not the M acceptance.
 func TestPlanJournalReplay(t *testing.T) {
+	t.Parallel()
 	source, dst := os.Getenv("PAX_PLAN_JOURNAL"), os.Getenv("PAX_PLAN_REPLAY_DEST")
 	if source == "" || dst == "" {
 		t.Skip("explicit private journal and new destination required")

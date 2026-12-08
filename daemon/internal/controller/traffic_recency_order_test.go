@@ -78,6 +78,7 @@ func appFlow(id, direction string) config.FlowFact {
 // Rows are newest-first by last activity; bytes only break ties. Two pages of the
 // frozen read keep that order, and last_active_at is the 5 minute bucket end.
 func TestAggregateTrafficOrderedByLastActivityAcrossPages(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newRecencyFixture(t).pinCalendar()
 	f.emit(appFlow("big-old", "proxy"), 5*time.Hour, 1000, 9000)
@@ -106,6 +107,7 @@ func TestAggregateTrafficOrderedByLastActivityAcrossPages(t *testing.T) {
 
 // Same activity time falls back to bytes (desc), then id.
 func TestAggregateTrafficTieBreaksByBytes(t *testing.T) {
+	t.Parallel()
 	f := newRecencyFixture(t).pinCalendar()
 	f.emit(appFlow("small", "proxy"), time.Hour, 1, 1)
 	f.emit(appFlow("large", "proxy"), time.Hour, 50, 50)
@@ -117,6 +119,7 @@ func TestAggregateTrafficTieBreaksByBytes(t *testing.T) {
 
 // The live (non-calendar) window uses transfer/start/close times and the same order.
 func TestLiveTrafficOrderedByLastActivityAcrossPages(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newRecencyFixture(t)
 	f.emit(appFlow("big-old", "proxy"), 50*time.Minute, 1000, 9000)
@@ -144,6 +147,7 @@ func TestLiveTrafficOrderedByLastActivityAcrossPages(t *testing.T) {
 // Unknown-source traffic through both directions is one summary row, and system
 // services are reported beside the application subtotal.
 func TestAggregateUnknownMergesDirectionsAndReportsSystem(t *testing.T) {
+	t.Parallel()
 	f := newRecencyFixture(t).pinCalendar()
 	f.emit(appFlow("app", "proxy"), time.Hour, 10, 20)
 	f.emit(config.FlowFact{Key: "recency/u-proxy", Domain: "u.example.com", Direction: "proxy", RouteID: "pax-node-1", RouteName: "线路"}, time.Hour, 100, 200)

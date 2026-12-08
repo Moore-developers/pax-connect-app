@@ -8,6 +8,7 @@ import (
 )
 
 func TestHelloFirstInstallRequiresConfiguredUserMode(t *testing.T) {
+	t.Parallel()
 	c := New("test", "")
 	c.ConfigureInitialInstall(true)
 	hello, err := c.Hello(context.Background(), &pb.HelloRequest{ProtocolVersion: ProtocolVersion})

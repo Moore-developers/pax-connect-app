@@ -16,6 +16,7 @@ import (
 // Acceptance: a real exit during a group transaction preserves its previous
 // committed checkpoint, then the normal backfill resumes to identical rows.
 func TestColumnProjectionRealResume(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_COLUMNS_PROJECTION_RESUME_DEST")
 	if dir == "" {
 		t.Skip("PAX_COLUMNS_PROJECTION_RESUME_DEST is not set")
@@ -78,6 +79,7 @@ func TestColumnProjectionRealResume(t *testing.T) {
 }
 
 func TestColumnProjectionCrashWorker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("PAX_COLUMNS_PROJECTION_CRASH_WORKER") != "1" {
 		t.Skip("child process only")
 	}

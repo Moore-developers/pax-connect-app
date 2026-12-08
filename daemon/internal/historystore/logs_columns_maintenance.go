@@ -64,6 +64,9 @@ func (t *LogsTx) pruneColumnChunk(ctx context.Context, kind string, cutoff int64
 			return 0, err
 		}
 		for _, key := range keys {
+			if t.columns != nil {
+				t.columns.removed = true
+			}
 			delete(t.summaries, key)
 			if t.batch != nil {
 				t.batch.RemovedConnections = append(t.batch.RemovedConnections, key)
@@ -108,6 +111,9 @@ func (t *LogsTx) pruneColumnChunk(ctx context.Context, kind string, cutoff int64
 			}
 			if t.batch != nil {
 				t.batch.RemovedEvents = append(t.batch.RemovedEvents, e)
+			}
+			if t.columns != nil {
+				t.columns.removed = true
 			}
 			for _, table := range []string{"col_events", "col_event_index", "col_raw", "col_texts", "col_sections", "col_fields"} {
 				if _, err = t.tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE event_id=?", key); err != nil {

@@ -133,7 +133,6 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
   private var initialScroll = true
   private var revokedViewport: (ids: [String], origin: NSPoint, top: Int, offset: CGFloat)?
   let emptyLabel = PaxText.label("暂无数据", secondary: true)
-  private let roundedMask = CAShapeLayer()
   public var displayedRowCount: Int { rows.count }
   public init(
     columns: [Column], rows: [Row] = [], metrics: Metrics = .init(), selection: Selection = .single,
@@ -145,7 +144,11 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     self.selection = selection
     super.init(frame: .zero)
     wantsLayer = true
-    if metrics.rounded { layer?.mask = roundedMask }
+    if metrics.rounded {
+      layer?.cornerRadius = PaxTheme.Table.radius
+      layer?.cornerCurve = .continuous
+      layer?.masksToBounds = true
+    }
     table.allowsMultipleSelection = selection == .multiple
     table.style = .plain
     table.selectionHighlightStyle = .regular
@@ -171,14 +174,10 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       column.headerToolTip = config.toolTip ?? config.title
       table.addTableColumn(column)
     }
-    source = PaxTableDataSource(tableView: table) {
-      [weak self] _, column, row, _ in
-      self?.makeCell(tableColumn: column, row: row) ?? NSView()
-    }
-    source?.owner = self
-    source?.rowViewProvider = { [weak self] table, row, _ in
-      self?.tableView(table, rowViewForRow: row) ?? NSTableRowView()
-    }
+    let ds = PaxTableDataSource()
+    ds.owner = self
+    source = ds
+    table.dataSource = ds
     table.delegate = self
     table.activate = { [weak self] in self?.activateRow() }
     table.context = { [weak self] index in
@@ -239,6 +238,15 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     reloading changedIDs: Set<String>? = nil, selectedIDs: Set<String>? = nil,
     reusingVisibleCells: Bool = false
   ) {
+    apply(
+      rows: rows, emptyMessage: emptyMessage, selectedID: selectedID, reloading: changedIDs,
+      selectedIDs: selectedIDs, reusingVisibleCells: reusingVisibleCells, animateMoves: false)
+  }
+  public func apply(
+    rows: [Row], emptyMessage: String = "暂无数据", selectedID: String? = nil,
+    reloading changedIDs: Set<String>? = nil, selectedIDs: Set<String>? = nil,
+    reusingVisibleCells: Bool = false, animateMoves: Bool
+  ) {
     applyCount += 1
     let oldIDs = Set(
       table.selectedRowIndexes.compactMap {
@@ -266,22 +274,38 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     self.rows = rows
     sortRows()
     let structureChanged = previousIDs != self.rows.map(\.id)
-    var snapshot = NSDiffableDataSourceSnapshot<String, String>()
-    snapshot.appendSections(["rows"])
-    snapshot.appendItems(self.rows.map(\.id))
     if changedIDs == nil {
-      source?.apply(snapshot, animatingDifferences: false)
       fullReloadCount += 1
       table.reloadData()
-    } else {
-      if structureChanged {
-        NSAnimationContext.runAnimationGroup { context in
-          context.duration = 0
-          context.allowsImplicitAnimation = false
-          source?.apply(snapshot, animatingDifferences: true)
+    } else if structureChanged {
+      let oldCount = previousIDs.count
+      let newCount = self.rows.count
+      let nextRowIDs = self.rows.map(\.id)
+      if animateMoves && oldCount > 0 && newCount > 0 {
+        partialReloadCount += 1
+        applyIdentityDiff(from: previousIDs, to: nextRowIDs, animated: window != nil)
+      } else if reusingVisibleCells && oldCount > 0 && newCount > 0 {
+        if oldCount != newCount {
+          table.beginUpdates()
+          if newCount < oldCount {
+            table.removeRows(at: IndexSet(integersIn: newCount..<oldCount), withAnimation: [])
+          } else {
+            table.insertRows(at: IndexSet(integersIn: oldCount..<newCount), withAnimation: [])
+          }
+          table.endUpdates()
         }
+        let surviving = IndexSet(integersIn: 0..<min(oldCount, newCount))
+        partialReloadCount += 1
+        let reload = updateVisibleCells(in: surviving)
+        if !reload.isEmpty {
+          table.reloadData(
+            forRowIndexes: reload, columnIndexes: IndexSet(integersIn: 0..<columns.count))
+        }
+      } else {
+        fullReloadCount += 1
+        table.reloadData()
       }
-      // Insertions create cells; reload only surviving IDs.
+    } else {
       let survivingChanges = (changedIDs ?? []).intersection(Set(previousIDs))
       if !survivingChanges.isEmpty {
         let indices = IndexSet(
@@ -310,18 +334,23 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     emptyLabel.stringValue = emptyMessage
     emptyLabel.isHidden = !rows.isEmpty || emptyMessage.isEmpty
     if scrollMode == .fixedHeader, changedIDs != nil {
-      needsLayout = true
-      layoutSubtreeIfNeeded()
-      var origin = scrollOrigin
       if structureChanged, let anchorID,
         let index = self.rows.firstIndex(where: { $0.id == anchorID })
       {
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        var origin = scrollOrigin
         origin.y = table.rect(ofRow: index).minY + anchorOffset
+        let clip = scroll.contentView
+        clip.scroll(
+          to: clip.constrainBoundsRect(.init(origin: origin, size: clip.bounds.size)).origin)
+        scroll.reflectScrolledClipView(scroll.contentView)
+      } else if !structureChanged {
+        let clip = scroll.contentView
+        clip.scroll(
+          to: clip.constrainBoundsRect(.init(origin: scrollOrigin, size: clip.bounds.size)).origin)
+        scroll.reflectScrolledClipView(scroll.contentView)
       }
-      let clip = scroll.contentView
-      clip.scroll(
-        to: clip.constrainBoundsRect(.init(origin: origin, size: clip.bounds.size)).origin)
-      scroll.reflectScrolledClipView(scroll.contentView)
     }
     if scrollMode == .page {
       contentMinimum?.constant = metrics.headerHeight + bodyHeight
@@ -342,24 +371,32 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     }
     apply(rows: [], emptyMessage: emptyMessage, reloading: [])
   }
-  /// Reuse visible cells in either scroll mode; offscreen cells are invalidated lazily.
+  /// Reuse materialized cells in either scroll mode; offscreen unmaterialized rows are skipped.
+  /// Returns row indexes that need a full-row reload (e.g. custom `rowContent` rows);
+  /// single-column mismatches are reloaded only for those specific columns.
   private func updateVisibleCells(in changed: IndexSet) -> IndexSet {
     guard let cellUpdater else { return changed }
-    let visible = table.rows(in: table.visibleRect)
-    guard visible.location != NSNotFound, visible.length > 0 else { return changed }
-    var reload = changed
-    for row in changed.intersection(IndexSet(integersIn: visible.location..<NSMaxRange(visible))) {
-      var updated = true
-      for column in columns.indices {
-        if !updateMaterializedCell(
+    var fullRowReload = IndexSet()
+    table.enumerateAvailableRowViews { _, row in
+      guard changed.contains(row), self.rows.indices.contains(row) else { return }
+      if self.rowContent?(self.rows[row].id) != nil {
+        fullRowReload.insert(row)
+        return
+      }
+      var failedColumns = IndexSet()
+      for column in self.columns.indices {
+        if !self.updateMaterializedCell(
           row: row, nativeColumn: column, column: column, using: cellUpdater)
         {
-          updated = false
+          failedColumns.insert(column)
         }
       }
-      if updated { reload.remove(row) }
+      if !failedColumns.isEmpty {
+        self.table.reloadData(
+          forRowIndexes: IndexSet(integer: row), columnIndexes: failedColumns)
+      }
     }
-    return reload
+    return fullRowReload
   }
 
   @objc private func scrolled() {
@@ -419,12 +456,6 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
         self.table.scrollRowToVisible(0)
       }
     }
-    if metrics.rounded {
-      roundedMask.frame = bounds
-      roundedMask.path = CGPath(
-        roundedRect: bounds, cornerWidth: PaxTheme.Table.radius,
-        cornerHeight: PaxTheme.Table.radius, transform: nil)
-    }
   }
   /// Keyboard/context actions open the same optional row readout as pointer hover.
   public func presentReadout(for id: String) {
@@ -433,6 +464,11 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     else { return }
     hoverReadout?.close()
     row.showReadout(focus: true)
+  }
+  public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int)
+    -> NSView?
+  {
+    makeCell(tableColumn: tableColumn, row: row)
   }
   private func makeCell(tableColumn: NSTableColumn?, row: Int) -> NSView? {
     guard rows.indices.contains(row),
@@ -510,7 +546,17 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       Set(table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }))
   }
   public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-    let view = PaxDataRowView()
+    let customContent = rows.indices.contains(row) ? rowContent?(rows[row].id) : nil
+    let view: PaxDataRowView
+    if customContent == nil {
+      let rowID = NSUserInterfaceItemIdentifier("pax-row")
+      view =
+        (tableView.makeView(withIdentifier: rowID, owner: self) as? PaxDataRowView)
+        ?? PaxDataRowView()
+      view.identifier = rowID
+    } else {
+      view = PaxDataRowView()
+    }
     view.current = rows.indices.contains(row) && rowAppearance?(rows[row].id) == .current
     view.highlightsSelection = selection == .single || selection == .multiple
     view.rowSeparators = metrics.rowSeparators
@@ -524,11 +570,11 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       view.readoutContent = { [weak self, weak view] in
         guard let self, let view else { return nil }
         let index = self.table.row(for: view)
-        guard let id = self.source?.itemIdentifier(forRow: index) else { return nil }
-        return self.rowReadout?(id)
+        guard self.rows.indices.contains(index) else { return nil }
+        return self.rowReadout?(self.rows[index].id)
       }
     }
-    if rows.indices.contains(row), let content = rowContent?(rows[row].id) {
+    if let content = customContent {
       content.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(content)
       view.setAccessibilityChildren([content])
@@ -576,8 +622,9 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     }
   }
   @objc private func doubleClickRow(_ sender: NSTableView) {
-    guard rows.indices.contains(sender.clickedRow) else { return }
-    onActivate?(rows[sender.clickedRow].id)
+    let row = rows.indices.contains(sender.clickedRow) ? sender.clickedRow : sender.selectedRow
+    guard rows.indices.contains(row) else { return }
+    onActivate?(rows[row].id)
   }
   @objc private func clickRow() {
     if rows.indices.contains(table.clickedRow) { onRowClick?(rows[table.clickedRow].id) }
@@ -624,19 +671,22 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
 }
 
 @MainActor
-private final class PaxTableDataSource: NSTableViewDiffableDataSource<String, String> {
+private final class PaxTableDataSource: NSObject, NSTableViewDataSource {
   weak var owner: PaxDataTable?
-  @objc func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int)
+  func numberOfRows(in tableView: NSTableView) -> Int {
+    owner?.rows.count ?? 0
+  }
+  func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int)
     -> NSPasteboardWriting?
   { owner?.tableView(tableView, pasteboardWriterForRow: row) }
-  @objc func tableView(
+  func tableView(
     _ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
     proposedDropOperation operation: NSTableView.DropOperation
   ) -> NSDragOperation {
     owner?.tableView(
       tableView, validateDrop: info, proposedRow: row, proposedDropOperation: operation) ?? []
   }
-  @objc func tableView(
+  func tableView(
     _ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
     dropOperation: NSTableView.DropOperation
   ) -> Bool {

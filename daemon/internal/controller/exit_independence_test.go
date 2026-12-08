@@ -29,6 +29,7 @@ func (f *independentMetrics) LookupRouteExit(context.Context, config.RouteConfig
 	return config.RouteMeasurement{ExitIP: "203.0.113.9", ExitLocation: &config.ExitLocation{IP: "203.0.113.9", At: time.Now()}}, nil
 }
 func TestExitQueryDoesNotRunOrReplaceLatency(t *testing.T) {
+	t.Parallel()
 	fixture := &independentMetrics{}
 	c := newTestController(t, fixture)
 	node := seedLocalRoute(t, c)
@@ -69,6 +70,7 @@ func (f *blockingIndependentMetrics) LookupRouteExit(ctx context.Context, _ conf
 	return config.RouteMeasurement{}, ctx.Err()
 }
 func TestCancelExitLeavesLatencyResult(t *testing.T) {
+	t.Parallel()
 	f := &blockingIndependentMetrics{entered: make(chan struct{})}
 	c := newTestController(t, f)
 	node := seedLocalRoute(t, c)
@@ -109,6 +111,7 @@ func TestCancelExitLeavesLatencyResult(t *testing.T) {
 }
 
 func TestExitPersistenceKeepsUnknownGeoTime(t *testing.T) {
+	t.Parallel()
 	value := &config.ExitLocation{IP: "203.0.113.9", At: time.Now().UTC(), ConfigRevision: 7}
 	encoded := exitLocationProto(value)
 	if encoded.GeoAt != nil {
@@ -124,6 +127,7 @@ func TestExitPersistenceKeepsUnknownGeoTime(t *testing.T) {
 }
 
 func TestCloseCancelsExitAndClearsIdentity(t *testing.T) {
+	t.Parallel()
 	f := &blockingIndependentMetrics{entered: make(chan struct{})}
 	c := newTestController(t, f)
 	node := seedLocalRoute(t, c)
@@ -148,6 +152,7 @@ func TestCloseCancelsExitAndClearsIdentity(t *testing.T) {
 }
 
 func TestQueuedExitDeletedBeforeAdmissionDoesNotQuery(t *testing.T) {
+	t.Parallel()
 	f := &independentMetrics{}
 	c := newTestController(t, f)
 	node := seedLocalRoute(t, c)
@@ -201,6 +206,7 @@ func (f *failingExitMetrics) LookupRouteExit(context.Context, config.RouteConfig
 }
 
 func TestExitFailureKeepsReasonParams(t *testing.T) {
+	t.Parallel()
 	fixture := &failingExitMetrics{err: &measurement.Failure{Code: "node_ws_handshake_failed", Stage: "exit_lookup", Reason: "525"}}
 	c := newTestController(t, fixture)
 	node := seedLocalRoute(t, c)

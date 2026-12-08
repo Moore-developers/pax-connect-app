@@ -13,6 +13,7 @@ type directoryTransport func(*http.Request) (*http.Response, error)
 
 func (f directoryTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestModelsResultBoundRejectsBeforeCatalogCommit(t *testing.T) {
+	t.Parallel()
 	m, _ := claudeFixture(t)
 	w := importClaude(t, m)
 	before := w.Profiles[0]

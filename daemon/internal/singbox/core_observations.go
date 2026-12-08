@@ -3,18 +3,24 @@ package singbox
 import (
 	"context"
 	"crypto/rand"
-	"fmt"
 	"github.com/sagernet/sing-box/experimental/paxobs"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/telemetry"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
-// byteBucket is the per-flow byte merge window: samples are 5 s wide (history-storage §4.3).
-const byteBucket = 5 * time.Second
+const (
+	// byteBucket is the per-flow byte merge window: samples are 5 s wide (history-storage §4.3).
+	byteBucket            = 5 * time.Second
+	maxObservationRecords = 32768
+	maxObservationBytes   = 8 << 20
+	flowShardCount        = 64
+)
 
 type observedFlow struct {
 	fact          config.FlowFact
@@ -22,36 +28,179 @@ type observedFlow struct {
 	at            time.Time
 	up, down      uint64
 }
+
+type flowShard struct {
+	mu    sync.Mutex
+	flows map[string]*observedFlow
+	dirty map[string]*observedFlow
+	_     [64]byte
+}
+
+type pendingSample struct {
+	at       time.Time
+	fact     config.FlowFact
+	up, down uint64
+}
+
 type coreObservations struct {
+	probeMu              sync.Mutex
+	probeActive          atomic.Bool
 	probes               map[string]*currentPathLease
 	probeIDs             map[string]*currentPathLease
 	baseline             *activeBaseline
 	collecting           atomic.Bool
+	epochPrefix          atomic.Pointer[string]
+	flowCount            atomic.Int64
+	dirtyCount           atomic.Int64
+	shards               [flowShardCount]flowShard
 	mu                   sync.Mutex
 	session              string
 	epoch                uint64
 	sequence, lostBefore uint64
 	bytes                int
-	records              []config.Observation
-	flows                map[string]*observedFlow
+	ring                 []config.Observation
+	ringHead             int
+	ringLen              int
 	totals               map[string]config.UsageCounter
+	notify               chan struct{}
+	ringSink             func(config.Observation)
 }
 
 func newCoreObservations() *coreObservations {
-	return &coreObservations{probes: map[string]*currentPathLease{}, probeIDs: map[string]*currentPathLease{}, session: rand.Text(), flows: map[string]*observedFlow{}, totals: map[string]config.UsageCounter{}}
+	sess := rand.Text()
+	o := &coreObservations{
+		probes:   map[string]*currentPathLease{},
+		probeIDs: map[string]*currentPathLease{},
+		session:  sess,
+		totals:   map[string]config.UsageCounter{},
+		notify:   make(chan struct{}, 1),
+	}
+	prefix := sess + "/0/"
+	o.epochPrefix.Store(&prefix)
+	for i := range o.shards {
+		o.shards[i].flows = map[string]*observedFlow{}
+		o.shards[i].dirty = map[string]*observedFlow{}
+	}
+	return o
 }
+
+func (o *coreObservations) shardFor(id string) *flowShard {
+	var h uint64 = 14695981039346656037
+	for i := 0; i < len(id); i++ {
+		h ^= uint64(id[i])
+		h *= 1099511628211
+	}
+	return &o.shards[h&(flowShardCount-1)]
+}
+
+func (o *coreObservations) setEpochLocked(epoch uint64) {
+	o.epoch = epoch
+	prefix := o.session + "/" + strconv.FormatUint(epoch, 10) + "/"
+	o.epochPrefix.Store(&prefix)
+}
+
+// setFlow and flowSnapshot are package-internal helpers for tests.
+func (o *coreObservations) setFlow(id string, f *observedFlow) {
+	s := o.shardFor(id)
+	s.mu.Lock()
+	if _, exists := s.flows[id]; !exists {
+		o.flowCount.Add(1)
+	}
+	s.flows[id] = f
+	s.mu.Unlock()
+}
+
+func (o *coreObservations) deleteFlow(id string) {
+	s := o.shardFor(id)
+	s.mu.Lock()
+	if _, exists := s.flows[id]; exists {
+		delete(s.flows, id)
+		o.flowCount.Add(-1)
+	}
+	if _, exists := s.dirty[id]; exists {
+		delete(s.dirty, id)
+		o.dirtyCount.Add(-1)
+	}
+	s.mu.Unlock()
+}
+
+func (o *coreObservations) flowFact(id string) (config.FlowFact, bool) {
+	s := o.shardFor(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.flows[id]
+	if f == nil {
+		return config.FlowFact{}, false
+	}
+	return f.fact, true
+}
+
+func (o *coreObservations) SetRingSink(sink func(config.Observation)) {
+	o.mu.Lock()
+	o.ringSink = sink
+	o.mu.Unlock()
+}
+
+func (o *coreObservations) snapshotRecords() []config.Observation {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]config.Observation, o.ringLen)
+	capN := len(o.ring)
+	for i := 0; i < o.ringLen; i++ {
+		out[i] = o.ring[(o.ringHead+i)%capN]
+	}
+	return out
+}
+
 func (o *coreObservations) append(e config.Observation) {
 	o.sequence++
 	e.Session = o.session
 	e.Sequence = o.sequence
 	size := observationSize(e)
-	for len(o.records) > 0 && (len(o.records) >= 32768 || o.bytes+size > 8<<20) {
-		o.bytes -= observationSize(o.records[0])
-		o.lostBefore = o.records[0].Sequence + 1
-		o.records = o.records[1:]
+	capN := len(o.ring)
+	for o.ringLen > 0 && (o.ringLen >= maxObservationRecords || o.bytes+size > maxObservationBytes) {
+		oldest := o.ring[o.ringHead]
+		o.bytes -= observationSize(oldest)
+		o.lostBefore = oldest.Sequence + 1
+		o.ring[o.ringHead] = config.Observation{}
+		o.ringHead++
+		if o.ringHead == capN {
+			o.ringHead = 0
+		}
+		o.ringLen--
 	}
-	o.records = append(o.records, e)
+	if o.ringLen == capN {
+		newCap := capN * 2
+		if newCap == 0 {
+			newCap = 256
+		} else if newCap > maxObservationRecords {
+			newCap = maxObservationRecords
+		}
+		next := make([]config.Observation, newCap)
+		if o.ringLen > 0 {
+			first := copy(next, o.ring[o.ringHead:])
+			if first < o.ringLen {
+				copy(next[first:], o.ring[:o.ringLen-first])
+			}
+		}
+		o.ring = next
+		o.ringHead = 0
+		capN = newCap
+	}
+	tail := o.ringHead + o.ringLen
+	if tail >= capN {
+		tail -= capN
+	}
+	o.ring[tail] = e
+	o.ringLen++
 	o.bytes += size
+	if o.ringSink != nil {
+		o.ringSink(e)
+	}
+	select {
+	case o.notify <- struct{}{}:
+	default:
+	}
 }
 
 func observationSize(e config.Observation) int {
@@ -67,44 +216,78 @@ func observationSize(e config.Observation) int {
 	}
 	return size
 }
-func (o *coreObservations) flush(f *observedFlow) {
+
+func (o *coreObservations) extractSampleLocked(s *flowShard, id string, f *observedFlow) (pendingSample, bool) {
 	if f.up == 0 && f.down == 0 {
-		return
+		return pendingSample{}, false
 	}
-	fact := f.fact
-	o.append(config.Observation{At: f.at, Kind: "sample", Flow: &fact, Upload: f.up, Download: f.down})
-	total := o.totals[f.fact.RouteID]
-	total.Tag = f.fact.RouteID
-	total.Upload += f.up
-	total.Download += f.down
-	o.totals[total.Tag] = total
+	sample := pendingSample{at: f.at, fact: f.fact, up: f.up, down: f.down}
 	f.up = 0
 	f.down = 0
+	if id != "" {
+		if _, ok := s.dirty[id]; ok {
+			delete(s.dirty, id)
+			o.dirtyCount.Add(-1)
+		}
+	}
+	return sample, true
 }
+
+func (o *coreObservations) appendSampleLocked(sample pendingSample) {
+	fact := sample.fact
+	o.append(config.Observation{At: sample.at, Kind: "sample", Flow: &fact, Upload: sample.up, Download: sample.down})
+	total := o.totals[fact.RouteID]
+	total.Tag = fact.RouteID
+	total.Upload += sample.up
+	total.Download += sample.down
+	o.totals[total.Tag] = total
+}
+
+func (o *coreObservations) snapshotActiveFlows() []config.FlowFact {
+	out := make([]config.FlowFact, 0, max(0, o.flowCount.Load()))
+	for i := range o.shards {
+		s := &o.shards[i]
+		s.mu.Lock()
+		for _, f := range s.flows {
+			out = append(out, f.fact)
+		}
+		s.mu.Unlock()
+	}
+	return out
+}
+
 func (o *coreObservations) capture(e paxobs.Event) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
 	if o.captureProbe(e) || e.Stage == "detour" {
 		return
 	}
 	if e.ID == "" && e.Stage == "diagnostic" {
 		if e.Level == "error" || e.Level == "warn" {
 			raw, _, _ := telemetry.ScrubRaw(e.Raw)
+			o.mu.Lock()
 			o.append(config.Observation{At: e.At, Kind: "diagnostic", Raw: raw, Level: e.Level})
+			o.mu.Unlock()
 		}
 		return
 	}
-	f := o.flows[e.ID]
+
+	s := o.shardFor(e.ID)
+	s.mu.Lock()
+	f := s.flows[e.ID]
 	if e.Stage == "accepted" {
 		if e.Inbound != "tun" && e.Inbound != "mixed" {
+			s.mu.Unlock()
 			return
 		}
-		if len(o.flows) >= 20000 {
+		if o.flowCount.Load() >= 20000 {
+			s.mu.Unlock()
+			o.mu.Lock()
 			o.sequence++
 			o.lostBefore = o.sequence + 1
+			o.mu.Unlock()
 			return
 		}
-		key := fmt.Sprintf("%s/%d/%s", o.session, o.epoch, e.ID)
+		prefix := *o.epochPrefix.Load()
+		key := prefix + e.ID
 		fact := config.FlowFact{Key: key, StartedAt: e.At, Domain: e.Domain, IP: validObservedIP(e.IP), Port: e.Port, Transport: e.Network, Direction: "unknown", EstablishmentState: "not_measurable", Purpose: "access", Phase: "routing", Process: e.Process, ProcessStatus: e.ProcessStatus}
 		if fact.IP != "" {
 			fact.IPSource = "destination"
@@ -115,28 +298,56 @@ func (o *coreObservations) capture(e paxobs.Event) {
 			fact.DNS = &config.DNSFact{QueryType: e.QueryType}
 			recordFlowRule(&fact, e.Rule, e.At)
 		}
-		o.flows[e.ID] = &observedFlow{fact: fact}
+		if _, exists := s.flows[e.ID]; !exists {
+			o.flowCount.Add(1)
+		}
+		s.flows[e.ID] = &observedFlow{fact: fact}
+		s.mu.Unlock()
 		return
 	}
 	if f == nil {
+		s.mu.Unlock()
 		return
 	}
 	if e.Stage == "dns_control" {
-		delete(o.flows, e.ID)
+		delete(s.flows, e.ID)
+		o.flowCount.Add(-1)
+		if _, ok := s.dirty[e.ID]; ok {
+			delete(s.dirty, e.ID)
+			o.dirtyCount.Add(-1)
+		}
+		s.mu.Unlock()
 		return
 	}
 	if e.Stage == "identity" {
 		f.fact.Process, f.fact.ProcessStatus = e.Process, e.ProcessStatus
+		s.mu.Unlock()
 		return
 	}
 	if e.Stage == "bytes" {
 		at := e.At.UTC().Truncate(byteBucket).Add(byteBucket)
+		var flushSample pendingSample
+		var hasFlush bool
 		if !f.at.IsZero() && !at.Equal(f.at) {
-			o.flush(f)
+			flushSample, hasFlush = o.extractSampleLocked(s, e.ID, f)
 		}
 		f.at = at
-		f.up += uint64(max(0, e.Upload))
-		f.down += uint64(max(0, e.Download))
+		up := uint64(max(0, e.Upload))
+		down := uint64(max(0, e.Download))
+		f.up += up
+		f.down += down
+		if f.up > 0 || f.down > 0 {
+			if _, ok := s.dirty[e.ID]; !ok {
+				o.dirtyCount.Add(1)
+			}
+			s.dirty[e.ID] = f
+		}
+		s.mu.Unlock()
+		if hasFlush {
+			o.mu.Lock()
+			o.appendSampleLocked(flushSample)
+			o.mu.Unlock()
+		}
 		return
 	}
 	if e.Stage == "matched" {
@@ -153,6 +364,7 @@ func (o *coreObservations) capture(e paxobs.Event) {
 		if e.Domain != "" {
 			f.fact.Domain = e.Domain
 		}
+		s.mu.Unlock()
 		return
 	}
 	if e.Stage == "routed" {
@@ -199,11 +411,13 @@ func (o *coreObservations) capture(e paxobs.Event) {
 	}
 	if e.Stage == "dns_upstream" {
 		if f.fact.Purpose != "dns" || f.fact.DNS == nil {
+			s.mu.Unlock()
 			return
 		}
 		proof := *f.fact.DNS
 		proof.Upstream, proof.Outbound, proof.Pool, proof.UpstreamAt = e.IP, e.Outbound, e.Rule, e.At
 		f.fact.DNS = &proof
+		s.mu.Unlock()
 		return // Publish with this query's final response, never as a business flow.
 	}
 
@@ -264,19 +478,34 @@ func (o *coreObservations) capture(e paxobs.Event) {
 			f.fact.Failure = e.Code
 		}
 	}
+	var closeSample pendingSample
+	var hasCloseSample bool
 	if e.Stage == "closed" {
-		o.flush(f)
+		closeSample, hasCloseSample = o.extractSampleLocked(s, e.ID, f)
 		at := e.At
 		f.fact.ClosedAt = &at
 	}
 	fact := f.fact
-	raw := e.Raw
-
-	safe, _, _ := telemetry.ScrubRaw(raw)
-	o.append(config.Observation{At: e.At, Kind: e.Stage, Flow: &fact, Raw: safe, Level: e.Level, Code: f.fact.Failure})
 	if e.Stage == "closed" {
-		delete(o.flows, e.ID)
+		delete(s.flows, e.ID)
+		o.flowCount.Add(-1)
+		if _, ok := s.dirty[e.ID]; ok {
+			delete(s.dirty, e.ID)
+			o.dirtyCount.Add(-1)
+		}
 	}
+	s.mu.Unlock()
+
+	var safe string
+	if e.Raw != "" {
+		safe, _, _ = telemetry.ScrubRaw(e.Raw)
+	}
+	o.mu.Lock()
+	if hasCloseSample {
+		o.appendSampleLocked(closeSample)
+	}
+	o.append(config.Observation{At: e.At, Kind: e.Stage, Flow: &fact, Raw: safe, Level: e.Level, Code: fact.Failure})
+	o.mu.Unlock()
 }
 func validObservedIP(ip string) string {
 	if ip == "invalid IP" {
@@ -285,28 +514,75 @@ func validObservedIP(ip string) string {
 	return ip
 }
 func (o *coreObservations) seal() {
+	var samples []pendingSample
+	var closed []config.Observation
+	now := time.Now()
+	for i := range o.shards {
+		s := &o.shards[i]
+		s.mu.Lock()
+		for id, f := range s.flows {
+			if sample, ok := o.extractSampleLocked(s, id, f); ok {
+				samples = append(samples, sample)
+			}
+			at := now
+			f.fact.ClosedAt = &at
+			fact := f.fact
+			closed = append(closed, config.Observation{At: at, Kind: "closed", Flow: &fact})
+			delete(s.flows, id)
+			o.flowCount.Add(-1)
+		}
+		if n := len(s.dirty); n > 0 {
+			clear(s.dirty)
+			o.dirtyCount.Add(-int64(n))
+		}
+		s.mu.Unlock()
+	}
+	if len(samples) == 0 && len(closed) == 0 {
+		return
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	for id, f := range o.flows {
-		o.flush(f)
-		at := time.Now()
-		f.fact.ClosedAt = &at
-		fact := f.fact
-		o.append(config.Observation{At: at, Kind: "closed", Flow: &fact})
-		delete(o.flows, id)
+	for _, sample := range samples {
+		o.appendSampleLocked(sample)
 	}
+	for _, obs := range closed {
+		o.append(obs)
+	}
+}
+
+// ObservationNotify returns a channel signaled whenever a new observation is appended.
+func (r *CoreRuntime) ObservationNotify() <-chan struct{} {
+	return r.observations.notify
+}
+
+// SetObservationRingSink registers a non-blocking sink invoked on every appended observation.
+func (r *CoreRuntime) SetObservationRingSink(sink func(config.Observation)) {
+	r.observations.SetRingSink(sink)
 }
 
 // ReadObservations reads replayable Pax facts without taking the lifecycle owner lock.
 func (r *CoreRuntime) ReadObservations(ctx context.Context, session string, after uint64, limit int) config.ObservationBatch {
 	o := r.observations
+	var due []pendingSample
+	if o.dirtyCount.Load() > 0 {
+		now := time.Now().UTC().Truncate(time.Second)
+		for i := range o.shards {
+			s := &o.shards[i]
+			s.mu.Lock()
+			for id, f := range s.dirty {
+				if !f.at.After(now) {
+					if sample, ok := o.extractSampleLocked(s, id, f); ok {
+						due = append(due, sample)
+					}
+				}
+			}
+			s.mu.Unlock()
+		}
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	now := time.Now().UTC().Truncate(time.Second)
-	for _, f := range o.flows {
-		if !f.at.After(now) {
-			o.flush(f)
-		}
+	for _, sample := range due {
+		o.appendSampleLocked(sample)
 	}
 	b := config.ObservationBatch{Session: o.session, HighWater: o.sequence, LostBefore: o.lostBefore, Collecting: o.collecting.Load()}
 	if session != "" && session != o.session || after > o.sequence {
@@ -319,14 +595,38 @@ func (r *CoreRuntime) ReadObservations(ctx context.Context, session string, afte
 	if limit <= 0 || limit > 256 {
 		limit = 256
 	}
-	bytes := 0
-	for _, e := range o.records {
-		if e.Sequence <= after {
-			continue
+	if o.ringLen == 0 || after >= o.sequence {
+		return b
+	}
+	capN := len(o.ring)
+	start := 0
+	if after > 0 {
+		oldestSeq := o.ring[o.ringHead].Sequence
+		if after >= oldestSeq {
+			start = sort.Search(o.ringLen, func(i int) bool {
+				idx := o.ringHead + i
+				if idx >= capN {
+					idx -= capN
+				}
+				return o.ring[idx].Sequence > after
+			})
 		}
+	}
+	remaining := o.ringLen - start
+	if remaining <= 0 {
+		return b
+	}
+	b.Records = make([]config.Observation, 0, min(limit, remaining))
+	bytes := 0
+	for i := start; i < o.ringLen; i++ {
 		if ctx.Err() != nil {
 			break
 		}
+		idx := o.ringHead + i
+		if idx >= capN {
+			idx -= capN
+		}
+		e := o.ring[idx]
 		bytes += observationSize(e)
 		if bytes > 1<<20 || len(b.Records) >= limit {
 			break

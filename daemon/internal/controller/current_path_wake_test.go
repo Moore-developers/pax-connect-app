@@ -13,6 +13,7 @@ import (
 )
 
 func TestCurrentPathWakeWaitsForFreshNetworkWithoutBlockingPower(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		c := newTestController(t, &fakeTester{})
 		route := seedLocalRoute(t, c)
@@ -123,6 +124,7 @@ func requestCount(f *lifecycleCore) int {
 }
 
 func TestCurrentPathWakeCancellationAndFollowupExpiry(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"off", "new_sleep", "expiry", "manual"} {
 		t.Run(scenario, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -185,6 +187,7 @@ func TestCurrentPathWakeCancellationAndFollowupExpiry(t *testing.T) {
 }
 
 func TestCurrentPathWakeDuplicateAndManualShareFreshCheck(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		c, core, _, results, cleanup := wakeFixture(t)
 		defer cleanup()
@@ -218,6 +221,7 @@ func TestCurrentPathWakeDuplicateAndManualShareFreshCheck(t *testing.T) {
 }
 
 func TestCurrentPathWakeRequiresTwoSecondsOfPostWakeSamples(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		c, core, _, _, cleanup := wakeFixture(t)
 		defer cleanup()
@@ -243,6 +247,7 @@ func TestCurrentPathWakeRequiresTwoSecondsOfPostWakeSamples(t *testing.T) {
 }
 
 func TestCurrentPathSleepingNetworkEventsKeepSleepGateVisible(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		c, _, available, _, cleanup := wakeFixture(t)
 		defer cleanup()
@@ -273,6 +278,7 @@ func (*failingSleepCore) Power(_ context.Context, sleeping bool, _ uint64) error
 }
 
 func TestCurrentPathFailedSleepDeliveryStillPreventsManualCheck(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	results, stop := operationSink(c)

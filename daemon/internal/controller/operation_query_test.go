@@ -16,6 +16,7 @@ func operationIdentity(c *Controller) *pb.OperationContext {
 }
 
 func TestOperationRecoveryAndIdentity(t *testing.T) {
+	t.Parallel()
 	c := New("test", "test")
 	identity := operationIdentity(c)
 	req := &pb.SetProxyEnabledRequest{Context: identity}
@@ -52,6 +53,7 @@ func TestOperationRecoveryAndIdentity(t *testing.T) {
 }
 
 func TestOperationCapacityAndExpiry(t *testing.T) {
+	t.Parallel()
 	c := New("test", "")
 	for i := 0; i < operationCapacity; i++ {
 		identity := operationIdentity(c)
@@ -82,6 +84,7 @@ func TestOperationCapacityAndExpiry(t *testing.T) {
 }
 
 func TestOperationCancelledBeforeAdmission(t *testing.T) {
+	t.Parallel()
 	c := New("test", "")
 	identity := operationIdentity(c)
 	ctx, cancel := context.WithCancel(context.Background())

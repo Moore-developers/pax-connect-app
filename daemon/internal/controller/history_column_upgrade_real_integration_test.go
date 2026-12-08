@@ -20,6 +20,7 @@ import (
 // backup, actual import, all derived rows, cutover and old-table removal. Only
 // an explicitly named pre-copied private database is opened for writing.
 func TestColumnUpgradeReal(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_COLUMN_UPGRADE_DEST")
 	if dir == "" {
 		t.Skip("explicit private v3 copy required")

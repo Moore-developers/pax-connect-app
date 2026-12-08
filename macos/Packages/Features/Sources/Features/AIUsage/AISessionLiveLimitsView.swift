@@ -22,6 +22,7 @@ import PaxUI
   private var renderedPeriod: AIUsagePeriod?
   private var renderedCatalogRev: UInt64 = 0
   private var renderedRange: Range<Date>?
+  private var renderedLanguage: InterfaceLanguage?
   private var cachedBaseSnapshot: AISessionAdvisorSnapshot?
   private var cachedCatalogByKey: [AISessionKey: AISessionCatalogEntry] = [:]
   private var cachedDetailByKey: [AISessionKey: AISessionLimits] = [:]
@@ -98,25 +99,27 @@ import PaxUI
       renderedAll != all || renderedFullRetained != fullRetained
       || renderedPeriod != store.period
       || renderedCatalogRev != catalogRev || claudeConfig != latestClaude
+      || renderedLanguage != context.language
 
     if baseChanged {
       renderedAll = all
       renderedFullRetained = fullRetained
       renderedPeriod = store.period
       renderedCatalogRev = catalogRev
+      renderedLanguage = context.language
       claudeConfig = latestClaude
       cachedCatalogByKey = Dictionary(uniqueKeysWithValues: data.catalog.items.map { ($0.key, $0) })
       var base = all.map {
         AISessionAdvisorMapper.snapshot(
           all: $0, fullRetained: fullRetained, selectedKey: nil, detail: nil,
           catalog: data.catalog.items, period: store.period,
-          claudeConfig: claudeConfig, now: store.now)
+          claudeConfig: claudeConfig, now: store.now, context: context)
       }
       if let all, var snap = base, !cachedDetailByKey.isEmpty {
         for (k, det) in cachedDetailByKey {
           snap = AISessionAdvisorMapper.patchSelected(
             in: snap, all: all, fullRetained: fullRetained, selectedKey: k, detail: det,
-            catalogByKey: cachedCatalogByKey, now: store.now)
+            catalogByKey: cachedCatalogByKey, now: store.now, context: context)
         }
         base = snap
       }
@@ -172,7 +175,8 @@ import PaxUI
         if let base = cachedBaseSnapshot, let all {
           cachedBaseSnapshot = AISessionAdvisorMapper.patchSelected(
             in: base, all: all, fullRetained: fullRetained, selectedKey: key,
-            detail: detailLimits, catalogByKey: cachedCatalogByKey, now: store.now)
+            detail: detailLimits, catalogByKey: cachedCatalogByKey, now: store.now,
+            context: context)
         }
       }
       advisor.applyLive(

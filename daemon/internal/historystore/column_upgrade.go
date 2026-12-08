@@ -128,7 +128,8 @@ func tryOpenColumnLogs(ctx context.Context, path string, owner uint32) (*store, 
 			_ = s.Close()
 		}
 	}()
-	if err = s.quickCheck(ctx); err != nil {
+	var schemaVersion int
+	if err = w.QueryRowContext(ctx, "PRAGMA schema_version").Scan(&schemaVersion); err != nil {
 		return nil, err
 	}
 	var count int

@@ -44,6 +44,7 @@ func (f *fakeCoreSession) Shutdown(context.Context) error {
 }
 
 func TestUserCorePowerUsesSelectedProfileAndKeepsCoreUntilShutdown(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	if _, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: route.Id, ExpectedRouteRevision: route.Revision}); err != nil {
@@ -82,6 +83,7 @@ func TestUserCorePowerUsesSelectedProfileAndKeepsCoreUntilShutdown(t *testing.T)
 }
 
 func TestUserCoreStartFailureNeverBecomesConnected(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	if _, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: route.Id, ExpectedRouteRevision: route.Revision}); err != nil {
@@ -105,6 +107,7 @@ func TestUserCoreStartFailureNeverBecomesConnected(t *testing.T) {
 }
 
 func TestUserCoreStartFailurePreservesReasonParam(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	route := seedLocalRoute(t, c)
 	if _, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: route.Id, ExpectedRouteRevision: route.Revision}); err != nil {

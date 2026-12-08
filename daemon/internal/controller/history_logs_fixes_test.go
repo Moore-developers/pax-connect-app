@@ -16,6 +16,7 @@ import (
 // A writer published through logJob must already be fully started: submit reads its
 // channels from another goroutine, and -race fails if start() still writes them afterwards.
 func TestConfigureHistoryLogsPublishesStartedWriter(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := newLogsTestDir(t)
 	c := New("test", "test")
@@ -61,6 +62,7 @@ func stopWriterGoroutine(t *testing.T, c *Controller) *historyLogs {
 // A deletion committed by maintenance must reach the read cache at the commit, not at the
 // next publishState: a fresh query in between must succeed and an older token must expire.
 func TestLogsDeletionCommitReachesReadCacheBeforePublish(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	p.emit(config.HistoryEvent{ID: "keep", At: time.Now(), Kind: "operation", Title: "保留", Level: "info", Source: "Pax"})
@@ -83,6 +85,7 @@ func TestLogsDeletionCommitReachesReadCacheBeforePublish(t *testing.T) {
 
 // stop() drains the inbox: an event queued without waking the writer is still committed.
 func TestLogsStopFlushesInbox(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, p := newLogsTestController(t, dir)
@@ -106,6 +109,7 @@ func TestLogsStopFlushesInbox(t *testing.T) {
 // Once the writer has stopped, submit answers history_unavailable at once instead of
 // waiting for the caller's context.
 func TestLogsSubmitAfterStopFailsFast(t *testing.T) {
+	t.Parallel()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	l := stopWriterGoroutine(t, c)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -136,6 +140,7 @@ func (p *pruneFailing) Prune(ctx context.Context, before time.Time, limits histo
 // The idempotency receipt is written only once pruning succeeded: the same operation id
 // retried after a failed prune must prune again instead of being answered from a receipt.
 func TestLogsSettingsRetryAfterFailedPruneRunsAgain(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
 	h.l.enqueue(config.HistoryEvent{ID: "old", At: h.clock.Add(-5 * time.Hour), Kind: "operation", Title: "旧", Level: "info", Source: "Pax"})
@@ -169,6 +174,7 @@ func TestLogsSettingsRetryAfterFailedPruneRunsAgain(t *testing.T) {
 
 // Watch overlays quality fields from logs.db alone; the legacy state no longer ORs in.
 func TestMergeLogHistoryTakesQualityFromLogsOnly(t *testing.T) {
+	t.Parallel()
 	base := &pb.HistoryState{Partial: true, CapacityEvicted: true, ErrorCode: "legacy_error", LogsRevision: 9}
 	got := mergeLogHistory(base, historystore.LogsMeta{LogsRevision: 3})
 	if got.Partial || got.CapacityEvicted || got.ErrorCode != "" || got.LogsRevision != 3 {
@@ -183,6 +189,7 @@ func TestMergeLogHistoryTakesQualityFromLogsOnly(t *testing.T) {
 // Raw lines live in ordered child rows: the list body carries none, and event
 // detail gets them back unchanged.
 func TestLogsRawLinesStayOutOfListBodies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	lines := []string{"connection reset by peer", "dial tcp: i/o timeout"}

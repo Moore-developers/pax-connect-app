@@ -10,6 +10,7 @@ import (
 )
 
 func TestAccessFiltersApplyBeforePagingAndShareDirectoryCounts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	var e error
@@ -73,6 +74,7 @@ func TestAccessFiltersApplyBeforePagingAndShareDirectoryCounts(t *testing.T) {
 }
 
 func TestAccessPhaseProgressIsVisibleWithoutCompletingDial(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	var e error

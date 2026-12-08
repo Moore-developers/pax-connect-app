@@ -16,6 +16,7 @@ import (
 // Prepares synthetic on-disk inputs for the real daemon/MCP acceptance script.
 // No fixture branch is compiled into the application.
 func TestSettingsAcceptanceSeed(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("PAX_SETTINGS_SEED_DIR")
 	if dir == "" {
 		t.Skip("only run by settings_acceptance.py against an isolated HOME")

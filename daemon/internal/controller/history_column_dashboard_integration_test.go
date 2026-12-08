@@ -22,6 +22,7 @@ import (
 // Export actual old/new first-20 candidates to the unchanged native Swift
 // attention/changes functions. The Swift fixture is kept private, not in App.
 func TestColumnDashboardCandidates(t *testing.T) {
+	t.Parallel()
 	src, dst, out := os.Getenv("PAX_COLUMN_DASHBOARD_SOURCE"), os.Getenv("PAX_COLUMN_DASHBOARD_DEST"), os.Getenv("PAX_COLUMN_DASHBOARD_OUT")
 	if src == "" || dst == "" || out == "" {
 		t.Skip("explicit private source/destination/output required")

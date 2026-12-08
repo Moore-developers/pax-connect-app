@@ -230,7 +230,7 @@ func (d *document) entries() ([]entry, error) {
 	return out, nil
 }
 
-func (d *document) merge(launcher, id, allow string) error {
+func (d *document) merge(launcher, id, allow string, omitType bool) error {
 	entries, err := d.entries()
 	if err != nil || len(entries) > 1 {
 		return errInvalid
@@ -276,7 +276,9 @@ func (d *document) merge(launcher, id, allow string) error {
 	key := "mcp_servers"
 	if d.format == "json" {
 		key = "mcpServers"
-		config["type"] = "stdio"
+		if !omitType {
+			config["type"] = "stdio"
+		}
 	}
 	m, _ := d.object[key].(map[string]any)
 	if m == nil {

@@ -291,10 +291,10 @@ func (c *Controller) periodTrafficRead(ctx context.Context, q *pb.TrafficQuery) 
 		}
 	}
 	r.recentResponses = nil
-	if err := indexAggregateConnections(ctx, r, q, rows); err != nil {
-		return nil, "", err
-	}
 	if r.columnSnapshot == nil {
+		if err := indexAggregateConnections(ctx, r, q, rows); err != nil {
+			return nil, "", err
+		}
 		for id, members := range r.aggregateFlowRows {
 			r.flows[id] = nil
 			for _, member := range members {

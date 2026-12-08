@@ -16,6 +16,7 @@ import (
 // Before the summary's last observation the read shows the missing default; after it, the
 // demoted summary (legacy_history, as_of = last sample).
 func TestLogSummaryWithoutCheckpointsReportsUnknownBytes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, p := newLogsTestController(t, dir)

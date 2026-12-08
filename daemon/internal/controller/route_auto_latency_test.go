@@ -140,6 +140,7 @@ func (f *autoFixture) history(t *testing.T, metric string) []*paxv1.RouteHistory
 }
 
 func TestAutoLatencyRecordsStableSampleForCurrentRoute(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	f.tester.queue = []time.Duration{140 * time.Millisecond}
 	if v := f.round(t); v != "recorded" {
@@ -155,6 +156,7 @@ func TestAutoLatencyRecordsStableSampleForCurrentRoute(t *testing.T) {
 }
 
 func TestAutoLatencyDoesNotMeasureWhenProxyOff(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	f.setProxy(t, false, false)
 	if v := f.round(t); v != "proxy_off" {
@@ -166,6 +168,7 @@ func TestAutoLatencyDoesNotMeasureWhenProxyOff(t *testing.T) {
 }
 
 func TestAutoLatencyPausesWhileSleepingOrOfflineThenResumes(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	f.setProxy(t, true, true)
 	if v := f.round(t); v != "sleeping" {
@@ -189,6 +192,7 @@ func TestAutoLatencyPausesWhileSleepingOrOfflineThenResumes(t *testing.T) {
 }
 
 func TestAutoLatencySkipsOnlyWhileSameRouteIsBeingTestedManually(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	mark := func(id string) {
 		t.Helper()
@@ -214,6 +218,7 @@ func TestAutoLatencySkipsOnlyWhileSameRouteIsBeingTestedManually(t *testing.T) {
 }
 
 func TestAutoLatencyFailureKeepsErrorCodeNotZeroSuccess(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	f.tester.err = &measurement.Failure{Code: "proxy_unreachable"}
 	if v := f.round(t); v != "recorded" {
@@ -226,6 +231,7 @@ func TestAutoLatencyFailureKeepsErrorCodeNotZeroSuccess(t *testing.T) {
 }
 
 func TestAutoLatencyDropsSampleWhenConfigChangedDuringMeasurement(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	f.tester.entered, f.tester.release = make(chan struct{}), make(chan struct{})
 	f.tick(t)
@@ -263,6 +269,7 @@ func TestAutoLatencyDropsSampleWhenConfigChangedDuringMeasurement(t *testing.T) 
 }
 
 func TestAutoLatencyDropsSampleWhenNetworkChangedDuringMeasurement(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	f.tester.entered, f.tester.release = make(chan struct{}), make(chan struct{})
 	f.tick(t)
@@ -278,6 +285,7 @@ func TestAutoLatencyDropsSampleWhenNetworkChangedDuringMeasurement(t *testing.T)
 }
 
 func TestAutoLatencyLeavesManualSummaryResultsAndHistoryUntouched(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	ctx := context.Background()
 	f.tester.queue = []time.Duration{111 * time.Millisecond, 222 * time.Millisecond}
@@ -315,6 +323,7 @@ func TestAutoLatencyLeavesManualSummaryResultsAndHistoryUntouched(t *testing.T) 
 }
 
 func TestAutoLatencyStopsWithDaemonLifetime(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	if v := f.round(t); v != "recorded" {
 		t.Fatalf("verdict %q", v)
@@ -336,6 +345,7 @@ func TestAutoLatencyStopsWithDaemonLifetime(t *testing.T) {
 }
 
 func TestAutoLatencyStopsWhileMeasuring(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	f.tester.entered, f.tester.release = make(chan struct{}), make(chan struct{})
 	f.tick(t)
@@ -349,6 +359,7 @@ func TestAutoLatencyStopsWhileMeasuring(t *testing.T) {
 }
 
 func TestAutoLatencyQueryReturnsLatest120ByDefault(t *testing.T) {
+	t.Parallel()
 	f := newAutoFixture(t)
 	for i := 0; i < 121; i++ {
 		f.tester.queue = append(f.tester.queue, time.Duration(i+1)*time.Millisecond)

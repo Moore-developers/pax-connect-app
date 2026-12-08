@@ -12,6 +12,7 @@ import (
 )
 
 func TestSafeRouteEditCASAndCredentialUpdates(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)
@@ -82,6 +83,7 @@ func TestSafeRouteEditCASAndCredentialUpdates(t *testing.T) {
 	}
 }
 func TestSafeRouteCreateCannotBypassTLS(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)
@@ -102,6 +104,7 @@ func TestSafeRouteCreateCannotBypassTLS(t *testing.T) {
 }
 
 func TestUnchangedRefreshRetainsRecoverableSourceResult(t *testing.T) {
+	t.Parallel()
 	fetcher := &fakeFetcher{body: []byte("trojan://fixture@source.test:443#Source")}
 	c, _ := newSubscriptionController(t, fetcher)
 	ctx := context.Background()
@@ -133,6 +136,7 @@ func TestUnchangedRefreshRetainsRecoverableSourceResult(t *testing.T) {
 }
 
 func TestDocumentTLSChangeFollowsExplicitPolicyButCannotTransferConsent(t *testing.T) {
+	t.Parallel()
 	c, _ := newSubscriptionController(t, &fakeFetcher{})
 	ctx := context.Background()
 	results, stop := operationSink(c)

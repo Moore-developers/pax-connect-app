@@ -58,6 +58,7 @@ func seedBatch(t *testing.T, c *Controller) []*paxv1.RouteTestTarget {
 	return targets
 }
 func TestBatchDownloadSurvivesClientCancelAndContinuesAfterFailure(t *testing.T) {
+	t.Parallel()
 	f := &batchDownloadFixture{started: make(chan struct{}), release: make(chan struct{})}
 	c := newTestController(t, f)
 	// This test edits an actually queued second route, so explicitly select one
@@ -129,6 +130,7 @@ func TestBatchDownloadSurvivesClientCancelAndContinuesAfterFailure(t *testing.T)
 	}
 }
 func TestBatchDownloadStopCancelsRemainingAndBoundsAdmission(t *testing.T) {
+	t.Parallel()
 	f := &batchDownloadFixture{started: make(chan struct{}), release: make(chan struct{})}
 	c := newTestController(t, f)
 	targets := seedBatch(t, c)
@@ -165,6 +167,7 @@ func TestBatchDownloadStopCancelsRemainingAndBoundsAdmission(t *testing.T) {
 }
 
 func TestBatchDownloadShutdownTerminatesParent(t *testing.T) {
+	t.Parallel()
 	f := &batchDownloadFixture{started: make(chan struct{}), release: make(chan struct{})}
 	c := newTestController(t, f)
 	targets := seedBatch(t, c)

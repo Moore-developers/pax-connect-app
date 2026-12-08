@@ -9,6 +9,7 @@ import (
 )
 
 func TestRouteComparisonUsesSixExactIPRequests(t *testing.T) {
+	t.Parallel()
 	const ip = independentIP
 	samples := map[string]string{
 		"https://api.db-ip.com/v2/free/" + ip:                              `{"ipAddress":"203.0.113.24","countryCode":"US","city":"Example"}`,
@@ -63,6 +64,7 @@ func TestRouteComparisonUsesSixExactIPRequests(t *testing.T) {
 }
 
 func TestRouteComparisonChecksIdentityAndQuota(t *testing.T) {
+	t.Parallel()
 	ip := netip.MustParseAddr("2001:db8::1")
 	for _, tc := range []struct{ id, body, code string }{
 		{"db-ip", `{"ipAddress":"2001:db8::2","countryCode":"US"}`, "provider_ip_mismatch"},

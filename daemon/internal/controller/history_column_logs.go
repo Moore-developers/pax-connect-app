@@ -125,6 +125,9 @@ func (c *Controller) queryColumnLogPage(ctx context.Context, q *pb.LogQuery) (*p
 	if err != nil {
 		return nil, err
 	}
+	if out, handled, derr := c.tryDirectColumnLogPage(ctx, q, r, token); handled {
+		return out, derr
+	}
 	out := &pb.LogPage{ReadToken: token, History: historyState(r.meta), HeadSequence: r.meta.LogHeadSequence}
 	f := columnLogFilter(q)
 	sig := logViewSignature(q)
@@ -141,37 +144,53 @@ func (c *Controller) queryColumnLogPage(ctx context.Context, q *pb.LogQuery) (*p
 		if er != nil {
 			return er
 		}
-		for _, key := range keys {
-			if q.View == "" {
-				e, ok, e2 := s.Event(ctx, key, false)
-				if e2 != nil {
-					return e2
-				}
+		if q.View == "" {
+			events, er := s.Events(ctx, keys, false)
+			if er != nil {
+				return er
+			}
+			for _, key := range keys {
+				e, ok := events[key]
 				if !ok {
 					return errors.New("history_expired")
 				}
 				out.Items = append(out.Items, eventProto(e))
-				continue
 			}
-			g, ok, e2 := s.Group(ctx, key)
-			if e2 != nil {
-				return e2
+		} else {
+			groups, er := s.Groups(ctx, keys)
+			if er != nil {
+				return er
 			}
-			if !ok {
-				return errors.New("history_expired")
+			eventIDs := make([]string, 0, len(keys))
+			for _, key := range keys {
+				g, ok := groups[key]
+				if !ok {
+					return errors.New("history_expired")
+				}
+				eventIDs = append(eventIDs, g.EventID)
 			}
-			e, ok, e2 := s.Event(ctx, g.EventID, false)
-			if e2 != nil {
-				return e2
+			events, er := s.Events(ctx, eventIDs, false)
+			if er != nil {
+				return er
 			}
-			if !ok {
-				return errors.New("history_expired")
+			for _, key := range keys {
+				g := groups[key]
+				e, ok := events[g.EventID]
+				if !ok {
+					return errors.New("history_expired")
+				}
+				if q.View == "activity" {
+					out.Records = append(out.Records, columnGroupRecord(g, e))
+				} else {
+					out.Items = append(out.Items, columnGroupProduct(g, e))
+				}
 			}
-			if q.View == "activity" {
-				record := columnGroupRecord(g, e)
-				out.Records = append(out.Records, materializeColumnLogRecord(r, record))
-			} else {
-				out.Items = append(out.Items, columnGroupProduct(g, e))
+			if q.View == "activity" && len(out.Records) > 0 {
+				local := *r
+				local.userApplications = classifySharedLogSources(out.Records, r.columnLogRead.window.Apps)
+				for i, record := range out.Records {
+					out.Records[i] = local.materializeRecord(record)
+				}
 			}
 		}
 		if q.View == "activity" {
@@ -212,6 +231,9 @@ func (c *Controller) queryColumnLogObjects(ctx context.Context, q *pb.LogQuery) 
 	r, token, err := c.columnLogRead(ctx, q)
 	if err != nil {
 		return nil, err
+	}
+	if out, handled, derr := c.tryDirectColumnLogObjects(ctx, q, r, token); handled {
+		return out, derr
 	}
 	out := &pb.LogObjectPage{ReadToken: token, History: historyState(r.meta)}
 	f := columnLogFilter(q)

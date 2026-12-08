@@ -24,6 +24,16 @@
     "app.minimum_window": "最小窗口 · 1000×680",
     "app.design_window": "设计窗口 · 1280×860",
     "app.help": "帮助",
-    "app.getting_started": "开始使用"
+    "app.getting_started": "开始使用",
+    "app.backend_starting": "后台启动中…",
+    "app.menubar_starting": "Pax Connect · 后台启动中",
+    "daemon_setup.enable": "启用后台服务",
+    "daemon_setup.title": "首次连接需要系统授权",
+    "daemon_setup.explanation": "授权由 macOS 完成；如需密码，请在系统窗口输入。授权成功后继续连接，取消则保持直连。",
+    "daemon_setup.open_settings": "前往系统授权",
+    "daemon_setup.recheck": "重新检查连接",
+    "daemon_setup.authorize_connect": "授权并连接",
+    "daemon_setup.reregister": "重新登记后台服务",
+    "daemon_setup.retry_update": "重试更新"
   }
 }

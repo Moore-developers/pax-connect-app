@@ -6,25 +6,75 @@ public final class PaxCompactButton: NSButton {
   public enum Style { case text, bordered, selected, primary }
   public var compactStyle: Style = .bordered {
     didSet {
+      syncMaterialSurface()
       needsDisplay = true
       invalidateIntrinsicContentSize()
     }
   }
+  public override var title: String {
+    didSet {
+      invalidateIntrinsicContentSize()
+      invalidateEnclosingMaterialSurface()
+      materialForeground?.needsDisplay = true
+      needsDisplay = true
+    }
+  }
+  public override var isEnabled: Bool {
+    didSet {
+      materialForeground?.needsDisplay = true
+      needsDisplay = true
+    }
+  }
   /// Larger capsule shape (see `PaxCompactButton+Capsule`) for a page's own actions; the default
   /// compact rectangle stays for dense tables and anchored pickers.
-  public var capsule = false { didSet { invalidateIntrinsicContentSize() } }
+  public var capsule = false {
+    didSet {
+      syncMaterialSurface()
+      invalidateIntrinsicContentSize()
+    }
+  }
   /// Text-style buttons stay plain links even when their page asks for capsules.
   var usesCapsule: Bool { capsule && compactStyle != .text }
   /// Capsule height; compact columns (e.g. a table's action column) can ask for a smaller one.
-  public var capsuleHeight: CGFloat = 40 { didSet { invalidateIntrinsicContentSize() } }
+  public var capsuleHeight: CGFloat = 40 {
+    didSet {
+      syncMaterialSurface()
+      invalidateIntrinsicContentSize()
+    }
+  }
   /// Base colour of the capsule; nil follows the style (primary → blue, others → light).
-  public var capsuleTone: CapsuleTone? { didSet { needsDisplay = true } }
+  public var capsuleTone: CapsuleTone? {
+    didSet {
+      syncMaterialSurface()
+      needsDisplay = true
+    }
+  }
+  var materialSurface: PaxMaterialSurface?
+  var materialForeground: NSView?
+  var usesTier2Material: Bool {
+    !isTransparent && !suppressesBackground && compactStyle != .text
+      && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+      && PaxMaterialTier.current != .sequoia15
+  }
   public var leadingAligned = false
   public var destructive = false
-  public var trailingGlyph: String? { didSet { needsDisplay = true } }
+  /// 嵌入 `PaxMaterialSurface` 时抑制自绘底色与边框，只保留清晰图标与文字。
+  public var suppressesBackground = false {
+    didSet {
+      syncMaterialSurface()
+      needsDisplay = true
+    }
+  }
+  public var trailingGlyph: String? {
+    didSet {
+      materialForeground?.needsDisplay = true
+      needsDisplay = true
+    }
+  }
   /// Optional symbol at the trailing edge, centered by its image bounds.
   public var trailingImage: NSImage? {
     didSet {
+      materialForeground?.needsDisplay = true
       needsDisplay = true
       invalidateIntrinsicContentSize()
     }
@@ -52,16 +102,24 @@ public final class PaxCompactButton: NSButton {
   public override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
   public override var intrinsicContentSize: NSSize {
     if usesCapsule { return capsuleSize }
-    let width = (title as NSString).size(withAttributes: [
-      .font: font ?? PaxTheme.Typography.caption()
-    ]).width
+    let attrs: [NSAttributedString.Key: Any] = [.font: font ?? PaxTheme.Typography.caption()]
+    let width = ceil((title as NSString).size(withAttributes: attrs).width)
     return NSSize(
-      width: width + PaxTheme.Spacing.regular
-        + trailingWidth([
-          .font: font ?? PaxTheme.Typography.caption()
-        ])
+      width: width + PaxTheme.Spacing.regular + PaxTheme.Spacing.tight
+        + trailingWidth(attrs)
         + (image == nil ? 0 : PaxTheme.Dashboard.iconGlyph + PaxTheme.Spacing.xs),
       height: PaxTheme.Control.compactHeight)
+  }
+
+  private func invalidateEnclosingMaterialSurface() {
+    var cursor = superview
+    while let view = cursor {
+      if let surface = view as? PaxMaterialSurface {
+        surface.invalidateIntrinsicContentSize()
+        return
+      }
+      cursor = view.superview
+    }
   }
 
   func trailingWidth(_ attrs: [NSAttributedString.Key: Any]) -> CGFloat {
@@ -71,7 +129,22 @@ public final class PaxCompactButton: NSButton {
       } ?? 0
   }
 
+  public override var isHighlighted: Bool {
+    didSet {
+      guard isHighlighted != oldValue, compactStyle != .text else { return }
+      PaxMotion.animatePress(self, pressed: isHighlighted)
+    }
+  }
+  public override func layout() {
+    super.layout()
+    syncMaterialSurface()
+  }
+
   public override func draw(_ dirtyRect: NSRect) {
+    if usesTier2Material {
+      syncMaterialSurface()
+      return
+    }
     if usesCapsule, !isTransparent {
       drawCapsule()
       return
@@ -94,7 +167,7 @@ public final class PaxCompactButton: NSButton {
     let path = NSBezierPath(
       roundedRect: rect, xRadius: PaxTheme.Radius.control,
       yRadius: PaxTheme.Radius.control)
-    if compactStyle != .text {
+    if !suppressesBackground, compactStyle != .text {
       (compactStyle == .primary
         ? PaxTheme.Routes.blue
         : compactStyle == .selected ? PaxTheme.Routes.menuFill : PaxTheme.Color.control).setFill()
@@ -109,10 +182,14 @@ public final class PaxCompactButton: NSButton {
       PaxTheme.Color.text.withAlphaComponent(PaxTheme.Color.noticeFillOpacity).setFill()
       path.fill()
     }
+    drawCompactForeground(in: bounds, onGlass: false)
+  }
+
+  func drawCompactForeground(in rect: NSRect, onGlass: Bool) {
     let color =
       !isEnabled
       ? PaxTheme.Color.textDisabled
-      : compactStyle == .primary
+      : compactStyle == .primary || (onGlass && compactStyle == .selected)
         ? PaxTheme.Color.selectedText
         : destructive
           ? PaxTheme.Color.error
@@ -127,11 +204,11 @@ public final class PaxCompactButton: NSButton {
     let x =
       leadingAligned
       ? PaxTheme.Spacing.tight
-      : max(PaxTheme.Spacing.xs, (bounds.width - size.width - glyph - tail) / 2)
+      : max(PaxTheme.Spacing.xs, (rect.width - size.width - glyph - tail) / 2)
     if let image {
       image.draw(
         in: NSRect(
-          x: x, y: (bounds.height - PaxTheme.Dashboard.iconGlyph) / 2,
+          x: x, y: (rect.height - PaxTheme.Dashboard.iconGlyph) / 2,
           width: PaxTheme.Dashboard.iconGlyph, height: PaxTheme.Dashboard.iconGlyph),
         from: .zero, operation: .sourceOver,
         fraction: isEnabled ? 1 : PaxTheme.Control.disabledOpacity,
@@ -141,21 +218,21 @@ public final class PaxCompactButton: NSButton {
       drawTrailingImage(
         trailingImage, color: color,
         rect: NSRect(
-          x: bounds.maxX - PaxTheme.Spacing.tight - trailingImage.size.width,
-          y: bounds.midY - trailingImage.size.height / 2,
+          x: rect.maxX - PaxTheme.Spacing.tight - trailingImage.size.width,
+          y: rect.midY - trailingImage.size.height / 2,
           width: trailingImage.size.width, height: trailingImage.size.height))
     } else if let trailingGlyph {
       let glyphSize = (trailingGlyph as NSString).size(withAttributes: attrs)
       (trailingGlyph as NSString).draw(
         at: .init(
-          x: bounds.width - glyphSize.width - PaxTheme.Spacing.tight,
-          y: (bounds.height - glyphSize.height) / 2), withAttributes: attrs)
+          x: rect.width - glyphSize.width - PaxTheme.Spacing.tight,
+          y: (rect.height - glyphSize.height) / 2), withAttributes: attrs)
     }
     let textRect = NSRect(
-      x: x + glyph, y: (bounds.height - size.height) / 2,
+      x: x + glyph, y: (rect.height - size.height) / 2,
       width: max(
         0,
-        bounds.width - x - glyph
+        rect.width - x - glyph
           - (tail == 0 ? PaxTheme.Spacing.xs : tail + PaxTheme.Spacing.tight)),
       height: size.height)
     // A button title is one line; rectangle drawing can wrap dates at punctuation.

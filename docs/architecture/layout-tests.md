@@ -31,6 +31,7 @@ pax-connect/
 │   ├── internal/core/                   # root RPC、受保护资源、watchdog、残留代理清理、只读归属
 │   ├── internal/processidentity/        # core/用户paxd复用PID、UID、内核启动时间
 │   ├── internal/coreclient/             # paxd 调 root core 的内部 RPC、内核身份与会话（只依赖 config 标准值）
+│   ├── internal/entrypoints/            # 多入口统一二进制分发（pax-connectd / pax-core / pax-mcp / pax-mcp-launcher）
 │   ├── internal/controller/             # 产品状态机、操作队列、保护检查、流量提醒（traffic_alerts*.go）、错误解释
 │   ├── internal/mcpserver/              # MCP schema/RPC映射、脱敏和有界查询续页
 │   ├── internal/config/                 # 生成、校验、版本和回滚；routing_claude.go 提供内置 Claude 名单

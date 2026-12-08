@@ -12,6 +12,7 @@ import (
 )
 
 func TestUnregisteredEventCategoryAndDetailsSurviveReopen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	create := func() *Controller {
@@ -48,6 +49,7 @@ func TestUnregisteredEventCategoryAndDetailsSurviveReopen(t *testing.T) {
 }
 
 func TestDynamicCategoriesAreNamespacedBoundedAndRevokedOnClear(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	var e error
@@ -99,6 +101,7 @@ func TestDynamicCategoriesAreNamespacedBoundedAndRevokedOnClear(t *testing.T) {
 }
 
 func TestUnknownStableKindsKeepDistinctReadableCategoryAndCleanedBounds(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	var e error

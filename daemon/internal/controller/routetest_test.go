@@ -11,7 +11,6 @@ import (
 
 	paxv1 "pax-connect/daemon/gen/proto/paxv1"
 	"pax-connect/daemon/internal/config"
-	"pax-connect/daemon/internal/measurement"
 	"pax-connect/daemon/internal/singbox"
 )
 
@@ -894,6 +893,7 @@ func (f *deadlineDownloadFixture) DownloadRoute(ctx context.Context, _ config.Ro
 func TestDownloadDeadlineIsReportedAsTimeoutThroughRPC(t *testing.T) {
 	fixture := &deadlineDownloadFixture{started: make(chan struct{})}
 	c := newTestController(t, fixture)
+	c.downloadTimeout = 60 * time.Millisecond
 	route := seedLocalRoute(t, c)
 	results, stop := operationSink(c)
 	defer stop()
@@ -902,7 +902,7 @@ func TestDownloadDeadlineIsReportedAsTimeoutThroughRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-fixture.started
-	deadline := time.After(measurement.DownloadTimeout + 2*time.Second)
+	deadline := time.After(c.downloadTimeout + 2*time.Second)
 	var result *paxv1.OperationResult
 	for result == nil {
 		select {

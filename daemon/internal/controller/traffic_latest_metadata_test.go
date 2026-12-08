@@ -9,6 +9,7 @@ import (
 )
 
 func TestLatestMatchJSONRestartUnknownAndStableTie(t *testing.T) {
+	t.Parallel()
 	h := newTrafficHarness(t)
 	at := h.clock.Truncate(trafficBucket5m).Add(time.Second)
 	fact := trafficFlow("session/epoch/b", func(f *config.FlowFact) { f.Rule = "final"; f.RoutingMatchedAt = at; f.StartedAt = at })

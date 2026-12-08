@@ -122,7 +122,7 @@ func (c *Controller) runDownload(ctx context.Context, cancel context.CancelFunc,
 	if admitted {
 		defer func() { owner.slots <- struct{}{} }()
 	}
-	ctx, stopExecution := context.WithTimeout(ctx, measurement.DownloadTimeout)
+	ctx, stopExecution := context.WithTimeout(ctx, c.downloadTestTimeout())
 	defer stopExecution()
 	networkBefore := ""
 	if c.physical != nil {
@@ -297,4 +297,11 @@ func (c *Controller) pruneSingleDownloads() {
 	if len(removed) > 0 && available {
 		c.startSingleDownload(owner, downloader)
 	}
+}
+
+func (c *Controller) downloadTestTimeout() time.Duration {
+	if c.downloadTimeout > 0 {
+		return c.downloadTimeout
+	}
+	return measurement.DownloadTimeout
 }

@@ -27,6 +27,7 @@ func (f *sessionMeasurementFixture) MeasureRoute(context.Context, config.RouteCo
 	return value, nil
 }
 func TestSessionLatencyRPCPersistsFirstStableWithoutExit(t *testing.T) {
+	t.Parallel()
 	for _, full := range []bool{true, false} {
 		t.Run(map[bool]string{true: "full", false: "partial"}[full], func(t *testing.T) {
 			c := newTestController(t, &sessionMeasurementFixture{stable: full})
@@ -121,6 +122,7 @@ func (f *exitLocationFixture) LookupRouteExit(context.Context, config.RouteConfi
 	return value, nil
 }
 func TestExitLocationRPCPersistsHistoryAndRetainsPreviousOnFailure(t *testing.T) {
+	t.Parallel()
 	fixture := &exitLocationFixture{}
 	c := newTestController(t, fixture)
 	node := seedLocalRoute(t, c)

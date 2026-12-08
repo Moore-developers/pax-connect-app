@@ -12,6 +12,7 @@ import (
 )
 
 func TestBlockedTrafficRetainedDetailsArePagedFromRealSummaries(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	now := time.Now().Add(-time.Minute)
@@ -101,6 +102,7 @@ func TestBlockedTrafficRetainedDetailsArePagedFromRealSummaries(t *testing.T) {
 }
 
 func TestLegacyBlockedDetailProjectionNeedsItsOwnRetainedEvent(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	at := time.Now().Add(-time.Minute)

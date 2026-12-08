@@ -13,6 +13,7 @@ import (
 // Acceptance: an unavailable log read side cannot erase traffic.db totals or
 // silently report zero response samples as ready, including hour/day consumers.
 func TestColumnTrafficBuildingIsolatesLogEvidence(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	at := time.Now().Add(-time.Minute)
@@ -49,6 +50,7 @@ func TestColumnTrafficBuildingIsolatesLogEvidence(t *testing.T) {
 
 // Old capacity eviction alone is no longer a warning about retained response samples.
 func TestTrafficResponseCoverageIgnoresPastCapacityEviction(t *testing.T) {
+	t.Parallel()
 	c, _ := newTrafficRPCFixture(t)
 	ctx := context.Background()
 	at := time.Now().Add(-time.Minute)

@@ -5,6 +5,8 @@ public final class PaxNavigationButton: NSButton {
   private var hovered = false
   private var selectedLabel = "已选中"
   private var unselectedLabel = "未选中"
+  /// 侧栏启用共享 GPU 滑动指示器时关闭按钮自带选中底色，只保留文字/图标高亮与悬停底。
+  public var drawsSelectionBackground = true { didSet { updateAppearance() } }
   public var isSelected = false { didSet { updateAppearance() } }
   public func applyAccessibility(selected: String, unselected: String) {
     selectedLabel = selected
@@ -64,25 +66,18 @@ public final class PaxNavigationButton: NSButton {
     contentTintColor = isSelected ? PaxTheme.Navigation.selectedText : PaxTheme.Navigation.text
     effectiveAppearance.performAsCurrentDrawingAppearance {
       layer?.backgroundColor =
-        isSelected
+        isSelected && drawsSelectionBackground
         ? PaxTheme.Navigation.selected.cgColor
-        : hovered && isEnabled ? PaxTheme.Navigation.hover.cgColor : NSColor.clear.cgColor
+        : hovered && isEnabled && !isSelected
+          ? PaxTheme.Navigation.hover.cgColor : NSColor.clear.cgColor
+      layer?.cornerCurve = .continuous
       layer?.cornerRadius = PaxTheme.Navigation.radius
       layer?.shadowOpacity =
-        isSelected ? PaxTheme.Navigation.shadowOpacity : 0
+        isSelected && drawsSelectionBackground ? PaxTheme.Navigation.shadowOpacity : 0
       layer?.shadowRadius = PaxTheme.Navigation.shadowRadius
       layer?.shadowOffset = PaxTheme.Navigation.shadowOffset
       layer?.shadowColor = PaxTheme.Color.shadow.cgColor
-      if isSelected {
-        let effect = NSShadow()
-        effect.shadowColor = PaxTheme.Color.shadow.withAlphaComponent(
-          CGFloat(PaxTheme.Navigation.shadowOpacity))
-        effect.shadowBlurRadius = PaxTheme.Navigation.shadowRadius
-        effect.shadowOffset = PaxTheme.Navigation.shadowOffset
-        shadow = effect
-      } else {
-        shadow = nil
-      }
+      shadow = nil
     }
     needsDisplay = true
     setAccessibilityValue(isSelected ? selectedLabel : unselectedLabel)

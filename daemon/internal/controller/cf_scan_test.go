@@ -63,6 +63,7 @@ func runScan(t *testing.T, c *Controller) {
 	}
 }
 func TestCFScanReplacesAllOldDataAndSurvivesReopen(t *testing.T) {
+	t.Parallel()
 	repo := &memoryCFFile{data: oldScanData(t)}
 	c := scanFixture(t, repo, successfulScanProbe())
 	runScan(t, c)
@@ -84,6 +85,7 @@ func TestCFScanReplacesAllOldDataAndSurvivesReopen(t *testing.T) {
 	}
 }
 func TestCFCompletedEmptyScanReplacesOldData(t *testing.T) {
+	t.Parallel()
 	repo := &memoryCFFile{data: oldScanData(t)}
 	c := scanFixture(t, repo, cf.Probe{TCP: func(context.Context, string) (time.Duration, error) { return 0, errors.New("unreachable") }})
 	runScan(t, c)

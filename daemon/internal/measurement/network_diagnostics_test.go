@@ -15,6 +15,7 @@ type diagnosticTestClient func(*http.Request) (*http.Response, error)
 func (f diagnosticTestClient) Do(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestNetworkProbeResponsesAndCancellation(t *testing.T) {
+	t.Parallel()
 	client := diagnosticTestClient(func(r *http.Request) (*http.Response, error) {
 		code := 200
 		if strings.Contains(r.URL.Host, "api.") {
@@ -49,6 +50,7 @@ func TestNetworkProbeResponsesAndCancellation(t *testing.T) {
 }
 
 func TestNetworkProbeProgressPrecedesFinalResult(t *testing.T) {
+	t.Parallel()
 	updates := make(chan DiagnosticProgress, 64)
 	ctx, cancel := context.WithCancel(WithDiagnosticObserver(context.Background(), func(p DiagnosticProgress) { updates <- p }))
 	defer cancel()
@@ -102,6 +104,7 @@ observed:
 	}
 }
 func TestNetworkProviderBodyAndRouteBoundEndpoint(t *testing.T) {
+	t.Parallel()
 	var address string
 	c := diagnosticTestClient(func(r *http.Request) (*http.Response, error) {
 		address = r.URL.String()
@@ -114,6 +117,7 @@ func TestNetworkProviderBodyAndRouteBoundEndpoint(t *testing.T) {
 }
 
 func TestNetworkFullCoversServicesAndBudgetEvidence(t *testing.T) {
+	t.Parallel()
 	client := diagnosticTestClient(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 302, Header: http.Header{"Location": {"https://user:password@login.example/path?secret=1"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})

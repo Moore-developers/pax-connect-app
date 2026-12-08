@@ -17,6 +17,7 @@ import (
 // Explicit live-App RPC acceptance: read-only OS/core evidence and one small
 // HTTPS request. No route names, credentials, addresses or raw errors are logged.
 func TestLiveAppConnectionDiagnosis(t *testing.T) {
+	t.Parallel()
 	socket := os.Getenv("PAX_CONNECTION_DIAGNOSTIC_SOCKET")
 	if socket == "" {
 		t.Skip("explicit live App acceptance only")

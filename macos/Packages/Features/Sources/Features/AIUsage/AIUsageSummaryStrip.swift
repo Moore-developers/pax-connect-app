@@ -130,6 +130,7 @@ final class AISegmentBar: NSView {
 final class AIStatSegmentView: NSView {
   let pillView: AIChangePillView
   private var segment: AIOverviewSegment
+  private let titleLabel = AIUsageLayout.label("", secondary: true)
   private let value = PaxText.label(
     "", font: PaxTheme.Typography.metric(size: PaxTheme.Dashboard.secondaryMetric))
   private let bar: AISegmentBar
@@ -140,8 +141,8 @@ final class AIStatSegmentView: NSView {
     bar = AISegmentBar(fractions: segment.bar, colors: aiBarColors(segment.kind))
     super.init(frame: .zero)
     let icon = PaxIcon.view(segment.symbol, size: segmentIcon)
-    let title = AIUsageLayout.label(segment.title, secondary: true)
-    let heading = AIUsageLayout.stack([icon, title, NSView(), pillView], vertical: false)
+    titleLabel.stringValue = segment.title
+    let heading = AIUsageLayout.stack([icon, titleLabel, NSView(), pillView], vertical: false)
     heading.spacing = PaxTheme.Spacing.tight
     pillView.setContentHuggingPriority(.required, for: .horizontal)
     pillView.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -193,6 +194,7 @@ final class AIStatSegmentView: NSView {
   func apply(_ next: AIOverviewSegment) {
     guard segment != next else { return }
     segment = next
+    titleLabel.stringValue = next.title
     pillView.pill = next.pill
     bar.fractions = next.bar
     let text = NSMutableAttributedString(

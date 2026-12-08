@@ -16,6 +16,7 @@ import (
 // Aggregates persist a display name; buckets saved when the name was the bare
 // version directory must still show the executable name, with the ID unchanged.
 func TestAggregateRenamesStoredVersionDirectoryExecutable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

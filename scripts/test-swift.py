@@ -33,6 +33,7 @@ args = sys.argv[1:]
 timeout = 600
 user_filter = None
 skip_filter = None
+scratch_path = None
 packages = []
 while args:
     arg = args.pop(0)
@@ -42,6 +43,8 @@ while args:
         user_filter = args.pop(0)
     elif arg == '--skip':
         skip_filter = args.pop(0)
+    elif arg == '--scratch-path':
+        scratch_path = args.pop(0)
     else:
         packages.append(arg)
 if not packages:
@@ -55,7 +58,14 @@ for package, test_filter in runs:
     if package not in built:
         # Build once per package; per-suite runs below use --skip-build to avoid
         # repeating build planning and linking for every suite process.
-        build = subprocess.Popen(['swift', 'build', '--build-tests', '--package-path', package],
+        build_cmd = [
+            'swift', 'build', '--build-tests',
+            '--disable-automatic-resolution', '--only-use-versions-from-resolved-file',
+            '--package-path', package,
+        ]
+        if scratch_path:
+            build_cmd.extend(['--scratch-path', scratch_path])
+        build = subprocess.Popen(build_cmd,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         for line in build.stdout:
             print(line, end='', flush=True)
@@ -65,6 +75,8 @@ for package, test_filter in runs:
             raise SystemExit(build_result)
         built.add(package)
     command = ['swift', 'test', '--skip-build', '--package-path', package]
+    if scratch_path:
+        command.extend(['--scratch-path', scratch_path])
     if test_filter:
         command.extend(['--filter', test_filter])
     if skip_filter:

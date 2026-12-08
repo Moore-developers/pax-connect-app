@@ -9,6 +9,7 @@ import (
 )
 
 func TestDNSFactsPersistAndStaySeparateFromAccessRankings(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, p := newLogsTestController(t, dir)

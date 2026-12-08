@@ -18,6 +18,7 @@ type fixtureClient func(*http.Request) (*http.Response, error)
 func (f fixtureClient) Do(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestClassifyPreservesStageAndSanitizesValues(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		err  error
 		node bool
@@ -40,6 +41,7 @@ func TestClassifyPreservesStageAndSanitizesValues(t *testing.T) {
 }
 
 func TestLatencyRejectsHTTPFailureAndPreservesNodeError(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		status int
 		err    error
@@ -72,6 +74,7 @@ func TestLatencyRejectsHTTPFailureAndPreservesNodeError(t *testing.T) {
 }
 
 func TestExitDeadlineDoesNotCancelIndependentLatencySample(t *testing.T) {
+	t.Parallel()
 	latency := fixtureClient(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
@@ -91,6 +94,7 @@ func TestExitDeadlineDoesNotCancelIndependentLatencySample(t *testing.T) {
 }
 
 func TestCapacityM1AndHardLimit(t *testing.T) {
+	t.Parallel()
 	if got := Recommended(8, 16*1024*1024*1024); got.Initial != 20 || got.Ceiling != 32 || got.HardLimit != 100 {
 		t.Fatal(got)
 	}

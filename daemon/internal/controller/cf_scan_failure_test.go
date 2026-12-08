@@ -20,6 +20,7 @@ type rejectScanWrite struct{ *memoryCFFile }
 func (r *rejectScanWrite) Write(context.Context, []byte) error { return errors.New("write failed") }
 
 func TestCFScanFailureDoesNotReplaceSavedSet(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"storage", "binding", "network"} {
 		t.Run(mode, func(t *testing.T) {
 			old := oldScanData(t)
@@ -77,6 +78,7 @@ func TestCFScanFailureDoesNotReplaceSavedSet(t *testing.T) {
 }
 
 func TestCFScanPublishesNewSuccessBeforeCancellationButDoesNotSavePartial(t *testing.T) {
+	t.Parallel()
 	old := oldScanData(t)
 	repo := &memoryCFFile{data: old}
 	var precision atomic.Bool
@@ -150,6 +152,7 @@ func (r *uncertainScanWrite) Write(ctx context.Context, b []byte) error {
 	return storage.ErrCommitUncertain
 }
 func TestCFScanUncertainCommitDoesNotClaimSuccessOrOverwriteDisk(t *testing.T) {
+	t.Parallel()
 	repo := &uncertainScanWrite{&memoryCFFile{data: oldScanData(t)}}
 	c := scanFixture(t, repo, successfulScanProbe())
 	sink, stop := operationSink(c)
@@ -195,6 +198,7 @@ func (r *blockingUncertainScanWrite) Write(ctx context.Context, b []byte) error 
 	return r.memoryCFFile.Write(ctx, b)
 }
 func TestCFQueuedSaveCannotOverwriteUncertainScanCommit(t *testing.T) {
+	t.Parallel()
 	repo := &blockingUncertainScanWrite{memoryCFFile: &memoryCFFile{data: oldScanData(t)}, entered: make(chan struct{}), release: make(chan struct{})}
 	c := scanFixture(t, repo, successfulScanProbe())
 	sink, stop := operationSink(c)

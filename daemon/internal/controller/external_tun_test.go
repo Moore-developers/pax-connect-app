@@ -58,6 +58,7 @@ func (f *externalTUNFixture) snapshot(t *testing.T) *paxv1.Snapshot {
 }
 
 func TestExternalTUNAppearsStaysQuietAndClears(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newExternalTUNFixture(t)
 		defer f.stop(t)
@@ -98,6 +99,7 @@ func TestExternalTUNAppearsStaysQuietAndClears(t *testing.T) {
 }
 
 func TestExternalTUNIgnoresPaxOwnInterfaceAndSkipsLocalTick(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newExternalTUNFixture(t)
 		defer f.stop(t)

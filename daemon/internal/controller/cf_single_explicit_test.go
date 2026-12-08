@@ -13,6 +13,7 @@ import (
 // A route's own CF IP is rarely a member of the last scan. Its explicit latency test must
 // still be stored and readable, while scan membership keeps protecting late stage updates.
 func TestCFSingleLatencyStoresResultForIPOutsideLastScan(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	c.ConfigurePhysicalEgress(func(context.Context) (network.Physical, error) {
 		return network.Physical{Name: "en0", Index: 1, Epoch: "A"}, nil
@@ -58,6 +59,7 @@ func TestCFSingleLatencyStoresResultForIPOutsideLastScan(t *testing.T) {
 // The scan is bound to the old network A, but the route's own test runs on the current
 // network B. The result is tagged B, stays readable, survives reload, and A is untouched.
 func TestCFSingleLatencyOnCurrentNetworkLeavesOtherNetworkScanUntouched(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	c.ConfigurePhysicalEgress(func(context.Context) (network.Physical, error) {
 		return network.Physical{Name: "en0", Index: 1, Epoch: "B"}, nil

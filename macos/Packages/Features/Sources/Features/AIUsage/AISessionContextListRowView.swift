@@ -335,12 +335,13 @@ extension AISessionContextPanelController {
       bg: .white, fg: AISessionContextStyle.secondaryInk,
       border: AISessionContextStyle.cardBorder, radius: 6,
       target: self, action: #selector(handleSwitchToWarningCard))
-    warningBtn.toolTip = "切回会话预警单卡视图"
+    warningBtn.toolTip = isEnglish ? "Switch to single alert card view" : "切回会话预警单卡视图"
 
     let prefsBtn = makeHeaderIconButton(
-      symbol: "ellipsis.circle", tip: "更多操作与提醒设置", action: #selector(showSettingsMenu(_:)))
+      symbol: "ellipsis.circle", tip: isEnglish ? "More actions & alert settings" : "更多操作与提醒设置",
+      action: #selector(showSettingsMenu(_:)))
     let closeBtn = makeHeaderIconButton(
-      symbol: "xmark", tip: "收起", action: #selector(handleClose))
+      symbol: "xmark", tip: isEnglish ? "Collapse" : "收起", action: #selector(handleClose))
 
     let stack = NSStackView(views: [title, cadencePill, NSView(), warningBtn, prefsBtn, closeBtn])
     stack.orientation = .horizontal

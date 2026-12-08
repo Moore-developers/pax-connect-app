@@ -62,7 +62,7 @@ func TestGateUDPFailedHandshakeReleasesLeaseAndClosesBothSides(t *testing.T) {
 	}
 	var callbacks int
 	var callbackError error
-	manager := route.NewConnectionManager(logger.NOP())
+	manager := route.NewConnectionManager(context.Background(), logger.NOP())
 	manager.NewPacketConnection(ctx, gateHandshakeDialer{remote: remote}, inbound, adapter.InboundContext{
 		Network: "udp", Destination: M.ParseSocksaddr("192.0.2.1:443"),
 	}, func(err error) {

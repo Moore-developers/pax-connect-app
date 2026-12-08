@@ -12,11 +12,32 @@ extension PaxStackedChart {
     }
   }
 
+  func updateHoverOverlay() {
+    guard stackedMode == .summary else {
+      hoverOverlay.hideAll()
+      return
+    }
+    guard let index = selectedIndex, let layout = stackedLayout, index < layout.columns.count else {
+      hoverOverlay.hideAll()
+      return
+    }
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      let color = PaxTheme.Color.accent.withAlphaComponent(PaxTheme.Chart.labeledHoverOpacity)
+        .cgColor
+      hoverOverlay.showHighlightBar(layout.columns[index].slot, color: color)
+    }
+  }
+
   var stackedLayout: PaxStackedChartLayout? {
     guard let mode = stackedMode, !samples.isEmpty else { return nil }
-    return .make(
+    if let cached = cachedStackedLayout, cached.size == bounds.size {
+      return cached.layout
+    }
+    let built = PaxStackedChartLayout.make(
       samples: samples, size: bounds.size, mode: mode, currentIndex: currentIndex,
       leftInset: leftInset, barWidthFraction: barWidthFraction, fixedBarWidth: fixedBarWidth)
+    cachedStackedLayout = (bounds.size, built)
+    return built
   }
 
   /// Only custom axes grow: drawing and hit testing share this measured inset.

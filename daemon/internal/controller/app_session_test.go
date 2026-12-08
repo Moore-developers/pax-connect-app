@@ -13,6 +13,7 @@ import (
 )
 
 func TestShutdownAppSession(t *testing.T) {
+	t.Parallel()
 	c := New("test", "fixture")
 	if _, err := c.ShutdownAppSession(context.Background(), &emptypb.Empty{}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("external daemon must reject shutdown: %v", err)
@@ -31,6 +32,7 @@ func TestShutdownAppSession(t *testing.T) {
 }
 
 func TestShutdownKeepsSessionWhenNetworkRestoreFails(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New("test", "")
@@ -49,6 +51,7 @@ func TestShutdownKeepsSessionWhenNetworkRestoreFails(t *testing.T) {
 }
 
 func TestShutdownRetriesRestoreBeforeExiting(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New("test", "")
@@ -70,6 +73,7 @@ func TestShutdownRetriesRestoreBeforeExiting(t *testing.T) {
 }
 
 func TestUserModeHelloAndPowerOperations(t *testing.T) {
+	t.Parallel()
 	c := newTestController(t, &fakeTester{})
 	stopped := false
 	c.ConfigureUserMode(func() { stopped = true }, 0)

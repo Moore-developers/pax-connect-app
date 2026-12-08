@@ -9,6 +9,7 @@ import (
 )
 
 func TestAIUsageLogsRejectGenerationChangedAfterRead(t *testing.T) {
+	t.Parallel()
 	state := aiusage.State{Revision: 3, Generation: 1}
 	calls := 0
 	rows, after, err := readAIUsageLogs(context.Background(), func(context.Context, aiusage.Query) (aiusage.Logs, error) {
@@ -25,6 +26,7 @@ func TestAIUsageLogsRejectGenerationChangedAfterRead(t *testing.T) {
 }
 
 func TestAIUsageLogsOrdinaryAppendRetainsOnePageSnapshot(t *testing.T) {
+	t.Parallel()
 	state := aiusage.State{Revision: 3, Generation: 1}
 	rows, after, err := readAIUsageLogs(context.Background(), func(context.Context, aiusage.Query) (aiusage.Logs, error) {
 		state.Revision++

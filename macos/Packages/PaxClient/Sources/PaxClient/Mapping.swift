@@ -232,6 +232,7 @@ extension DaemonEvent {
     switch proto.payload {
     case .trafficAlerts(let state): self = .trafficAlerts(TrafficAlertState(state))
     case .historyDelta(let v): self = .historyDelta(HistoryDelta(v))
+    case .logLiveDelta(let v): self = .logLiveDelta(LogLiveDelta(v))
     case .currentPathCheck(let v): self = .currentPathCheck(CurrentPathCheck(v))
     case .snapshot(let snapshot):
       self = .snapshot(DaemonSnapshot(proto: snapshot))

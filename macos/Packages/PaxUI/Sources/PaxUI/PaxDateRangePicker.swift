@@ -71,15 +71,31 @@ public final class PaxDateRangePicker: NSViewController {
       row.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
     }
 
-    let card = PaxCard(insets: NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16))
-    card.contentView = content
-    card.translatesAutoresizingMaskIntoConstraints = false
-    view = card
+    let inset: CGFloat = 16
+    let container: NSView
+    if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+      let host = NSView()
+      host.translatesAutoresizingMaskIntoConstraints = false
+      host.addSubview(content)
+      content.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        content.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: inset),
+        content.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -inset),
+        content.topAnchor.constraint(equalTo: host.topAnchor, constant: inset),
+        content.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -inset),
+      ])
+      container = host
+    } else {
+      let card = PaxCard(insets: NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset))
+      card.contentView = content
+      card.translatesAutoresizingMaskIntoConstraints = false
+      container = card
+    }
+    view = container
     rebuildMonths()
-    let inset = PaxTheme.Spacing.regular * 2
     preferredContentSize = NSSize(
-      width: PaxCalendarMonthView.cellSize.width * 14 + PaxTheme.DateRange.monthGap + inset,
-      height: card.fittingSize.height)
+      width: PaxCalendarMonthView.cellSize.width * 14 + PaxTheme.DateRange.monthGap + inset * 2,
+      height: container.fittingSize.height)
   }
 
   // MARK: Layout pieces

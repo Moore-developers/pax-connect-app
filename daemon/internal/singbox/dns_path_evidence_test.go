@@ -59,10 +59,10 @@ func TestDNSPathObservationRetainsProofWithoutChangingDNSDirection(t *testing.T)
 	o := newCoreObservations()
 	at := time.Now()
 	o.capture(paxobs.Event{ID: "q", Stage: "accepted", At: at, Inbound: "tun", Purpose: "dns", Domain: "test.fixture.test", QueryType: "A"})
-	original := o.flows["q"].fact
+	original, _ := o.flowFact("q")
 	o.capture(paxobs.Event{ID: "q", Stage: "dns_upstream", At: at, IP: "1.1.1.1", Outbound: "proxy", Rule: "overseas"})
 	o.capture(paxobs.Event{ID: "q", Stage: "dns_response", At: at, DNSResult: "NOERROR"})
-	fact := o.flows["q"].fact
+	fact, _ := o.flowFact("q")
 	if fact.DNS.Upstream != "1.1.1.1" || fact.DNS.Outbound != "proxy" || fact.Direction != "dns" || fact.Purpose != "dns" {
 		t.Fatal(fact)
 	}
@@ -74,9 +74,9 @@ func TestDNSPathObservationRetainsProofWithoutChangingDNSDirection(t *testing.T)
 		t.Fatal("default proof")
 	}
 	o.capture(paxobs.Event{ID: "access", Stage: "accepted", At: at, Inbound: "tun"})
-	before := len(o.records)
+	before := len(o.snapshotRecords())
 	o.capture(paxobs.Event{ID: "access", Stage: "dns_upstream", At: at, IP: "1.1.1.1", Outbound: "proxy"})
-	if o.flows["access"].fact.DNS != nil || len(o.records) != before {
+	if accessFact, _ := o.flowFact("access"); accessFact.DNS != nil || len(o.snapshotRecords()) != before {
 		t.Fatal("access flow accepted DNS proof")
 	}
 }

@@ -10,12 +10,50 @@ public final class PaxTimeSeriesChart: NSView {
   public var style: PaxTimeSeriesStyle { didSet { rebuild() } }
   public var series: PaxTimeSeries {
     didSet {
-      guard series != oldValue else { return }
-      rebuild()
+      guard !suppressSeriesDidSet else { return }
+      applySeriesChange(from: oldValue, to: series, animate: window != nil)
     }
   }
+  private var suppressSeriesDidSet = false
+
+  /// Updates series with explicit animation control. For `.samples` charts, geometry and
+  /// animations only trigger when the plotted millisecond values actually change.
+  public func setSeries(_ next: PaxTimeSeries, animate: Bool) {
+    let old = series
+    suppressSeriesDidSet = true
+    series = next
+    suppressSeriesDidSet = false
+    applySeriesChange(from: old, to: next, animate: animate && window != nil)
+  }
+
+  private static func sameSampleValues(_ a: PaxTimeSeries, _ b: PaxTimeSeries) -> Bool {
+    guard a.axis == .samples, b.axis == .samples, a.points.count == b.points.count else {
+      return false
+    }
+    return zip(a.points, b.points).allSatisfy { $0.value == $1.value }
+  }
+
+  private func applySeriesChange(from oldValue: PaxTimeSeries, to next: PaxTimeSeries, animate: Bool) {
+    if next.axis == .samples && oldValue.axis == .samples {
+      if Self.sameSampleValues(oldValue, next) {
+        if oldValue.points != next.points {
+          model = Self.makeModel(series: next, style: style, density: density)
+        }
+        return
+      }
+    } else if next == oldValue {
+      return
+    }
+    rebuild(animate: animate)
+  }
   /// Fade the area toward the baseline while retaining the shared curve and interaction.
-  public var fadesAreaFill = false { didSet { needsDisplay = true } }
+  public var fadesAreaFill = false {
+    didSet {
+      if fadesAreaFill != oldValue {
+        if usesGPUSparkline { updateSparklineLayer(animate: false) } else { needsDisplay = true }
+      }
+    }
+  }
   public var tooltipCoordinator: PaxChartTooltipCoordinator?
   /// Identifies this chart across rebuilds so a pinned bucket can be restored after a refresh.
   public var pinKey: String? { didSet { if oldValue != pinKey { interaction.escape() } } }
@@ -26,6 +64,8 @@ public final class PaxTimeSeriesChart: NSView {
   var plot = NSRect.zero
   private var plotLeft: CGFloat = 0
   private var selectionDamage = NSRect.zero
+  private let sparklineLayer = PaxSparklineLayer()
+  private let hoverOverlay = PaxChartOverlayLayer()
   private var mouseTrackingArea: NSTrackingArea?
   private var suspended = false
   private var hadFocus = false
@@ -39,6 +79,8 @@ public final class PaxTimeSeriesChart: NSView {
     super.init(frame: .zero)
     wantsLayer = true
     layerContentsRedrawPolicy = .onSetNeedsDisplay
+    layer?.addSublayer(sparklineLayer.layer)
+    layer?.addSublayer(hoverOverlay.layer)
     setAccessibilityElement(true)
     setAccessibilityRole(.image)
     setAccessibilityLabel(model.summary(style: style))
@@ -50,7 +92,18 @@ public final class PaxTimeSeriesChart: NSView {
   public override func setFrameSize(_ newSize: NSSize) {
     let changed = frame.size != newSize
     super.setFrameSize(newSize)
-    if changed { needsDisplay = true }
+    if changed {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      hoverOverlay.frame = bounds
+      CATransaction.commit()
+      if usesGPUSparkline {
+        updateSparklineLayer(animate: false)
+      } else {
+        needsDisplay = true
+      }
+      updateHoverOverlay()
+    }
   }
 
   public override var acceptsFirstResponder: Bool { true }
@@ -74,14 +127,46 @@ public final class PaxTimeSeriesChart: NSView {
       axis: source.axis, roundsSampleScale: density == .regular)
   }
 
-  private func rebuild() {
+  var usesGPUSparkline: Bool {
+    density == .compact && !style.isStacked && model.segments.count <= 1
+  }
+
+  private func rebuild(animate: Bool = false) {
     model = Self.makeModel(series: series, style: style, density: density)
     updateInset()
     let wasPinned = interaction.pinned
     interaction.refresh(in: model)
     if wasPinned { commitMemory() }
     setAccessibilityLabel(model.summary(style: style))
-    refreshPresentation()
+    refreshPresentation(animate: animate)
+  }
+
+  func updateSparklineLayer(animate: Bool) {
+    updatePlot()
+    guard usesGPUSparkline, hasData, plot.width > 0, plot.height > 0 else {
+      sparklineLayer.hide()
+      return
+    }
+    let indices: [Int]
+    switch model.segments.first {
+    case .run(let run): indices = run
+    case .dot(let dot): indices = [dot]
+    default:
+      sparklineLayer.hide()
+      return
+    }
+    let pts = indices.map { idx -> CGPoint in
+      let value = model.points[idx].value ?? 0
+      return CGPoint(
+        x: plot.minX + CGFloat(model.fraction(at: idx)) * plot.width,
+        y: plot.maxY - CGFloat(model.yFraction(value)) * plot.height)
+    }
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      sparklineLayer.update(
+        bounds: bounds, plot: plot, points: pts, color: style.colors[0].cgColor,
+        fadesAreaFill: fadesAreaFill, showsEndpoint: indices.last == model.knownIndices.last,
+        isolatedDotRadius: PaxTheme.TimeSeries.isolatedDotRadius, animate: animate)
+    }
   }
 
   private func updateInset() {
@@ -143,9 +228,21 @@ public final class PaxTimeSeriesChart: NSView {
     return rect
   }
 
-  private func refreshPresentation(redraw: Bool = true, selectionOnly: Bool = false) {
+  private func refreshPresentation(
+    redraw: Bool = true, selectionOnly: Bool = false, animate: Bool = false
+  ) {
     if redraw {
-      if selectionOnly { invalidateSelection() } else { needsDisplay = true }
+      if selectionOnly {
+        invalidateSelection()
+      } else {
+        updateHoverOverlay()
+        if usesGPUSparkline {
+          updateSparklineLayer(animate: animate)
+        } else {
+          sparklineLayer.hide()
+          needsDisplay = true
+        }
+      }
     }
     guard let hit = currentHit else {
       if !suspended { tooltipCoordinator?.close(from: self) }
@@ -215,16 +312,49 @@ public final class PaxTimeSeriesChart: NSView {
 
   private func commit(previous: PaxTimeSeriesInteraction? = nil) {
     let changed = previous != interaction
+    if !changed, currentHit != nil, tooltipCoordinator?.isShowing(from: self) == true {
+      return
+    }
     if changed { commitMemory() }
-    // Tooltip geometry still follows scrolling even if the selected sample is unchanged.
     refreshPresentation(redraw: changed, selectionOnly: true)
   }
 
   private func invalidateSelection() {
-    let previous = selectionDamage
-    updateSelectionDamage()
-    if !previous.isEmpty { setNeedsDisplay(previous) }
-    if !selectionDamage.isEmpty { setNeedsDisplay(selectionDamage) }
+    updateHoverOverlay()
+  }
+
+  func updateHoverOverlay() {
+    updatePlot()
+    guard hasData, plot.width > 0, plot.height > 0, let hit = currentHit else {
+      hoverOverlay.hideAll()
+      return
+    }
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      let crosshairX =
+        density == .regular ? plot.minX + CGFloat(fraction(of: hit)) * plot.width : nil
+      let crosshairColor =
+        density == .regular
+        ? PaxTheme.Routes.muted.withAlphaComponent(PaxTheme.Color.noticeFillOpacity).cgColor : nil
+      var points: [(center: CGPoint, color: CGColor)] = []
+      if let index = hit.index {
+        let levelCount = style.isStacked ? 2 : 1
+        points.reserveCapacity(levelCount)
+        let dataPoint = model.points[index]
+        let base = dataPoint.value ?? 0
+        let x = plot.minX + CGFloat(model.fraction(at: index)) * plot.width
+        for level in 0..<levelCount {
+          let value = level == 0 ? base : base + (dataPoint.stacked ?? 0)
+          let y = plot.maxY - CGFloat(model.yFraction(value)) * plot.height
+          points.append((CGPoint(x: x, y: y), style.colors[level].cgColor))
+        }
+      }
+      hoverOverlay.showSelection(
+        crosshairX: crosshairX, plotMinY: plot.minY, plotHeight: plot.height,
+        crosshairColor: crosshairColor, points: points,
+        haloRadius: PaxTheme.ChartPlot.selectionHalo,
+        coreRadius: PaxTheme.ChartPlot.selectionRadius,
+        haloColor: PaxTheme.Color.card.cgColor)
+    }
   }
 
   func updateSelectionDamage() {

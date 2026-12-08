@@ -13,6 +13,7 @@ import (
 )
 
 func TestOperationHistorySurvivesRestartAndPagesWithoutDuplicates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := newLogsTestDir(t)
 	c, _ := newLogsTestController(t, dir)
@@ -41,6 +42,7 @@ func TestOperationHistorySurvivesRestartAndPagesWithoutDuplicates(t *testing.T) 
 }
 
 func TestTrafficWindowCountsOnlyWindowDeltasAndClearDoesNotEraseTraffic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	now := time.Now().UTC().Truncate(time.Second)
@@ -71,6 +73,7 @@ func TestTrafficWindowCountsOnlyWindowDeltasAndClearDoesNotEraseTraffic(t *testi
 }
 
 func TestClearRetriesDoNotDeleteNewLogsOrRestoreOldRaw(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	now := time.Now()
@@ -95,6 +98,7 @@ func TestClearRetriesDoNotDeleteNewLogsOrRestoreOldRaw(t *testing.T) {
 }
 
 func TestRetentionCASAndCleanupInvalidateSavedReads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	// The new default log retention is 24 hours; an 18-hour old fixture must be admitted
@@ -147,6 +151,7 @@ func TestRetentionCASAndCleanupInvalidateSavedReads(t *testing.T) {
 }
 
 func TestDiagnosticRetentionSurvivesFlowMetadataExpiry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	// Prepare an 18-hour diagnostic under supported 24-hour retention.
@@ -188,6 +193,7 @@ func TestDiagnosticRetentionSurvivesFlowMetadataExpiry(t *testing.T) {
 }
 
 func TestTodayFilteredTotalsMatchRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	now := time.Now().UTC().Truncate(time.Second)
@@ -202,6 +208,7 @@ func TestTodayFilteredTotalsMatchRows(t *testing.T) {
 }
 
 func TestPaginatedResetRestoresAllActiveFlowsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
 	now := time.Now().Truncate(5 * time.Second).Add(-5 * time.Second)

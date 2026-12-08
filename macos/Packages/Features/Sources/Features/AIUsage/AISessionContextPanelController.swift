@@ -72,6 +72,8 @@ public final class AISessionContextPanelController: NSObject {
     super.init()
     focusCard.isEnglish = english
     recoveryCard.isEnglish = english
+    listHeaderLabel.stringValue = english ? "Active Sessions (Last 45m)" : "活跃会话（最近 45 分钟）"
+    listCountLabel.stringValue = english ? "0" : "0 个"
     autoAlertCheckbox.title = english ? "Auto-alert on risk" : "需要处理时自动提醒"
     emptyLabel.stringValue = english ? "No active sessions in last 45m" : "最近 45 分钟内暂无活跃会话"
     setupUI()

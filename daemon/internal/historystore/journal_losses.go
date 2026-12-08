@@ -48,7 +48,9 @@ func (j *Journal) losses() (journalLossState, error) {
 		return state, fmt.Errorf("historystore: invalid journal loss state")
 	}
 	for _, loss := range state.Pending {
-		if loss.ID == "" || strings.ContainsAny(loss.ID, "/\\\x00") || !loss.Hour.Equal(loss.Hour.UTC().Truncate(time.Hour)) || (loss.Reason != "corrupt" && loss.Reason != "schema" && loss.Reason != "evicted") || filepath.Base(loss.Target) != loss.Target || !strings.HasPrefix(loss.Target, loss.Hour.UTC().Format(hourLayout)+".db.") {
+		prefix := loss.Hour.UTC().Format(hourLayout)
+		validTarget := strings.HasPrefix(loss.Target, prefix+".wal.") || strings.HasPrefix(loss.Target, prefix+".db.")
+		if loss.ID == "" || strings.ContainsAny(loss.ID, "/\\\x00") || !loss.Hour.Equal(loss.Hour.UTC().Truncate(time.Hour)) || (loss.Reason != "corrupt" && loss.Reason != "schema" && loss.Reason != "evicted") || filepath.Base(loss.Target) != loss.Target || !validTarget {
 			return state, fmt.Errorf("historystore: invalid journal loss intent")
 		}
 	}
@@ -69,7 +71,7 @@ func (j *Journal) loseLocked(ctx context.Context, hour time.Time, reason string)
 	if err != nil {
 		return Dropped{}, err
 	}
-	path := j.path(hour)
+	path, _ := j.segmentPath(hour)
 	exists, err := guardExisting(path, j.owner)
 	if err != nil || !exists {
 		return Dropped{}, err
@@ -98,7 +100,7 @@ func (j *Journal) loseLocked(ctx context.Context, hour time.Time, reason string)
 }
 func (j *Journal) completeLossLocked(loss journalLoss) (Dropped, error) {
 	result := Dropped{ID: loss.ID, Hour: loss.Hour, Reason: loss.Reason, Quarantined: filepath.Join(j.dir, loss.Target)}
-	path := j.path(loss.Hour)
+	path, legacy := j.segmentPath(loss.Hour)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return result, nil
@@ -122,11 +124,15 @@ func (j *Journal) completeLossLocked(loss journalLoss) (Dropped, error) {
 		if err = j.removeLocked(loss.Hour); err != nil {
 			return result, err
 		}
-	} else {
+	} else if legacy {
 		for _, suffix := range append(append([]string(nil), sidecars...), "") {
 			if err = os.Rename(path+suffix, result.Quarantined+suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return result, err
 			}
+		}
+	} else {
+		if err = os.Rename(path, result.Quarantined); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return result, err
 		}
 	}
 	directory, err := os.Open(j.dir)
