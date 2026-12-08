@@ -56,6 +56,10 @@ public final class PaxTransferView: NSView {
     }
   }
 
+  private enum UnitStyle: Equatable {
+    case spaced, compact, short
+  }
+
   private let up: PaxAnimatedMetricLabel, down: PaxAnimatedMetricLabel
   private static let uploadArrow = PaxIcon.image("arrow.up", size: PaxTheme.Dashboard.bodyFont).map
   { PaxImageInk.normalized($0) }
@@ -70,29 +74,39 @@ public final class PaxTransferView: NSView {
   private var readout: String
   private var proportion: Proportion
   private let stacksWhenNarrow: Bool
+  private var unitStyle: UnitStyle = .spaced
+  private var knownValues: Bool
+  private var uploadValue: Double
+  private var downloadValue: Double
+  private var fallbackUploadText: String
+  private var fallbackDownloadText: String
   public override var isFlipped: Bool { true }
 
-  private static func formatBytes(_ value: Double) -> String {
+  private static func formatBytes(_ value: Double, style: UnitStyle = .spaced) -> String {
     let bytes = UInt64(max(0, value.rounded()))
+    let sep = style == .spaced ? " " : ""
+    let gb = style == .short ? "G" : "GB"
+    let mb = style == .short ? "M" : "MB"
+    let kb = style == .short ? "K" : "KB"
     if bytes >= 1_000_000_000 {
       let scaled = Int((Double(bytes) / 10_000_000).rounded(.toNearestOrEven))
       let whole = scaled / 100
       let frac = scaled % 100
-      return frac < 10 ? "\(whole).0\(frac) GB" : "\(whole).\(frac) GB"
+      return frac < 10 ? "\(whole).0\(frac)\(sep)\(gb)" : "\(whole).\(frac)\(sep)\(gb)"
     }
     if bytes >= 1_000_000 {
       let scaled = Int((Double(bytes) / 100_000).rounded(.toNearestOrEven))
       let whole = scaled / 10
       let frac = scaled % 10
-      return frac == 0 ? "\(whole) MB" : "\(whole).\(frac) MB"
+      return frac == 0 ? "\(whole)\(sep)\(mb)" : "\(whole).\(frac)\(sep)\(mb)"
     }
     if bytes >= 1_000 {
       let scaled = Int((Double(bytes) / 100).rounded(.toNearestOrEven))
       let whole = scaled / 10
       let frac = scaled % 10
-      return frac == 0 ? "\(whole) KB" : "\(whole).\(frac) KB"
+      return frac == 0 ? "\(whole)\(sep)\(kb)" : "\(whole).\(frac)\(sep)\(kb)"
     }
-    return "\(bytes) B"
+    return "\(bytes)\(sep)B"
   }
 
   public init(
@@ -102,17 +116,24 @@ public final class PaxTransferView: NSView {
   ) {
     self.tooltip = tooltip
     self.stacksWhenNarrow = stacksWhenNarrow
+    self.knownValues = uploadText != "—"
+    self.uploadValue = upload
+    self.downloadValue = download
+    self.fallbackUploadText = uploadText
+    self.fallbackDownloadText = downloadText
     readout =
       accessibilityReadout ?? Self.readout(uploadText: uploadText, downloadText: downloadText)
     proportion = Proportion(upload: upload, download: download)
     let font = PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont, weight: .medium)
-    up = PaxAnimatedMetricLabel(font: font, format: Self.formatBytes)
-    down = PaxAnimatedMetricLabel(font: font, alignment: .right, format: Self.formatBytes)
+    up = PaxAnimatedMetricLabel(font: font, format: { Self.formatBytes($0, style: .spaced) })
+    down = PaxAnimatedMetricLabel(
+      font: font, alignment: .right, format: { Self.formatBytes($0, style: .spaced) })
     super.init(frame: .zero)
     wantsLayer = true
-    let known = uploadText != "—"
-    up.setNumericValue(known ? upload : nil, fallback: uploadText, animated: false)
-    down.setNumericValue(known ? download : nil, fallback: downloadText, animated: false)
+    up.lineBreakMode = .byClipping
+    down.lineBreakMode = .byClipping
+    up.setNumericValue(knownValues ? upload : nil, fallback: uploadText, animated: false)
+    down.setNumericValue(knownValues ? download : nil, fallback: downloadText, animated: false)
     upIcon.image = Self.uploadArrow
     downIcon.image = Self.downloadArrow
     upIcon.imageScaling = .scaleProportionallyUpOrDown
@@ -142,6 +163,11 @@ public final class PaxTransferView: NSView {
       self.tooltip = tooltip
     }
     let known = uploadText != "—"
+    knownValues = known
+    uploadValue = upload
+    downloadValue = download
+    fallbackUploadText = uploadText
+    fallbackDownloadText = downloadText
     let uploadChanged = up.setNumericValue(known ? upload : nil, fallback: uploadText, animated: true)
     let downloadChanged = down.setNumericValue(
       known ? download : nil, fallback: downloadText, animated: true)
@@ -174,10 +200,31 @@ public final class PaxTransferView: NSView {
     PaxTheme.Dashboard.transferContentHeight + (needsStack(at: width) ? numberLineHeight : 0)
   }
 
+  private func applyUnitStyle(_ next: UnitStyle) {
+    guard next != unitStyle else { return }
+    unitStyle = next
+    up.valueFormatter = { Self.formatBytes($0, style: next) }
+    down.valueFormatter = { Self.formatBytes($0, style: next) }
+    up.setNumericValue(knownValues ? uploadValue : nil, fallback: fallbackUploadText, animated: false)
+    down.setNumericValue(
+      knownValues ? downloadValue : nil, fallback: fallbackDownloadText, animated: false)
+  }
+
+  private func measuredWidth(_ text: String, font: NSFont) -> CGFloat {
+    ceil((text as NSString).size(withAttributes: [.font: font]).width) + 4
+  }
+
+  private func pairWidths(style: UnitStyle, font: NSFont) -> (CGFloat, CGFloat) {
+    let upText = knownValues ? Self.formatBytes(uploadValue, style: style) : fallbackUploadText
+    let downText = knownValues ? Self.formatBytes(downloadValue, style: style) : fallbackDownloadText
+    return (measuredWidth(upText, font: font), measuredWidth(downText, font: font))
+  }
+
   public override func layout() {
     super.layout()
     let icon = PaxTheme.Dashboard.bodyFont
-    let gap = PaxTheme.Spacing.xs
+    let iconGap: CGFloat = 2
+    let middleGap = PaxTheme.Spacing.xs
     let font =
       up.font ?? PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont, weight: .medium)
     // NSTextField draws its glyph baseline after the cell's top inset. Offset the
@@ -192,19 +239,31 @@ public final class PaxTransferView: NSView {
     let textY = numberBaseline - baseline
     upIcon.frame = NSRect(x: 0, y: arrowInkBottom - imageHeight, width: icon, height: imageHeight)
     if needsStack(at: bounds.width) {
-      let width = max(1, bounds.width - icon - gap)
-      up.frame = NSRect(x: icon + gap, y: textY, width: width, height: line)
-      down.frame = NSRect(x: icon + gap, y: textY + line, width: width, height: line)
+      applyUnitStyle(.spaced)
+      let width = max(1, bounds.width - icon - iconGap)
+      up.frame = NSRect(x: icon + iconGap, y: textY, width: width, height: line)
+      down.frame = NSRect(x: icon + iconGap, y: textY + line, width: width, height: line)
       down.alignment = .left
       arrowInkBottom += line
       downIcon.frame = upIcon.frame.offsetBy(dx: 0, dy: line)
       return
     }
     down.alignment = .right
-    let upNeed = ceil(up.intrinsicContentSize.width) + 2
-    let downNeed = ceil(down.intrinsicContentSize.width) + 2
-    let fixedChrome = icon * 2 + gap * 3
+    let fixedChrome = icon * 2 + iconGap * 2 + middleGap
     let available = max(2, bounds.width - fixedChrome)
+    var chosenStyle: UnitStyle = .short
+    var upNeed: CGFloat = 0
+    var downNeed: CGFloat = 0
+    for candidate in [UnitStyle.spaced, .compact, .short] {
+      let (u, d) = pairWidths(style: candidate, font: font)
+      chosenStyle = candidate
+      upNeed = u
+      downNeed = d
+      if u + d <= available { break }
+    }
+    applyUnitStyle(chosenStyle)
+    upNeed = max(upNeed, ceil(up.intrinsicContentSize.width) + 4)
+    downNeed = max(downNeed, ceil(down.intrinsicContentSize.width) + 4)
     let dw: CGFloat
     let uw: CGFloat
     if upNeed + downNeed <= available {
@@ -225,10 +284,11 @@ public final class PaxTransferView: NSView {
     }
     down.frame = NSRect(x: bounds.width - dw, y: textY, width: dw, height: line)
     downIcon.frame = NSRect(
-      x: down.frame.minX - gap - icon, y: arrowInkBottom - imageHeight, width: icon,
+      x: down.frame.minX - iconGap - icon, y: arrowInkBottom - imageHeight, width: icon,
       height: imageHeight)
     up.frame = NSRect(
-      x: icon + gap, y: textY, width: max(1, min(uw, downIcon.frame.minX - gap - (icon + gap))),
+      x: icon + iconGap, y: textY,
+      width: max(1, min(uw, downIcon.frame.minX - middleGap - (icon + iconGap))),
       height: line)
     updateBarLayers(animated: false)
   }

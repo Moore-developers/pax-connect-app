@@ -9,7 +9,7 @@ final class DashboardTransferCell: NSView {
     alignment: .right, format: { "↑ " + TrafficFormatting.bytes(UInt64(max(0, $0.rounded()))) })
   private let down = PaxAnimatedMetricLabel(
     font: PaxTheme.Typography.metric(size: 13), color: PaxTheme.DashboardColor.greenLabel,
-    alignment: .right, format: { "↓ " + TrafficFormatting.bytes(UInt64(max(0, $0.rounded()))) })
+    alignment: .left, format: { "↓ " + TrafficFormatting.bytes(UInt64(max(0, $0.rounded()))) })
 
   init(_ transfer: RoutingTrafficCellKey.Transfer, context: PresentationContext) {
     super.init(frame: .zero)
@@ -22,9 +22,9 @@ final class DashboardTransferCell: NSView {
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
   override var isFlipped: Bool { true }
   override var intrinsicContentSize: NSSize {
-    let gap: CGFloat = 10
-    let w = ceil(up.intrinsicContentSize.width) + gap + ceil(down.intrinsicContentSize.width) + 4
-    return NSSize(width: w, height: PaxTheme.Table.memberRow)
+    let gap: CGFloat = 8
+    let side = max(ceil(up.intrinsicContentSize.width), ceil(down.intrinsicContentSize.width)) + 2
+    return NSSize(width: side * 2 + gap, height: PaxTheme.Table.memberRow)
   }
   func apply(_ transfer: RoutingTrafficCellKey.Transfer, context: PresentationContext, animated: Bool) {
     let uChanged = up.setNumericValue(
@@ -39,13 +39,10 @@ final class DashboardTransferCell: NSView {
     super.layout()
     let line = PaxTheme.RTT.textLine
     let y = (bounds.height - line) / 2
-    let gap: CGFloat = 10
-    let uw = ceil(up.intrinsicContentSize.width) + 2
-    let dw = ceil(down.intrinsicContentSize.width) + 2
-    let total = uw + gap + dw
-    let startX = max(0, floor((bounds.width - total) / 2))
-    up.frame = NSRect(x: startX, y: y, width: uw, height: line)
-    down.frame = NSRect(x: up.frame.maxX + gap, y: y, width: dw, height: line)
+    let gap: CGFloat = 8
+    let half = max(1, floor((bounds.width - gap) / 2))
+    up.frame = NSRect(x: 0, y: y, width: half, height: line)
+    down.frame = NSRect(x: half + gap, y: y, width: max(1, bounds.width - half - gap), height: line)
   }
 }
 

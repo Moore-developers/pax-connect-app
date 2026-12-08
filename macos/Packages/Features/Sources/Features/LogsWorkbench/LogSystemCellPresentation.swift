@@ -56,6 +56,7 @@ extension LogsWorkbenchViewController {
           text
             + (flow?.purpose == "dns" && text != "—"
               ? self.interfaceCopy.text("interface_detail.21bf143e09") : ""))
+        label.alignment = .center
         label.toolTip =
           flow.map { FlowPresentation.latencyReason($0, context: interfaceCopy.context) }
           ?? self.interfaceCopy.text("interface_detail.2746d99580")
@@ -199,6 +200,7 @@ private final class LogTransferCellView: NSView {
       transferView?.isHidden = true
       if dashLabel == nil {
         let label = PaxText.label("—", font: PaxTheme.Typography.caption())
+        label.alignment = .center
         label.lineBreakMode = .byTruncatingTail
         label.maximumNumberOfLines = 1
         label.toolTip = "—"

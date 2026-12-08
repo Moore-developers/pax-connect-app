@@ -103,11 +103,13 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
           symbol: "point.3.connected.trianglepath.dotted",
           inset: PaxTheme.Logs.cellInset, sortable: false),
         .init(
-          "响应延迟", width: PaxTheme.Logs.durationColumn, growth: 0.06, symbol: "timer",
+          "响应延迟", width: PaxTheme.Logs.durationColumn, growth: 0.06, alignment: .center,
+          symbol: "timer",
           inset: PaxTheme.Logs.cellInset,
           sortable: false),
         .init(
-          "上传／下载", width: PaxTheme.Logs.transferColumn, growth: 0.12, symbol: "arrow.up.arrow.down",
+          "上传／下载", width: PaxTheme.Logs.transferColumn, growth: 0.12, alignment: .center,
+          symbol: "arrow.up.arrow.down",
           sortable: false, contentLayout: .fill),
       ],
       metrics: .init(

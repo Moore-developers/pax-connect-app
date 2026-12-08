@@ -121,14 +121,13 @@ final class RoutingTrafficList: NSObject {
             ? overviewGrowth[index] : PaxTheme.Routing.columns[index],
           alignment: style.scrollMode == .page
             ? (index == 3 || index == 5 ? .center : .left)
-            : (2...4).contains(index) ? .center : .left,
+            : (2...5).contains(index) ? .center : .left,
           symbol: style.scrollMode == .page ? nil : symbols[index],
           inset: style.scrollMode == .page
             ? PaxTheme.Dashboard.cellInset
             : index == 0 || index == 5 ? PaxTheme.Dashboard.inset : PaxTheme.Dashboard.cellInset,
           sortable: false,
-          contentLayout: (index == 2 || index == 4 || (style.scrollMode == .page && index == 5))
-            ? .centered : .fill
+          contentLayout: (index == 2 || index == 4) ? .centered : .fill
         )
       },
       metrics: .workbench(),
@@ -148,12 +147,11 @@ final class RoutingTrafficList: NSObject {
           growth: style.scrollMode == .page ? overviewGrowth[index] : widths[index],
           alignment: style.scrollMode == .page
             ? (index == 3 || index == 5 ? .center : .left)
-            : (2...4).contains(index) ? .center : .left,
+            : (2...5).contains(index) ? .center : .left,
           symbol: style.scrollMode == .page ? nil : systemSymbols[index],
           inset: style.scrollMode == .page ? PaxTheme.Dashboard.cellInset : PaxTheme.Table.inset,
           sortable: false,
-          contentLayout: (index == 2 || index == 4 || (style.scrollMode == .page && index == 5))
-            ? .centered : .fill
+          contentLayout: (index == 2 || index == 4) ? .centered : .fill
         )
       },
       metrics: .workbench(rounded: true),
