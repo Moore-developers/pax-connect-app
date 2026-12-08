@@ -8,9 +8,9 @@
 
 纯 AppKit 界面，告别 Electron 和繁琐 YAML。默认国内外分流与 DNS/WebRTC 保护，固定线路掉了直接拦截，并把 Claude Code 与 Codex 的出口体检、Token 开销收在一处。
 
-[![平台](https://img.shields.io/badge/macOS_26%2B-Apple_Silicon-black?logo=apple)](#安装)
+[![平台](https://img.shields.io/badge/macOS_15.0%2B-Apple_Silicon-black?logo=apple)](#安装)
 ![纯原生 AppKit](https://img.shields.io/badge/UI-Pure_AppKit_%C2%B7_Liquid_Glass-0f766e)
-[![内核 sing-box](https://img.shields.io/badge/core-sing--box_1.14.3-5c6bc0)](https://github.com/SagerNet/sing-box)
+[![内核 sing-box](https://img.shields.io/badge/core-sing--box_1.14.8-5c6bc0)](https://github.com/SagerNet/sing-box)
 [![最新版本](https://img.shields.io/github/v/release/Moore-developers/pax-connect-app?include_prereleases&label=release)](https://github.com/Moore-developers/pax-connect-app/releases/latest)
 [![许可证: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
@@ -35,7 +35,7 @@
 通用代理工具负责把网接通，但真正在 Mac 上高频使用 Claude Code、Codex 时，终端配置、防漏校验与成本统计仍得东拼西凑。Pax 将整套链路收进同一个原生 Mac 界面：
 
 - **零 YAML 起步：** 导入订阅、分享链接、Clash YAML 或 sing-box JSON 即可连接，免写规则文件，也不用配 `HTTPS_PROXY`。
-- **纯原生 AppKit 工艺：** 基于 Swift 6 与 macOS 26 Liquid Glass 构建，主窗口与菜单栏联动控制，零 Electron 冗余开销。
+- **纯原生 AppKit 工艺：** 基于 Swift 6 与 AppKit 构建，支持 macOS 15.0+（macOS 26 适配 Liquid Glass），主窗口与菜单栏联动控制，零 Electron 冗余开销。
 - **AI 安全与账单原生内置：** 默认防漏分流、固定线路断线拦截、一键浏览器/Claude 体检，以及覆盖 4 端的本地 Token 核算。
 
 | 对比项 | **Pax Connect** | **Clash Verge Rev / Clash** | **v2rayN** | **Surge** |
@@ -47,7 +47,7 @@
 | **浏览器与 Claude 一键体检** | 内置：Mac vs 浏览器出口、Claude 6 项、DNS/WebRTC/IP | 无 | 无 | 无 |
 | **AI 用量与 API 配置** | 本地读 4 款 AI 工具账单 + 一键切 Claude Code / Codex 配置 | 无 | 无 | 无 |
 | **导入格式** | 节点链接、Base64、Clash YAML、sing-box JSON、SOCKS5/HTTP/HTTPS | 订阅链接、Clash YAML | 节点链接、订阅、JSON | Surge 配置 |
-| **平台与价格** | macOS 26+（Apple Silicon）· 免费开源（GPL-3.0） | Win / Mac / Linux · 免费开源 | Win / Mac / Linux · 免费开源 | Mac / iOS · 付费（Mac \$49.99 起） |
+| **平台与价格** | macOS 15.0+（Apple Silicon）· 免费开源（GPL-3.0） | Win / Mac / Linux · 免费开源 | Win / Mac / Linux · 免费开源 | Mac / iOS · 付费（Mac \$49.99 起） |
 
 > **选型建议：** 需要跨 Windows / Linux 使用同一客户端，选 **Clash Verge Rev** 或 **v2rayN**；需要 iOS 同步与 HTTPS MITM 抓包调试，选 **Surge**；**只在 Apple Silicon Mac 上开发，追求零配置、Liquid Glass 原生质感与 AI 防漏体验，选 Pax Connect。**
 
@@ -116,7 +116,7 @@
 
 ## 安装
 
-> **系统要求：** **Apple Silicon** 的 Mac，系统 **macOS 26 及以上**。不支持 Intel Mac。
+> **系统要求：** **Apple Silicon** 的 Mac，系统 **macOS 15.0 及以上**。不支持 Intel Mac。
 
 1. 从 [最新发布页](https://github.com/Moore-developers/pax-connect-app/releases/latest) 下载 DMG。
 2. 将 `PaxConnect.app` 拖入「应用程序」，推出 DMG 后启动。
@@ -165,13 +165,13 @@ flowchart LR
     App["Pax Connect.app<br/>（纯 AppKit 界面，当前用户）"]
     MCP["pax-mcp<br/>（stdio MCP 服务，当前用户）"]
     D["pax-connectd<br/>（用户态后台）<br/>线路 · 规则 · AI 账本 · 统计"]
-    C["pax-core<br/>（root，按需启动）<br/>内嵌打补丁 sing-box 1.14.3<br/>TUN · 系统代理 · DoH · WebRTC · 分流"]
+    C["pax-core<br/>（root，按需启动）<br/>内嵌打补丁 sing-box 1.14.8<br/>TUN · 系统代理 · DoH · WebRTC · 分流"]
     App <-- "Unix socket 上的 gRPC" --> D
     MCP <-- "Unix socket 上的 gRPC" --> D
     D -- "管理" --> C
 ```
 
-- `Pax Connect.app` 以普通用户运行并拉起 `pax-connectd`；`pax-core` 仅在开代理时以 root 启动，内嵌经校验的打补丁 [sing-box](https://github.com/SagerNet/sing-box) 1.14.3，随 App 退出。
+- `Pax Connect.app` 以普通用户运行并拉起 `pax-connectd`；`pax-core` 仅在开代理时以 root 启动，内嵌经校验的打补丁 [sing-box](https://github.com/SagerNet/sing-box) 1.14.8，随 App 退出。
 - 界面和 `pax-mcp` 均通过 [`api/`](api) 的 gRPC 接口通信。详见 [`docs/architecture/runtime.md`](docs/architecture/runtime.md)、[`docs/architecture/singbox.md`](docs/architecture/singbox.md)。
 
 </details>
@@ -179,7 +179,7 @@ flowchart LR
 <details>
 <summary><b>从源码构建与仓库目录</b></summary>
 
-**前置条件：** Apple Silicon Mac（macOS 26）、Xcode 26+（Swift 6）、Go 1.26.x（[`daemon/go.mod`](daemon/go.mod)）、Python 3、`patch`。
+**前置条件：** Apple Silicon Mac（macOS 15.0+）、Xcode 26+（Swift 6）、Go 1.26.x（[`daemon/go.mod`](daemon/go.mod)）、Python 3、`patch`。
 
 ```sh
 make daemon                        # 构建 pax-connectd + pax-core（arm64）-> build/

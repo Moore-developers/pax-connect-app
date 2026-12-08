@@ -8,9 +8,9 @@
 
 Pure AppKit, no Electron, no YAML. Default split routing and DNS/WebRTC protection, fail-closed pinned routes, plus 1-click Claude/browser checks and local token cost tracking.
 
-[![Platform](https://img.shields.io/badge/macOS_26%2B-Apple_Silicon-black?logo=apple)](#install)
+[![Platform](https://img.shields.io/badge/macOS_15.0%2B-Apple_Silicon-black?logo=apple)](#install)
 ![Pure AppKit](https://img.shields.io/badge/UI-Pure_AppKit_%C2%B7_Liquid_Glass-0f766e)
-[![Built on sing-box](https://img.shields.io/badge/core-sing--box_1.14.3-5c6bc0)](https://github.com/SagerNet/sing-box)
+[![Built on sing-box](https://img.shields.io/badge/core-sing--box_1.14.8-5c6bc0)](https://github.com/SagerNet/sing-box)
 [![Latest release](https://img.shields.io/github/v/release/Moore-developers/pax-connect-app?include_prereleases&label=release)](https://github.com/Moore-developers/pax-connect-app/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
@@ -35,7 +35,7 @@ Pure AppKit, no Electron, no YAML. Default split routing and DNS/WebRTC protecti
 General-purpose proxies handle basic tunneling well, but leave terminal routing, leak verification, and AI cost tracking to external tools. Pax unifies the workflow in one native Mac interface:
 
 - **Zero-YAML onboarding:** Import subscriptions, share links, Clash YAML, or sing-box JSON and connect — no rule files or `HTTPS_PROXY` env vars required.
-- **Pure AppKit craft:** Crafted in Swift 6 and AppKit for macOS 26 Liquid Glass, controllable from the main window or menu bar with zero Electron overhead.
+- **Pure AppKit craft:** Crafted in Swift 6 and AppKit for macOS 15.0+ (with Liquid Glass on macOS 26), controllable from the main window or menu bar with zero Electron overhead.
 - **AI safety & cost built in:** Leak-safe split routing by default, fail-closed pinned routes, 1-click browser/Claude diagnostics, and local 4-tool token accounting.
 
 | | **Pax Connect** | **Clash Verge Rev / Clash** | **v2rayN** | **Surge** |
@@ -47,7 +47,7 @@ General-purpose proxies handle basic tunneling well, but leave terminal routing,
 | **Browser & Claude check** | 1-click Mac vs. browser IP, 6 Claude checks, DNS/WebRTC/IP | Not built-in | Not built-in | Not built-in |
 | **AI usage & API profiles** | Local logs for 4 AI tools + Claude/Codex config switching | Not built-in | Not built-in | Not built-in |
 | **Import formats** | Links, Base64, Clash YAML, sing-box JSON, SOCKS5/HTTP/HTTPS | Subscriptions, Clash YAML | Links, subscriptions, JSON | Surge profiles |
-| **Platform & price** | macOS 26+ (Apple Silicon) · Free & Open Source (GPL-3.0) | Win / Mac / Linux · Free (GPL-3.0) | Win / Mac / Linux · Free (GPL-3.0) | Mac / iOS · Paid (\$49.99+ Mac) |
+| **Platform & price** | macOS 15.0+ (Apple Silicon) · Free & Open Source (GPL-3.0) | Win / Mac / Linux · Free (GPL-3.0) | Win / Mac / Linux · Free (GPL-3.0) | Mac / iOS · Paid (\$49.99+ Mac) |
 
 > **Choosing the right fit:** Need Windows or Linux? Use **Clash Verge Rev** or **v2rayN**. Need iOS sync and HTTPS MITM debugging? Use **Surge**. On Apple Silicon Mac and want a refined, zero-YAML client tuned for AI coding? Try **Pax Connect**.
 
@@ -116,7 +116,7 @@ Runs strictly on demand when clicked — zero background probing:
 
 ## Install
 
-> **Requirements:** **Apple Silicon** Mac running **macOS 26 or later**. Intel Macs are not supported.
+> **Requirements:** **Apple Silicon** Mac running **macOS 15.0 or later**. Intel Macs are not supported.
 
 1. Download the DMG from the [latest release](https://github.com/Moore-developers/pax-connect-app/releases/latest).
 2. Drag `PaxConnect.app` into **Applications**, eject the DMG, and launch it.
@@ -165,13 +165,13 @@ flowchart LR
     App["Pax Connect.app<br/>(Pure AppKit UI, user)"]
     MCP["pax-mcp<br/>(stdio MCP server, user)"]
     D["pax-connectd<br/>(user daemon)<br/>routes · rules · AI ledger · stats"]
-    C["pax-core<br/>(root, on demand)<br/>embedded patched sing-box 1.14.3<br/>TUN · system proxy · DoH · WebRTC · routing"]
+    C["pax-core<br/>(root, on demand)<br/>embedded patched sing-box 1.14.8<br/>TUN · system proxy · DoH · WebRTC · routing"]
     App <-- "gRPC over Unix socket" --> D
     MCP <-- "gRPC over Unix socket" --> D
     D -- "manages" --> C
 ```
 
-- `Pax Connect.app` runs as your user and spawns `pax-connectd`; `pax-core` runs as root only while proxy is on, embedding checksum-verified patched [sing-box](https://github.com/SagerNet/sing-box) 1.14.3.
+- `Pax Connect.app` runs as your user and spawns `pax-connectd`; `pax-core` runs as root only while proxy is on, embedding checksum-verified patched [sing-box](https://github.com/SagerNet/sing-box) 1.14.8.
 - UI and `pax-mcp` communicate solely via typed gRPC in [`api/`](api). Details: [`docs/architecture/runtime.md`](docs/architecture/runtime.md), [`docs/architecture/singbox.md`](docs/architecture/singbox.md).
 
 </details>
@@ -179,7 +179,7 @@ flowchart LR
 <details>
 <summary><b>Build from source &amp; repository layout</b></summary>
 
-**Prerequisites:** Apple Silicon Mac (macOS 26), Xcode 26+ (Swift 6), Go 1.26.x ([`daemon/go.mod`](daemon/go.mod)), Python 3, `patch`.
+**Prerequisites:** Apple Silicon Mac (macOS 15.0+), Xcode 26+ (Swift 6), Go 1.26.x ([`daemon/go.mod`](daemon/go.mod)), Python 3, `patch`.
 
 ```sh
 make daemon                        # pax-connectd + pax-core (arm64) -> build/
