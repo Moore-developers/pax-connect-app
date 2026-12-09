@@ -217,7 +217,7 @@ func (c *Controller) runDownload(ctx context.Context, cancel context.CancelFunc,
 		c.completeOperation(id, "下载测速", "operation_cancelled")
 	}
 	owner.mu.Lock()
-	delete(owner.ops, id)
+	owner.deleteOpLocked(id)
 	if owner.bandwidth == id {
 		owner.bandwidth = ""
 	}
@@ -284,7 +284,7 @@ func (c *Controller) pruneSingleDownloads() {
 	}
 	owner.singleDownloads = kept
 	for _, job := range removed {
-		delete(owner.ops, job.id)
+		owner.deleteOpLocked(job.id)
 	}
 	owner.mu.Unlock()
 	for _, job := range removed {

@@ -20,6 +20,38 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
+public nonisolated struct Pax_V1_AIProfileValidateRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var cli: String = String()
+
+  public var profileID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Pax_V1_AIProfileValidateResult: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var state: String = String()
+
+  public var reason: String = String()
+
+  public var detail: String = String()
+
+  public var latencyMs: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Pax_V1_AIProfilesQuery: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -317,6 +349,15 @@ public nonisolated struct Pax_V1_AIProfilePlanRequest: Sendable {
   /// Clears the value of `context`. Subsequent reads from it will return its default value.
   public mutating func clearContext() {self._context = nil}
 
+  /// Clear all local CLI credentials and third-party overrides (Keychain / auth.json / env).
+  public var clearLocal_p: Bool = false
+
+  /// Optional full directory wipe (~/.claude + ~/.claude.json, or ~/.codex) when clear_local is true.
+  public var wipeDirectory: Bool = false
+
+  /// When wipe_directory is true, archive the directory before deleting it.
+  public var backupDirectory: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -355,6 +396,86 @@ public nonisolated struct Pax_V1_AIProfileApplyRequest: Sendable {
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "pax.v1"
+
+nonisolated extension Pax_V1_AIProfileValidateRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AIProfileValidateRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cli\0\u{3}profile_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.cli) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.profileID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.cli.isEmpty {
+      try visitor.visitSingularStringField(value: self.cli, fieldNumber: 1)
+    }
+    if !self.profileID.isEmpty {
+      try visitor.visitSingularStringField(value: self.profileID, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_AIProfileValidateRequest, rhs: Pax_V1_AIProfileValidateRequest) -> Bool {
+    if lhs.cli != rhs.cli {return false}
+    if lhs.profileID != rhs.profileID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pax_V1_AIProfileValidateResult: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AIProfileValidateResult"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}state\0\u{1}reason\0\u{1}detail\0\u{3}latency_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.state) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.reason) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.detail) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.latencyMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.state.isEmpty {
+      try visitor.visitSingularStringField(value: self.state, fieldNumber: 1)
+    }
+    if !self.reason.isEmpty {
+      try visitor.visitSingularStringField(value: self.reason, fieldNumber: 2)
+    }
+    if !self.detail.isEmpty {
+      try visitor.visitSingularStringField(value: self.detail, fieldNumber: 3)
+    }
+    if self.latencyMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.latencyMs, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_AIProfileValidateResult, rhs: Pax_V1_AIProfileValidateResult) -> Bool {
+    if lhs.state != rhs.state {return false}
+    if lhs.reason != rhs.reason {return false}
+    if lhs.detail != rhs.detail {return false}
+    if lhs.latencyMs != rhs.latencyMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
 
 nonisolated extension Pax_V1_AIProfilesQuery: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AIProfilesQuery"
@@ -901,7 +1022,7 @@ nonisolated extension Pax_V1_AIProfileMutation: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Pax_V1_AIProfilePlanRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AIProfilePlanRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cli\0\u{3}profile_id\0\u{1}revision\0\u{3}template_revision\0\u{3}inspection_id\0\u{1}restore\0\u{1}initialize\0\u{3}model_id\0\u{1}context\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cli\0\u{3}profile_id\0\u{1}revision\0\u{3}template_revision\0\u{3}inspection_id\0\u{1}restore\0\u{1}initialize\0\u{3}model_id\0\u{1}context\0\u{3}clear_local\0\u{3}wipe_directory\0\u{3}backup_directory\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -918,6 +1039,9 @@ nonisolated extension Pax_V1_AIProfilePlanRequest: SwiftProtobuf.Message, SwiftP
       case 7: try { try decoder.decodeSingularBoolField(value: &self.initialize) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.modelID) }()
       case 9: try { try decoder.decodeSingularMessageField(value: &self._context) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.clearLocal_p) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.wipeDirectory) }()
+      case 12: try { try decoder.decodeSingularBoolField(value: &self.backupDirectory) }()
       default: break
       }
     }
@@ -955,6 +1079,15 @@ nonisolated extension Pax_V1_AIProfilePlanRequest: SwiftProtobuf.Message, SwiftP
     try { if let v = self._context {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
     } }()
+    if self.clearLocal_p != false {
+      try visitor.visitSingularBoolField(value: self.clearLocal_p, fieldNumber: 10)
+    }
+    if self.wipeDirectory != false {
+      try visitor.visitSingularBoolField(value: self.wipeDirectory, fieldNumber: 11)
+    }
+    if self.backupDirectory != false {
+      try visitor.visitSingularBoolField(value: self.backupDirectory, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -968,6 +1101,9 @@ nonisolated extension Pax_V1_AIProfilePlanRequest: SwiftProtobuf.Message, SwiftP
     if lhs.initialize != rhs.initialize {return false}
     if lhs.modelID != rhs.modelID {return false}
     if lhs._context != rhs._context {return false}
+    if lhs.clearLocal_p != rhs.clearLocal_p {return false}
+    if lhs.wipeDirectory != rhs.wipeDirectory {return false}
+    if lhs.backupDirectory != rhs.backupDirectory {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

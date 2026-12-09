@@ -111,6 +111,19 @@ public enum Pax_V1_AIProfilesService: Sendable {
                 type: .unary
             )
         }
+        /// Namespace for "ValidateAIProfile" metadata.
+        public enum ValidateAIProfile: Sendable {
+            /// Request type for "ValidateAIProfile".
+            public typealias Input = Pax_V1_AIProfileValidateRequest
+            /// Response type for "ValidateAIProfile".
+            public typealias Output = Pax_V1_AIProfileValidateResult
+            /// Descriptor for "ValidateAIProfile".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "pax.v1.AIProfilesService"),
+                method: "ValidateAIProfile",
+                type: .unary
+            )
+        }
         /// Descriptors for all methods in the "pax.v1.AIProfilesService" service.
         public static let descriptors: [GRPCCore.MethodDescriptor] = [
             QueryAIProfiles.descriptor,
@@ -119,7 +132,8 @@ public enum Pax_V1_AIProfilesService: Sendable {
             PlanAIProfileApply.descriptor,
             RefreshAIProfileModels.descriptor,
             StartAIProfileModels.descriptor,
-            ApplyAIProfile.descriptor
+            ApplyAIProfile.descriptor,
+            ValidateAIProfile.descriptor
         ]
     }
 }
@@ -274,6 +288,25 @@ extension Pax_V1_AIProfilesService {
             deserializer: some GRPCCore.MessageDeserializer<Pax_V1_AIProfilesWorkspace>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_AIProfilesWorkspace>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "ValidateAIProfile" method.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Pax_V1_AIProfileValidateRequest` message.
+        ///   - serializer: A serializer for `Pax_V1_AIProfileValidateRequest` messages.
+        ///   - deserializer: A deserializer for `Pax_V1_AIProfileValidateResult` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func validateAIProfile<Result>(
+            request: GRPCCore.ClientRequest<Pax_V1_AIProfileValidateRequest>,
+            serializer: some GRPCCore.MessageSerializer<Pax_V1_AIProfileValidateRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Pax_V1_AIProfileValidateResult>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_AIProfileValidateResult>) async throws -> Result
         ) async throws -> Result where Result: Sendable
     }
 
@@ -506,6 +539,36 @@ extension Pax_V1_AIProfilesService {
                 onResponse: handleResponse
             )
         }
+
+        /// Call the "ValidateAIProfile" method.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Pax_V1_AIProfileValidateRequest` message.
+        ///   - serializer: A serializer for `Pax_V1_AIProfileValidateRequest` messages.
+        ///   - deserializer: A deserializer for `Pax_V1_AIProfileValidateResult` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func validateAIProfile<Result>(
+            request: GRPCCore.ClientRequest<Pax_V1_AIProfileValidateRequest>,
+            serializer: some GRPCCore.MessageSerializer<Pax_V1_AIProfileValidateRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Pax_V1_AIProfileValidateResult>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_AIProfileValidateResult>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Pax_V1_AIProfilesService.Method.ValidateAIProfile.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
     }
 }
 
@@ -682,6 +745,31 @@ extension Pax_V1_AIProfilesService.ClientProtocol {
             request: request,
             serializer: GRPCProtobuf.ProtobufSerializer<Pax_V1_AIProfileApplyRequest>(),
             deserializer: GRPCProtobuf.ProtobufDeserializer<Pax_V1_AIProfilesWorkspace>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "ValidateAIProfile" method.
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Pax_V1_AIProfileValidateRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func validateAIProfile<Result>(
+        request: GRPCCore.ClientRequest<Pax_V1_AIProfileValidateRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_AIProfileValidateResult>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.validateAIProfile(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Pax_V1_AIProfileValidateRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Pax_V1_AIProfileValidateResult>(),
             options: options,
             onResponse: handleResponse
         )
@@ -888,6 +976,35 @@ extension Pax_V1_AIProfilesService.ClientProtocol {
             metadata: metadata
         )
         return try await self.applyAIProfile(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "ValidateAIProfile" method.
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func validateAIProfile<Result>(
+        _ message: Pax_V1_AIProfileValidateRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_AIProfileValidateResult>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Pax_V1_AIProfileValidateRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.validateAIProfile(
             request: request,
             options: options,
             onResponse: handleResponse

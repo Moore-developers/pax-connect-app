@@ -17,6 +17,7 @@ import (
 // Options fixes trusted locations at daemon composition, not from RPC input.
 type Options struct {
 	stateWriteHook  func(int) error
+	keychain        claudeKeychain
 	UsageOnlyDSH    bool
 	ModelClient     *http.Client
 	DSHVersion      string
@@ -27,24 +28,26 @@ type Options struct {
 
 // Manager is the sole serial owner of saved Profiles and CLI application state.
 type Manager struct {
-	usageOnlyDSH   bool
-	events         *sql.DB
-	mu             sync.Mutex
-	modelClient    *http.Client
-	recovery       recoveryState
-	legacy         bool
-	legacyObserved map[string]string
-	dir, home      string
-	owner          uint32
-	lock           *os.File
-	profiles       map[string]savedProfile
-	directories    map[CLI]string
-	observations   map[CLI]observation
-	plans          map[string]planned
-	blocked        bool
-	renameHook     func(int) error
-	stateWriteHook func(int) error
-	dshVersion     string
+	usageOnlyDSH      bool
+	events            *sql.DB
+	mu                sync.Mutex
+	modelClient       *http.Client
+	recovery          recoveryState
+	legacy            bool
+	legacyObserved    map[string]string
+	dir, home         string
+	owner             uint32
+	lock              *os.File
+	profiles          map[string]savedProfile
+	directories       map[CLI]string
+	observations      map[CLI]observation
+	plans             map[string]planned
+	completedRestores map[string]struct{}
+	blocked           bool
+	renameHook        func(int) error
+	stateWriteHook    func(int) error
+	keychain          claudeKeychain
+	dshVersion        string
 }
 
 // New prepares private Pax state without creating or changing CLI configuration.
@@ -52,7 +55,7 @@ func New(o Options) (*Manager, error) {
 	if o.Owner == 0 || o.Owner != uint32(os.Geteuid()) || !filepath.IsAbs(o.Directory) || !filepath.IsAbs(o.Home) {
 		return nil, Unsafe
 	}
-	m := &Manager{usageOnlyDSH: o.UsageOnlyDSH, dir: o.Directory, home: o.Home, owner: o.Owner, directories: o.Directories, observations: map[CLI]observation{}, plans: map[string]planned{}, dshVersion: o.DSHVersion, stateWriteHook: o.stateWriteHook, modelClient: o.ModelClient}
+	m := &Manager{usageOnlyDSH: o.UsageOnlyDSH, dir: o.Directory, home: o.Home, owner: o.Owner, directories: o.Directories, observations: map[CLI]observation{}, plans: map[string]planned{}, completedRestores: map[string]struct{}{}, dshVersion: o.DSHVersion, stateWriteHook: o.stateWriteHook, keychain: o.keychain, modelClient: o.ModelClient}
 	if err := m.prepare(); err != nil {
 		return nil, err
 	}
@@ -235,7 +238,8 @@ func (m *Manager) mutate(ctx context.Context, r Mutation) (Workspace, error) {
 		p.Kind = old.Kind
 		p.NativeCLI = old.NativeCLI
 	}
-	if old.Kind != "native" && !validProfile(p, key) || old.Kind == "native" && (!validMetadata(p) || p.BaseURL != "" || r.Key != "") {
+	isNative := old.Kind == "native" || (!exists && p.Kind == "native" && (p.NativeCLI == Claude || p.NativeCLI == Codex))
+	if !isNative && !validProfile(p, key) || isNative && (!validMetadata(p) || p.BaseURL != "" || r.Key != "") {
 		return Workspace{}, Invalid
 	}
 	if exists && old.OperationID == r.OperationID {
@@ -283,9 +287,29 @@ func (m *Manager) mutate(ctx context.Context, r Mutation) (Workspace, error) {
 	if e := m.checkWorkspaceSize(ctx, r.ResultLimit, &p, ""); e != nil {
 		return Workspace{}, e
 	}
+	var capturedOfficial *officialSnapshot
+	if !exists && isNative && (p.NativeCLI == Claude || p.NativeCLI == Codex) {
+		curFiles, err := m.native(p.NativeCLI)
+		if err != nil {
+			return Workspace{}, err
+		}
+		snap, hasLogin, err := m.captureOfficialState(p.NativeCLI, curFiles)
+		if err != nil {
+			return Workspace{}, err
+		}
+		if !hasLogin {
+			return Workspace{}, OfficialLoginMissing
+		}
+		capturedOfficial = &snap
+	}
 	value := savedProfile{Schema: 2, Profile: p, Key: key, OperationID: r.OperationID, Generated: cloneGenerated(old.Generated), MetadataAt: time.Now().UnixNano()}
 	if err := m.saveProfile(ctx, value); err != nil {
 		return Workspace{}, err
+	}
+	if capturedOfficial != nil {
+		if err := writePrivateJSONAtomic(m.officialSnapshotPath(value.ID), *capturedOfficial); err != nil {
+			return Workspace{}, err
+		}
 	}
 	if e := m.repairEvents(ctx); e != nil {
 		return Workspace{}, e

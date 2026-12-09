@@ -1,13 +1,13 @@
 import Foundation
 import GRPCCore
-import GRPCNIOTransportHTTP2Posix
+import GRPCNIOTransportHTTP2TransportServices
 import PaxProto
 
 extension DaemonConnection {
   private func usageRPC<T: Sendable>(
     timeout: Duration = .seconds(5),
     _ body:
-      @Sendable (Pax_V1_AIUsageService.Client<HTTP2ClientTransport.Posix>, CallOptions) async throws
+      @Sendable (Pax_V1_AIUsageService.Client<HTTP2ClientTransport.TransportServices>, CallOptions) async throws
       -> T
   ) async throws -> T {
     do {

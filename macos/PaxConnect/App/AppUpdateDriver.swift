@@ -110,36 +110,51 @@ final class AppUpdateDriver {
     return AppUpdateStagedArtifacts(stagedApp: stagedApp, verifiedDMG: dmgURL)
   }
 
+  private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let expectedSize: Int64
+    private let onProgress: @Sendable (Double) -> Void
+    private var lastReported: Double = -1
+
+    init(expectedSize: Int64, onProgress: @escaping @Sendable (Double) -> Void) {
+      self.expectedSize = expectedSize
+      self.onProgress = onProgress
+    }
+
+    func urlSession(
+      _ session: URLSession, downloadTask: URLSessionDownloadTask,
+      didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+      totalBytesExpectedToWrite: Int64
+    ) {
+      let total = expectedSize > 0 ? expectedSize : totalBytesExpectedToWrite
+      guard total > 0 else { return }
+      let p = min(0.99, Double(totalBytesWritten) / Double(total))
+      if p - lastReported >= 0.01 {
+        lastReported = p
+        onProgress(p)
+      }
+    }
+
+    func urlSession(
+      _ session: URLSession, downloadTask: URLSessionDownloadTask,
+      didFinishDownloadingTo location: URL
+    ) {}
+  }
+
   nonisolated private static func downloadFile(
     from url: URL, to destination: URL, expectedSize: Int64,
     onProgress: @escaping @Sendable (Double) -> Void
   ) async throws {
     let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 120)
-    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+    let delegate = DownloadProgressDelegate(expectedSize: expectedSize, onProgress: onProgress)
+    let (tempURL, response) = try await URLSession.shared.download(for: request, delegate: delegate)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+      try? FileManager.default.removeItem(at: tempURL)
       throw AppUpdateError.invalidFeed
     }
-    let total = expectedSize > 0 ? expectedSize : response.expectedContentLength
-    FileManager.default.createFile(atPath: destination.path, contents: nil, attributes: [.posixPermissions: 0o600])
-    let handle = try FileHandle(forWritingTo: destination)
-    defer { try? handle.close() }
-    var received: Int64 = 0
-    var buffer = Data()
-    buffer.reserveCapacity(256 * 1024)
-    for try await byte in bytes {
-      buffer.append(byte)
-      if buffer.count >= 256 * 1024 {
-        try handle.write(contentsOf: buffer)
-        received += Int64(buffer.count)
-        buffer.removeAll(keepingCapacity: true)
-        if total > 0 { onProgress(min(0.99, Double(received) / Double(total))) }
-      }
-    }
-    if !buffer.isEmpty {
-      try handle.write(contentsOf: buffer)
-      received += Int64(buffer.count)
-    }
-    if total > 0 { onProgress(min(0.99, Double(received) / Double(total))) }
+    try? FileManager.default.removeItem(at: destination)
+    try FileManager.default.moveItem(at: tempURL, to: destination)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+    onProgress(0.99)
   }
 
   nonisolated private static func stageAndVerifyBundle(fromDMG dmgURL: URL, into cacheRoot: URL)

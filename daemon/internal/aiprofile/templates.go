@@ -2,6 +2,7 @@ package aiprofile
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"time"
 )
@@ -84,7 +85,8 @@ func (m *Manager) inspect(ctx context.Context, cli CLI) (Binding, error) {
 		b.ServiceSource = sourceOfEndpoint(cli, v.url)
 	}
 	a, applied := m.recovery.Applied[cli]
-	if !applied {
+	if !applied || a.ProfileID == "" {
+		b.ValidationState, b.ValidationDetail = m.evaluateLocalValidation(cli, files, b, v, validation)
 		return b, nil
 	}
 	p, ok := m.profiles[a.ProfileID]
@@ -96,10 +98,13 @@ func (m *Manager) inspect(ctx context.Context, cli CLI) (Binding, error) {
 		b.State = "applied"
 		b.ServiceSource = "official_account"
 		b.Reason = ""
+		b.ValidationState, b.ValidationDetail = m.evaluateLocalValidation(cli, files, b, v, validation)
 		return b, nil
 	}
 	if validation != nil {
+		b.ExternalDiff = computeExternalDiff(cli, p, files, v, validation)
 		b.ProfileID = ""
+		b.ValidationState, b.ValidationDetail = m.evaluateLocalValidation(cli, files, b, v, validation)
 		return b, nil
 	}
 	switch {
@@ -109,10 +114,12 @@ func (m *Manager) inspect(ctx context.Context, cli CLI) (Binding, error) {
 		b.State = "pending"
 	default:
 		b.State = "changed"
+		b.ExternalDiff = computeExternalDiff(cli, p, files, v, validation)
 	}
 	if b.State == "changed" {
 		b.ProfileID = ""
 	}
+	b.ValidationState, b.ValidationDetail = m.evaluateLocalValidation(cli, files, b, v, validation)
 	return b, nil
 }
 func (m *Manager) checkedObservation(cli CLI, id string) ([]nativeFile, error) {
@@ -241,6 +248,7 @@ func (m *Manager) deleteProfile(ctx context.Context, r Mutation) error {
 		return e
 	}
 	delete(m.profiles, p.ID)
+	_ = os.Remove(m.officialSnapshotPath(p.ID))
 	if e := removeEmptyTree(filepath.Join(m.dir, "profiles", p.ID)); e != nil {
 		return StoreInvalid
 	}

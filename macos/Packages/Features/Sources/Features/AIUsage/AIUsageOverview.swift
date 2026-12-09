@@ -33,7 +33,7 @@ extension AIUsageViewController {
     config.onAction = { [weak self] in self?.refreshConfiguration() }
     let update: () -> Void = { [weak self, weak note, weak failure, weak config] in
       guard let self else { return }
-      note?.isHidden = self.store.preview
+      note?.isHidden = self.store.preview || self.store.page == .profiles
       note?.apply(
         .idle,
         text: self.store.data?.state.backfilling == true
@@ -42,7 +42,7 @@ extension AIUsageViewController {
       let code = self.store.data?.state.errorCode ?? ""
       let error =
         self.store.data?.error ?? (code.isEmpty ? nil : AIUsageFormatting.collectionError(code))
-      failure?.isHidden = error == nil
+      failure?.isHidden = error == nil || self.store.page == .profiles
       failure?.apply(
         .failure, text: error ?? "",
         action: error == nil ? nil : self.interfaceCopy.text("ai_usage.retry"))

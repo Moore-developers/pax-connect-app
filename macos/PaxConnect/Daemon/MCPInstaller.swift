@@ -29,6 +29,10 @@ enum MCPInstaller {
   }
 
   static func refresh() async {
+    // Never overwrite the global formal MCP entry when running in isolated demo mode.
+    if let customDir = ProcessInfo.processInfo.environment["PAX_DATA_DIR"], !customDir.isEmpty {
+      return
+    }
     do {
       _ = try await run(refresh: true)
     } catch {

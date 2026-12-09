@@ -59,10 +59,18 @@ import PaxUI
       kind == .application
       ? catalog.symbol(id: id, name: name) ?? "app.dashed" : kind == .domain ? "globe" : "network"
     let result = image ?? PaxIcon.image(symbol, size: 32) ?? NSImage()
-    if cache.count >= 256 { cache.removeAll(keepingCapacity: true) }
+    if cache.count >= 256 {
+      for k in cache.keys.prefix(64) { cache.removeValue(forKey: k) }
+    }
     cache[key] = result
     return result
   }
+  func trimMemory() {
+    cache.removeAll(keepingCapacity: false)
+    bundledImages.removeAll(keepingCapacity: false)
+    presentations.removeAll { $0.value == nil }
+  }
+
   func canFetch(kind: Kind, id: String, name: String) -> Bool {
     kind == .domain && catalog.asset(kind: kind, id: id, name: name) == nil
       && telemetry?.iconsAvailable == true
@@ -81,17 +89,41 @@ import PaxUI
     try Task.checkCancellation()
     let value = try await telemetry.objectIcon(host: host, fetch: fetch)
     if value.state == "ready", value.png.count <= 32768, let image = NSImage(data: value.png) {
-      if onlineImages.count >= 256 { onlineImages.removeAll() }
-      onlineImages[host.lowercased()] = (
+      let normalized = host.lowercased()
+      if onlineImages.count >= 256 {
+        for k in onlineImages.keys.prefix(64) { onlineImages.removeValue(forKey: k) }
+      }
+      onlineImages[normalized] = (
         image, value.expiresAt ?? Date().addingTimeInterval(30 * 86400)
       )
-      iconRevision &+= 1
+      notifyHostLoaded(normalized, image: image)
       return (image, "网站图标已缓存")
     }
     return (nil, value.state == "unavailable" ? "该站点暂无可用图标，24小时后可重试" : "正在后台补齐网站图标")
   }
   // Presentation admission is separate from daemon network slots: don't drop
   // visible objects merely because a previous pair is still downloading.
+  private final class HostObserverBox {
+    weak var view: OnlineIdentityView?
+    init(_ view: OnlineIdentityView) { self.view = view }
+  }
+  private var hostObservers: [String: [HostObserverBox]] = [:]
+
+  fileprivate func registerObserver(_ view: OnlineIdentityView, for host: String) {
+    let key = host.lowercased()
+    var list = hostObservers[key] ?? []
+    list.removeAll { $0.view == nil || $0.view === view }
+    list.append(HostObserverBox(view))
+    hostObservers[key] = list
+  }
+
+  private func notifyHostLoaded(_ normalizedHost: String, image: NSImage) {
+    guard var list = hostObservers[normalizedHost] else { return }
+    list.removeAll { $0.view == nil }
+    for box in list { box.view?.applyLoadedImage(image) }
+    hostObservers[normalizedHost] = list.isEmpty ? nil : list
+  }
+
   private func acquireFetchSlot() async throws -> UUID {
     try Task.checkCancellation()
     let id = UUID()
@@ -182,7 +214,7 @@ import PaxUI
 }
 
 /// One visible object owns one presentation task; cancellation never blocks table rendering.
-@MainActor private final class OnlineIdentityView: NSView {
+@MainActor fileprivate final class OnlineIdentityView: NSView {
   private let row: PaxObjectIdentityView
   private let icons: WorkbenchObjectIcons
   let host: String
@@ -220,10 +252,13 @@ import PaxUI
       && icons.telemetry?.visiblePage == page
     if wasVisible { request(fetch: true) }
   }
+  func applyLoadedImage(_ image: NSImage) {
+    row.setImage(image)
+  }
+
   private func observePrivacy() {
+    icons.registerObserver(self, for: host)
     withObservationTracking {
-      _ = icons.iconRevision
-      row.setImage(icons.image(kind: .domain, id: host, name: host))
       let next = icons.telemetry?.invalidationGeneration ?? 0
       if next != lastGeneration {
         lastGeneration = next

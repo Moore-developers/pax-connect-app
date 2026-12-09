@@ -71,6 +71,12 @@ func (m *Manager) loadRecovery() error {
 	if m.recovery.Applied == nil {
 		m.recovery.Applied = map[CLI]application{}
 	}
+	// Self-heal legacy restore records that mistakenly stored an empty ProfileID in recovery.json.
+	for cli, a := range m.recovery.Applied {
+		if a.ProfileID == "" {
+			delete(m.recovery.Applied, cli)
+		}
+	}
 	return nil
 }
 func (m *Manager) saveJournal(ctx context.Context, p pending) error {
@@ -219,7 +225,11 @@ func (m *Manager) recover() error {
 	}
 	if sameFiles(current, p.After) {
 		next := m.recovery.clone()
-		next.Applied[p.CLI] = p.Application
+		if p.Application.ProfileID == "" {
+			delete(next.Applied, p.CLI)
+		} else {
+			next.Applied[p.CLI] = p.Application
+		}
 		next.Pending = nil
 		return m.persistRecovery(ctx, next)
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 )
 
 const limitsCacheFloorMargin = 7 * 24 * time.Hour
@@ -169,11 +170,11 @@ func (c *limitsCache) get(ctx context.Context, db *sql.DB, retainedFrom int64) (
 }
 
 type rawLimitDetails struct {
-	ServiceSource      string      `json:"ServiceSource"`
-	Prices             [1]*float64 `json:"Prices"`
-	Billed             [3]int64    `json:"Billed"`
-	ReasoningEffort    string      `json:"ReasoningEffort"`
-	NativeContextLimit *int64      `json:"NativeContextLimit"`
+	ServiceSource      string             `json:"ServiceSource"`
+	Prices             [1]json.RawMessage `json:"Prices"`
+	Billed             [3]int64           `json:"Billed"`
+	ReasoningEffort    string             `json:"ReasoningEffort"`
+	NativeContextLimit *int64             `json:"NativeContextLimit"`
 }
 
 type reqKey struct{ cli, req string }
@@ -226,6 +227,31 @@ func patchLimitsSnapshot(ctx context.Context, tx *sql.Tx, prev *limitsSnapshot, 
 	facts := make([]limitFact, cut+len(tail))
 	copy(facts[:cut], prev.facts[:cut])
 	copy(facts[cut:], tail)
+	var bySession map[SessionKey][]int
+	if cut == len(prev.facts) && prev.bySession != nil {
+		// Pure-append fast path: clone map header and only re-slice sessions touched by tail.
+		bySession = make(map[SessionKey][]int, len(prev.bySession)+len(tail))
+		for k, v := range prev.bySession {
+			bySession[k] = v
+		}
+		cloned := make(map[SessionKey]bool, len(tail))
+		for i, f := range tail {
+			if f.row.Session == "" {
+				continue
+			}
+			k := SessionKey{CLI: f.row.CLI, Session: f.row.Session}
+			if !cloned[k] {
+				old := bySession[k]
+				cp := make([]int, len(old), len(old)+4)
+				copy(cp, old)
+				bySession[k] = cp
+				cloned[k] = true
+			}
+			bySession[k] = append(bySession[k], cut+i)
+		}
+	} else {
+		bySession = indexFactsBySession(facts)
+	}
 	return &limitsSnapshot{
 		dataVersion:     dv,
 		revision:        rev,
@@ -236,7 +262,7 @@ func patchLimitsSnapshot(ctx context.Context, tx *sql.Tx, prev *limitsSnapshot, 
 		graph:           prev.graph,
 		agentDays:       prev.agentDays,
 		facts:           facts,
-		bySession:       indexFactsBySession(facts),
+		bySession:       bySession,
 		baselineStart:   -1,
 	}, nil
 }
@@ -259,6 +285,18 @@ func readCachedAgentDays(ctx context.Context, tx *sql.Tx) ([]cachedAgentDay, err
 }
 
 func readLimitJoinMaps(ctx context.Context, tx *sql.Tx) (map[reqKey]string, map[turnLookupKey]bool, map[reqKey]agentReqVal, error) {
+	intern := map[string]string{}
+	internStr := func(v string) string {
+		if v == "" {
+			return ""
+		}
+		if s, ok := intern[v]; ok {
+			return s
+		}
+		intern[v] = v
+		return v
+	}
+
 	turnsByReq := map[reqKey]string{}
 	rows, err := tx.QueryContext(ctx, `SELECT cli,request_key,session,turn FROM analysis_requests`)
 	if err != nil {
@@ -271,6 +309,9 @@ func readLimitJoinMaps(ctx context.Context, tx *sql.Tx) (map[reqKey]string, map[
 			_ = rows.Close()
 			return nil, nil, nil, err
 		}
+		cli = internStr(cli)
+		sess = internStr(sess)
+		turn = internStr(turn)
 		k := reqKey{cli, rk}
 		turnsByReq[k] = turn
 		turnSessionByReq[k] = sess
@@ -323,6 +364,9 @@ func readLimitJoinMaps(ctx context.Context, tx *sql.Tx) (map[reqKey]string, map[
 			_ = rows.Close()
 			return nil, nil, nil, err
 		}
+		cli = internStr(cli)
+		val.session = internStr(val.session)
+		val.agent = internStr(val.agent)
 		agentByReq[reqKey{cli, rk}] = val
 	}
 	if err = rows.Err(); err != nil {
@@ -343,6 +387,9 @@ func scanLimitFacts(
 	compressedTurns map[turnLookupKey]bool,
 	agentByReq map[reqKey]agentReqVal,
 ) ([]limitFact, error) {
+	var expected int
+	_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM requests WHERE at>=?`, floor).Scan(&expected)
+
 	// Iterates requests_at index in r.at order without temp B-tree or SQLite json_extract.
 	rows, err := tx.QueryContext(ctx, `SELECT cli,session,request_key,model,at,input,read,write,c0,c1,c2,c3,details FROM requests WHERE at>=? ORDER BY at`, floor)
 	if err != nil {
@@ -361,8 +408,22 @@ func scanLimitFacts(
 		intern[v] = v
 		return v
 	}
+	internLimit := map[int64]*int64{}
+	internLimitPtr := func(p *int64) *int64 {
+		if p == nil {
+			return nil
+		}
+		v := *p
+		if cached, ok := internLimit[v]; ok {
+			return cached
+		}
+		n := v
+		internLimit[v] = &n
+		return &n
+	}
 
-	var facts []limitFact
+	facts := make([]limitFact, 0, max(expected, 0))
+	var d rawLimitDetails
 	for rows.Next() {
 		var f limitFact
 		var detailsRaw string
@@ -374,22 +435,23 @@ func scanLimitFacts(
 		r.Session = internStr(r.Session)
 		r.Model = internStr(r.Model)
 		if detailsRaw != "" && detailsRaw != "{}" {
-			var d rawLimitDetails
-			if json.Unmarshal([]byte(detailsRaw), &d) == nil {
+			d = rawLimitDetails{}
+			rawBytes := unsafe.Slice(unsafe.StringData(detailsRaw), len(detailsRaw))
+			if json.Unmarshal(rawBytes, &d) == nil {
 				r.Effort = internStr(d.ReasoningEffort)
 				r.BilledCosts[0], r.BilledCosts[1], r.BilledCosts[2] = d.Billed[0], d.Billed[1], d.Billed[2]
-				if d.Prices[0] != nil && r.Model != "unknown" {
+				if len(d.Prices[0]) > 0 && string(d.Prices[0]) != "null" && r.Model != "unknown" {
 					r.PricedRequests = 1
 				}
 				if d.ServiceSource == "official_account" || d.ServiceSource == "unknown" {
 					r.UnconfirmedChannel = 1
 				}
-				f.nativeContextLimit = d.NativeContextLimit
+				f.nativeContextLimit = internLimitPtr(d.NativeContextLimit)
 			}
 		}
 		rk := reqKey{r.CLI, r.RequestID}
 		if turn, ok := turnsByReq[rk]; ok {
-			r.Turn = turn
+			r.Turn = internStr(turn)
 			if turn != "" {
 				r.KnownTurnRequests = 1
 			}
@@ -398,14 +460,14 @@ func scanLimitFacts(
 			}
 		}
 		if ar, ok := agentByReq[rk]; ok && ar.session == r.Session {
-			f.agent = ar.agent
+			f.agent = internStr(ar.agent)
 		}
 		r.Count = 1
 		r.MaxInput = r.Input
 
 		source := SessionKey{r.CLI, r.Session}
 		f.root = g.root(source)
-		r.SessionTitle = g.Catalog[source].Title
+		r.SessionTitle = internStr(g.Catalog[source].Title)
 		if f.agent != "" {
 			f.agentTitle = g.Names[agentKey{r.CLI, r.Session, f.agent}]
 			if f.agentTitle == "" {

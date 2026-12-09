@@ -24,6 +24,8 @@
     "profile_error.ai_target_unsafe": "The configuration path or permissions are unsafe. Files were not modified.",
     "profile_error.ai_plan_expired": "The switch preview expired. Select it again.",
     "profile_error.ai_recovery_required": "The configuration write needs recovery. Further operations stopped.",
+    "profile_error.ai_official_login_missing": "No active local official login detected. Sign in via Terminal first, then save.",
+    "profile_error.ai_keychain_denied": "macOS Keychain access was denied. Allow access and retry.",
     "profile_error.storage": "Configuration storage is unavailable. Check the files or retry later.",
     "profile_error.service": "The configuration service is temporarily unavailable.",
     "profile_error.backend_disconnected": "The backend disconnected. Recover it before retrying.",

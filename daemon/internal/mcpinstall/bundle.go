@@ -1,15 +1,20 @@
 package mcpinstall
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"pax-connect/daemon/internal/ipc"
 )
 
 // Bundle is a verified, complete App build. Paths are canonical absolute paths.
@@ -34,14 +39,8 @@ func Verify(ctx context.Context, path string) (Bundle, error) {
 		return Bundle{}, errors.New("app_unavailable")
 	}
 	contents := filepath.Join(path, "Contents")
-	plistValue := func(key string) string {
-		value, e := exec.CommandContext(ctx, "/usr/libexec/PlistBuddy", "-c", "Print :"+key, filepath.Join(contents, "Info.plist")).Output()
-		if e != nil {
-			return ""
-		}
-		return strings.TrimSpace(string(value))
-	}
-	if plistValue("CFBundleIdentifier") != "dev.moore.PaxConnect" {
+	plistMap := readInfoPlist(filepath.Join(contents, "Info.plist"))
+	if plistMap["CFBundleIdentifier"] != "dev.moore.PaxConnect" {
 		return Bundle{}, errors.New("app_mismatch")
 	}
 	details, err := exec.CommandContext(ctx, "/usr/bin/codesign", "-d", "--verbose=4", path).CombinedOutput()
@@ -57,17 +56,13 @@ func Verify(ctx context.Context, path string) (Bundle, error) {
 	if codeHash == "" {
 		return Bundle{}, errors.New("app_mismatch")
 	}
-	daemon, err := os.ReadFile(filepath.Join(contents, "MacOS/pax-connectd"))
-	if err != nil {
-		return Bundle{}, errors.New("app_unavailable")
-	}
-	plist, err := os.ReadFile(filepath.Join(contents, "Library/LaunchDaemons/dev.moore.pax-connect.daemon.plist"))
-	if err != nil {
-		return Bundle{}, errors.New("app_unavailable")
-	}
 	hash := sha256.New()
-	_, _ = hash.Write(daemon)
-	_, _ = hash.Write(plist)
+	if err = hashFileInto(hash, filepath.Join(contents, "MacOS/pax-connectd")); err != nil {
+		return Bundle{}, errors.New("app_unavailable")
+	}
+	if err = hashFileInto(hash, filepath.Join(contents, "Library/LaunchDaemons/dev.moore.pax-connect.daemon.plist")); err != nil {
+		return Bundle{}, errors.New("app_unavailable")
+	}
 	fingerprint := hex.EncodeToString(hash.Sum(nil))
 	expected, err := os.ReadFile(filepath.Join(contents, "Resources/daemon-fingerprint.txt"))
 	if err != nil || strings.TrimSpace(string(expected)) != fingerprint {
@@ -84,24 +79,100 @@ func Verify(ctx context.Context, path string) (Bundle, error) {
 			return Bundle{}, errors.New("app_mismatch")
 		}
 	}
-	return Bundle{Path: path, CodeHash: codeHash, Fingerprint: fingerprint, Build: plistValue("CFBundleVersion")}, nil
+	return Bundle{Path: path, CodeHash: codeHash, Fingerprint: fingerprint, Build: plistMap["CFBundleVersion"]}, nil
+}
+
+// readInfoPlist parses standard Apple XML Info.plist in-process without spawning PlistBuddy.
+func readInfoPlist(path string) map[string]string {
+	out := map[string]string{}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	var currentKey string
+	inDict := 0
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "dict":
+				inDict++
+			case "key":
+				if inDict == 1 {
+					var k string
+					if dec.DecodeElement(&k, &t) == nil {
+						currentKey = k
+					}
+				}
+			case "string":
+				if inDict == 1 && currentKey != "" {
+					var v string
+					if dec.DecodeElement(&v, &t) == nil {
+						out[currentKey] = strings.TrimSpace(v)
+					}
+					currentKey = ""
+				}
+			default:
+				if inDict == 1 && currentKey != "" {
+					currentKey = ""
+				}
+			}
+		case xml.EndElement:
+			if t.Name.Local == "dict" && inDict > 0 {
+				inDict--
+			}
+		}
+	}
+	return out
+}
+
+func hashFileInto(w io.Writer, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	_, err = io.Copy(w, f)
+	return err
 }
 
 func fileHash(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
+	h := sha256.New()
+	if err := hashFileInto(h, path); err != nil {
 		return "", err
 	}
-	hash := sha256.Sum256(data)
-	return hex.EncodeToString(hash[:]), nil
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Socket resolves the path through the already verified bundled daemon.
-func (b Bundle) Socket(ctx context.Context) (string, error) {
-	data, err := exec.CommandContext(ctx, filepath.Join(b.Path, "Contents/MacOS/pax-connectd"), "--print-user-socket").Output()
-	path := strings.TrimSpace(string(data))
+// Socket resolves the canonical user socket path in-process using the exact same
+// rule as pax-connectd (--print-user-socket), avoiding a subprocess per call.
+func (b Bundle) Socket(_ context.Context) (string, error) {
+	dir, err := userDataDirectory()
+	if err != nil {
+		return "", errors.New("app_unavailable")
+	}
+	path, err := ipc.UserSocketPath(dir, os.TempDir())
 	if err != nil || !filepath.IsAbs(path) || len(path) >= 104 {
 		return "", errors.New("app_unavailable")
 	}
 	return path, nil
+}
+
+func userDataDirectory() (string, error) {
+	if custom := os.Getenv("PAX_DATA_DIR"); custom != "" {
+		if !filepath.IsAbs(custom) {
+			return "", errors.New("invalid_user_home")
+		}
+		return filepath.Clean(custom), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return "", errors.New("invalid_user_home")
+	}
+	return filepath.Join(home, "Library", "Application Support", "Pax Connect"), nil
 }

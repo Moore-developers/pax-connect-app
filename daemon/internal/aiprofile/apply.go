@@ -23,24 +23,42 @@ func (m *Manager) Plan(ctx context.Context, r PlanRequest) (Plan, error) {
 		return Plan{}, e
 	}
 	p := planned{Plan: Plan{ID: newID(), CLI: r.CLI, ProfileID: r.ProfileID, TargetPath: m.targetDir(r.CLI), ExpiresAt: time.Now().Add(time.Minute)}, request: r, before: files}
-	if r.Restore {
-		return Plan{}, Unsupported
+	if r.Restore || r.ClearLocal {
+		p.ProfileID = ""
+		if r.ClearLocal {
+			p.files = clearLocalFiles(r.CLI, files)
+			if r.WipeDirectory && r.BackupDirectory {
+				p.BackupPath = m.home + "/.pax/" + string(r.CLI) + "-" + time.Now().Format("20060102-150405")
+			}
+		} else if base, hasBase, baseErr := m.loadBaseline(r.CLI); baseErr == nil && hasBase && base.HasOfficialLogin && m.validNativeSet(r.CLI, base.Files) {
+			p.files = base.Files
+		} else {
+			p.files = stripThirdPartyOverrides(r.CLI, files)
+		}
+		p.request.TemplateRevision = 0
+		for id, v := range m.plans {
+			if time.Now().After(v.ExpiresAt) || v.CLI == r.CLI {
+				delete(m.plans, id)
+			}
+		}
+		if len(m.plans) >= 16 {
+			return Plan{}, Expired
+		}
+		m.plans[p.ID] = p
+		return p.Plan, nil
 	}
 	profile, ok := m.profiles[r.ProfileID]
 	if !ok || profile.Revision != r.Revision {
 		return Plan{}, Conflict
 	}
 	if profile.Kind == "native" {
-		p.files, e = m.loadGenerated(profile, r.CLI, template{})
-		if e == nil && !sameFiles(files, p.files) {
-			return Plan{}, Unsupported
-		}
+		p.files, e = m.resolveNativeTargetFiles(profile, r.CLI, files)
 	} else if r.Initialize {
 		p.files, e = m.initializeAPI(r.CLI, files, profile.BaseURL, profile.Key, r.ModelID)
 		p.Initializes = true
 		p.TargetPath = m.targetDir(r.CLI)
 	} else {
-		p.files, e = patchCurrent(r.CLI, files, profile.BaseURL, profile.Key)
+		p.files, e = m.resolveAPITargetFiles(r.CLI, files, profile.BaseURL, profile.Key, r.ModelID)
 	}
 	if e != nil {
 		return Plan{}, e
@@ -74,6 +92,12 @@ func (m *Manager) Apply(ctx context.Context, r ApplyRequest) (Workspace, error) 
 	}
 	p, ok := m.plans[r.PlanID]
 	if !ok {
+		if _, done := m.completedRestores[r.OperationID+":"+r.PlanID]; done {
+			if e := m.repairEvents(ctx); e != nil {
+				return Workspace{}, e
+			}
+			return m.workspace(ctx)
+		}
 		for _, cli := range clients {
 			var a application
 			if exists, e := m.readState("applied", string(cli), &a); e != nil {
@@ -101,6 +125,13 @@ func (m *Manager) Apply(ctx context.Context, r ApplyRequest) (Workspace, error) 
 		}
 		return m.workspace(ctx)
 	}
+	isUnbind := p.request.Restore || p.request.ClearLocal
+	if _, done := m.completedRestores[r.OperationID+":"+r.PlanID]; isUnbind && done {
+		if e := m.repairEvents(ctx); e != nil {
+			return Workspace{}, e
+		}
+		return m.workspace(ctx)
+	}
 	if time.Now().After(p.ExpiresAt) {
 		return Workspace{}, Expired
 	}
@@ -114,18 +145,18 @@ func (m *Manager) Apply(ctx context.Context, r ApplyRequest) (Workspace, error) 
 	if !sameObservation(current, p.before) {
 		return Workspace{}, Changed
 	}
-	if !p.request.Restore {
+	if !isUnbind {
 		profile, ok := m.profiles[p.ProfileID]
 		if !ok || profile.Revision != p.request.Revision {
 			return Workspace{}, Conflict
 		}
 		var expected []nativeFile
 		if profile.Kind == "native" {
-			expected, e = m.loadGenerated(profile, p.CLI, template{})
+			expected, e = m.resolveNativeTargetFiles(profile, p.CLI, current)
 		} else if p.request.Initialize {
 			expected, e = m.initializeAPI(p.CLI, current, profile.BaseURL, profile.Key, p.request.ModelID)
 		} else {
-			expected, e = patchCurrent(p.CLI, current, profile.BaseURL, profile.Key)
+			expected, e = m.resolveAPITargetFiles(p.CLI, current, profile.BaseURL, profile.Key, p.request.ModelID)
 		}
 		if e != nil {
 			return Workspace{}, e
@@ -133,19 +164,90 @@ func (m *Manager) Apply(ctx context.Context, r ApplyRequest) (Workspace, error) 
 		if !sameFiles(expected, p.files) {
 			return Workspace{}, Conflict
 		}
-
+	}
+	// Freeze pre-Pax baseline once before overwriting an unmanaged CLI (preserves unsaved OAuth tokens).
+	if !isUnbind && !exists {
+		if e := m.ensureBaseline(p.CLI, current); e != nil {
+			return Workspace{}, e
+		}
+	}
+	// Preserve rotated OAuth refresh tokens of any active official account only after validation passes.
+	if e := m.writeBackActiveOfficial(p.CLI, current); e != nil {
+		return Workspace{}, e
+	}
+	// Full directory wipe (~/.claude + ~/.claude.json, or ~/.codex) with optional atomic backup.
+	if p.request.ClearLocal && p.request.WipeDirectory {
+		if _, e := m.backupAndWipeDirectory(p.CLI, p.request.BackupDirectory, p.BackupPath); e != nil {
+			return Workspace{}, e
+		}
+		a := application{
+			Schema:      2,
+			PlanID:      r.PlanID,
+			OperationID: r.OperationID,
+			EventAt:     time.Now().UnixNano(),
+		}
+		if e = m.writeState(context.WithoutCancel(ctx), "applied", string(p.CLI), a); e != nil {
+			return Workspace{}, e
+		}
+		m.recordCompletedRestore(context.WithoutCancel(ctx), p.CLI, r.OperationID, r.PlanID, a.EventAt)
+		if e := m.repairEvents(context.WithoutCancel(ctx)); e != nil {
+			return Workspace{}, e
+		}
+		return m.workspace(context.WithoutCancel(ctx))
+	}
+	// Sync Claude Keychain + .claude.json credentials when clearing, restoring baseline, or activating native profile.
+	if p.CLI == Claude {
+		if p.request.ClearLocal {
+			if e := m.clearClaudeLocalCredentials(); e != nil {
+				return Workspace{}, e
+			}
+		} else if p.request.Restore {
+			if base, hasBase, baseErr := m.loadBaseline(Claude); baseErr == nil && hasBase && base.HasOfficialLogin {
+				if e := m.restoreClaudeCredentials(officialSnapshot{
+					ClaudeKeychain:     base.ClaudeKeychain,
+					ClaudeOAuthAccount: base.ClaudeOAuthAccount,
+				}); e != nil {
+					return Workspace{}, e
+				}
+			}
+		} else if prof, ok := m.profiles[p.ProfileID]; ok && prof.Kind == "native" {
+			if snap, hasSnap, snapErr := m.loadOfficialSnapshot(prof.ID); snapErr == nil && hasSnap {
+				if e := m.restoreClaudeCredentials(snap); e != nil {
+					return Workspace{}, e
+				}
+			}
+		}
 	}
 
 	if e := m.checkWorkspaceSize(ctx, r.ResultLimit, nil, ""); e != nil {
 		return Workspace{}, e
 	}
-	a := application{EventSource: sourceOfEndpoint(p.CLI, m.profiles[p.ProfileID].BaseURL), ConnectionDigest: connectionDigest(p.CLI, p.files), EventAt: time.Now().UnixNano(), EventName: m.profiles[p.ProfileID].Name, EventMultiplier: m.profiles[p.ProfileID].Multiplier, EventModels: m.profiles[p.ProfileID].ModelMultipliers, Schema: 2, PlanID: r.PlanID, ProfileID: p.ProfileID, ConnectionRevision: p.connectionRevision, TemplateRevision: p.request.TemplateRevision, OperationID: r.OperationID, Files: p.files}
-	if m.profiles[p.ProfileID].Kind != "native" {
-		a.Files = nil
+	var a application
+	if isUnbind {
+		source := "official_account"
+		if p.request.ClearLocal {
+			source = ""
+		}
+		a = application{
+			Schema:      2,
+			PlanID:      r.PlanID,
+			OperationID: r.OperationID,
+			EventAt:     time.Now().UnixNano(),
+			EventSource: source,
+		}
+	} else {
+		prof := m.profiles[p.ProfileID]
+		a = application{EventSource: sourceOfEndpoint(p.CLI, prof.BaseURL), ConnectionDigest: connectionDigest(p.CLI, p.files), EventAt: time.Now().UnixNano(), EventName: prof.Name, EventMultiplier: prof.Multiplier, EventModels: prof.ModelMultipliers, Schema: 2, PlanID: r.PlanID, ProfileID: p.ProfileID, ConnectionRevision: p.connectionRevision, TemplateRevision: p.request.TemplateRevision, OperationID: r.OperationID, Files: p.files}
+		if prof.Kind != "native" {
+			a.Files = nil
+		}
 	}
 	if sameFiles(current, p.files) {
 		if e = m.writeState(ctx, "applied", string(p.CLI), a); e != nil {
 			return Workspace{}, e
+		}
+		if isUnbind {
+			m.recordCompletedRestore(ctx, p.CLI, r.OperationID, r.PlanID, a.EventAt)
 		}
 		if e := m.repairEvents(ctx); e != nil {
 			return Workspace{}, e
@@ -222,8 +324,24 @@ func (m *Manager) Apply(ctx context.Context, r ApplyRequest) (Workspace, error) 
 		m.blocked = true
 		return Workspace{}, Uncertain
 	}
+	if isUnbind {
+		m.recordCompletedRestore(context.WithoutCancel(ctx), p.CLI, r.OperationID, r.PlanID, a.EventAt)
+	}
 	if e := m.repairEvents(context.WithoutCancel(ctx)); e != nil {
 		return Workspace{}, e
 	}
 	return m.workspace(context.WithoutCancel(ctx))
+}
+
+func (m *Manager) recordCompletedRestore(ctx context.Context, cli CLI, operationID, planID string, at int64) {
+	if m.completedRestores == nil {
+		m.completedRestores = map[string]struct{}{}
+	}
+	if len(m.completedRestores) >= 32 {
+		m.completedRestores = map[string]struct{}{}
+	}
+	m.completedRestores[operationID+":"+planID] = struct{}{}
+	if at != 0 {
+		_ = m.recordEvent(ctx, "restore:"+string(cli)+":"+operationID, cli, at, Attribution{ServiceSource: "official_account", Since: at / 1e6}, "restore")
+	}
 }

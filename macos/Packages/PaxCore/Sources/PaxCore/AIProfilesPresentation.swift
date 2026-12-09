@@ -28,6 +28,7 @@ extension AIProfilesStore {
       let known = [
         "ai_profile_invalid", "ai_profile_conflict", "ai_profile_in_use", "ai_target_changed",
         "ai_template_unsupported", "ai_target_unsafe", "ai_plan_expired", "ai_recovery_required",
+        "ai_official_login_missing", "ai_keychain_denied",
       ]
       return ProductText(code: "profile_error." + (known.contains(code) ? code : "storage"))
     }

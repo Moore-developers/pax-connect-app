@@ -22,6 +22,11 @@ message AIClientBinding {
  string endpoint=7; string target_path=8; bool requires_model=9;
  // Configured authentication route; never proof of a valid subscription or live session.
  string service_source=10;
+ // Automatic baseline/local config validation state ("valid"|"warning"|"invalid"|"expired"|"").
+ string validation_state=11;
+ string validation_detail=12;
+ // Sanitized field-level diff summaries when external tools modified local CLI files.
+ repeated string external_diff=13;
 }
 message AIProfilesWorkspace {
  repeated AIProfileSummary profiles=1;
@@ -30,7 +35,7 @@ message AIProfilesWorkspace {
 message AIProfilePlan {
  string id=1; string cli=2; string profile_id=3; string base_url=4;
  bool external_changed=5 [deprecated=true]; int64 expires_unix=6;
- bool initializes=7; string target_path=8;
+ bool initializes=7; string target_path=8; string backup_path=9;
 }
 
 // Frozen, secret-free result retained by the common operation owner.

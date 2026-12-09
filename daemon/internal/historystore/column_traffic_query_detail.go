@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"modernc.org/sqlite"
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/sqlitedriver"
 )
 
 // ColumnTrafficDetailFact is the narrow input to existing detail presentation.
@@ -27,18 +27,18 @@ type ColumnTrafficDetailFact struct {
 }
 
 func init() {
-	sqlite.MustRegisterDeterministicScalarFunction("pax_main_domain", 1, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterDeterministicScalarFunction("pax_main_domain", 1, func(a []driver.Value) (driver.Value, error) {
 		v, _ := a[0].(string)
 		return config.MainDomain(v), nil
 	})
-	sqlite.MustRegisterDeterministicScalarFunction("pax_traffic_contains", 2, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterDeterministicScalarFunction("pax_traffic_contains", 2, func(a []driver.Value) (driver.Value, error) {
 		text, term := fmt.Sprint(a[0]), fmt.Sprint(a[1])
 		if strings.Contains(strings.ToLower(text), strings.ToLower(term)) {
 			return int64(1), nil
 		}
 		return int64(0), nil
 	})
-	sqlite.MustRegisterDeterministicScalarFunction("pax_traffic_trigger", 4, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterDeterministicScalarFunction("pax_traffic_trigger", 4, func(a []driver.Value) (driver.Value, error) {
 		v := make([]string, len(a))
 		for i, x := range a {
 			if x != nil {

@@ -37,6 +37,10 @@ func mergeCatalog(entries map[SessionKey]SessionCatalogEntry, v SessionCatalogEn
 // scanCatalog has the same single owner as collection, with a separate durable
 // version. Source I/O and metadata commits never change accounting revisions.
 func (s *Store) scanCatalog(ctx context.Context, files []source, sourceErrors map[string]string) error {
+	fp := s.computeCatalogStamp(files, sourceErrors)
+	if s.catalogStampValid && s.catalogStamp == fp {
+		return nil
+	}
 	previous := make(map[SessionKey]SessionCatalogEntry)
 	rows, err := s.r.QueryContext(ctx, `SELECT cli,session,title,title_source,title_status,last_activity,is_child,project_name FROM session_catalog`)
 	if err != nil {
@@ -271,7 +275,12 @@ func (s *Store) scanCatalog(ctx context.Context, files []source, sourceErrors ma
 			delete(updates.Requests, key)
 		}
 	}
-	return s.commitCatalog(ctx, previous, entries, cursors, next, sourceStatus, ready, updates, available)
+	err = s.commitCatalog(ctx, previous, entries, cursors, next, sourceStatus, ready, updates, available)
+	if err == nil {
+		s.catalogStamp = fp
+		s.catalogStampValid = ready
+	}
+	return err
 }
 
 func (s *Store) commitCatalog(ctx context.Context, previous, entries map[SessionKey]SessionCatalogEntry, cursors, next map[string]catalogFile, sources map[string]string, ready bool, updates agentUpdates, available map[agentKey]bool) error {

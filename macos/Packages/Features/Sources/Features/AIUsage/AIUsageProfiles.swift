@@ -4,178 +4,426 @@ import PaxUI
 
 extension AIUsageViewController {
   func renderProfiles() {
-    let addProfile = actions.button(
-      "", primary: true, enabled: store.configuration.available, id: "ai-add-profile"
-    ) { [weak self] in
-      guard let self else { return }
-      self.presentWorkbenchModal(AIProfileEditor(store: self.store))
+    let workbench = AIProfileSplitWorkbench()
+    let rebuild: () -> Void = { [weak self, weak workbench] in
+      guard let self, let workbench else { return }
+      workbench.update(
+        leftViews: self.schemeBLeftCards(),
+        rightViews: self.schemeBRightPanel())
     }
-    interfaceCopy.button(addProfile, key: "ai_usage.add_profile")
-    let tools = AIUsageLayout.stack([addProfile], vertical: false)
-    let count = AIUsageLayout.label("", secondary: true)
-    let profilesTitle = AIUsageLayout.heading("API Profile")
-    let header = AIUsageLayout.stack(
-      [
-        profilesTitle, count,
-        NSView(), tools,
-      ], vertical: false)
-    let update: () -> Void = { [weak self, weak count] in
-      guard let self else { return }
-      count?.stringValue =
-        self.interfaceCopy.text(
-          "interface_detail.e06e69085b",
-          [
-            "arg0": String(describing: self.store.profiles.count),
-            "arg1": String(describing: self.store.configurableClients.count),
-          ])
-    }
-    contentRefreshers.append(update)
-    update()
-    let clientsTitle = AIUsageLayout.heading(interfaceCopy.text("ai_usage.client_usage"))
-    interfaceCopy.bind(clientsTitle, key: "ai_usage.client_usage") { $0.stringValue = $1 }
-    let scope = PaxText.label(
-      interfaceCopy.text("ai_workbench.local_scope"), font: PaxTheme.Typography.caption(),
-      secondary: true, wrapping: true)
-    interfaceCopy.bind(scope, key: "ai_workbench.local_scope") { $0.stringValue = $1 }
-    let clientsHeading = AIUsageLayout.stack([clientsTitle, NSView()], vertical: false)
-    clientsHeading.heightAnchor.constraint(equalToConstant: PaxTheme.Table.header).isActive = true
-    let clients = AIUsageLayout.stack([clientsHeading, bindingStrip()])
-    clients.spacing = 0
-    let notices = content.arrangedSubviews
-    let alignHeading = { [weak self] in
-      guard let self else { return }
-      let lastVisible = notices.last { !$0.isHidden }
-      for notice in notices {
-        self.content.setCustomSpacing(
-          notice === lastVisible ? 0 : PaxTheme.Spacing.roomy, after: notice)
-      }
-    }
-    contentRefreshers.append(alignHeading)
-    alignHeading()
-    add(clients)
-    content.setCustomSpacing(PaxTheme.Spacing.regular, after: clients)
-    let profiles = AIUsageLayout.stack([header, recordList(), scope])
-    profiles.spacing = PaxTheme.Spacing.tight
-    add(profiles)
-  }
-  var profilePeriodUsageTitle: String {
-    let context = interfaceCopy.context
-    let period = store.period
-    if period == .custom {
-      return context.text(store.isSingleDay ? "ai_workbench.day_usage" : "ai_workbench.range_usage")
-    }
-    return context.text("ai_workbench.period_usage", ["period": period.label(context: context)])
+    contentRefreshers.append(rebuild)
+    rebuild()
+    add(workbench)
   }
 
-  func showProfileMenu(_ p: AIProfile) {
-    let menu = profileMenu(p)
-    if let window = view.window {
-      let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
-      let localPoint = view.convert(windowPoint, from: nil)
-      menu.popUp(positioning: nil, at: localPoint, in: view)
+  private func makeSpacer() -> NSView {
+    let s = NSView()
+    s.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    s.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return s
+  }
+
+  private func schemeBLeftCards() -> [NSView] {
+    // Only manageable CLI clients appear in the Profile switcher (read-only Antigravity pruned).
+    store.configurableClients.map { client in
+      let isSelected = selectedProfileClient == client
+      let binding = store.bindings[client]
+      let bound = store.profiles.first { $0.id == binding?.profileID }
+      let activeText = bound?.name ?? interfaceCopy.text("profile_wb.none_title")
+      let card = AIProfileSelectableCard(
+        selected: isSelected,
+        cornerRadius: 12,
+        padding: NSEdgeInsets(top: 13, left: 14, bottom: 13, right: 14),
+        accessibilityLabel: "\(client.rawValue) · \(activeText)")
+      card.onClick = { [weak self] in
+        guard let self, self.selectedProfileClient != client else { return }
+        self.selectedProfileClient = client
+        for refresh in self.contentRefreshers { refresh() }
+      }
+      card.contextMenuProvider = { [weak self] in self?.clientContextMenu(client) }
+
+      let title = PaxText.tableLabel(client.rawValue, identity: true)
+      title.setContentCompressionResistancePriority(.required, for: .horizontal)
+      let statusIcon = AIProfileStatusIconView(diagnosis: clientDiagnosis(for: client))
+      let moreBtn = AIProfileCircleIconButton(
+        symbol: "ellipsis", tooltip: interfaceCopy.text("profile_wb.more_actions")
+      ) { [weak self] anchor in
+        self?.popMenu(self?.clientContextMenu(client), anchoredTo: anchor)
+      }
+      let head = AIUsageLayout.stack(
+        [AIClientMark.view(client), title, makeSpacer(), statusIcon, moreBtn], vertical: false)
+      head.spacing = PaxTheme.Spacing.tight
+
+      let activeLabel = PaxText.label(
+        activeText,
+        font: PaxTheme.Typography.label(size: 13, weight: .semibold),
+        secondary: bound == nil, wrapping: false)
+      if let bound {
+        activeLabel.textColor =
+          bound.kind == "native" ? PaxTheme.Color.healthy : PaxTheme.Color.accent
+      } else if binding?.state == "account" {
+        activeLabel.stringValue = interfaceCopy.text("profile_wb.local_official_active")
+        activeLabel.textColor = PaxTheme.Color.healthy
+      }
+      activeLabel.lineBreakMode = .byTruncatingTail
+
+      var subItems: [NSView] = []
+      let subText: String
+      if let bound {
+        subText =
+          bound.kind == "native"
+          ? interfaceCopy.text("profile_wb.official_account")
+          : interfaceCopy.text(
+            "profile_wb.third_party_rate", ["rate": AIUsageFormatting.multiplier(bound.multiplier)])
+      } else if binding?.state == "account" {
+        subText = interfaceCopy.text("profile_wb.local_official_unmanaged")
+      } else {
+        subText = interfaceCopy.text("profile_wb.unselected")
+      }
+      let subLabel = PaxText.label(subText, font: PaxTheme.Typography.caption(), secondary: true)
+      subLabel.lineBreakMode = .byTruncatingTail
+      subItems.append(subLabel)
+      if let alertBadge = clientStatusBadge(binding: binding) {
+        subItems.append(makeSpacer())
+        subItems.append(alertBadge)
+      }
+      let subRow = AIUsageLayout.stack(subItems, vertical: false)
+      subRow.spacing = PaxTheme.Spacing.xs
+
+      card.setContent([head, activeLabel, subRow])
+      return card
+    }
+  }
+
+  private func clientStatusBadge(binding: AIBinding?) -> NSView? {
+    guard let state = binding?.state else { return nil }
+    let tone: PaxToneBadge.Tone
+    switch state {
+    case "pending", "changed": tone = .warning
+    case "invalid", "recovery_required": tone = .error
+    default: return nil
+    }
+    let badge = PaxToneBadge(
+      AIProfilesStore.stateLabel(binding, context: interfaceCopy.context), tone: tone)
+    badge.compact = true
+    return badge
+  }
+
+  private func buildSectionHeader(
+    symbol: String, tint: NSColor, title: String, badgeText: String, badgeTone: PaxToneBadge.Tone,
+    trailing: NSView? = nil
+  ) -> NSView {
+    let icon = PaxIcon.view(symbol, size: 13.5, weight: .semibold)
+    icon.contentTintColor = tint
+    let label = PaxText.label(
+      title, font: PaxTheme.Typography.label(size: 13, weight: .semibold), wrapping: false)
+    label.textColor = PaxTheme.Color.text
+    let badge = PaxToneBadge(badgeText, tone: badgeTone)
+    badge.compact = true
+    var items: [NSView] = [icon, label, badge, makeSpacer()]
+    if let trailing { items.append(trailing) }
+    let row = AIUsageLayout.stack(items, vertical: false)
+    row.spacing = 6
+    return row
+  }
+
+  private func schemeBRightPanel() -> [NSView] {
+    let client = selectedProfileClient
+    let writable = store.preview || store.configuration.available
+    let heading = PaxText.label(
+      interfaceCopy.text("profile_wb.select_for_client", ["client": client.rawValue]),
+      font: PaxTheme.Typography.label(size: 15, weight: .semibold), wrapping: false)
+    heading.textColor = PaxTheme.Color.text
+    let subtitle = PaxText.label(
+      interfaceCopy.text("profile_wb.select_subtitle"),
+      font: PaxTheme.Typography.caption(), secondary: true, wrapping: false)
+    let titleBlock = NSStackView(views: [heading, subtitle])
+    titleBlock.orientation = .vertical
+    titleBlock.alignment = .leading
+    titleBlock.spacing = 3
+
+    var headerItems: [NSView] = [titleBlock, makeSpacer()]
+    let addOfficial = PaxButton(
+      .secondary, title: interfaceCopy.text("profile_wb.add_official"),
+      target: self, action: #selector(handleAddOfficial))
+    addOfficial.isEnabled = writable
+    addOfficial.setContentCompressionResistancePriority(.required, for: .horizontal)
+    headerItems.append(addOfficial)
+
+    let addProfile = PaxButton(
+      .prominent, title: interfaceCopy.text("profile_wb.add_api"),
+      target: self, action: #selector(handleAddAPI))
+    addProfile.isEnabled = writable
+    addProfile.setAccessibilityIdentifier("ai-add-profile")
+    addProfile.setContentCompressionResistancePriority(.required, for: .horizontal)
+    headerItems.append(addProfile)
+
+    let header = AIUsageLayout.stack(headerItems, vertical: false)
+    header.spacing = PaxTheme.Spacing.tight
+
+    let binding = store.bindings[client]
+    let activeID = binding?.profileID ?? ""
+    let officials = store.profiles.filter { $0.kind == "native" && $0.nativeCLI == client }
+    let apis = store.profiles.filter { $0.kind != "native" }
+    let hasLocalOfficial =
+      binding?.state == "account" || binding?.serviceSource == .officialAccount
+
+    var views: [NSView] = [header, AIUsageLayout.separator()]
+
+    if let binding, binding.state == "changed" {
+      views.append(buildExternalDiffCard(binding, client: client))
+    } else if let detection = detectedLocalConfig(for: client) {
+      views.append(buildLocalDetectionBanner(detection, client: client))
+    }
+
+    let defaultActive =
+      activeID.isEmpty && binding?.state != "invalid" && binding?.state != "recovery_required"
+    views.append(schemeBNoneRow(client: client, active: defaultActive, enabled: writable))
+
+    // 2. Official accounts section with semantic emerald color hierarchy & dashed guide card.
+    let loginPill: NSView
+    if hasLocalOfficial {
+      let dot = PaxLegendDot(color: PaxTheme.Color.healthy)
+      let txt = PaxText.label(
+        interfaceCopy.text("profile_wb.local_login_detected"),
+        font: PaxTheme.Typography.caption(), wrapping: false)
+      txt.textColor = PaxTheme.Color.healthy
+      loginPill = AIUsageLayout.stack([dot, txt], vertical: false)
     } else {
-      menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+      let txt = PaxText.label(
+        interfaceCopy.text("profile_wb.official_vault_hint"),
+        font: PaxTheme.Typography.caption(), secondary: true, wrapping: false)
+      loginPill = txt
     }
-  }
-  func profileMenu(_ p: AIProfile) -> NSMenu {
-    let menu = NSMenu()
-    menu.appearance = NSAppearance(named: .aqua)
-    menu.autoenablesItems = false
-    func makeItem(_ key: String, symbol: String, action: Selector) -> NSMenuItem {
-      let item = NSMenuItem(
-        title: self.interfaceCopy.text(key), action: action, keyEquivalent: "")
-      item.target = self
-      item.representedObject = p.id
-      item.image = PaxRouteIcon.image(symbol) ?? PaxIcon.image(symbol)
-      item.preferVisibleImage()
-      return item
-    }
-    menu.addItem(makeItem("ai_usage.edit", symbol: "pencil", action: #selector(editProfileMenu(_:))))
-    menu.addItem(
-      makeItem(
-        "ai_workbench.profile_logs", symbol: "arrow.up.arrow.down",
-        action: #selector(openProfileLogs(_:))))
-    menu.addItem(
-      makeItem(
-        "ai_usage.reprice", symbol: "dollarsign.arrow.circlepath",
-        action: #selector(repriceProfileMenu(_:))))
-    let folder = makeItem(
-      "ai_usage.open_profile_folder", symbol: "folder", action: #selector(openProfileFolder(_:)))
-    folder.isEnabled = !store.preview
-    menu.addItem(folder)
-    menu.addItem(.separator())
-    let remove = makeItem(
-      "ai_usage.delete_profile", symbol: "trash", action: #selector(deleteProfileMenu(_:)))
-    if store.isBound(p.id) {
-      remove.isEnabled = false
-      remove.toolTip = self.interfaceCopy.text("ai_usage.switch_bound_cli")
-      remove.subtitle = self.interfaceCopy.text("ai_usage.switch_bound_cli")
+    views.append(
+      buildSectionHeader(
+        symbol: "person.crop.circle.badge.checkmark",
+        tint: PaxTheme.Color.healthy,
+        title: interfaceCopy.text("profile_wb.official_account"),
+        badgeText: client.rawValue,
+        badgeTone: .success,
+        trailing: loginPill))
+
+    if officials.isEmpty {
+      let emptyTitle = interfaceCopy.text(
+        hasLocalOfficial ? "profile_wb.official_empty_detected" : "profile_wb.official_empty_title",
+        ["client": client.rawValue])
+      let emptySub = interfaceCopy.text("profile_wb.official_empty_desc")
+      let ctaKey =
+        hasLocalOfficial ? "profile_wb.official_capture_cta" : "profile_wb.official_login_cta"
+      let card = AIProfileDashedGuideCard(
+        symbol: "person.crop.circle.badge.plus",
+        accent: PaxTheme.Color.healthy,
+        title: emptyTitle,
+        subtitle: emptySub,
+        actionTitle: interfaceCopy.text(ctaKey),
+        enabled: writable
+      ) { [weak self] in
+        self?.handleAddOfficial()
+      }
+      views.append(card)
     } else {
-      remove.attributedTitle = NSAttributedString(
-        string: remove.title,
-        attributes: [
-          .foregroundColor: PaxTheme.DashboardColor.redLabel, .font: NSFont.menuFont(ofSize: 0),
-        ])
-      remove.image =
-        (PaxRouteIcon.image("trash") ?? PaxIcon.image("trash"))?.withSymbolConfiguration(
-          .init(hierarchicalColor: PaxTheme.DashboardColor.redLabel))
-    }
-    menu.addItem(remove)
-    return menu
-  }
-  @objc private func editProfileMenu(_ sender: NSMenuItem) { openEditor(sender, scrollTo: nil) }
-  @objc private func openProfileLogs(_ sender: NSMenuItem) {
-    guard let id = sender.representedObject as? String else { return }
-    store.perform(.openLogs(model: nil, profile: id))
-  }
-  @objc private func repriceProfileMenu(_ sender: NSMenuItem) {
-    openEditor(sender, scrollTo: .reprice)
-  }
-  private func openEditor(_ sender: NSMenuItem, scrollTo: AIProfileEditor.Section?) {
-    guard let id = sender.representedObject as? String,
-      let profile = store.profiles.first(where: { $0.id == id })
-    else { return }
-    presentWorkbenchModal(AIProfileEditor(store: store, profile: profile, scrollTo: scrollTo))
-  }
-  @objc private func openProfileFolder(_ sender: NSMenuItem) {
-    guard let id = sender.representedObject as? String,
-      store.profiles.contains(where: { $0.id == id })
-    else { return }
-    let folder = FileManager.default.homeDirectoryForCurrentUser
-      .appendingPathComponent(
-        "Library/Application Support/Pax Connect/AIProfiles/profiles", isDirectory: true
-      )
-      .appendingPathComponent(id, isDirectory: true)
-    NSWorkspace.shared.open(folder)
-  }
-  @objc private func deleteProfileMenu(_ sender: NSMenuItem) {
-    guard let id = sender.representedObject as? String,
-      let profile = store.profiles.first(where: { $0.id == id })
-    else { return }
-    guard !store.isBound(profile.id) else { return }
-    confirmDelete(profile)
-  }
-  private func confirmDelete(_ p: AIProfile) {
-    guard let window = view.window else { return }
-    let context = interfaceCopy.context
-    let alert = NSAlert()
-    alert.messageText = self.interfaceCopy.text(
-      "interface_detail.24cbabea63", ["arg0": String(describing: p.name)])
-    alert.informativeText = self.interfaceCopy.text("ai_usage.preserve_profile_history")
-    alert.addButton(withTitle: self.interfaceCopy.text("ai_usage.cancel"))
-    alert.addButton(withTitle: self.interfaceCopy.text("ai_usage.delete"))
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard response == .alertSecondButtonReturn, let self else { return }
-      self.store.perform(.remove(p.id))
-      if let text = self.store.error {
-        let error = NSAlert()
-        error.messageText =
-          self.store.isBound(p.id)
-          ? context.text("profile_error.ai_profile_in_use")
-          : self.store.configuration.error(context: context) ?? text
-        error.addButton(withTitle: context.text("common.ok"))
-        error.beginSheetModal(for: window)
+      for p in officials {
+        views.append(
+          schemeBProfileRow(p, client: client, active: activeID == p.id, enabled: writable))
       }
     }
+
+    // 3. Third-party API section with semantic blue accent hierarchy.
+    views.append(
+      buildSectionHeader(
+        symbol: "network",
+        tint: PaxTheme.Color.accent,
+        title: interfaceCopy.text("profile_wb.third_party_api"),
+        badgeText: interfaceCopy.text("profile_wb.shared_badge"),
+        badgeTone: .neutral))
+    if apis.isEmpty {
+      let card = AIProfileDashedGuideCard(
+        symbol: "plus.circle",
+        accent: PaxTheme.Color.accent,
+        title: interfaceCopy.text("profile_wb.api_empty_title"),
+        subtitle: interfaceCopy.text("profile_wb.api_empty"),
+        actionTitle: interfaceCopy.text("profile_wb.add_api"),
+        enabled: writable
+      ) { [weak self] in
+        self?.handleAddAPI()
+      }
+      views.append(card)
+    } else {
+      for p in apis {
+        views.append(
+          schemeBProfileRow(p, client: client, active: activeID == p.id, enabled: writable))
+      }
+    }
+    return views
+  }
+
+  private func schemeBProfileRow(
+    _ p: AIProfile, client: AIClient, active: Bool, enabled: Bool
+  ) -> NSView {
+    let row = AIProfileSelectableCard(
+      selected: active, enabled: enabled,
+      cornerRadius: PaxTheme.Radius.control + 2,
+      padding: NSEdgeInsets(top: 11, left: 14, bottom: 11, right: 14),
+      accessibilityLabel: "\(p.name) · \(p.endpoint)")
+    row.contextMenuProvider = { [weak self] in self?.profileMenu(p) }
+    row.onClick = { [weak self] in
+      guard let self else { return }
+      if active {
+        self.presentProfileDrawer(p)
+      } else {
+        self.switchProfileDirectly(p, to: client)
+      }
+    }
+
+    let radio = AIProfileRadioIndicator(active: active, enabled: enabled)
+    let nameLabel = PaxText.label(
+      p.name, font: PaxTheme.Typography.label(size: 13.5, weight: .semibold), wrapping: false)
+    nameLabel.textColor = PaxTheme.Color.text
+    nameLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+    var titleItems: [NSView] = [nameLabel]
+    if p.kind == "native" {
+      let offBadge = PaxToneBadge(interfaceCopy.text("profile_wb.official_badge"), tone: .success)
+      offBadge.compact = true
+      titleItems.append(offBadge)
+    } else {
+      let rateBadge = PaxToneBadge(AIUsageFormatting.multiplier(p.multiplier), tone: .neutral)
+      rateBadge.compact = true
+      titleItems.append(rateBadge)
+    }
+    if p.kind != "native" && !p.hasKey {
+      let warnBadge = PaxToneBadge(interfaceCopy.text("profile_wb.missing_key"), tone: .warning)
+      warnBadge.compact = true
+      titleItems.append(warnBadge)
+    }
+    if p.kind != "native" && Self.isLikelyProtocolMismatch(endpoint: p.endpoint, for: client) {
+      let protoBadge = PaxToneBadge(
+        interfaceCopy.text("profile_wb.protocol_mismatch"), tone: .warning)
+      protoBadge.compact = true
+      titleItems.append(protoBadge)
+    }
+    let titleRow = AIUsageLayout.stack(titleItems, vertical: false)
+    titleRow.spacing = PaxTheme.Spacing.tight
+
+    let subText =
+      p.kind == "native"
+      ? interfaceCopy.text("profile_wb.official_native_sub")
+      : (p.endpoint.isEmpty ? interfaceCopy.text("profile_wb.third_party_api") : p.endpoint)
+    let subLabel = PaxText.label(subText, font: PaxTheme.Typography.caption(), secondary: true)
+    if p.kind == "native" { subLabel.textColor = PaxTheme.Color.healthy.withAlphaComponent(0.85) }
+    subLabel.lineBreakMode = .byTruncatingMiddle
+
+    let info = NSStackView(views: [titleRow, subLabel])
+    info.orientation = .vertical
+    info.alignment = .leading
+    info.spacing = 2
+
+    let isSwitching = switchingProfileID == p.id
+    let summary = store.usageSummary(profile: p.id, lifetime: true)
+    let hintText =
+      isSwitching
+      ? interfaceCopy.text("profile_wb.switching")
+      : (summary.count > 0
+        ? "\(AIUsageFormatting.tokens(summary.tokens)) · \(summary.costLabel)"
+        : interfaceCopy.text("profile_wb.unused"))
+    let hintLabel = PaxText.label(
+      hintText, font: PaxTheme.Typography.time, secondary: !isSwitching, wrapping: false)
+    if isSwitching { hintLabel.textColor = PaxTheme.Color.accent }
+    hintLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    let detailBtn = actions.button(interfaceCopy.text("profile_wb.details")) { [weak self] in
+      self?.presentProfileDrawer(p)
+    }
+    detailBtn.compactStyle = .text
+    detailBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    let deleteBtn = AIProfileCircleIconButton(
+      symbol: "trash", tooltip: interfaceCopy.text("profile_wb.delete_profile")
+    ) { [weak self] _ in
+      self?.requestDeleteProfile(p)
+    }
+
+    var rowItems: [NSView] = [radio, info, makeSpacer(), hintLabel]
+    if active {
+      let activePill = PaxToneBadge(
+        interfaceCopy.text("profile_wb.active_badge"),
+        tone: p.kind == "native" ? .success : .neutral)
+      activePill.compact = true
+      rowItems.append(activePill)
+    } else {
+      let switchBtn = actions.button(
+        interfaceCopy.text("profile_wb.switch_action"),
+        enabled: enabled && switchingProfileID == nil
+      ) { [weak self] in
+        self?.switchProfileDirectly(p, to: client)
+      }
+      switchBtn.capsule = false
+      switchBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
+      rowItems.append(switchBtn)
+    }
+    rowItems.append(detailBtn)
+    rowItems.append(deleteBtn)
+
+    let line = AIUsageLayout.stack(rowItems, vertical: false)
+    line.spacing = 8
+    row.setContent([line])
+    return row
+  }
+
+  @objc private func handleAddOfficial() {
+    presentProfileDrawer(nil, newNativeCLI: selectedProfileClient)
+  }
+
+  @objc private func handleAddAPI() { presentProfileDrawer(nil) }
+
+  private func schemeBNoneRow(client: AIClient, active: Bool, enabled: Bool) -> NSView {
+    let row = AIProfileSelectableCard(
+      selected: active, enabled: enabled,
+      cornerRadius: PaxTheme.Radius.control + 2,
+      padding: NSEdgeInsets(top: 10, left: 14, bottom: 10, right: 14),
+      accessibilityLabel: interfaceCopy.text("profile_wb.none_title"))
+    row.onClick = { [weak self] in
+      guard let self, !active else { return }
+      self.restoreNativeProfile(for: client)
+    }
+    let radio = AIProfileRadioIndicator(active: active, enabled: enabled)
+    let nameLabel = PaxText.label(
+      interfaceCopy.text("profile_wb.none_title"),
+      font: PaxTheme.Typography.label(size: 13.5, weight: .semibold), wrapping: false)
+    nameLabel.textColor = PaxTheme.Color.text
+    let subLabel = PaxText.label(
+      interfaceCopy.text("profile_wb.none_subtitle"),
+      font: PaxTheme.Typography.caption(), secondary: true)
+    let info = NSStackView(views: [nameLabel, subLabel])
+    info.orientation = .vertical
+    info.alignment = .leading
+    info.spacing = 2
+
+    let stateText =
+      switchingProfileID == "__native__" || switchingProfileID == "__clear__"
+      ? interfaceCopy.text("profile_wb.switching")
+      : interfaceCopy.text(active ? "profile_wb.none_active" : "profile_wb.none_action")
+    let stateLabel = PaxText.label(
+      stateText, font: PaxTheme.Typography.caption(), secondary: false, wrapping: false)
+    stateLabel.textColor =
+      (active || switchingProfileID == "__native__" || switchingProfileID == "__clear__")
+      ? PaxTheme.Color.accent : PaxTheme.Color.healthy
+    stateLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    let clearBtn = actions.button(
+      interfaceCopy.text("profile_wb.clear_local_action"),
+      enabled: enabled && switchingProfileID == nil
+    ) { [weak self] in
+      self?.confirmAndClearLocalConfig(for: client)
+    }
+    clearBtn.compactStyle = .text
+    clearBtn.contentTintColor = PaxTheme.Color.error
+    clearBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    let line = AIUsageLayout.stack(
+      [radio, info, makeSpacer(), stateLabel, clearBtn], vertical: false)
+    line.spacing = 12
+    row.setContent([line])
+    return row
   }
 }

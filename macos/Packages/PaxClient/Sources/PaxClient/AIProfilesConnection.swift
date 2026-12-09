@@ -1,12 +1,12 @@
 import Foundation
 import GRPCCore
-import GRPCNIOTransportHTTP2Posix
+import GRPCNIOTransportHTTP2TransportServices
 import PaxProto
 
 extension DaemonConnection {
   private func aiRPC<T: Sendable>(
     _ body:
-      @Sendable (Pax_V1_AIProfilesService.Client<HTTP2ClientTransport.Posix>, CallOptions)
+      @Sendable (Pax_V1_AIProfilesService.Client<HTTP2ClientTransport.TransportServices>, CallOptions)
       async throws -> T
   ) async throws -> T {
     do {
@@ -21,6 +21,7 @@ extension DaemonConnection {
         "ai_profile_invalid", "ai_profile_conflict", "ai_profile_in_use",
         "ai_template_unsupported", "ai_target_changed", "ai_target_unsafe", "ai_plan_expired",
         "ai_store_invalid", "ai_commit_uncertain", "ai_recovery_required",
+        "ai_official_login_missing", "ai_keychain_denied",
       ]
       if allowed.contains(error.message) { throw ProductError(code: error.message) }
       throw ClientError.classify(error)
@@ -105,7 +106,8 @@ extension DaemonConnection {
   }
   public func planAIProfile(
     _ cli: AIClient, profile: AIProfile?, binding: AIBinding,
-    restore: Bool = false, initialize: Bool = false, modelID: String = ""
+    restore: Bool = false, clearLocal: Bool = false, wipeDirectory: Bool = false,
+    backupDirectory: Bool = false, initialize: Bool = false, modelID: String = ""
   ) async throws -> AIProfilePlan {
     try await aiRPC { service, options in
       try AIProfilePlan(
@@ -117,8 +119,23 @@ extension DaemonConnection {
             $0.templateRevision = binding.templateRevision
             $0.inspectionID = binding.inspectionID
             $0.restore = restore
+            $0.clearLocal_p = clearLocal
+            $0.wipeDirectory = wipeDirectory
+            $0.backupDirectory = backupDirectory
             $0.initialize = initialize
             $0.modelID = modelID
+          }, options: options))
+    }
+  }
+  public func validateAIProfile(_ cli: AIClient, profileID: String = "") async throws
+    -> AIProfileValidationResult
+  {
+    try await aiRPC { service, options in
+      AIProfileValidationResult(
+        try await service.validateAIProfile(
+          .with {
+            $0.cli = cli.code
+            $0.profileID = profileID
           }, options: options))
     }
   }

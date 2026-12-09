@@ -85,17 +85,13 @@ func ParseRouteInterface(output string) string {
 	return ""
 }
 
-// RouteInterface queries kernel routing, ignoring HTTP proxy environment variables.
+// RouteInterface queries kernel routing via native PF_ROUTE, ignoring HTTP proxy environment variables.
 func RouteInterface(ctx context.Context, target string) (string, error) {
-	args := []string{"-n", "get", target}
-	if strings.Contains(target, ":") {
-		args = []string{"-n", "get", "-inet6", target}
-	}
-	output, err := readRouteCommand(ctx, args...)
+	res, err := lookupRouteNative(ctx, target, "")
 	if err != nil {
 		return "", err
 	}
-	return ParseRouteInterface(string(output)), nil
+	return res.Interface, nil
 }
 
 // macOS route can report ESRCH on stderr while exiting successfully.

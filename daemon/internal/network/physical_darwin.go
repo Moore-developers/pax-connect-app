@@ -9,7 +9,6 @@ import (
 	"golang.org/x/sys/unix"
 	"net"
 	"net/http"
-	"os/exec"
 	"sort"
 	"strings"
 	"syscall"
@@ -28,11 +27,11 @@ type Physical struct {
 // PhysicalNetwork samples only physical network facts. TUN-specific route events
 // do not invalidate this fingerprint; a gateway/address change does.
 func PhysicalNetwork(ctx context.Context) (Physical, error) {
-	output, err := exec.CommandContext(ctx, "/sbin/route", "-n", "get", "default").Output()
+	routeRes, err := lookupRouteNative(ctx, "default", "")
 	if err != nil {
 		return Physical{}, errors.New("physical_network_unavailable")
 	}
-	name := ParseRouteInterface(string(output))
+	name := routeRes.Interface
 	if name == "" || strings.HasPrefix(name, "utun") || name == "lo0" {
 		return Physical{}, errors.New("physical_network_unavailable")
 	}
@@ -49,10 +48,8 @@ func PhysicalNetwork(ctx context.Context) (Physical, error) {
 	ipv6 := ipv6State == "available"
 	facts = append(facts, "ipv6:"+ipv6State)
 	facts = append(facts, stableAddressFacts(addresses)...)
-	for _, line := range strings.Split(string(output), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "gateway:") {
-			facts = append(facts, strings.TrimSpace(line))
-		}
+	if routeRes.Gateway != "" {
+		facts = append(facts, "gateway: "+routeRes.Gateway)
 	}
 	// Resolver-file rewrites do not change the physical egress path.
 	sort.Strings(facts)

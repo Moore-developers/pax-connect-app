@@ -280,22 +280,8 @@ public final class RoutesStore {
     setIf(&exitPoolState, poolSupported ? snapshot.exitPoolState : nil)
     setIf(
       &routeMeasurementProgress,
-      poolSupported
-        ? Dictionary(
-          uniqueKeysWithValues: snapshot.routeMeasurementProgress.filter { progress in
-            snapshot.testingRouteIDs.contains(progress.routeID)
-              && snapshot.routes.contains {
-                $0.id == progress.routeID && $0.configRevision == progress.testedConfigRevision
-              }
-              && (snapshot.physicalEgress?.network.isEmpty != false || progress.network.isEmpty
-                || progress.network == snapshot.physicalEgress?.network)
-          }.map { ($0.routeID, $0) }) : [:])
-    let measurementAdvanced = snapshot.routes.contains { next in
-      guard let previous = routes.first(where: { $0.id == next.id }) else { return false }
-      return (next.testSummary != nil && previous.testSummary != next.testSummary)
-        || (next.exitSummary != nil && previous.exitSummary != next.exitSummary)
-        || (next.downloadSummary != nil && previous.downloadSummary != next.downloadSummary)
-    }
+      Self.filteredMeasurementProgress(snapshot: snapshot, poolSupported: poolSupported))
+    let measurementAdvanced = Self.didMeasurementAdvance(previous: routes, next: snapshot.routes)
     setIf(&routes, snapshot.routes)
     exitIP.resolve(routes, &message)
     let previousSources = subscriptions

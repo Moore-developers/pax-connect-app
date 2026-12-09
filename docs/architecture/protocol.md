@@ -10,8 +10,7 @@ MCP：Hello.daemon_instance标识进程，timezone为日历查询时区。`opera
 
 context操作在受理前预留256项有界结果名额，活跃和10分钟内终态不淘汰，满则拒绝；相同请求同内容返回原operation_id，异内容request_conflict，旧时间戳不重新执行。结果variant包含RouteSaveResult、ProxyOperationResult、RouteMeasurementsResult、CurrentPathCheck及线路/网络/环境诊断报告；在原owner提交处冻结，保留选定/运行线路区别及批次逐项失败。OperationProgress的completed/total有presence，未知不造0。单结果≤1MiB、总预算32MiB在入队前预留，超预算拒绝新任务。为避免循环import，ProtectionStatus、RouteTestSummary、DownloadTestSummary、CurrentPathCheck移入operation.proto，EnvironmentDiagnosticRequest移入pax.proto；类型全名及原字段编号不变，不传任意业务JSON。
 
-
-`ai.profiles.operations.v1`将Profile mutation、Plan、Apply及StartAIProfileModels接入公共OperationContext/GetOperation。导入增加客户端生成的稳定UUID；旧App缺省ID仍由owner生成。目录刷新在AIProfilesServer拥有的有界任务中运行，stdio/RPC断开不撤销受理工作，关闭时取消目录读取并排空本地事务；只目录读取可取消。save/import先冻结保存回执，再独立发现模型，不能把目录失败说成未保存。AIProfileOperationResult含workspace/plan、保存或删除ID与应用outcome，引用ai_profile_state.proto无凭据投影，保留原消息与字段号。Go标准Workspace/Plan与Swift AIProfilesWorkspace/AIProfilePlan、DaemonAIProfileOperation同步；没有第二份配置写入或结果数据库。完整权限、DSH拒写与计划合同见[M6](../changes/pax-mcp/tools-ai-settings.md#m6profile与客户端配置)。
+`ai.profiles.operations.v1`将Profile mutation、Plan、Apply及StartAIProfileModels接入公共OperationContext/GetOperation。导入增加客户端生成的稳定UUID；旧App缺省ID仍由owner生成。目录刷新在AIProfilesServer拥有的有界任务中运行，stdio/RPC断开不撤销受理工作，关闭时取消目录读取并排空本地事务；只目录读取可取消。save/import先冻结保存回执，再独立发现模型，不能把目录失败说成未保存。AIProfileOperationResult含workspace/plan、保存或删除ID与应用outcome，引用ai_profile_state.proto无凭据投影，保留原消息与字段号。Go/Swift Workspace、Plan与Operation同步，无第二份写入。合同见[M6](../changes/pax-mcp/tools-ai-settings.md#m6profile与客户端配置)；增`ValidateAIProfile`、绑定校验/Diff及`clear_local`/`wipe_directory`。
 
 `routes.edit_view.v1`：GetRouteEditView在daemon移除凭据，仅返回非秘密单outbound与JSON Pointer存在性；组合返回成员引用。SaveRouteEdit在单写队列内先CAS、同协议合并凭据/显式SecretUpdates，再typed校验并提交。非秘密JSON是整体替换；订阅覆盖沿既有DocumentOverride保存。UpdateRouteTLS.expected_route_revision供MCP绑定可见线路版本，原expected_revision仍是App使用的TLS策略版本；两者在owner内校验。预览context绑定实例、客户端和有界TTL内请求摘要，确认沿公共OperationContext。完整行为见[M2合同](../changes/pax-mcp/tools-routes.md)。
 
@@ -125,4 +124,4 @@ AI用量RPC限用户socket、5秒（重算30秒）、范围≤367天；不传正
 `RoutingPackage.kind` 新值 `adblock`见[广告包合同](../changes/pax-connect-network-control-plane/adblock.md)。
 
 环境检测：`InspectEnvironment(start/read/cancel/sources)`为45s短会话，Mac/浏览器独立采样，不绑线路；取消/关窗关loopback。字段/RPC见`api/network_diagnostics.proto`，行为见[网络诊断](../changes/pax-connect-network-control-plane/network-diagnostics.md)，DNS路径见[DNS路径](../changes/pax-connect-network-control-plane/network-diagnostics-dns-path.md)。
-`TrafficDetailRequest.fallback_query`(15)：无/过期`read_token`时daemon无状态重建详情快照。
+`TrafficDetailRequest.fallback_query`(15)：无/过期`read_token`时重建快照。

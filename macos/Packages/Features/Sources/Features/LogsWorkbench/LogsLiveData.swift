@@ -284,11 +284,16 @@ extension LogsWorkbenchStore {
             count: Int($0.count), symbol: $0.symbol
           )
         }
-        var combined =
-          moreObjects
-          ? (liveObjects + rows).reduce(into: [ObjectRow]()) { result, row in
-            if !result.contains(where: { $0.id == row.id }) { result.append(row) }
-          } : rows
+        var combined: [ObjectRow]
+        if moreObjects {
+          var seen = Set<String>(minimumCapacity: liveObjects.count + rows.count)
+          combined = []
+          combined.reserveCapacity(liveObjects.count + rows.count)
+          for row in liveObjects where seen.insert(row.id).inserted { combined.append(row) }
+          for row in rows where seen.insert(row.id).inserted { combined.append(row) }
+        } else {
+          combined = rows
+        }
         if dimension != .system {
           combined = combined.map { ($0, $0.title.lowercased()) }.sorted { a, b in
             if a.0.count != b.0.count { return a.0.count > b.0.count }

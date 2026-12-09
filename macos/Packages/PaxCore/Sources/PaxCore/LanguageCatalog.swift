@@ -74,13 +74,39 @@ public struct LanguageCatalog: Sendable {
     }
     return try Self(packs: packs)
   }
+  private final class BundledFastCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var packs: [InterfaceLanguage: LanguagePack] = [:]
+
+    func pack(for locale: InterfaceLanguage) throws -> LanguagePack {
+      lock.lock()
+      if let cached = packs[locale] {
+        lock.unlock()
+        return cached
+      }
+      lock.unlock()
+      let loaded = try LanguageCatalog.loadBundledLocale(locale, useCache: true)
+      lock.lock()
+      if let existing = packs[locale] {
+        lock.unlock()
+        return existing
+      }
+      packs[locale] = loaded
+      lock.unlock()
+      return loaded
+    }
+  }
+  private static let bundledFastCache = BundledFastCache()
+
   /// Fast startup loader: loads ONLY the active locale (using a build-keyed single-file cache
   /// when available) and loads any other locale lazily on demand if the user switches languages.
+  /// Shares the decoded LanguagePack across callers (e.g. AppDelegate and PresentationContext.chinese)
+  /// so Dictionary<String, LanguageMessage> CoW storage is never duplicated in memory.
   public static func bundledFast(initialLanguage: InterfaceLanguage = .chinese) throws -> Self {
-    let initial = try loadBundledLocale(initialLanguage, useCache: true)
+    let initial = try bundledFastCache.pack(for: initialLanguage)
     return Self(
       prevalidated: [initialLanguage: initial],
-      loader: { locale in try loadBundledLocale(locale, useCache: true) })
+      loader: { locale in try bundledFastCache.pack(for: locale) })
   }
   private static func mergedCacheURL(locale: InterfaceLanguage) -> URL? {
     let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "dev"

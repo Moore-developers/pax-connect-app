@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "pax-connect/daemon/internal/sqlitedriver"
 )
 
 // Attribution is a credential-free Profile and the price multiplier in effect at one instant.

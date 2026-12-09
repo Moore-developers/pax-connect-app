@@ -26,6 +26,7 @@ const (
 	AIProfilesService_RefreshAIProfileModels_FullMethodName = "/pax.v1.AIProfilesService/RefreshAIProfileModels"
 	AIProfilesService_StartAIProfileModels_FullMethodName   = "/pax.v1.AIProfilesService/StartAIProfileModels"
 	AIProfilesService_ApplyAIProfile_FullMethodName         = "/pax.v1.AIProfilesService/ApplyAIProfile"
+	AIProfilesService_ValidateAIProfile_FullMethodName      = "/pax.v1.AIProfilesService/ValidateAIProfile"
 )
 
 // AIProfilesServiceClient is the client API for AIProfilesService service.
@@ -41,6 +42,7 @@ type AIProfilesServiceClient interface {
 	RefreshAIProfileModels(ctx context.Context, in *AIProfileModelsRequest, opts ...grpc.CallOption) (*AIProfilesWorkspace, error)
 	StartAIProfileModels(ctx context.Context, in *AIProfileModelsRequest, opts ...grpc.CallOption) (*OperationAck, error)
 	ApplyAIProfile(ctx context.Context, in *AIProfileApplyRequest, opts ...grpc.CallOption) (*AIProfilesWorkspace, error)
+	ValidateAIProfile(ctx context.Context, in *AIProfileValidateRequest, opts ...grpc.CallOption) (*AIProfileValidateResult, error)
 }
 
 type aIProfilesServiceClient struct {
@@ -121,6 +123,16 @@ func (c *aIProfilesServiceClient) ApplyAIProfile(ctx context.Context, in *AIProf
 	return out, nil
 }
 
+func (c *aIProfilesServiceClient) ValidateAIProfile(ctx context.Context, in *AIProfileValidateRequest, opts ...grpc.CallOption) (*AIProfileValidateResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AIProfileValidateResult)
+	err := c.cc.Invoke(ctx, AIProfilesService_ValidateAIProfile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AIProfilesServiceServer is the server API for AIProfilesService service.
 // All implementations must embed UnimplementedAIProfilesServiceServer
 // for forward compatibility.
@@ -134,6 +146,7 @@ type AIProfilesServiceServer interface {
 	RefreshAIProfileModels(context.Context, *AIProfileModelsRequest) (*AIProfilesWorkspace, error)
 	StartAIProfileModels(context.Context, *AIProfileModelsRequest) (*OperationAck, error)
 	ApplyAIProfile(context.Context, *AIProfileApplyRequest) (*AIProfilesWorkspace, error)
+	ValidateAIProfile(context.Context, *AIProfileValidateRequest) (*AIProfileValidateResult, error)
 	mustEmbedUnimplementedAIProfilesServiceServer()
 }
 
@@ -164,6 +177,9 @@ func (UnimplementedAIProfilesServiceServer) StartAIProfileModels(context.Context
 }
 func (UnimplementedAIProfilesServiceServer) ApplyAIProfile(context.Context, *AIProfileApplyRequest) (*AIProfilesWorkspace, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ApplyAIProfile not implemented")
+}
+func (UnimplementedAIProfilesServiceServer) ValidateAIProfile(context.Context, *AIProfileValidateRequest) (*AIProfileValidateResult, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ValidateAIProfile not implemented")
 }
 func (UnimplementedAIProfilesServiceServer) mustEmbedUnimplementedAIProfilesServiceServer() {}
 func (UnimplementedAIProfilesServiceServer) testEmbeddedByValue()                           {}
@@ -312,6 +328,24 @@ func _AIProfilesService_ApplyAIProfile_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AIProfilesService_ValidateAIProfile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AIProfileValidateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AIProfilesServiceServer).ValidateAIProfile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AIProfilesService_ValidateAIProfile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AIProfilesServiceServer).ValidateAIProfile(ctx, req.(*AIProfileValidateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AIProfilesService_ServiceDesc is the grpc.ServiceDesc for AIProfilesService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -346,6 +380,10 @@ var AIProfilesService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ApplyAIProfile",
 			Handler:    _AIProfilesService_ApplyAIProfile_Handler,
+		},
+		{
+			MethodName: "ValidateAIProfile",
+			Handler:    _AIProfilesService_ValidateAIProfile_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

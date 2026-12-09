@@ -9,7 +9,6 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   let store: AIUsageStore
   let actions = AIUsageActions()
   let content = NSStackView()
-  weak var profileTable: PaxDataTable?
   var sessionContent: AISessionLiveLimitsView?
   private weak var demoSessionContent: AISessionAdvisorView?
   var logContent: AIUsageLogView?
@@ -29,6 +28,13 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   private let connection: ConnectionStore?
   private let periods = PaxTabs(AIUsageViewController.selectablePeriods.map(\.rawValue))
   private lazy var dateButton = PaxCompactButton("", target: self, action: #selector(openDates))
+  private var filterGroup: NSView?
+  var selectedProfileClient: AIClient = AIClient.allCases.first { !$0.isUsageOnly } ?? .antigravity
+  var profileDrawerOverlay: NSView?
+  var profileDrawerController: AIProfileDrawerController?
+  var profileToastView: NSView?
+  var profileToastTask: Task<Void, Never>?
+  var switchingProfileID: String?
   /// Shared by the overview and logs pages.
   static let selectablePeriods: [AIUsagePeriod] = [.today, .yesterday, .week, .month, .year]
   let tooltip: PaxChartTooltipCoordinator
@@ -124,6 +130,7 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
       }
     }
     let filterGroup = PaxMaterialFilterGroup(views: [periods, dateButton])
+    self.filterGroup = filterGroup
     let navigation = AIUsageLayout.stack([tabs, filterGroup], vertical: false)
     periods.onSelect = { [weak self] index in
       self?.store.perform(.period(Self.selectablePeriods[index]))
@@ -264,6 +271,7 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
       }, selected: store.page.rawValue)
     periods.selectedIndex = Self.selectablePeriods.firstIndex(of: store.period) ?? -1
     dateButton.title = dateLabel()
+    filterGroup?.isHidden = store.page == .profiles
     if renderedPage == store.page {
       for refresh in contentRefreshers { refresh() }
       logContent?.refresh()
@@ -291,8 +299,8 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
     dateButton.title = dateLabel()
     for item in statusItems() {
       add(item)
-      // The notice sits directly above the page body instead of a full section gap.
-      if store.page != .profiles { content.setCustomSpacing(PaxTheme.Spacing.tight, after: item) }
+      // Keep status notices tightly grouped directly above the page body on every tab.
+      content.setCustomSpacing(PaxTheme.Spacing.tight, after: item)
     }
     sessionViewportHeight?.isActive = store.page == .sessions
     switch store.page {

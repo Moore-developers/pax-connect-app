@@ -111,6 +111,14 @@ public nonisolated struct Pax_V1_AIClientBinding: Sendable {
   /// Configured authentication route; never proof of a valid subscription or live session.
   public var serviceSource: String = String()
 
+  /// Automatic baseline/local config validation state ("valid"|"warning"|"invalid"|"expired"|"").
+  public var validationState: String = String()
+
+  public var validationDetail: String = String()
+
+  /// Sanitized field-level diff summaries when external tools modified local CLI files.
+  public var externalDiff: [String] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -151,6 +159,8 @@ public nonisolated struct Pax_V1_AIProfilePlan: Sendable {
   public var initializes: Bool = false
 
   public var targetPath: String = String()
+
+  public var backupPath: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -353,7 +363,7 @@ nonisolated extension Pax_V1_AIProfileSummary: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Pax_V1_AIClientBinding: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AIClientBinding"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cli\0\u{3}profile_id\0\u{1}state\0\u{1}reason\0\u{3}inspection_id\0\u{3}template_revision\0\u{1}endpoint\0\u{3}target_path\0\u{3}requires_model\0\u{3}service_source\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cli\0\u{3}profile_id\0\u{1}state\0\u{1}reason\0\u{3}inspection_id\0\u{3}template_revision\0\u{1}endpoint\0\u{3}target_path\0\u{3}requires_model\0\u{3}service_source\0\u{3}validation_state\0\u{3}validation_detail\0\u{3}external_diff\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -371,6 +381,9 @@ nonisolated extension Pax_V1_AIClientBinding: SwiftProtobuf.Message, SwiftProtob
       case 8: try { try decoder.decodeSingularStringField(value: &self.targetPath) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.requiresModel) }()
       case 10: try { try decoder.decodeSingularStringField(value: &self.serviceSource) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.validationState) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self.validationDetail) }()
+      case 13: try { try decoder.decodeRepeatedStringField(value: &self.externalDiff) }()
       default: break
       }
     }
@@ -407,6 +420,15 @@ nonisolated extension Pax_V1_AIClientBinding: SwiftProtobuf.Message, SwiftProtob
     if !self.serviceSource.isEmpty {
       try visitor.visitSingularStringField(value: self.serviceSource, fieldNumber: 10)
     }
+    if !self.validationState.isEmpty {
+      try visitor.visitSingularStringField(value: self.validationState, fieldNumber: 11)
+    }
+    if !self.validationDetail.isEmpty {
+      try visitor.visitSingularStringField(value: self.validationDetail, fieldNumber: 12)
+    }
+    if !self.externalDiff.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.externalDiff, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -421,6 +443,9 @@ nonisolated extension Pax_V1_AIClientBinding: SwiftProtobuf.Message, SwiftProtob
     if lhs.targetPath != rhs.targetPath {return false}
     if lhs.requiresModel != rhs.requiresModel {return false}
     if lhs.serviceSource != rhs.serviceSource {return false}
+    if lhs.validationState != rhs.validationState {return false}
+    if lhs.validationDetail != rhs.validationDetail {return false}
+    if lhs.externalDiff != rhs.externalDiff {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -463,7 +488,7 @@ nonisolated extension Pax_V1_AIProfilesWorkspace: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Pax_V1_AIProfilePlan: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AIProfilePlan"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}cli\0\u{3}profile_id\0\u{3}base_url\0\u{3}external_changed\0\u{3}expires_unix\0\u{1}initializes\0\u{3}target_path\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}cli\0\u{3}profile_id\0\u{3}base_url\0\u{3}external_changed\0\u{3}expires_unix\0\u{1}initializes\0\u{3}target_path\0\u{3}backup_path\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -479,6 +504,7 @@ nonisolated extension Pax_V1_AIProfilePlan: SwiftProtobuf.Message, SwiftProtobuf
       case 6: try { try decoder.decodeSingularInt64Field(value: &self.expiresUnix) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.initializes) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.targetPath) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.backupPath) }()
       default: break
       }
     }
@@ -509,6 +535,9 @@ nonisolated extension Pax_V1_AIProfilePlan: SwiftProtobuf.Message, SwiftProtobuf
     if !self.targetPath.isEmpty {
       try visitor.visitSingularStringField(value: self.targetPath, fieldNumber: 8)
     }
+    if !self.backupPath.isEmpty {
+      try visitor.visitSingularStringField(value: self.backupPath, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -521,6 +550,7 @@ nonisolated extension Pax_V1_AIProfilePlan: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.expiresUnix != rhs.expiresUnix {return false}
     if lhs.initializes != rhs.initializes {return false}
     if lhs.targetPath != rhs.targetPath {return false}
+    if lhs.backupPath != rhs.backupPath {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

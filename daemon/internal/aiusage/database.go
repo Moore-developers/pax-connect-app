@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "pax-connect/daemon/internal/sqlitedriver"
 	"pax-connect/daemon/internal/storage"
 )
 
@@ -29,9 +29,11 @@ type Store struct {
 	changed      chan struct{}
 	scanned      bool
 	lastPrune    time.Time // guarded by scanMu
-	stamps       map[string]stamp
-	stampMu      sync.Mutex
-	limitsCache  *limitsCache
+	stamps             map[string]stamp
+	stampMu            sync.Mutex
+	catalogStamp       uint64 // guarded by scanMu
+	catalogStampValid  bool   // guarded by scanMu
+	limitsCache        *limitsCache
 	cancel       context.CancelFunc
 	done         chan struct{}
 }
@@ -41,7 +43,8 @@ type Store struct {
 // Versions 5–7 gain additive tables/indexes atomically; analysis enrichment uses its own cursor flag.
 const schemaVersion = 13
 
-const hourlySchema = `CREATE TABLE IF NOT EXISTS usage_hourly(hour INTEGER NOT NULL,cli TEXT NOT NULL,profile_id TEXT NOT NULL,model TEXT NOT NULL,profile_name TEXT NOT NULL,count INTEGER NOT NULL,success INTEGER NOT NULL,input INTEGER NOT NULL,read INTEGER NOT NULL,write INTEGER NOT NULL,output INTEGER NOT NULL,c0 INTEGER NOT NULL,c1 INTEGER NOT NULL,c2 INTEGER NOT NULL,c3 INTEGER NOT NULL,cost INTEGER NOT NULL,tps_sum REAL NOT NULL,elapsed_sum REAL NOT NULL,tps_count INTEGER NOT NULL,elapsed_count INTEGER NOT NULL,b0 INTEGER NOT NULL,b1 INTEGER NOT NULL,b2 INTEGER NOT NULL,b3 INTEGER NOT NULL,service_source TEXT NOT NULL DEFAULT '',unconfirmed_channel INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(hour,cli,profile_id,model,service_source));`
+const hourlySchema = `CREATE TABLE IF NOT EXISTS usage_hourly(hour INTEGER NOT NULL,cli TEXT NOT NULL,profile_id TEXT NOT NULL,model TEXT NOT NULL,profile_name TEXT NOT NULL,count INTEGER NOT NULL,success INTEGER NOT NULL,input INTEGER NOT NULL,read INTEGER NOT NULL,write INTEGER NOT NULL,output INTEGER NOT NULL,c0 INTEGER NOT NULL,c1 INTEGER NOT NULL,c2 INTEGER NOT NULL,c3 INTEGER NOT NULL,cost INTEGER NOT NULL,tps_sum REAL NOT NULL,elapsed_sum REAL NOT NULL,tps_count INTEGER NOT NULL,elapsed_count INTEGER NOT NULL,b0 INTEGER NOT NULL,b1 INTEGER NOT NULL,b2 INTEGER NOT NULL,b3 INTEGER NOT NULL,service_source TEXT NOT NULL DEFAULT '',unconfirmed_channel INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(hour,cli,profile_id,model,service_source));
+CREATE INDEX IF NOT EXISTS usage_hourly_cli_hour ON usage_hourly(cli,hour);`
 
 const schema = `
 CREATE TABLE IF NOT EXISTS requests(cli TEXT NOT NULL,request_key TEXT NOT NULL,at INTEGER NOT NULL,day TEXT NOT NULL,session TEXT NOT NULL,segment TEXT NOT NULL,profile_id TEXT NOT NULL,profile_name TEXT NOT NULL,model TEXT NOT NULL,streaming INTEGER NOT NULL,succeeded INTEGER NOT NULL,error TEXT NOT NULL,input INTEGER NOT NULL,read INTEGER NOT NULL,write INTEGER NOT NULL,output INTEGER NOT NULL,input_price REAL,output_price REAL,multiplier REAL NOT NULL,tps REAL,elapsed REAL,cost INTEGER NOT NULL,c0 INTEGER NOT NULL,c1 INTEGER NOT NULL,c2 INTEGER NOT NULL,c3 INTEGER NOT NULL,details TEXT NOT NULL DEFAULT '{}',PRIMARY KEY(cli,request_key));
@@ -50,6 +53,7 @@ CREATE INDEX IF NOT EXISTS requests_day ON requests(day);
 CREATE INDEX IF NOT EXISTS requests_profile ON requests(profile_id,at);
 CREATE INDEX IF NOT EXISTS requests_model ON requests(model,at);
 CREATE INDEX IF NOT EXISTS requests_cli ON requests(cli,at);
+CREATE INDEX IF NOT EXISTS requests_cli_session_at ON requests(cli,session,at);
 CREATE INDEX IF NOT EXISTS requests_unpriced ON requests(cli,request_key) WHERE input_price IS NULL AND output_price IS NULL;
 ` + hourlySchema + `
 CREATE TABLE IF NOT EXISTS request_keys(key_hash BLOB PRIMARY KEY,at INTEGER NOT NULL) WITHOUT ROWID;
@@ -182,6 +186,8 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 		return fail()
 	}
 	s.r.SetMaxOpenConns(4)
+	s.r.SetMaxIdleConns(1)
+	s.r.SetConnMaxIdleTime(30 * time.Second)
 	if e = s.r.QueryRowContext(ctx, "SELECT (SELECT value FROM meta WHERE key='revision'),(SELECT value FROM meta WHERE key='generation'),(SELECT value FROM meta WHERE key='catalog_revision'),(SELECT value FROM meta WHERE key='catalog_ready')").Scan(&s.state.Revision, &s.state.Generation, &s.state.CatalogRevision, &s.state.CatalogReady); e != nil {
 		_ = s.r.Close()
 		return fail()

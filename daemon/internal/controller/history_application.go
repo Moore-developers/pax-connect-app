@@ -1,12 +1,9 @@
 package controller
 
 import (
-	"bytes"
 	"context"
-	"encoding/xml"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"pax-connect/daemon/internal/config"
 	"strings"
@@ -42,49 +39,11 @@ func identifyHistoryApplicationContext(ctx context.Context, f *config.FlowFact) 
 	if err != nil {
 		return
 	}
-	if bytes.HasPrefix(data, []byte("bplist")) {
-		ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "/usr/bin/plutil", "-convert", "xml1", "-o", "-", "-")
-		cmd.Stdin = bytes.NewReader(data)
-		data, err = cmd.Output()
-		if err != nil || len(data) > 256<<10 {
-			return
-		}
-	}
-	decoder := xml.NewDecoder(bytes.NewReader(data))
-	var key string
-	values := map[string]string{}
-	for {
-		token, err := decoder.Token()
-		if err != nil {
-			break
-		}
-		start, ok := token.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		switch start.Name.Local {
-		case "key":
-			if decoder.DecodeElement(&key, &start) != nil {
-				return
-			}
-		case "string":
-			var value string
-			if decoder.DecodeElement(&value, &start) != nil {
-				return
-			}
-			if key == "CFBundleIdentifier" || key == "CFBundleDisplayName" || key == "CFBundleName" {
-				values[key] = value
-			}
-			key = ""
-		}
-	}
-	if id := values["CFBundleIdentifier"]; id != "" {
+	if id, display, name, ok := parseInfoPlistNative(data); ok && id != "" {
 		f.ApplicationID = id
-		f.Application = values["CFBundleDisplayName"]
+		f.Application = display
 		if f.Application == "" {
-			f.Application = values["CFBundleName"]
+			f.Application = name
 		}
 		if f.Application == "" {
 			f.Application = strings.TrimSuffix(filepath.Base(app), ".app")
@@ -108,6 +67,37 @@ func (c *Controller) mapHistoryRoute(f *config.FlowFact) {
 	}
 }
 
+// mapHistoryRouteBatch maps all flows in an observation batch under a single c.mu lock.
+func (c *Controller) mapHistoryRouteBatch(batch *config.ObservationBatch) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var routeNames, tags map[string]string
+	if c.data != nil {
+		routeNames = c.data.routeNames
+		tags = c.data.tags
+	}
+	apply := func(f *config.FlowFact) {
+		if f.Direction == "direct" {
+			f.RouteID = "direct"
+			f.RouteName = "直连"
+			return
+		}
+		if name, ok := routeNames[f.RouteID]; ok {
+			f.RouteID, f.RouteName = tags[f.RouteID], name
+		}
+	}
+	for i := range batch.Records {
+		if batch.Records[i].Flow != nil {
+			f := cloneFlowFact(*batch.Records[i].Flow)
+			apply(&f)
+			batch.Records[i].Flow = &f
+		}
+	}
+	for i := range batch.Baseline {
+		apply(&batch.Baseline[i])
+	}
+}
+
 type historyApp struct {
 	ID, Name string
 	At       time.Time
@@ -117,7 +107,7 @@ type historyApp struct {
 // the SQLite log job. Each owner keeps its own instance; the mutex makes one instance safe
 // when a caller reads and writes from more than one goroutine.
 type applicationIdentities struct {
-	mu   sync.Mutex
+	mu   sync.RWMutex
 	apps map[string]historyApp
 }
 
@@ -132,27 +122,23 @@ func (h *applicationIdentities) identifyContext(ctx context.Context, f *config.F
 	if h == nil || f.Process == "" {
 		return
 	}
-	for !h.mu.TryLock() {
-		timer := time.NewTimer(time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
-	defer h.mu.Unlock()
-	if cached, ok := h.apps[f.Process]; ok && time.Since(cached.At) < 5*time.Minute {
+	h.mu.RLock()
+	cached, ok := h.apps[f.Process]
+	h.mu.RUnlock()
+	if ok && time.Since(cached.At) < 5*time.Minute {
 		f.ApplicationID = cached.ID
 		f.Application = cached.Name
 		return
 	}
+	// Resolve Info.plist outside lock (native CoreFoundation, ~15 us, 0 subprocesses).
 	identifyHistoryApplicationContext(ctx, f)
 	if ctx.Err() != nil {
 		return
 	}
+	h.mu.Lock()
 	if len(h.apps) >= 2048 {
 		h.apps = map[string]historyApp{}
 	}
 	h.apps[f.Process] = historyApp{f.ApplicationID, f.Application, time.Now()}
+	h.mu.Unlock()
 }

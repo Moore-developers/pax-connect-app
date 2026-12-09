@@ -118,6 +118,7 @@ public final class ConnectionStore {
     clientError = nil
     apply(.snapshot(snapshot))
     daemonVersion = handshake.daemonVersion
+    resumeBackendReadyWaiters(true)
   }
 
   /// 连接断开：保留状态，只改连接标记。
@@ -185,6 +186,8 @@ public final class ConnectionStore {
 
   public var requestBackendRecovery: (@MainActor () -> Void)?
   public private(set) var backendRecoveryInProgress = false
+  public var backendRecoveryWaitTimeout: Duration = .seconds(3)
+  var backendReadyWaiters: [CheckedContinuation<Bool, Never>] = []
   public func setBackendRecoveryInProgress(_ value: Bool) { backendRecoveryInProgress = value }
   public var requestAuthorization: (@MainActor () -> Void)?
   public var needsServiceAuthorization = false
@@ -212,7 +215,7 @@ public final class ConnectionStore {
   }
 
   private func offerCoreAuthorization(_ result: OperationResult) {
-    guard result.error?.code == "core_required",
+    guard ["core_required", "core_unavailable"].contains(result.error?.code ?? ""),
       authorizationOperationID == result.operationID,
       routesStore?.capabilities.contains("proxy.core") == true,
       !needsServiceAuthorization
@@ -274,6 +277,9 @@ public final class ConnectionStore {
       ? context.text("dashboard.proxy_choose_route") : context.text("network_controls.29a31f33c0")
   }
   public func setProxyFromWorkbench(_ enabled: Bool) async {
+    if connection != .connected, !serviceUpdating, requestBackendRecovery != nil {
+      guard await ensureBackendReadyForProxyToggle() else { return }
+    }
     if !enabled && needsServiceAuthorization {
       cancelCoreAuthorization()
       await perform(.setProxyEnabled(false))
@@ -408,6 +414,7 @@ public final class ConnectionStore {
       markDisconnected()
       connection = .failed
       clientError = error
+      resumeBackendReadyWaiters(false)
     case .disconnected:
       markDisconnected()
     }

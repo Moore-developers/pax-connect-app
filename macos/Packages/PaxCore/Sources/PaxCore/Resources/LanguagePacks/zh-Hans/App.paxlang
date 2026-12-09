@@ -11,6 +11,7 @@
     "navigation.settings": "系统设置",
     "navigation.about": "关于应用",
     "app.about": "关于 Pax Connect",
+    "app.open_main_window": "打开 Pax Connect",
     "app.quit": "退出 Pax Connect",
     "app.edit": "编辑",
     "app.undo": "撤销",

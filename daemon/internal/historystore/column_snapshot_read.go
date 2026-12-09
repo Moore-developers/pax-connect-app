@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"database/sql/driver"
-	"modernc.org/sqlite"
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/sqlitedriver"
 )
 
 func init() {
-	sqlite.MustRegisterDeterministicScalarFunction("pax_time_ns", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterDeterministicScalarFunction("pax_time_ns", 1, func(args []driver.Value) (driver.Value, error) {
 		if args[0] == nil {
 			return nil, nil
 		}

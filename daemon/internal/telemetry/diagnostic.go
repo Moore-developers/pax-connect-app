@@ -28,13 +28,60 @@ type Diagnostic struct {
 var diagnostics struct {
 	sync.Mutex
 	path string
+	file *os.File
+	ino  uint64
 }
 
 // ConfigureDiagnostics selects a private file owned by the composition layer.
 func ConfigureDiagnostics(path string) {
 	diagnostics.Lock()
 	defer diagnostics.Unlock()
+	if diagnostics.file != nil {
+		_ = diagnostics.file.Close()
+		diagnostics.file = nil
+		diagnostics.ino = 0
+	}
 	diagnostics.path = path
+}
+
+func openDiagnosticsLocked() (*os.File, bool) {
+	info, lerr := os.Lstat(diagnostics.path)
+	if lerr == nil && info.Mode().IsRegular() {
+		st, _ := info.Sys().(*syscall.Stat_t)
+		if info.Size() >= 1<<20 {
+			if diagnostics.file != nil {
+				_ = diagnostics.file.Close()
+				diagnostics.file = nil
+				diagnostics.ino = 0
+			}
+			if os.Rename(diagnostics.path, diagnostics.path+".previous") != nil {
+				return nil, false
+			}
+		} else if diagnostics.file != nil && st != nil && st.Ino == diagnostics.ino {
+			return diagnostics.file, true
+		}
+	}
+	if diagnostics.file != nil {
+		_ = diagnostics.file.Close()
+		diagnostics.file = nil
+		diagnostics.ino = 0
+	}
+	file, err := os.OpenFile(diagnostics.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
+	if err != nil {
+		return nil, false
+	}
+	finfo, err := file.Stat()
+	if err != nil || !finfo.Mode().IsRegular() || finfo.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		_ = file.Close()
+		return nil, false
+	}
+	if file.Chmod(0600) != nil {
+		_ = file.Close()
+		return nil, false
+	}
+	diagnostics.file = file
+	diagnostics.ino = finfo.Sys().(*syscall.Stat_t).Ino
+	return file, true
 }
 
 // RecordDiagnostic appends a bounded, allowlisted observation. Logging cannot fail an operation.
@@ -49,24 +96,15 @@ func RecordDiagnostic(event Diagnostic) {
 	if err != nil {
 		return
 	}
-	if info, err := os.Lstat(diagnostics.path); err == nil && info.Mode().IsRegular() && info.Size() >= 1<<20 {
-		if os.Rename(diagnostics.path, diagnostics.path+".previous") != nil {
-			return
-		}
-	}
-	file, err := os.OpenFile(diagnostics.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
-	if err != nil {
+	file, ok := openDiagnosticsLocked()
+	if !ok {
 		return
 	}
-	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return
+	if _, err := file.Write(append(data, '\n')); err != nil {
+		_ = file.Close()
+		diagnostics.file = nil
+		diagnostics.ino = 0
 	}
-	if file.Chmod(0600) != nil {
-		return
-	}
-	_, _ = file.Write(append(data, '\n'))
 }
 
 // RouteToken correlates local route records without exposing names, addresses or credentials.

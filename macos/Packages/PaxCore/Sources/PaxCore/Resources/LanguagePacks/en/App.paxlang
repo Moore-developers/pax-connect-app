@@ -11,6 +11,7 @@
     "navigation.settings": "Settings",
     "navigation.about": "About",
     "app.about": "About Pax Connect",
+    "app.open_main_window": "Open Pax Connect",
     "app.quit": "Quit Pax Connect",
     "app.edit": "Edit",
     "app.undo": "Undo",

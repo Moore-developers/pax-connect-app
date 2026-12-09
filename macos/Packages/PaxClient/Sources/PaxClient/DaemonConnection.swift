@@ -1,6 +1,6 @@
 import Foundation
 import GRPCCore
-import GRPCNIOTransportHTTP2Posix
+import GRPCNIOTransportHTTP2TransportServices
 import PaxProto
 
 /// 与 `pax-connectd` 的唯一连接通道（actor：不碰主线程）。
@@ -18,7 +18,7 @@ public actor DaemonConnection {
   let expectedOwnerPID: UInt32?
   let expectedFingerprint: String?
   let clientVersion: String
-  var liveClient: GRPCClient<HTTP2ClientTransport.Posix>?
+  var liveClient: GRPCClient<HTTP2ClientTransport.TransportServices>?
 
   public init(
     socketPath: String, clientVersion: String? = nil,
@@ -427,8 +427,10 @@ public actor DaemonConnection {
     }
   }
 
-  static func makeTransport(socketPath: String) throws -> HTTP2ClientTransport.Posix {
-    try .http2NIOPosix(
+  /// Uses Apple's Network.framework-backed NIOTS transport (GCD DispatchQueue, zero idle pthreads,
+  /// and avoids linking NIOSSL / CCryptoBoringSSL / X509 / SwiftASN1 into the app bundle).
+  static func makeTransport(socketPath: String) throws -> HTTP2ClientTransport.TransportServices {
+    try .http2NIOTS(
       target: .unixDomainSocket(path: socketPath),
       transportSecurity: .plaintext
     )

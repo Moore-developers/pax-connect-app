@@ -291,7 +291,7 @@ func parseArgs(args []string) (string, bool) {
 			return "", false
 		}
 	}
-	valid := map[string]bool{"read": true, "manage": true, "network": true, "diagnose": true, "profiles": true, "settings": true, "delete": true}
+	valid := map[string]bool{"read": true, "control": true, "manage": true, "network": true, "diagnose": true, "profiles": true, "settings": true, "delete": true}
 	set := map[string]bool{}
 	for _, p := range strings.Split(allow, ",") {
 		if !valid[p] {
@@ -310,7 +310,7 @@ func parseArgs(args []string) (string, bool) {
 // Connect observes again at action time. Correct registrations are never rewritten.
 // expectedState prevents an install click silently becoming an update after a race.
 func (m *Manager) Connect(ctx context.Context, id, allow, expectedState string) error {
-	if allow != "read" && allow != "read,diagnose" {
+	if allow != "read" && allow != "read,control" && allow != "read,diagnose" {
 		return errors.New("invalid_permission")
 	}
 	for _, t := range m.targets() {

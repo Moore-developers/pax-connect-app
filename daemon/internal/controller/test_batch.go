@@ -144,7 +144,7 @@ func (c *Controller) runTestBatch(ctx context.Context, cancel context.CancelFunc
 	defer cancel()
 	defer func() {
 		owner.mu.Lock()
-		delete(owner.ops, id)
+		owner.deleteOpLocked(id)
 		owner.batch = ""
 		if owner.bandwidth == id {
 			owner.bandwidth = ""

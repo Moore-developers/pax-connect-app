@@ -43,6 +43,17 @@ func watchUserOwner(ctx context.Context, stop context.CancelFunc, pid int) (func
 	}
 	watch, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
+	if exited, ok := processidentity.WatchExit(watch, owner); ok {
+		go func() {
+			defer close(done)
+			select {
+			case <-watch.Done():
+			case <-exited:
+				stop()
+			}
+		}()
+		return func() { cancel(); <-done }, nil
+	}
 	go func() {
 		defer close(done)
 		pollUserOwner(watch, stop, time.Second, func() bool { return processidentity.Alive(owner) })

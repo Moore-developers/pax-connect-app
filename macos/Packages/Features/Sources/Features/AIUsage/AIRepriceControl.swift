@@ -35,6 +35,7 @@ final class AIRepriceControl: NSObject {
   /// `todayOnly` is the post-save shortcut: whole profile, today, no pickers.
   init(
     profileID: String, flow: AIRepriceFlow, todayOnly: Bool = false,
+    compactLayout: Bool = false,
     now: @escaping () -> Date = Date.init, calendar: Calendar = .current,
     context: PresentationContext = .chinese
   ) {
@@ -54,23 +55,42 @@ final class AIRepriceControl: NSObject {
       context.text("reprice.today"), context.text("reprice.week"),
       context.text("reprice.custom_dates"), context.text("reprice.all_history"),
     ])
+    scope.selectedIndex = 0
+    window.selectedIndex = 0
     dateButton.image = PaxRouteIcon.image("calendar")
     dateButton.trailingImage = PaxIcon.image("chevron.down", size: PaxTheme.DateRange.chevronSize)
     dateButton.setAccessibilityLabel(self.context.text("reprice.select_dates"))
-    let scopeRow = AIUsageLayout.stack(
-      [
-        AIUsageLayout.label(self.context.text("reprice.scope"), secondary: true), scope, model,
-        NSView(),
-      ], vertical: false)
-    let timeRow = AIUsageLayout.stack(
-      [
-        AIUsageLayout.label(self.context.text("reprice.time"), secondary: true), window, dateButton,
-        NSView(),
-      ], vertical: false)
-    for row in [scopeRow, timeRow] {
-      choices.addArrangedSubview(row)
-      // The date button only shows for 自定义日期; a fixed row height keeps the card from jumping.
-      row.heightAnchor.constraint(equalToConstant: PaxTheme.Control.compactHeight).isActive = true
+    if compactLayout {
+      let scopeRow = AIUsageLayout.stack(
+        [
+          AIUsageLayout.label(self.context.text("reprice.scope"), secondary: true), scope, NSView(),
+        ],
+        vertical: false)
+      let timeRow = AIUsageLayout.stack(
+        [
+          AIUsageLayout.label(self.context.text("reprice.time"), secondary: true), window, NSView(),
+        ],
+        vertical: false)
+      for row in [scopeRow, model, timeRow, dateButton] {
+        choices.addArrangedSubview(row)
+      }
+    } else {
+      let scopeRow = AIUsageLayout.stack(
+        [
+          AIUsageLayout.label(self.context.text("reprice.scope"), secondary: true), scope, model,
+          NSView(),
+        ], vertical: false)
+      let timeRow = AIUsageLayout.stack(
+        [
+          AIUsageLayout.label(self.context.text("reprice.time"), secondary: true), window,
+          dateButton,
+          NSView(),
+        ], vertical: false)
+      for row in [scopeRow, timeRow] {
+        choices.addArrangedSubview(row)
+        // The date button only shows for 自定义日期; a fixed row height keeps the card from jumping.
+        row.heightAnchor.constraint(equalToConstant: PaxTheme.Control.compactHeight).isActive = true
+      }
     }
     scope.setAccessibilityIdentifier("ai-reprice-scope")
     window.setAccessibilityIdentifier("ai-reprice-window")
@@ -206,51 +226,71 @@ final class AIRepriceControl: NSObject {
     onLayoutChange?()
   }
 
+  private func makePaxButton(
+    _ style: PaxButton.Style, title: String, enabled: Bool = true, id: String,
+    handler: @escaping () -> Void
+  ) -> PaxButton {
+    let key = UUID().uuidString
+    buttonHandlers[key] = handler
+    let button = PaxButton(
+      style, title: title, target: self, action: #selector(handlePaxButton(_:)))
+    button.identifier = .init(key)
+    button.isEnabled = enabled
+    button.setAccessibilityIdentifier(id)
+    return button
+  }
+  private var buttonHandlers: [String: () -> Void] = [:]
+  @objc private func handlePaxButton(_ sender: NSButton) {
+    guard let id = sender.identifier?.rawValue else { return }
+    buttonHandlers[id]?()
+  }
+
   private func rebuildButtons(reason: String?, working: Bool) {
     for item in buttons.arrangedSubviews {
       buttons.removeArrangedSubview(item)
       item.removeFromSuperview()
     }
     actions.reset()
+    buttonHandlers.removeAll()
     var items: [NSView] = []
     switch flow.state {
     case .preview(let result):
       items.append(
-        actions.button(
-          self.context.text("reprice.confirm"), primary: true,
+        makePaxButton(
+          .prominent, title: self.context.text("reprice.confirm"),
           enabled: result.requests > 0 && !working, id: "ai-reprice-confirm"
         ) { [weak self] in
           guard let self else { return }
           Task { await self.flow.confirm() }
         })
       items.append(
-        actions.button(self.context.text("reprice.cancel"), id: "ai-reprice-cancel") {
-          [weak self] in self?.cancel()
-        })
+        makePaxButton(
+          .secondary, title: self.context.text("reprice.cancel"), id: "ai-reprice-cancel"
+        ) { [weak self] in self?.cancel() })
     case .done:
       items.append(
-        actions.button(self.context.text("reprice.finish"), id: "ai-reprice-finish") {
-          [weak self] in self?.cancel()
-        })
+        makePaxButton(
+          .secondary, title: self.context.text("reprice.finish"), id: "ai-reprice-finish"
+        ) { [weak self] in self?.cancel() })
     default:
       let title =
         todayOnly
         ? self.context.text("reprice.update_today") : self.context.text("reprice.preview_action")
-      let go = actions.button(
-        working ? self.context.text("reprice.working_action") : title, primary: todayOnly,
+      let go = makePaxButton(
+        todayOnly ? .prominent : .secondary,
+        title: working ? self.context.text("reprice.working_action") : title,
         enabled: reason == nil && !working, id: "ai-reprice-preview"
       ) { [weak self] in
         guard let self, let request = self.request else { return }
         Task { await self.flow.preview(request) }
       }
       go.toolTip = reason
-      if !todayOnly { go.capsuleTone = .graphite }
       items.append(go)
       if todayOnly {
         items.append(
-          actions.button(self.context.text("reprice.later"), id: "ai-reprice-dismiss") {
-            [weak self] in self?.onDismiss?()
-          })
+          makePaxButton(
+            .secondary, title: self.context.text("reprice.later"), id: "ai-reprice-dismiss"
+          ) { [weak self] in self?.onDismiss?() })
       }
     }
     items.append(NSView())

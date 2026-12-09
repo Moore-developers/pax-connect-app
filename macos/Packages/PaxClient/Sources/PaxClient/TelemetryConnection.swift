@@ -1,12 +1,12 @@
 import Foundation
 import GRPCCore
-import GRPCNIOTransportHTTP2Posix
+import GRPCNIOTransportHTTP2TransportServices
 import PaxProto
 
 extension DaemonConnection {
   func historyRPC<T: Sendable>(
     _ body:
-      @Sendable (Pax_V1_PaxService.Client<HTTP2ClientTransport.Posix>, CallOptions) async throws ->
+      @Sendable (Pax_V1_PaxService.Client<HTTP2ClientTransport.TransportServices>, CallOptions) async throws ->
       T
   ) async throws -> T {
     do {

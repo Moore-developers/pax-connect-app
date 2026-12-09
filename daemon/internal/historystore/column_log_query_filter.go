@@ -10,16 +10,16 @@ import (
 	"strconv"
 	"strings"
 
-	"modernc.org/sqlite"
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/sqlitedriver"
 )
 
 func init() {
-	sqlite.MustRegisterDeterministicScalarFunction("column_lower", 1, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterDeterministicScalarFunction("column_lower", 1, func(a []driver.Value) (driver.Value, error) {
 		v, _ := a[0].(string)
 		return strings.ToLower(v), nil
 	})
-	sqlite.MustRegisterDeterministicScalarFunction("column_uint_ge", 2, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterDeterministicScalarFunction("column_uint_ge", 2, func(a []driver.Value) (driver.Value, error) {
 		n, _ := a[0].(int64)
 		text, _ := a[1].(string)
 		threshold, err := strconv.ParseUint(text, 10, 64)
@@ -31,11 +31,11 @@ func init() {
 		}
 		return int64(0), nil
 	})
-	sqlite.MustRegisterScalarFunction("column_main_domain", 1, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterScalarFunction("column_main_domain", 1, func(a []driver.Value) (driver.Value, error) {
 		v, _ := a[0].(string)
 		return config.MainDomain(v), nil
 	})
-	sqlite.MustRegisterScalarFunction("column_normal_ip", 1, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterScalarFunction("column_normal_ip", 1, func(a []driver.Value) (driver.Value, error) {
 		v, _ := a[0].(string)
 		ip, e := netip.ParseAddr(strings.TrimSpace(v))
 		if e != nil {
@@ -43,7 +43,7 @@ func init() {
 		}
 		return ip.Unmap().String(), nil
 	})
-	sqlite.MustRegisterScalarFunction("column_ip_matches", 2, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterScalarFunction("column_ip_matches", 2, func(a []driver.Value) (driver.Value, error) {
 		v, _ := a[0].(string)
 		f, _ := a[1].(string)
 		ip, e := netip.ParseAddr(v)
@@ -62,7 +62,7 @@ func init() {
 		}
 		return int64(0), nil
 	})
-	sqlite.MustRegisterScalarFunction("column_process_name", 1, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterScalarFunction("column_process_name", 1, func(a []driver.Value) (driver.Value, error) {
 		v, _ := a[0].(string)
 		if v == "" {
 			return "", nil
@@ -70,7 +70,7 @@ func init() {
 		return filepath.Base(v), nil
 	})
 
-	sqlite.MustRegisterScalarFunction("column_app_name", 3, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterScalarFunction("column_app_name", 3, func(a []driver.Value) (driver.Value, error) {
 		id, _ := a[0].(string)
 		name, _ := a[1].(string)
 		process, _ := a[2].(string)

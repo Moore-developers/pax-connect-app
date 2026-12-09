@@ -15,7 +15,7 @@ extension PaxTheme {
 
 /// Minimal Sentinel route usage popover: one primary load readout and causal app -> domain drivers.
 public final class PaxUsageReadout: NSView {
-  public struct Rank {
+  public struct Rank: Equatable {
     public let id: String
     public let name: String
     public let bytes: String
@@ -48,6 +48,8 @@ public final class PaxUsageReadout: NSView {
   private let rowsStack = NSStackView()
   private let status = PaxText.label(
     "", font: PaxTheme.Typography.caption(), secondary: true, wrapping: true)
+  private var lastRows: [Rank]?
+  private var lastEmptyText = ""
 
   public init(title: String, progress: NSView) {
     let theme = PaxTheme.UsageReadout.self
@@ -91,9 +93,9 @@ public final class PaxUsageReadout: NSView {
     updated: String, rankingTitle: String, scopes: [String], selectedScope: Int,
     rows: [Rank], emptyText: String, status: String
   ) {
-    timestamp.stringValue = updated
-    sectionTitle.stringValue = rankingTitle
-    self.status.stringValue = status
+    if timestamp.stringValue != updated { timestamp.stringValue = updated }
+    if sectionTitle.stringValue != rankingTitle { sectionTitle.stringValue = rankingTitle }
+    if self.status.stringValue != status { self.status.stringValue = status }
     self.status.isHidden = status.isEmpty
     if scopes.count == 2 {
       scopeTabs.isHidden = false
@@ -102,6 +104,12 @@ public final class PaxUsageReadout: NSView {
     } else {
       scopeTabs.isHidden = true
     }
+
+    if lastRows == rows && (!rows.isEmpty || lastEmptyText == emptyText) {
+      return
+    }
+    lastRows = rows
+    lastEmptyText = emptyText
 
     for child in rowsStack.arrangedSubviews { child.removeFromSuperview() }
     if rows.isEmpty {

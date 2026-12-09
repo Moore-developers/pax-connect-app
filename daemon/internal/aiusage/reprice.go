@@ -314,7 +314,8 @@ func addDelta(grouped map[bucketKey]Bucket, k bucketKey, name string, d Summary)
 	grouped[k] = v
 }
 
-// repriceRequests walks the matching stored requests in key order, in bounded batches.
+// repriceRequests walks the matching stored requests along requests_profile(profile_id, at)
+// in bounded batches with a single prepared UPDATE statement (eliminating O(N^2) temp sorts).
 func (s *Store) repriceRequests(ctx context.Context, tx *sql.Tx, q RepriceQuery, from, to int64, grouped map[bucketKey]Bucket, res *RepriceResult) error {
 	where := "profile_id=? AND cli<>'dsh' AND at>=? AND at<?"
 	args := []any{q.ProfileID, from, to}
@@ -322,9 +323,15 @@ func (s *Store) repriceRequests(ctx context.Context, tx *sql.Tx, q RepriceQuery,
 		where += " AND model=?"
 		args = append(args, q.Model)
 	}
+	updStmt, err := tx.PrepareContext(ctx, "UPDATE requests SET multiplier=?,cost=?,details=? WHERE cli=? AND request_key=?")
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer func() { _ = updStmt.Close() }()
+	lastAt := from - 1
 	cli, key := "", ""
 	for {
-		rows, e := tx.QueryContext(ctx, "SELECT "+requestColumns+" FROM requests WHERE "+where+" AND (cli,request_key)>(?,?) ORDER BY cli,request_key LIMIT 500", append(append([]any{}, args...), cli, key)...)
+		rows, e := tx.QueryContext(ctx, "SELECT "+requestColumns+" FROM requests WHERE "+where+" AND (at,cli,request_key)>(?,?,?) ORDER BY at,cli,request_key LIMIT 500", append(append([]any{}, args...), lastAt, cli, key)...)
 		if e != nil {
 			return ErrUnavailable
 		}
@@ -354,7 +361,7 @@ func (s *Store) repriceRequests(ctx context.Context, tx *sql.Tx, q RepriceQuery,
 			if e != nil {
 				return ErrUnavailable
 			}
-			if _, e = tx.ExecContext(ctx, "UPDATE requests SET multiplier=?,cost=?,details=? WHERE cli=? AND request_key=?", next.Multiplier, next.Cost, details, old.CLI, old.Key); e != nil {
+			if _, e = updStmt.ExecContext(ctx, next.Multiplier, next.Cost, details, old.CLI, old.Key); e != nil {
 				return ErrUnavailable
 			}
 			d := Summary{Cost: next.Cost - old.Cost}
@@ -367,7 +374,7 @@ func (s *Store) repriceRequests(ctx context.Context, tx *sql.Tx, q RepriceQuery,
 			return nil
 		}
 		last := batch[len(batch)-1]
-		cli, key = last.CLI, last.Key
+		lastAt, cli, key = last.At, last.CLI, last.Key
 	}
 }
 

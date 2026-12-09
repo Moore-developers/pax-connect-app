@@ -58,7 +58,7 @@ func aiWorkspace(w aiprofile.Workspace) *pb.AIProfilesWorkspace {
 		out.Profiles = append(out.Profiles, summary)
 	}
 	for _, b := range w.Bindings {
-		out.Bindings = append(out.Bindings, &pb.AIClientBinding{Cli: string(b.CLI), ProfileId: b.ProfileID, State: b.State, Reason: b.Reason, InspectionId: b.InspectionID, TemplateRevision: b.TemplateRevision, Endpoint: b.Endpoint, TargetPath: b.TargetPath, RequiresModel: b.RequiresModel, ServiceSource: b.ServiceSource})
+		out.Bindings = append(out.Bindings, &pb.AIClientBinding{Cli: string(b.CLI), ProfileId: b.ProfileID, State: b.State, Reason: b.Reason, InspectionId: b.InspectionID, TemplateRevision: b.TemplateRevision, Endpoint: b.Endpoint, TargetPath: b.TargetPath, RequiresModel: b.RequiresModel, ServiceSource: b.ServiceSource, ValidationState: b.ValidationState, ValidationDetail: b.ValidationDetail, ExternalDiff: b.ExternalDiff})
 	}
 	return out
 }
@@ -88,7 +88,7 @@ func (s *AIProfilesServer) mutateProfile(ctx context.Context, r *pb.AIProfileMut
 		}
 		p := a.Save.Profile
 		m.Action = "save"
-		m.Profile = aiprofile.Profile{ID: p.Id, Name: p.Name, BaseURL: p.BaseUrl, Multiplier: p.Multiplier, ModelIDs: p.ModelIds, ModelMultipliers: p.ModelMultipliers}
+		m.Profile = aiprofile.Profile{ID: p.Id, Name: p.Name, BaseURL: p.BaseUrl, Multiplier: p.Multiplier, ModelIDs: p.ModelIds, ModelMultipliers: p.ModelMultipliers, Kind: p.Kind, NativeCLI: aiprofile.CLI(p.NativeCli)}
 		m.ExpectedRevision = a.Save.ExpectedRevision
 		if a.Save.ReplaceKey {
 			if a.Save.ApiKey == "" {
@@ -121,8 +121,8 @@ func (s *AIProfilesServer) PlanAIProfileApply(ctx context.Context, r *pb.AIProfi
 	if r.Context != nil {
 		return s.trackedPlan(ctx, r)
 	}
-	p, e := s.manager.Plan(ctx, aiprofile.PlanRequest{CLI: aiprofile.CLI(r.Cli), ProfileID: r.ProfileId, Revision: r.Revision, TemplateRevision: r.TemplateRevision, InspectionID: r.InspectionId, Restore: r.Restore, Initialize: r.Initialize, ModelID: r.ModelId})
-	return &pb.AIProfilePlan{Id: p.ID, Cli: string(p.CLI), ProfileId: p.ProfileID, BaseUrl: p.BaseURL, ExpiresUnix: p.ExpiresAt.Unix(), Initializes: p.Initializes, TargetPath: p.TargetPath}, s.profileError(ctx, e, r.ProfileId)
+	p, e := s.manager.Plan(ctx, aiprofile.PlanRequest{CLI: aiprofile.CLI(r.Cli), ProfileID: r.ProfileId, Revision: r.Revision, TemplateRevision: r.TemplateRevision, InspectionID: r.InspectionId, Restore: r.Restore, ClearLocal: r.ClearLocal, WipeDirectory: r.WipeDirectory, BackupDirectory: r.BackupDirectory, Initialize: r.Initialize, ModelID: r.ModelId})
+	return &pb.AIProfilePlan{Id: p.ID, Cli: string(p.CLI), ProfileId: p.ProfileID, BaseUrl: p.BaseURL, ExpiresUnix: p.ExpiresAt.Unix(), Initializes: p.Initializes, TargetPath: p.TargetPath, BackupPath: p.BackupPath}, s.profileError(ctx, e, r.ProfileId)
 }
 
 // ApplyAIProfile returns the durable group result, not an admission ACK.
@@ -132,6 +132,20 @@ func (s *AIProfilesServer) ApplyAIProfile(ctx context.Context, r *pb.AIProfileAp
 	}
 	w, e := s.manager.Apply(ctx, aiprofile.ApplyRequest{PlanID: r.PlanId, OperationID: r.OperationId})
 	return aiWorkspace(w), aiError(e)
+}
+
+// ValidateAIProfile checks whether a saved Profile or local baseline is reachable and valid.
+func (s *AIProfilesServer) ValidateAIProfile(ctx context.Context, r *pb.AIProfileValidateRequest) (*pb.AIProfileValidateResult, error) {
+	res, err := s.manager.Validate(ctx, aiprofile.CLI(r.Cli), r.ProfileId)
+	if err != nil {
+		return nil, aiError(err)
+	}
+	return &pb.AIProfileValidateResult{
+		State:     res.State,
+		Reason:    res.Reason,
+		Detail:    res.Detail,
+		LatencyMs: res.LatencyMS,
+	}, nil
 }
 
 // RefreshAIProfileModels queries only the saved provider, never a model generation endpoint.

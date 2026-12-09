@@ -11,10 +11,10 @@ import (
 )
 
 const (
-	columnSnapshotMaxRefs   = 24
-	columnSnapshotIdleTTL   = 2 * time.Minute
-	columnSnapshotMaxTTL    = 5 * time.Minute
-	columnSnapshotMaxConns  = 32
+	columnSnapshotMaxRefs  = 24
+	columnSnapshotIdleTTL  = 2 * time.Minute
+	columnSnapshotMaxTTL   = 5 * time.Minute
+	columnSnapshotMaxConns = 32
 )
 
 var errColumnCursor = errors.New("history_cursor_expired")
@@ -365,14 +365,15 @@ func newColumnSnapshots(ctx context.Context, c *Columns) (*columnSnapshots, erro
 	}
 	q := url.Values{
 		"mode":    {"ro"},
-		"_pragma": {"busy_timeout(5000)", "cache_size(-16384)", "temp_store(MEMORY)", "mmap_size(134217728)"},
+		"_pragma": {"busy_timeout(5000)", "cache_size(-4096)", "temp_store(MEMORY)", "mmap_size(134217728)"},
 	}
 	readers, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: c.path, RawQuery: q.Encode()}).String())
 	if err != nil {
 		return nil, err
 	}
 	readers.SetMaxOpenConns(columnSnapshotMaxConns)
-	readers.SetMaxIdleConns(8)
+	readers.SetMaxIdleConns(readerMaxIdle)
+	readers.SetConnMaxIdleTime(readerMaxIdleAge)
 	return &columnSnapshots{
 		owner:   c,
 		readers: readers,

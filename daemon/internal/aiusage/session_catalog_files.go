@@ -207,6 +207,21 @@ func (s *Store) catalogRoot(cli string) string {
 }
 
 func readCatalogFile(ctx context.Context, f source, old catalogFile, budget *int64) catalogFile {
+	const claudeTitleVersion = 3
+	claudeAgent := f.cli == "claude" && (strings.Contains(filepath.ToSlash(f.path), "/subagents/") || strings.HasPrefix(filepath.Base(f.path), "agent-"))
+	claudeTitle := f.cli == "claude" && strings.HasSuffix(f.path, ".jsonl") && !claudeAgent
+	// L2 fast path: reuse f.info already collected by sources() to avoid
+	// open+fstat+close syscalls on unchanged catalog files.
+	if f.info != nil && f.info.Mode().IsRegular() {
+		if st, ok := f.info.Sys().(*syscall.Stat_t); ok {
+			inode := int64(st.Ino)
+			if (!claudeTitle || old.State.ClaudeTitleVersion == claudeTitleVersion) &&
+				old.Inode == inode && old.Size == f.info.Size() && old.Mtime == f.info.ModTime().UnixNano() &&
+				!old.State.Pending && old.State.Error != "source_unavailable" {
+				return old
+			}
+		}
+	}
 	file, err := os.OpenFile(f.path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		old.State.Error = "source_unavailable"
@@ -224,11 +239,8 @@ func readCatalogFile(ctx context.Context, f source, old catalogFile, budget *int
 		return old
 	}
 	inode := int64(stat.Ino)
-	claudeAgent := f.cli == "claude" && (strings.Contains(filepath.ToSlash(f.path), "/subagents/") || strings.HasPrefix(filepath.Base(f.path), "agent-"))
-	claudeTitle := f.cli == "claude" && strings.HasSuffix(f.path, ".jsonl") && !claudeAgent
 	// Replay main metadata for string-version identities (v1), native previews
 	// (v2), and user-message previews (v3), within the normal budget.
-	const claudeTitleVersion = 3
 	if claudeTitle && old.State.ClaudeTitleVersion != claudeTitleVersion {
 		old = catalogFile{}
 	}

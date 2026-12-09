@@ -53,6 +53,13 @@ func copyPinnedRule(sourceDir int, name, destination, digest string) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return errors.New("core_ruleset_source_unsafe")
 	}
+	destPath := filepath.Join(destination, name)
+	if destMatchesDigest(destPath, digest) && readerMatchesDigest(source, digest) {
+		return nil
+	}
+	if _, err = source.Seek(0, io.SeekStart); err != nil {
+		return errors.New("core_ruleset_source_unsafe")
+	}
 	// Temporary file + rename never follows a destination symlink. The protected
 	// directory has no user writers; sing-box only watches the root-owned copy.
 	target, err := os.CreateTemp(destination, ".ruleset-")
@@ -79,4 +86,24 @@ func copyPinnedRule(sourceDir int, name, destination, digest string) error {
 		return errors.New("core_ruleset_copy_failed")
 	}
 	return nil
+}
+
+func destMatchesDigest(path, digest string) bool {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 32<<20 {
+		return false
+	}
+	return readerMatchesDigest(f, digest)
+}
+
+func readerMatchesDigest(r io.Reader, digest string) bool {
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(r, 32<<20+1))
+	return err == nil && n <= 32<<20 && hex.EncodeToString(h.Sum(nil)) == digest
 }

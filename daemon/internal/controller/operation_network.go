@@ -217,7 +217,7 @@ func (c *Controller) startOwnedProbe(run func(context.Context, string) (*pb.Oper
 			}
 		}
 		owner.mu.Lock()
-		delete(owner.ops, id)
+		owner.deleteOpLocked(id)
 		owner.mu.Unlock()
 		if after != nil {
 			after()

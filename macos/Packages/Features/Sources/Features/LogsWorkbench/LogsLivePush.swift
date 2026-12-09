@@ -62,11 +62,11 @@ extension LogsWorkbenchStore {
             recordsChanged = true
           }
         } else {
-          updatedRecords.insert(record, at: 0)
+          // O(1) append + index insert; single sort below restores descending order.
+          recordIndex[record.id] = updatedRecords.count
+          updatedRecords.append(record)
           totalRecords &+= 1
           recordsChanged = true
-          recordIndex = Dictionary(
-            uniqueKeysWithValues: updatedRecords.enumerated().map { ($0.element.id, $0.offset) })
         }
       }
     }

@@ -1,5 +1,5 @@
 import GRPCCore
-import GRPCNIOTransportHTTP2Posix
+import GRPCNIOTransportHTTP2TransportServices
 import PaxProto
 
 // Hello identity is checked before reading a snapshot or confirming a Watch.
@@ -30,7 +30,7 @@ extension DaemonConnection {
   /// Every short-lived RPC channel verifies the owner before sending product data.
   /// This also protects shutdown after an initial launch/identity failure.
   func withAuthenticatedClient<Result: Sendable>(
-    _ body: (GRPCClient<HTTP2ClientTransport.Posix>) async throws -> Result
+    _ body: (GRPCClient<HTTP2ClientTransport.TransportServices>) async throws -> Result
   ) async throws -> Result {
     // Fast path: multiplex directly over the already-authenticated Watch HTTP/2 connection
     // (0 Unix socket dial, 0 HTTP/2 handshake, 0 Hello RTT).

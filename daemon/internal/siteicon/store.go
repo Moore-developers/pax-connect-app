@@ -51,6 +51,10 @@ type Store struct {
 	slots       chan struct{}
 	closed      bool
 	initialized bool
+	cachedCount int
+	cachedBytes int64
+	countKnown  bool
+	lastTouch   map[string]time.Time
 }
 
 func New(dir string, owner uint32, fetch func(context.Context, string) ([]byte, error)) (*Store, error) {
@@ -73,7 +77,7 @@ func New(dir string, owner uint32, fetch func(context.Context, string) ([]byte, 
 	if err := storage.PreparePrivateDirectory(dir, owner); err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, owner: owner, fetch: fetch, active: map[string]*flight{}, slots: make(chan struct{}, 2)}
+	s := &Store{dir: dir, owner: owner, fetch: fetch, active: map[string]*flight{}, slots: make(chan struct{}, 2), lastTouch: map[string]time.Time{}}
 	if err := s.pruneLocked(); err != nil {
 		return nil, err
 	}
@@ -107,7 +111,15 @@ func (s *Store) read(host string, generation uint64) (Result, bool) {
 		return Result{}, false
 	}
 	// Access time controls bounded on-disk LRU without storing hostnames in an index.
-	_ = os.Chtimes(filepath.Join(s.dir, filename(host)), time.Now(), time.Now())
+	// Throttle utimensat metadata writes to at most once per hour per host.
+	now := time.Now()
+	if last, ok := s.lastTouch[host]; !ok || now.Sub(last) >= time.Hour {
+		_ = os.Chtimes(filepath.Join(s.dir, filename(host)), now, now)
+		if len(s.lastTouch) >= 1024 {
+			s.lastTouch = map[string]time.Time{}
+		}
+		s.lastTouch[host] = now
+	}
 	return value.Result, true
 }
 func (s *Store) Get(ctx context.Context, raw string, fetch bool, generation uint64) (Result, error) {
@@ -207,7 +219,11 @@ func (s *Store) finish(host string, generation uint64, run *flight, value Result
 			e = s.file(host).Write(context.Background(), raw)
 		}
 		if e == nil {
-			e = s.pruneLocked()
+			s.cachedCount++
+			s.cachedBytes += int64(len(raw))
+			if !s.countKnown || s.cachedCount > 1000 || s.cachedBytes > 20<<20 {
+				e = s.pruneLocked()
+			}
 		}
 		if e != nil {
 			err = errors.New("icon_cache_unavailable")
@@ -251,6 +267,9 @@ func (s *Store) pruneLocked() error {
 		total -= first.size
 		items = items[1:]
 	}
+	s.cachedCount = len(items)
+	s.cachedBytes = total
+	s.countKnown = true
 	return nil
 }
 func (s *Store) clearLocked(generation uint64) error {
@@ -258,6 +277,10 @@ func (s *Store) clearLocked(generation uint64) error {
 		return nil
 	}
 	s.generation = generation
+	s.cachedCount = 0
+	s.cachedBytes = 0
+	s.countKnown = true
+	s.lastTouch = map[string]time.Time{}
 	s.initialized = true
 	for _, run := range s.active {
 		run.cancel()

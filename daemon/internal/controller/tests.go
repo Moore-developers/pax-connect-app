@@ -70,6 +70,7 @@ type testOwner struct {
 	mu                   sync.Mutex
 	active               map[string]string
 	ops                  map[string]context.CancelFunc
+	opDone               map[string]chan struct{}
 	bandwidth            string
 	batch                string
 	latencyParallel      int
@@ -81,6 +82,37 @@ type testOwner struct {
 	probes               sync.WaitGroup
 	closed               bool
 	done                 chan struct{}
+}
+
+func (o *testOwner) deleteOpLocked(id string) {
+	delete(o.ops, id)
+	if ch, ok := o.opDone[id]; ok {
+		delete(o.opDone, id)
+		close(ch)
+	}
+}
+
+func (o *testOwner) waitOp(ctx context.Context, id string) bool {
+	o.mu.Lock()
+	if _, active := o.ops[id]; !active {
+		o.mu.Unlock()
+		return true
+	}
+	if o.opDone == nil {
+		o.opDone = make(map[string]chan struct{})
+	}
+	ch, ok := o.opDone[id]
+	if !ok {
+		ch = make(chan struct{})
+		o.opDone[id] = ch
+	}
+	o.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-ch:
+		return true
+	}
 }
 
 // ConfigureRouteTester installs the probe boundary; without it route tests stay unavailable
@@ -129,7 +161,7 @@ func (c *Controller) ConfigureRouteTester(tester RouteTester, parallel int) {
 		owner.singleDownloads = nil
 		for _, job := range queued {
 			job.cancel()
-			delete(owner.ops, job.id)
+			owner.deleteOpLocked(job.id)
 		}
 		owner.mu.Unlock()
 		for _, job := range queued {
@@ -257,7 +289,7 @@ func (c *Controller) runRouteTest(testCtx context.Context, cancel context.Cancel
 	defer cancel()
 	defer func() {
 		owner.mu.Lock()
-		delete(owner.ops, opID)
+		owner.deleteOpLocked(opID)
 		delete(owner.networkChanged, opID)
 		if owner.active[record.Config.ID] == opID {
 			delete(owner.active, record.Config.ID)

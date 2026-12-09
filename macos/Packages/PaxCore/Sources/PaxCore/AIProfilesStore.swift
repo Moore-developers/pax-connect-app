@@ -191,9 +191,15 @@ public final class AIProfilesStore {
     guard let connection else { return false }
     return await commit { try await connection.refreshAIProfileModels(id) }
   }
+  public func validate(_ cli: AIClient, profileID: String = "") async -> AIProfileValidationResult?
+  {
+    guard backendConnected, !cli.isUsageOnly, let connection else { return nil }
+    return try? await connection.validateAIProfile(cli, profileID: profileID)
+  }
   public func plan(
-    _ cli: AIClient, profile: AIProfile?, restore: Bool = false, initialize: Bool = false,
-    modelID: String = ""
+    _ cli: AIClient, profile: AIProfile?, restore: Bool = false, clearLocal: Bool = false,
+    wipeDirectory: Bool = false, backupDirectory: Bool = false,
+    initialize: Bool = false, modelID: String = ""
   ) async
     -> AIProfilePlan?
   {
@@ -213,8 +219,9 @@ public final class AIProfilesStore {
     let token = backendGeneration
     do {
       let plan = try await connection.planAIProfile(
-        cli, profile: profile, binding: binding, restore: restore, initialize: initialize,
-        modelID: modelID)
+        cli, profile: profile, binding: binding, restore: restore, clearLocal: clearLocal,
+        wipeDirectory: wipeDirectory, backupDirectory: backupDirectory,
+        initialize: initialize, modelID: modelID)
       guard token == backendGeneration, backendConnected else {
         self.errorMeaning = ProductText(code: "profile_error.backend_changed")
         return nil
@@ -242,5 +249,9 @@ public final class AIProfilesStore {
   public func previewBind(_ cli: AIClient, profile: AIProfile) {
     guard !cli.isUsageOnly, connection == nil, available else { return }
     workspace.bindings[cli] = .init(profileID: profile.id, state: "applied")
+  }
+  public func previewUnbind(_ cli: AIClient) {
+    guard !cli.isUsageOnly, connection == nil, available else { return }
+    workspace.bindings[cli] = .init(profileID: "", state: "missing")
   }
 }

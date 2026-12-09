@@ -285,15 +285,19 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
         < (positions[$1.element.id] ?? displayedOrder.count + $1.offset)
     }.map(\.element)
     displayedOrder = ordered.map(\.id)
+    let infoByID = Dictionary(
+      uniqueKeysWithValues: ordered.map { ($0.id, store.info($0.id, context: interfaceCopy.context)) }
+    )
     table.apply(
       ordered.map { n in
-        let p = store.info(n.id, context: self.interfaceCopy.context)
+        let p = infoByID[n.id] ?? store.info(n.id, context: self.interfaceCopy.context)
         let chain = p.chain
         let stale = p.staleCaptions(context: interfaceCopy.context)
         let cf =
           chain.flatMap {
-            store.info($0.front, context: self.interfaceCopy.context).cfIP
-              ?? store.info($0.final, context: self.interfaceCopy.context).cfIP
+            (infoByID[$0.front] ?? store.info($0.front, context: self.interfaceCopy.context)).cfIP
+              ?? (infoByID[$0.final] ?? store.info($0.final, context: self.interfaceCopy.context))
+                .cfIP
           } ?? p.cfIP
         var row = PaxRouteTableRow(
           id: n.id, name: n.name,
@@ -330,7 +334,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
         return row
       }, resetScroll: displayedGroup != store.selectedGroup)
     displayedGroup = store.selectedGroup
-    empty.isHidden = !store.visible.isEmpty
+    empty.isHidden = !nodes.isEmpty
     refreshButton.title = interfaceCopy.text(
       store.refreshing ? "routes.refreshing" : "routes.refresh")
     refreshButton.isEnabled = store.canRefreshSubscription(store.selectedGroup)
@@ -338,19 +342,18 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       store.currentSubscription == nil
       ? interfaceCopy.text("routes.refresh_group_hint")
       : store.subscriptionStatus(store.selectedGroup, context: self.interfaceCopy.context)
-    let running = store.visible.filter {
-      store.isMeasuring($0.id)
-        || store.info($0.id, context: self.interfaceCopy.context).latency.running
-        || store.info($0.id, context: self.interfaceCopy.context).speed.running
+    let running = nodes.filter { n in
+      let p = infoByID[n.id]
+      return store.isMeasuring(n.id) || p?.latency.running == true || p?.speed.running == true
     }.count
     testButton.title =
       running > 0
       ? interfaceCopy.text("routes.testing", count: running) : interfaceCopy.text("routes.test")
     testButton.isEnabled =
       store.hasDownload
-      || (!store.visible.isEmpty
+      || (!nodes.isEmpty
         && (store.canManage
-          || store.visible.contains { store.canTest($0.id) || store.canDownload($0.id) }))
+          || nodes.contains { store.canTest($0.id) || store.canDownload($0.id) }))
     tunNotice.stringValue =
       RouteExternalTUNNotice.text(
         store.connectionStore?.externalTUN, context: interfaceCopy.context) ?? ""

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
-	_ "modernc.org/sqlite"
+	_ "pax-connect/daemon/internal/sqlitedriver"
 	pb "pax-connect/daemon/gen/proto/paxv1"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/historystore"

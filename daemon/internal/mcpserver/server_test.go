@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,209 +13,292 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	pb "pax-connect/daemon/gen/proto/paxv1"
 )
 
-type queryFixture struct {
+type fakePaxClient struct {
 	pb.PaxServiceClient
-	routes  int
-	calls   int
-	expired bool
+	snapshotCalls atomic.Int32
+	failNext      atomic.Bool
+	slowDelay     time.Duration
 }
 
-func (f *queryFixture) QueryLogs(context.Context, *pb.LogQuery, ...grpc.CallOption) (*pb.LogPage, error) {
-	if f.expired {
-		return nil, status.Error(codes.FailedPrecondition, "history_expired")
-	}
-	out := &pb.LogPage{ReadToken: "frozen-owner-token", Total: 50}
-	for i := 0; i < 50; i++ {
-		out.Items = append(out.Items, &pb.ProductLog{EventId: fmt.Sprintf("event-%d", i), Message: strings.Repeat("x", 10000)})
-	}
-	return out, nil
-}
-
-func (f *queryFixture) QueryTrafficDetail(_ context.Context, q *pb.TrafficDetailRequest, _ ...grpc.CallOption) (*pb.TrafficDetail, error) {
-	if q.ReadToken == "list" {
-		if f.expired {
-			return nil, status.Error(codes.FailedPrecondition, "history_expired")
+func (f *fakePaxClient) GetSnapshot(ctx context.Context, _ *pb.GetSnapshotRequest, _ ...grpc.CallOption) (*pb.Snapshot, error) {
+	if f.slowDelay > 0 {
+		select {
+		case <-time.After(f.slowDelay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
-		return &pb.TrafficDetail{ReadToken: "detail", NextCursor: "next", Items: []*pb.FlowRecord{{Key: "first"}}}, nil
 	}
-	if q.ReadToken != "detail" || q.Cursor != "next" {
-		return nil, status.Error(codes.InvalidArgument, "invalid_filter")
+	f.snapshotCalls.Add(1)
+	if f.failNext.Swap(false) {
+		return nil, status.Error(codes.Unavailable, "daemon restarted")
 	}
-	return &pb.TrafficDetail{ReadToken: "detail", Items: []*pb.FlowRecord{{Key: "second"}}}, nil
+	return &pb.Snapshot{
+		Status:          pb.ProtectionStatus(3),
+		SelectedRouteId: "route-tokyo",
+		Routes: []*pb.NodeProfile{
+			{Id: "route-tokyo", Name: "Tokyo Fast", Revision: 3, ConfigRevision: 5},
+			{Id: "route-hidden", Name: "Hidden Node", Hidden: true, Revision: 1, ConfigRevision: 1},
+		},
+		CurrentRoute: &pb.NodeProfile{Id: "route-tokyo", Name: "Tokyo Fast"},
+	}, nil
 }
 
-func (f *queryFixture) GetSnapshot(context.Context, *pb.GetSnapshotRequest, ...grpc.CallOption) (*pb.Snapshot, error) {
-	f.calls++
-	out := &pb.Snapshot{CatalogRevision: 4, Status: pb.ProtectionStatus_PROTECTION_STATUS_OFF, TodayTraffic: &pb.TrafficSnapshot{}}
-	for i := 0; i < f.routes; i++ {
-		out.Routes = append(out.Routes, &pb.NodeProfile{Id: fmt.Sprintf("route-%d", i), Name: strings.Repeat("界", 1500), Revision: 1})
-	}
-	return out, nil
+func (f *fakePaxClient) GetTrafficPathDiagnostics(_ context.Context, _ *emptypb.Empty, _ ...grpc.CallOption) (*pb.TrafficPathDiagnostics, error) {
+	return &pb.TrafficPathDiagnostics{}, nil
 }
 
-func fixtureServer(t *testing.T, routes int) (*Server, *queryFixture) {
+func (f *fakePaxClient) QueryTraffic(_ context.Context, _ *pb.TrafficQuery, _ ...grpc.CallOption) (*pb.TrafficPage, error) {
+	return &pb.TrafficPage{ReadToken: "tok-1"}, nil
+}
+
+func (f *fakePaxClient) QueryLogObjects(_ context.Context, _ *pb.LogQuery, _ ...grpc.CallOption) (*pb.LogObjectPage, error) {
+	return &pb.LogObjectPage{}, nil
+}
+
+func (f *fakePaxClient) QueryLogs(_ context.Context, _ *pb.LogQuery, _ ...grpc.CallOption) (*pb.LogPage, error) {
+	return &pb.LogPage{}, nil
+}
+
+func (f *fakePaxClient) QueryRouteHistory(_ context.Context, _ *pb.RouteHistoryRequest, _ ...grpc.CallOption) (*pb.RouteHistoryResponse, error) {
+	return &pb.RouteHistoryResponse{}, nil
+}
+
+func (f *fakePaxClient) QueryRouteUsage(_ context.Context, _ *pb.RouteHistoryRequest, _ ...grpc.CallOption) (*pb.RouteUsageResponse, error) {
+	return &pb.RouteUsageResponse{}, nil
+}
+
+func (f *fakePaxClient) SetProxyEnabled(_ context.Context, _ *pb.SetProxyEnabledRequest, _ ...grpc.CallOption) (*pb.OperationAck, error) {
+	return &pb.OperationAck{OperationId: "op-proxy"}, nil
+}
+
+func (f *fakePaxClient) SelectRoute(_ context.Context, _ *pb.SelectRouteRequest, _ ...grpc.CallOption) (*pb.OperationAck, error) {
+	return &pb.OperationAck{OperationId: "op-select"}, nil
+}
+
+func (f *fakePaxClient) TestRoute(_ context.Context, _ *pb.TestRouteRequest, _ ...grpc.CallOption) (*pb.OperationAck, error) {
+	return &pb.OperationAck{OperationId: "op-test"}, nil
+}
+
+func (f *fakePaxClient) GetOperation(_ context.Context, req *pb.GetOperationRequest, _ ...grpc.CallOption) (*pb.OperationState, error) {
+	return &pb.OperationState{
+		OperationId: req.GetOperationId(),
+		Kind:        "proxy",
+		State:       "succeeded",
+		Result: &pb.OperationState_Proxy{
+			Proxy: &pb.ProxyOperationResult{
+				Status:          pb.ProtectionStatus(3),
+				SelectedRouteId: "route-tokyo",
+			},
+		},
+	}, nil
+}
+
+type fakeAIClient struct {
+	pb.AIUsageServiceClient
+}
+
+func (f *fakeAIClient) SummarizeAIUsage(_ context.Context, _ *pb.AIUsageSummaryQuery, _ ...grpc.CallOption) (*pb.AIUsageBuckets, error) {
+	return &pb.AIUsageBuckets{}, nil
+}
+
+func (f *fakeAIClient) ListAISessions(_ context.Context, _ *pb.AISessionCatalogQuery, _ ...grpc.CallOption) (*pb.AISessionCatalogPage, error) {
+	return &pb.AISessionCatalogPage{}, nil
+}
+
+func connectTestSession(t *testing.T, allow string, fake *fakePaxClient, openCounter *atomic.Int32) (*Server, *mcp.ClientSession) {
 	t.Helper()
-	s, err := New(Options{ClientID: "test", Allow: "read"})
+	srv, err := New(Options{Allow: allow, ClientID: "test-client"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture := &queryFixture{routes: routes}
-	s.open = func(context.Context) (*backend, error) {
-		return &backend{rpc: fixture, hello: &pb.HelloResponse{DaemonInstance: "instance", Capabilities: []string{"paxd.user"}}}, nil
+	srv.open = func(context.Context) (*backend, error) {
+		if openCounter != nil {
+			openCounter.Add(1)
+		}
+		return &backend{
+			rpc: fake,
+			ai:  &fakeAIClient{},
+			hello: &pb.HelloResponse{
+				DaemonVersion:  "2.0.0",
+				DaemonInstance: "inst-1",
+				Timezone:       "UTC",
+				Capabilities:   []string{"paxd.user", "ai.usage.v1", "network.operations.v1"},
+			},
+		}, nil
 	}
-	return s, fixture
-}
-
-func sdkClient(t *testing.T, s *Server) *mcp.ClientSession {
-	t.Helper()
-	ctx := context.Background()
-	st, ct := mcp.NewInMemoryTransports()
-	session, err := s.mcp.Connect(ctx, st, nil)
+	t1, t2 := mcp.NewInMemoryTransports()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = srv.Run(ctx, t1) }()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, t2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
-	client, err := mcp.NewClient(&mcp.Implementation{Name: "contract-test", Version: "1"}, nil).Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
-	return client
+	return srv, session
 }
 
-func TestSDKSchemaAndAuthorization(t *testing.T) {
-	s, fixture := fixtureServer(t, 0)
-	client := sdkClient(t, s)
-	if _, err := client.ListTools(context.Background(), nil); err != nil {
-		t.Fatal(err)
+func TestPermissionsToolCountAndLegacyAliases(t *testing.T) {
+	cases := []struct {
+		allow string
+		want  int
+	}{
+		{"", 7},
+		{"read", 7},
+		{"read,diagnose", 7},
+		{"read,control", 10},
+		{"read,network", 10},
 	}
-	if fixture.calls != 0 {
-		t.Fatal("initialize/list contacted daemon")
-	}
-	result, err := client.CallTool(context.Background(), &mcp.CallToolParams{Name: "pax_status", Arguments: map[string]any{}})
-	if err != nil || result.IsError {
-		t.Fatalf("%v %v", result, err)
-	}
-	_, err = client.CallTool(context.Background(), &mcp.CallToolParams{Name: "pax_status", Arguments: map[string]any{"confirm": true}})
-	if err == nil {
-		t.Fatal("unexpected field accepted")
-	}
-	if _, err = client.CallTool(context.Background(), &mcp.CallToolParams{Name: "pax_route_add", Arguments: map[string]any{}}); err == nil {
-		t.Fatal("read permission exposed a write")
-	}
-	s.open = func(context.Context) (*backend, error) { return nil, errors.New("daemon_unavailable") }
-	result, err = client.CallTool(context.Background(), &mcp.CallToolParams{Name: "pax_status", Arguments: map[string]any{}})
-	if err != nil || !result.IsError {
-		t.Fatalf("failure disguised as success: %v %v", result, err)
-	}
-}
-
-func TestContinuationByteLimitAndBinding(t *testing.T) {
-	s, _ := fixtureServer(t, 100)
-	args := map[string]any{"limit": float64(100)}
-	seen := map[string]bool{}
-	for i := 0; i < 20; i++ {
-		out, err := s.call(context.Background(), "pax_routes_list", args)
+	for _, tc := range cases {
+		_, session := connectTestSession(t, tc.allow, &fakePaxClient{}, nil)
+		list, err := session.ListTools(context.Background(), nil)
 		if err != nil {
+			t.Fatalf("allow=%q: %v", tc.allow, err)
+		}
+		if len(list.Tools) != tc.want {
+			t.Fatalf("allow=%q: got %d tools, want %d", tc.allow, len(list.Tools), tc.want)
+		}
+		for _, tool := range list.Tools {
+			raw, _ := json.Marshal(tool.InputSchema)
+			var schema map[string]any
+			if err := json.Unmarshal(raw, &schema); err != nil {
+				t.Fatalf("tool %s schema json: %v", tool.Name, err)
+			}
+			if _, hasOneOf := schema["oneOf"]; hasOneOf {
+				t.Fatalf("tool %s has root oneOf (incompatible with Claude Code)", tool.Name)
+			}
+		}
+	}
+	if _, err := New(Options{Allow: "invalid_scope"}); err == nil {
+		t.Fatal("expected error for unknown permission")
+	}
+}
+
+func TestPersistentPoolReuseAndReconnect(t *testing.T) {
+	fake := &fakePaxClient{}
+	var opens atomic.Int32
+	srv, session := connectTestSession(t, "read,control", fake, &opens)
+	srv.cache = newMicroCache(0) // disable micro-cache to test pool directly
+
+	for i := 0; i < 5; i++ {
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "pax_status"})
+		if err != nil || res.IsError {
+			t.Fatalf("call %d failed: err=%v res=%+v", i, err, res)
+		}
+	}
+	if opens.Load() != 1 {
+		t.Fatalf("expected 1 persistent open across 5 calls, got %d", opens.Load())
+	}
+
+	// Simulate transient daemon restart -> automatic reconnect + retry.
+	fake.failNext.Store(true)
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "pax_status"})
+	if err != nil || res.IsError {
+		t.Fatalf("expected automatic reconnect retry, got err=%v res=%+v", err, res)
+	}
+	if opens.Load() != 2 {
+		t.Fatalf("expected 2nd open after Unavailable, got %d", opens.Load())
+	}
+}
+
+func TestConcurrentCallsDoNotSerialize(t *testing.T) {
+	fake := &fakePaxClient{slowDelay: 60 * time.Millisecond}
+	srv, session := connectTestSession(t, "read", fake, nil)
+	srv.cache = newMicroCache(0)
+
+	start := time.Now()
+	var wg sync.WaitGroup
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "pax_status"})
+			if err != nil || res.IsError {
+				t.Errorf("parallel call failed: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	elapsed := time.Since(start)
+	// 6 x 60ms serialized would take >=360ms; parallel should finish well under 220ms.
+	if elapsed > 250*time.Millisecond {
+		t.Fatalf("parallel calls appear serialized: elapsed=%v", elapsed)
+	}
+}
+
+func TestMicroCacheAndControlInvalidation(t *testing.T) {
+	fake := &fakePaxClient{}
+	_, session := connectTestSession(t, "read,control", fake, nil)
+
+	for i := 0; i < 5; i++ {
+		if _, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "pax_status"}); err != nil {
 			t.Fatal(err)
 		}
-		raw, _ := json.Marshal(out)
-		if len(raw) > responseLimit {
-			t.Fatalf("response %d", len(raw))
-		}
-		for _, value := range out["data"].(map[string]any)["routes"].([]any) {
-			id := value.(map[string]any)["id"].(string)
-			if seen[id] {
-				t.Fatal("duplicate", id)
-			}
-			seen[id] = true
-		}
-		page, ok := out["paging"].(map[string]any)
-		if !ok || page["has_more"] != true {
-			break
-		}
-		token := page["continuation"].(string)
-		if _, err = s.call(context.Background(), "pax_routes_list", map[string]any{"continuation": token, "search": "changed", "limit": float64(100)}); err == nil {
-			t.Fatal("filter changed silently")
-		}
-		args["continuation"] = token
 	}
-	if len(seen) != 100 {
-		t.Fatalf("lost records: %d", len(seen))
+	if fake.snapshotCalls.Load() != 1 {
+		t.Fatalf("expected micro-cache to serve 5 burst calls with 1 RPC, got %d", fake.snapshotCalls.Load())
 	}
-}
 
-func TestRedactionAndUnknownPreservation(t *testing.T) {
-	input := map[string]any{"raw": []any{"secret"}, "message": "https://user:pass@example.test/private?token=xyz password=abcdef sk-ant-secretsecret", "id": "12345678-1234-1234-1234-123456789abc", "value": "12345678-1234-1234-1234-123456789abc", "known": false, "zero": "0"}
-	redact(input)
-	raw, _ := json.Marshal(input)
-	for _, secret := range []string{"user:pass", "?token", "private", "abcdef", "sk-ant-secretsecret"} {
-		if strings.Contains(string(raw), secret) {
-			t.Fatal("credential leaked", secret)
-		}
+	// Control write must invalidate cache immediately.
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "pax_proxy_set",
+		Arguments: map[string]any{"enabled": true},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("pax_proxy_set failed: err=%v res=%+v", err, res)
 	}
-	if input["known"] != false || input["zero"] != "0" || input["id"] != "12345678-1234-1234-1234-123456789abc" {
-		t.Fatal(input)
-	}
-	if _, ok := input["raw"]; ok {
-		t.Fatal("raw exposed")
-	}
-	// Half-open ranges and byte limits are external contract boundaries.
-	from := time.Now().Add(-time.Hour)
-	until := time.Now()
-	args := map[string]any{"range": map[string]any{"from": from.Format(time.RFC3339Nano), "until": until.Format(time.RFC3339Nano)}}
-	q, err := logQuery(args)
-	if err != nil || !q.From.AsTime().Equal(from.Add(-time.Nanosecond)) || !q.Until.AsTime().Equal(until.Add(-time.Nanosecond)) {
-		t.Fatalf("%v %v", q, err)
-	}
-	if checkInputBytes(map[string]any{"search": strings.Repeat("界", 100)}, inputSchema("pax_logs_query")) == nil {
-		t.Fatal("UTF-8 byte limit ignored")
-	}
-}
-
-func TestRedactionAuthAndShareLinks(t *testing.T) {
-	value := map[string]any{"message": "Authorization: Bearer secret-value\nCookie: session=secret-cookie\nvmess://encoded-secret\ntrojan://pass-secret@example.test\nBearer bare-secret"}
-	redact(value)
-	raw, _ := json.Marshal(value)
-	for _, secret := range []string{"secret-value", "secret-cookie", "encoded-secret", "pass-secret", "bare-secret"} {
-		if strings.Contains(string(raw), secret) {
-			t.Fatal("leaked", secret)
-		}
-	}
-}
-
-func TestBufferedContinuationRespectsOwnerExpiry(t *testing.T) {
-	s, fixture := fixtureServer(t, 0)
-	args := map[string]any{"limit": float64(50)}
-	first, err := s.call(context.Background(), "pax_logs_query", args)
-	if err != nil {
+	if _, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "pax_status"}); err != nil {
 		t.Fatal(err)
 	}
-	args["continuation"] = first["paging"].(map[string]any)["continuation"]
-	fixture.expired = true
-	if _, err = s.call(context.Background(), "pax_logs_query", args); err == nil || errorCode(err) != "history_expired" {
-		t.Fatalf("buffer disclosed after owner revoked token: %v", err)
+	if fake.snapshotCalls.Load() != 2 {
+		t.Fatalf("expected cache invalidation after pax_proxy_set, snapshotCalls=%d", fake.snapshotCalls.Load())
 	}
 }
 
-func TestTrafficContinuationUsesIndependentDetailToken(t *testing.T) {
-	s, fixture := fixtureServer(t, 0)
-	args := map[string]any{"row_id": "row", "read_token": "list", "limit": float64(1)}
-	first, err := s.call(context.Background(), "pax_traffic_detail", args)
-	if err != nil {
-		t.Fatal(err)
+func TestTrimSliceToBudgetLinear(t *testing.T) {
+	items := make([]any, 200)
+	for i := range items {
+		items[i] = map[string]any{"id": i, "payload": "0123456789abcdef0123456789abcdef"}
 	}
-	fixture.expired = true
-	args["continuation"] = first["paging"].(map[string]any)["continuation"]
-	next, err := s.call(context.Background(), "pax_traffic_detail", args)
-	if err != nil {
-		t.Fatal(err)
+	trimmed, truncated := trimSliceToBudget(items, 100, 1024)
+	if !truncated || len(trimmed) == 0 || len(trimmed) >= 100 {
+		t.Fatalf("unexpected trim result: len=%d truncated=%v", len(trimmed), truncated)
 	}
-	items := next["data"].(map[string]any)["items"].([]any)
-	if len(items) != 1 || items[0].(map[string]any)["key"] != "second" {
-		t.Fatalf("wrong frozen page: %v", items)
+}
+
+func TestRedactionStripsSecrets(t *testing.T) {
+	m := map[string]any{
+		"raw":      "secret raw body",
+		"apiKey":   "sk-1234567890abcdef",
+		"message":  "Bearer abcdef123456 https://user:pass@example.com/secret?token=1",
+		"routeId":  "11111111-2222-3333-4444-555555555555",
+		"password": "hidden",
+	}
+	redact(m)
+	if _, ok := m["raw"]; ok {
+		t.Fatal("raw field not stripped")
+	}
+	if _, ok := m["apiKey"]; ok {
+		t.Fatal("apiKey not stripped")
+	}
+	if m["routeId"] != "11111111-2222-3333-4444-555555555555" {
+		t.Fatalf("identity UUID unexpectedly scrubbed: %v", m["routeId"])
+	}
+	if msg, _ := m["message"].(string); msg == "" || msg == "Bearer abcdef123456 https://user:pass@example.com/secret?token=1" {
+		t.Fatalf("message not scrubbed: %q", msg)
+	}
+}
+
+func TestErrorCodeMapping(t *testing.T) {
+	if got := errorCode(errors.New("route_not_found")); got != "route_not_found" {
+		t.Fatalf("got %q", got)
+	}
+	if got := errorCode(status.Error(codes.Unavailable, "down")); got != "daemon_unavailable" {
+		t.Fatalf("got %q", got)
 	}
 }

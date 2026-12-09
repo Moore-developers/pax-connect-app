@@ -4,12 +4,12 @@ import (
 	"database/sql/driver"
 	"fmt"
 
-	"modernc.org/sqlite"
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/sqlitedriver"
 )
 
 func init() {
-	sqlite.MustRegisterDeterministicScalarFunction("pax_dns_group", 3, func(_ *sqlite.FunctionContext, a []driver.Value) (driver.Value, error) {
+	sqlitedriver.MustRegisterDeterministicScalarFunction("pax_dns_group", 3, func(a []driver.Value) (driver.Value, error) {
 		v := make([]string, 3)
 		for i := range a {
 			if a[i] != nil {

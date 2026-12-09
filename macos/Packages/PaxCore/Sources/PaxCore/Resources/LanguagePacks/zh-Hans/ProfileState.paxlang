@@ -24,6 +24,8 @@
     "profile_error.ai_target_unsafe": "配置路径或权限不符合要求，未修改文件",
     "profile_error.ai_plan_expired": "切换预览已过期，请重新选择",
     "profile_error.ai_recovery_required": "配置写入需要恢复，已停止后续操作",
+    "profile_error.ai_official_login_missing": "未检测到有效的本机官方登录态，请先在终端完成官方登录后再保存",
+    "profile_error.ai_keychain_denied": "访问 macOS 钥匙串被拒绝，请在系统弹窗允许访问后重试",
     "profile_error.storage": "配置存储不可用，请检查文件或稍后重试",
     "profile_error.service": "配置服务暂不可用",
     "profile_error.backend_disconnected": "后台连接已断开，请恢复后台后重试",

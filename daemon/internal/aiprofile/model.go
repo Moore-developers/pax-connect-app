@@ -72,16 +72,19 @@ type savedProfile struct {
 
 // Binding reports files on disk, never that an existing CLI session adopted them.
 type Binding struct {
-	ServiceSource    string `json:"service_source"`
-	CLI              CLI    `json:"cli"`
-	ProfileID        string `json:"profile_id"`
-	State            string `json:"state"`
-	Reason           string `json:"reason"`
-	InspectionID     string `json:"inspection_id"`
-	TemplateRevision uint64 `json:"template_revision"`
-	Endpoint         string `json:"endpoint"`
-	TargetPath       string `json:"target_path"`
-	RequiresModel    bool   `json:"requires_model"`
+	ServiceSource    string   `json:"service_source"`
+	CLI              CLI      `json:"cli"`
+	ProfileID        string   `json:"profile_id"`
+	State            string   `json:"state"`
+	Reason           string   `json:"reason"`
+	InspectionID     string   `json:"inspection_id"`
+	TemplateRevision uint64   `json:"template_revision"`
+	Endpoint         string   `json:"endpoint"`
+	TargetPath       string   `json:"target_path"`
+	RequiresModel    bool     `json:"requires_model"`
+	ValidationState  string   `json:"validation_state,omitempty"`
+	ValidationDetail string   `json:"validation_detail,omitempty"`
+	ExternalDiff     []string `json:"external_diff,omitempty"`
 }
 
 // Workspace contains no credentials or native document bytes.
@@ -112,6 +115,9 @@ type PlanRequest struct {
 	TemplateRevision uint64
 	InspectionID     string
 	Restore          bool
+	ClearLocal       bool
+	WipeDirectory    bool
+	BackupDirectory  bool
 	Initialize       bool
 	ModelID          string
 }
@@ -125,6 +131,7 @@ type Plan struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 	Initializes bool      `json:"initializes"`
 	TargetPath  string    `json:"target_path"`
+	BackupPath  string    `json:"backup_path,omitempty"`
 }
 
 // ApplyRequest confirms provider-only edits to the observed CLI files.

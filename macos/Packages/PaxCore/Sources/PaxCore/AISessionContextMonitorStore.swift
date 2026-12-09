@@ -261,8 +261,11 @@ public final class AISessionContextMonitorStore {
     let snap = AISessionMonitorEvaluator.snapshot(
       limits: limits, claudeMainOneHour: claude1h, mutedIDs: engine.mutedSessionIDs,
       recentRecoveries: engine.recentRecoveries, now: now)
+    let prevMuted = engine.mutedSessionIDs
     let outcome = engine.process(snap, autoAlertEnabled: autoAlertEnabled)
-    UserDefaults.standard.set(Array(engine.mutedSessionIDs), forKey: Self.mutedKey)
+    if engine.mutedSessionIDs != prevMuted {
+      UserDefaults.standard.set(Array(engine.mutedSessionIDs), forKey: Self.mutedKey)
+    }
 
     if outcome.recovery != nil {
       snapshot = AISessionMonitorEvaluator.snapshot(

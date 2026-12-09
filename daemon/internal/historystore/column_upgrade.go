@@ -224,20 +224,19 @@ func prepareColumnUpgrade(ctx context.Context, s *store, owner uint32) error {
 				return e
 			}
 		}
-		f, e := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if e != nil {
-			return e
-		}
-		if e = f.Close(); e != nil {
-			return e
-		}
+		// VACUUM INTO reads the full committed database, including any recovered WAL,
+		// and refuses to overwrite an existing path (preventing symlink following).
 		if _, err = s.w.ExecContext(ctx, "VACUUM INTO ?", temporary); err != nil {
+			return err
+		}
+		if err = os.Chmod(temporary, 0600); err != nil {
+			_ = os.Remove(temporary)
 			return err
 		}
 		if err = os.Rename(temporary, backup); err != nil {
 			return err
 		}
-		f, e = os.Open(backup)
+		f, e := os.Open(backup)
 		if e != nil {
 			return e
 		}

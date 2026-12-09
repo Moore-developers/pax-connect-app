@@ -404,14 +404,25 @@ extension AISessionContextPanelController {
     menu.addItem(previewRec)
     menu.addItem(.separator())
 
-    let modeTitle = NSMenuItem(title: "菜单栏独立显示方式", action: nil, keyEquivalent: "")
+    let modeTitle = NSMenuItem(
+      title: isEnglish ? "Status Bar Context Readout" : "状态栏水位显示", action: nil,
+      keyEquivalent: "")
     modeTitle.isEnabled = false
     menu.addItem(modeTitle)
 
     let modes: [(AISessionMonitorMenuBarMode, String)] = [
-      (.onDemand, "仅需要处理时显示（默认）"),
-      (.always, "始终显示当前水位"),
-      (.hidden, "不在菜单栏单独显示"),
+      (
+        .onDemand,
+        isEnglish ? "Show on alerts (Default)" : "仅预警时在状态栏显示（默认）"
+      ),
+      (
+        .always,
+        isEnglish ? "Always show current context" : "始终在状态栏显示当前水位"
+      ),
+      (
+        .hidden,
+        isEnglish ? "Hide from status bar" : "不在状态栏显示水位"
+      ),
     ]
     for (m, label) in modes {
       let item = NSMenuItem(

@@ -31,7 +31,7 @@ type host struct {
 }
 
 func nativeHost() host {
-	return host{conflict: network.AssessOwnedConflict, lease: coreLease, euid: os.Geteuid, prepare: preparePaths, copyRules: copyRuleSets, listen: listenSocket, cleanup: func(ctx context.Context, port int) error { return cleanupProxy(ctx, port, runCommand) }, release: func(ctx context.Context, port int) error { return releaseProxy(ctx, port, runCommand) }, readOwner: processidentity.Read, alive: processidentity.Alive}
+	return host{conflict: network.AssessOwnedConflict, lease: coreLease, euid: os.Geteuid, prepare: preparePaths, copyRules: copyRuleSets, listen: listenSocket, cleanup: cleanupProxyNative, release: releaseProxyNative, readOwner: processidentity.Read, alive: processidentity.Alive}
 }
 
 // Run serves until the owner exits, a signal cancels ctx, or Shutdown succeeds.
@@ -91,17 +91,28 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 	served := make(chan error, 1)
 	go func() { served <- g.Serve(listener) }()
 	ticks := h.ticks
+	var ownerExited <-chan struct{}
+	watchByKqueue := false
 	if ticks == nil {
-		ticker := time.NewTicker(200 * time.Millisecond)
+		if exited, ok := processidentity.WatchExit(ctx, owner); ok {
+			ownerExited = exited
+			watchByKqueue = true
+		}
+		// Maintain only checks retired-instance cleanup and interface changes;
+		// owner exit is handled immediately via kqueue EVFILT_PROC with 0 polling.
+		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		ticks = ticker.C
 	}
-	err = waitOwner(ctx, s.done, ticks, func() bool {
+	err = waitOwnerWithExit(ctx, s.done, ownerExited, ticks, func() bool {
 		s.mu.Lock()
 		if runtime, ok := r.(interface{ Maintain(context.Context) }); ok {
 			runtime.Maintain(ctx)
 		}
 		s.mu.Unlock()
+		if watchByKqueue {
+			return true
+		}
 		return h.alive(owner)
 	}, served)
 	clearErr := s.stop()
@@ -125,11 +136,17 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 	return nil
 }
 func waitOwner(ctx context.Context, shutdown <-chan struct{}, ticks <-chan time.Time, alive func() bool, served <-chan error) error {
+	return waitOwnerWithExit(ctx, shutdown, nil, ticks, alive, served)
+}
+
+func waitOwnerWithExit(ctx context.Context, shutdown <-chan struct{}, ownerExited <-chan struct{}, ticks <-chan time.Time, alive func() bool, served <-chan error) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-shutdown:
+			return nil
+		case <-ownerExited:
 			return nil
 		case err := <-served:
 			return err

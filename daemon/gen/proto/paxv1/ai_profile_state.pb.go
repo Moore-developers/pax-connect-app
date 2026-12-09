@@ -271,6 +271,11 @@ type AIClientBinding struct {
 	RequiresModel    bool   `protobuf:"varint,9,opt,name=requires_model,json=requiresModel,proto3" json:"requires_model,omitempty"`
 	// Configured authentication route; never proof of a valid subscription or live session.
 	ServiceSource string `protobuf:"bytes,10,opt,name=service_source,json=serviceSource,proto3" json:"service_source,omitempty"`
+	// Automatic baseline/local config validation state ("valid"|"warning"|"invalid"|"expired"|"").
+	ValidationState  string `protobuf:"bytes,11,opt,name=validation_state,json=validationState,proto3" json:"validation_state,omitempty"`
+	ValidationDetail string `protobuf:"bytes,12,opt,name=validation_detail,json=validationDetail,proto3" json:"validation_detail,omitempty"`
+	// Sanitized field-level diff summaries when external tools modified local CLI files.
+	ExternalDiff  []string `protobuf:"bytes,13,rep,name=external_diff,json=externalDiff,proto3" json:"external_diff,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -376,6 +381,27 @@ func (x *AIClientBinding) GetServiceSource() string {
 	return ""
 }
 
+func (x *AIClientBinding) GetValidationState() string {
+	if x != nil {
+		return x.ValidationState
+	}
+	return ""
+}
+
+func (x *AIClientBinding) GetValidationDetail() string {
+	if x != nil {
+		return x.ValidationDetail
+	}
+	return ""
+}
+
+func (x *AIClientBinding) GetExternalDiff() []string {
+	if x != nil {
+		return x.ExternalDiff
+	}
+	return nil
+}
+
 type AIProfilesWorkspace struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Profiles      []*AIProfileSummary    `protobuf:"bytes,1,rep,name=profiles,proto3" json:"profiles,omitempty"`
@@ -439,6 +465,7 @@ type AIProfilePlan struct {
 	ExpiresUnix     int64  `protobuf:"varint,6,opt,name=expires_unix,json=expiresUnix,proto3" json:"expires_unix,omitempty"`
 	Initializes     bool   `protobuf:"varint,7,opt,name=initializes,proto3" json:"initializes,omitempty"`
 	TargetPath      string `protobuf:"bytes,8,opt,name=target_path,json=targetPath,proto3" json:"target_path,omitempty"`
+	BackupPath      string `protobuf:"bytes,9,opt,name=backup_path,json=backupPath,proto3" json:"backup_path,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -526,6 +553,13 @@ func (x *AIProfilePlan) GetInitializes() bool {
 func (x *AIProfilePlan) GetTargetPath() string {
 	if x != nil {
 		return x.TargetPath
+	}
+	return ""
+}
+
+func (x *AIProfilePlan) GetBackupPath() string {
+	if x != nil {
+		return x.BackupPath
 	}
 	return ""
 }
@@ -648,7 +682,7 @@ const file_ai_profile_state_proto_rawDesc = "" +
 	"\x11model_multipliers\x18\x10 \x03(\v2..pax.v1.AIProfileSummary.ModelMultipliersEntryR\x10modelMultipliers\x1aC\n" +
 	"\x15ModelMultipliersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\"\xd1\x02\n" +
+	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\"\xce\x03\n" +
 	"\x0fAIClientBinding\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x12\x1d\n" +
 	"\n" +
@@ -662,10 +696,13 @@ const file_ai_profile_state_proto_rawDesc = "" +
 	"targetPath\x12%\n" +
 	"\x0erequires_model\x18\t \x01(\bR\rrequiresModel\x12%\n" +
 	"\x0eservice_source\x18\n" +
-	" \x01(\tR\rserviceSource\"\x80\x01\n" +
+	" \x01(\tR\rserviceSource\x12)\n" +
+	"\x10validation_state\x18\v \x01(\tR\x0fvalidationState\x12+\n" +
+	"\x11validation_detail\x18\f \x01(\tR\x10validationDetail\x12#\n" +
+	"\rexternal_diff\x18\r \x03(\tR\fexternalDiff\"\x80\x01\n" +
 	"\x13AIProfilesWorkspace\x124\n" +
 	"\bprofiles\x18\x01 \x03(\v2\x18.pax.v1.AIProfileSummaryR\bprofiles\x123\n" +
-	"\bbindings\x18\x02 \x03(\v2\x17.pax.v1.AIClientBindingR\bbindings\"\x80\x02\n" +
+	"\bbindings\x18\x02 \x03(\v2\x17.pax.v1.AIClientBindingR\bbindings\"\xa1\x02\n" +
 	"\rAIProfilePlan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03cli\x18\x02 \x01(\tR\x03cli\x12\x1d\n" +
@@ -676,7 +713,9 @@ const file_ai_profile_state_proto_rawDesc = "" +
 	"\fexpires_unix\x18\x06 \x01(\x03R\vexpiresUnix\x12 \n" +
 	"\vinitializes\x18\a \x01(\bR\vinitializes\x12\x1f\n" +
 	"\vtarget_path\x18\b \x01(\tR\n" +
-	"targetPath\"\x8a\x02\n" +
+	"targetPath\x12\x1f\n" +
+	"\vbackup_path\x18\t \x01(\tR\n" +
+	"backupPath\"\x8a\x02\n" +
 	"\x18AIProfileOperationResult\x129\n" +
 	"\tworkspace\x18\x01 \x01(\v2\x1b.pax.v1.AIProfilesWorkspaceR\tworkspace\x12)\n" +
 	"\x04plan\x18\x02 \x01(\v2\x15.pax.v1.AIProfilePlanR\x04plan\x12\x1d\n" +

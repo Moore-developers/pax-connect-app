@@ -106,7 +106,11 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   func windowDidBecomeKey(_ notification: Notification) { setVisible(true) }
   func windowDidMiniaturize(_ notification: Notification) { setVisible(false) }
   func windowDidDeminiaturize(_ notification: Notification) { setVisible(true) }
-  func windowWillClose(_ notification: Notification) { setVisible(false) }
+  func windowWillClose(_ notification: Notification) {
+    setVisible(false)
+    shell.trimTransientMemory()
+    URLCache.shared.removeAllCachedResponses()
+  }
   /// 最小化、App 隐藏、被完全遮挡都会让窗口不可见，停止刷新并记脏。
   func windowDidChangeOcclusionState(_ notification: Notification) {
     liveRefresh?.setWindowVisible(window?.occlusionState.contains(.visible) ?? false)
@@ -166,6 +170,7 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     NSApp.activate(ignoringOtherApps: true)
     guard window.attachedSheet == nil, !hasPresentedController(shell) else { return }
     switch destination {
+    case .openMainWindow: break
     case .dashboard: shell.showDashboardPage()
     case .routes: shell.showRoutes()
     case .importRoutes: shell.showRouteImport()

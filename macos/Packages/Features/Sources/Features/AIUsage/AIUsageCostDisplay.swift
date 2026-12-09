@@ -4,7 +4,7 @@ import PaxUI
 
 /// The two estimates always read official first, then channel; colour supplements their labels.
 enum AIUsageCostDisplay {
-  static let officialColor = PaxTheme.Color.error
+  static let officialColor = PaxTheme.Color.text
   static let channelColor = PaxTheme.Chart.cacheLabel
   static func explanation(context: PresentationContext = .chinese) -> String {
     context.text("model_copy.4e994775e3")

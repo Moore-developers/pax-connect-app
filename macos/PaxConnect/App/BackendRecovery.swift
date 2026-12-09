@@ -14,6 +14,9 @@ extension AppDelegate {
         return
       }
       automaticBackendRecoveryAvailable = false
+    } else {
+      // B2: Explicit user action (e.g. toggling proxy) breaks any 60s auto-recovery cooldown.
+      automaticBackendRecoveryAvailable = true
     }
     stableBackendTask?.cancel()
     let previous = connectionTask

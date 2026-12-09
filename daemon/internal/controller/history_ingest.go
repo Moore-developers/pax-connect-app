@@ -79,9 +79,10 @@ type historyIngest struct {
 	now            func() time.Time
 	wait           func(context.Context, time.Duration) bool
 	// onRows runs after a commit that stored observation or gap rows: the log job consumes them now.
-	onRows  func()
-	onBatch func(config.ObservationBatch, time.Time)
-	route   func(*config.FlowFact) // freezes observed runtime identity before live/journal publication
+	onRows     func()
+	onBatch    func(config.ObservationBatch, time.Time)
+	route      func(*config.FlowFact)        // freezes observed runtime identity before live/journal publication
+	routeBatch func(*config.ObservationBatch) // batch variant acquiring controller lock once per batch
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -223,6 +224,10 @@ func (in *historyIngest) runStream(ctx context.Context, streamer observationStre
 }
 
 func (in *historyIngest) freezeBatchRoutes(batch *config.ObservationBatch) {
+	if in.routeBatch != nil {
+		in.routeBatch(batch)
+		return
+	}
 	if in.route == nil {
 		return
 	}
@@ -487,6 +492,7 @@ func (c *Controller) ConfigureHistoryIngest(ctx context.Context, directory strin
 	}
 	in := newHistoryIngest(journal, pager)
 	in.route = c.mapHistoryRoute
+	in.routeBatch = c.mapHistoryRouteBatch
 	if c.consumers != nil {
 		in.consumers = c.consumers
 	}

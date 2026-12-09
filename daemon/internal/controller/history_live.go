@@ -64,6 +64,7 @@ type liveState struct {
 	collecting bool
 	active     int
 	buckets    map[int64]livePoint
+	lastPrune  time.Time
 }
 
 func newLiveState() *liveState {
@@ -81,8 +82,11 @@ func (l *liveState) apply(b config.ObservationBatch, now time.Time) {
 	for _, o := range b.Records {
 		l.record(b.Session, o)
 	}
-	l.recount()
-	l.prune(now)
+	// D2: Throttle O(flows+closed) prune to at most once per second (buckets are 5s wide).
+	if l.lastPrune.IsZero() || now.Sub(l.lastPrune) >= time.Second || now.Before(l.lastPrune) {
+		l.prune(now)
+		l.lastPrune = now
+	}
 }
 
 // seed handles one page of a frozen baseline. The first page (ResetRequired) discards the
@@ -92,6 +96,7 @@ func (l *liveState) seed(b config.ObservationBatch) {
 	if b.ResetRequired || l.seeding == nil {
 		l.seeding = map[string]*liveFlow{}
 		l.flows = map[string]*liveFlow{}
+		l.active = 0
 		l.seeded = false
 	}
 	for _, f := range b.Baseline {
@@ -101,6 +106,7 @@ func (l *liveState) seed(b config.ObservationBatch) {
 		return
 	}
 	l.flows, l.seeding, l.seeded = l.seeding, nil, true
+	l.recount()
 	if l.mark.Session != b.Session {
 		l.mark = historystore.Cursor{Session: b.Session}
 	}
@@ -114,6 +120,7 @@ func (l *liveState) record(session string, o config.Observation) {
 	if l.mark.Session != session {
 		l.mark = historystore.Cursor{Session: session}
 		l.flows = map[string]*liveFlow{}
+		l.active = 0
 	}
 	if o.Sequence <= l.mark.Seq {
 		return
@@ -135,7 +142,8 @@ func (l *liveState) record(session string, o config.Observation) {
 	if !o.At.IsZero() {
 		l.track(o)
 	}
-	f := l.flows[fact.Key]
+	f, inFlows := l.flows[fact.Key]
+	wasActive := inFlows && isLiveFlowActive(f.Fact)
 	if f == nil {
 		f = l.closed[fact.Key]
 	}
@@ -148,19 +156,32 @@ func (l *liveState) record(session string, o config.Observation) {
 	f.addBytes(id, o.Upload, o.Download)
 	f.LastAt = o.At
 	if fact.ClosedAt != nil {
+		if wasActive {
+			l.active--
+		}
 		delete(l.flows, fact.Key)
 		l.closed[fact.Key] = f
 		return
 	}
 	delete(l.closed, fact.Key)
 	l.flows[fact.Key] = f
+	nowActive := isLiveFlowActive(fact)
+	if nowActive && !wasActive {
+		l.active++
+	} else if !nowActive && wasActive {
+		l.active--
+	}
+}
+
+func isLiveFlowActive(f config.FlowFact) bool {
+	return f.ClosedAt == nil && !f.StateUnknown && !config.IsDNSControl(f)
 }
 
 // recount applies the Watch rule of historyToday: not closed, not state-unknown, not DNS control.
 func (l *liveState) recount() {
 	l.active = 0
 	for _, f := range l.flows {
-		if f.Fact.ClosedAt == nil && !f.Fact.StateUnknown && !config.IsDNSControl(f.Fact) {
+		if isLiveFlowActive(f.Fact) {
 			l.active++
 		}
 	}

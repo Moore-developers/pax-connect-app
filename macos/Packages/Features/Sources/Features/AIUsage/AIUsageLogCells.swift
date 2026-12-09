@@ -2,6 +2,35 @@ import AppKit
 import PaxCore
 import PaxUI
 
+/// Square identity tile: shows a CLI mark.
+@MainActor
+final class AIIdentityTile: NSView {
+  private static let tileSize: CGFloat = 30
+  init(content: NSView) {
+    super.init(frame: .zero)
+    wantsLayer = true
+    content.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(content)
+    NSLayoutConstraint.activate([
+      widthAnchor.constraint(equalToConstant: Self.tileSize),
+      heightAnchor.constraint(equalToConstant: Self.tileSize),
+      content.centerXAnchor.constraint(equalTo: centerXAnchor),
+      content.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+    setAccessibilityElement(false)
+  }
+  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+  override func layout() {
+    super.layout()
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = PaxTheme.Color.control.cgColor
+      layer?.borderColor = PaxTheme.DashboardColor.iconBorder.cgColor
+    }
+    layer?.cornerRadius = PaxTheme.Dashboard.iconRadius
+    layer?.borderWidth = PaxTheme.Layout.cardBorder
+  }
+}
+
 extension AIUsageLogView {
   func cell(_ request: AIRequest, column: Int) -> NSView {
     func secondary(_ text: String) -> NSTextField {

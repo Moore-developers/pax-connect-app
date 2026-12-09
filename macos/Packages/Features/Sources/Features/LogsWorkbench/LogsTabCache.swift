@@ -47,6 +47,9 @@ extension LogsWorkbenchStore {
   func saveCurrentTabSnapshot() {
     guard let telemetry, initialized, !privacyInvalid, pageIndex == 0 else { return }
     let key = currentTabCacheKey()
+    if tabCache[key] == nil && tabCache.count >= 12 {
+      tabCache.removeAll(keepingCapacity: true)
+    }
     tabCache[key] = TabSnapshot(
       key: key,
       liveRecords: liveRecords,

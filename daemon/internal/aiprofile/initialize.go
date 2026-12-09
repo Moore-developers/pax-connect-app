@@ -68,7 +68,7 @@ func (m *Manager) initializationState(cli CLI, files []nativeFile) (string, erro
 			}
 		}
 		provider := text(cfg["model_provider"])
-		if provider != "" && provider != "openai" || cfg["profile"] != nil || cfg["chatgpt_base_url"] != nil || cfg["model_providers"] != nil {
+		if provider != "" && provider != "openai" || cfg["profile"] != nil || cfg["chatgpt_base_url"] != nil {
 			return "invalid", Unsupported
 		}
 		if store := text(cfg["cli_auth_credentials_store"]); store != "" && store != "auto" && store != "file" {
@@ -93,7 +93,7 @@ func (m *Manager) initializationState(cli CLI, files []nativeFile) (string, erro
 				}
 			}
 		}
-		for _, k := range []string{"model_provider", "model_providers", "forced_login_method", "cli_auth_credentials_store"} {
+		for _, k := range []string{"model_provider", "forced_login_method", "cli_auth_credentials_store"} {
 			if _, ok := cfg[k]; ok {
 				return "invalid", Unsupported
 			}

@@ -2,21 +2,6 @@ import Foundation
 import PaxCore
 import PaxUI
 
-/// Display values for one Profile record row; built from the same binding projection as the overview.
-struct AIProfileRecord {
-  let id: String
-  let isNative: Bool
-  let nativeCLI: AIClient?
-  let statusText: String
-  let statusTone: PaxBadge.Tone
-  let source: String
-  let missingKey: Bool
-  let name: String
-  let multiplier: String
-  let periodUsage: AIUsageSummary
-  let lifetimeUsage: AIUsageSummary
-}
-
 extension AIUsageStore {
   static func tone(forState label: String) -> PaxBadge.Tone {
     label == "applied" ? .healthy : actionStates.contains(label) ? .warning : .neutral
@@ -68,24 +53,5 @@ extension AIUsageStore {
     URL(string: endpoint)?.host
       ?? endpoint.replacingOccurrences(of: "https://", with: "")
       .replacingOccurrences(of: "http://", with: "")
-  }
-
-  var profileRecords: [AIProfileRecord] { profileRecords(context: .chinese) }
-  func profileRecords(context: PresentationContext) -> [AIProfileRecord] {
-    profiles.map { p in
-      let status = profileStatus(p, context: context)
-      let native = p.kind == "native"
-      return AIProfileRecord(
-        id: p.id,
-        isNative: native, nativeCLI: p.nativeCLI, statusText: status.text,
-        statusTone: status.tone,
-        source: native
-          ? (p.nativeCLI?.rawValue ?? "CLI") + context.text("ai_projection.3a1990244f")
-          : p.serviceSource.label(context: context) + " · " + Self.host(p.endpoint),
-        missingKey: !p.hasKey && !native && !preview, name: p.name,
-        multiplier: AIUsageFormatting.multiplier(p.multiplier),
-        periodUsage: usageSummary(profile: p.id),
-        lifetimeUsage: usageSummary(profile: p.id, lifetime: true))
-    }
   }
 }

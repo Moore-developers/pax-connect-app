@@ -416,7 +416,10 @@ public final class AISessionContextPanelController: NSObject {
     stopCountdown()
     countdownTotal = duration
     countdownRemaining = duration
+    timerFill.wantsLayer = true
     timerFill.layer?.backgroundColor = color.cgColor
+    timerFill.layer?.anchorPoint = CGPoint(x: 0, y: 0.5)
+    timerFill.layer?.transform = CATransform3DIdentity
     timerFillWidth?.constant = Self.panelWidth
     countdownTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
       Task { @MainActor [weak self] in
@@ -427,8 +430,11 @@ public final class AISessionContextPanelController: NSObject {
         }
         guard !self.isHovering else { return }
         self.countdownRemaining -= 0.1
-        self.timerFillWidth?.constant =
-          max(0, CGFloat(self.countdownRemaining / self.countdownTotal) * Self.panelWidth)
+        let fraction = max(0, CGFloat(self.countdownRemaining / self.countdownTotal))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.timerFill.layer?.transform = CATransform3DMakeScale(fraction, 1, 1)
+        CATransaction.commit()
         if self.countdownRemaining <= 0 { self.hide() }
       }
     }

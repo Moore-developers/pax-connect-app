@@ -32,6 +32,7 @@ func RunCore(version string) {
 	o.Version = version
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
+	configureCoreMemory(ctx)
 	// Runtime context outlives cancellation so cleanup can finish.
 	r := singbox.NewCoreRuntime(context.Background())
 	if err := core.Run(ctx, o, r, singbox.ValidateCoreOptions); err != nil {

@@ -113,6 +113,8 @@ public struct AIProfile: Identifiable, Equatable, Sendable {
       $0.modelMultipliers = modelMultipliers
       $0.modelIds = modelIDs.sorted()
       $0.revision = revision
+      $0.kind = kind
+      $0.nativeCli = nativeCLI?.code ?? ""
     }
   }
 }
@@ -126,11 +128,16 @@ public struct AIBinding: Equatable, Sendable {
   public var endpoint: String
   public var targetPath: String
   public var requiresModel: Bool
+  public var validationState: String
+  public var validationDetail: String
+  public var externalDiff: [String]
   public init(
     profileID: String = "", state: String = "not_imported", reason: String = "",
     inspectionID: String = "", templateRevision: UInt64 = 0, endpoint: String = "",
     targetPath: String = "", requiresModel: Bool = false,
-    serviceSource: AIServiceSource = .unrecorded
+    serviceSource: AIServiceSource = .unrecorded,
+    validationState: String = "", validationDetail: String = "",
+    externalDiff: [String] = []
   ) {
     self.serviceSource = serviceSource
     self.profileID = profileID
@@ -141,6 +148,9 @@ public struct AIBinding: Equatable, Sendable {
     self.targetPath = targetPath
     self.requiresModel = requiresModel
     self.templateRevision = templateRevision
+    self.validationState = validationState
+    self.validationDetail = validationDetail
+    self.externalDiff = externalDiff
   }
 }
 public struct AIProfilesWorkspace: Sendable, Equatable {
@@ -155,7 +165,9 @@ public struct AIProfilesWorkspace: Sendable, Equatable {
         profileID: b.profileID, state: b.state, reason: b.reason,
         inspectionID: b.inspectionID, templateRevision: b.templateRevision, endpoint: b.endpoint,
         targetPath: b.targetPath, requiresModel: b.requiresModel,
-        serviceSource: AIServiceSource(rawValue: b.serviceSource) ?? .unknown)
+        serviceSource: AIServiceSource(rawValue: b.serviceSource) ?? .unknown,
+        validationState: b.validationState, validationDetail: b.validationDetail,
+        externalDiff: b.externalDiff)
     }
   }
 }
@@ -167,14 +179,34 @@ public struct AIProfilePlan: Sendable, Equatable {
   public let expires: Date
   public let initializes: Bool
   public let targetPath: String
+  public let backupPath: String
   init(_ p: Pax_V1_AIProfilePlan) throws {
     guard let cli = AIClient(code: p.cli) else { throw ClientError.invalidEvent }
     initializes = p.initializes
     targetPath = p.targetPath
+    backupPath = p.backupPath
     id = p.id
     self.cli = cli
     profileID = p.profileID
     endpoint = p.baseURL
     expires = Date(timeIntervalSince1970: Double(p.expiresUnix))
+  }
+}
+public struct AIProfileValidationResult: Sendable, Equatable {
+  public let state: String
+  public let reason: String
+  public let detail: String
+  public let latencyMS: Int64
+  public init(state: String, reason: String, detail: String, latencyMS: Int64 = 0) {
+    self.state = state
+    self.reason = reason
+    self.detail = detail
+    self.latencyMS = latencyMS
+  }
+  init(_ p: Pax_V1_AIProfileValidateResult) {
+    state = p.state
+    reason = p.reason
+    detail = p.detail
+    latencyMS = p.latencyMs
   }
 }

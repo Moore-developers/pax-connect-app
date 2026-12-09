@@ -79,6 +79,9 @@ python3 scripts/prepare-tun-module.py >/dev/null
 python3 scripts/prepare-box-module.py >/dev/null
 
 echo "--- 编译多入口统一二进制 pax-connectd（${VERSION}），并软链 pax-core / pax-mcp / pax-mcp-launcher ---"
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
+export CGO_CFLAGS="${CGO_CFLAGS:+${CGO_CFLAGS} }-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}"
+export CGO_LDFLAGS="${CGO_LDFLAGS:+${CGO_LDFLAGS} }-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}"
 (cd daemon && GOOS=darwin GOARCH=arm64 go build \
   -tags "${GO_TAGS}" -trimpath \
   -ldflags "-s -w -X main.version=${VERSION}" \

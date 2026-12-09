@@ -2,8 +2,8 @@ import AppKit
 
 extension PaxTheme {
   public enum About {
-    public static let contentWidth: CGFloat = 560
-    public static let topInset: CGFloat = 40
-    public static let iconSize: CGFloat = 96
+    public static let contentWidth: CGFloat = 660
+    public static let topInset: CGFloat = 24
+    public static let iconSize: CGFloat = 56
   }
 }

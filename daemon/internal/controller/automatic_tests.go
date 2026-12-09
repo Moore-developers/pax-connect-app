@@ -70,22 +70,9 @@ func (c *Controller) runAutomaticTest(owner *testOwner, item automaticRouteTest)
 			}
 			return
 		}
-		ticker := time.NewTicker(50 * time.Millisecond)
-		for {
-			owner.mu.Lock()
-			_, active := owner.ops[ack.OperationId]
-			owner.mu.Unlock()
-			if !active {
-				break
-			}
-			select {
-			case <-owner.lifetime.Done():
-				ticker.Stop()
-				return
-			case <-ticker.C:
-			}
+		if !owner.waitOp(owner.lifetime, ack.OperationId) {
+			return
 		}
-		ticker.Stop()
 		repeat := false
 		_ = c.query(owner.lifetime, func(ctx context.Context) {
 			record, ok := c.routes.catalog.Find(item.id)

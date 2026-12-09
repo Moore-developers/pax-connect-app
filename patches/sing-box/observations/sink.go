@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,7 +29,7 @@ type flowState struct {
 	mu                           sync.Mutex
 	dial                         time.Time
 	ready                        bool
-	responded                    bool
+	responded                    atomic.Bool
 	process, processStatus, rule string
 }
 
@@ -66,16 +67,18 @@ func Emit(ctx context.Context, e Event) {
 	if emit == nil {
 		return
 	}
-	e.ID = ID(ctx)
+	s, _ := ctx.Value(flowKey{}).(*flowState)
+	if s != nil {
+		e.ID = s.id
+	}
 	if e.ID == "" && e.Stage != "diagnostic" {
 		return
 	}
-	if s, ok := ctx.Value(flowKey{}).(*flowState); ok {
+	if s != nil && (e.Stage == "identity" || e.Stage == "matched") {
 		s.mu.Lock()
 		if e.Stage == "identity" {
 			s.process, s.processStatus = e.Process, e.ProcessStatus
-		}
-		if e.Stage == "matched" {
+		} else {
 			s.rule = e.Rule
 		}
 		s.mu.Unlock()
@@ -127,15 +130,15 @@ func ResponseReceived(ctx context.Context, bytes int64) {
 		return
 	}
 	s, ok := ctx.Value(flowKey{}).(*flowState)
-	if !ok {
+	if !ok || s.responded.Load() {
 		return
 	}
 	s.mu.Lock()
-	if s.responded || s.dial.IsZero() {
+	if s.responded.Load() || s.dial.IsZero() {
 		s.mu.Unlock()
 		return
 	}
-	s.responded = true
+	s.responded.Store(true)
 	s.ready = true
 	start := s.dial
 	s.mu.Unlock()
@@ -146,8 +149,7 @@ func ResponseReceived(ctx context.Context, bytes int64) {
 // contain caller-owned display values only, never alter match or outbound logic.
 type ruleNamesKey struct{}
 type ruleNamesState struct {
-	mu     sync.RWMutex
-	values []string
+	values atomic.Pointer[[]string]
 }
 
 func WithRuleNames(ctx context.Context) context.Context {
@@ -155,16 +157,15 @@ func WithRuleNames(ctx context.Context) context.Context {
 }
 func SetRuleNames(ctx context.Context, names []string) {
 	if state, ok := ctx.Value(ruleNamesKey{}).(*ruleNamesState); ok {
-		state.mu.Lock()
-		state.values = append([]string(nil), names...)
-		state.mu.Unlock()
+		cp := append([]string(nil), names...)
+		state.values.Store(&cp)
 	}
 }
 func RuleNames(ctx context.Context) []string {
 	if state, ok := ctx.Value(ruleNamesKey{}).(*ruleNamesState); ok {
-		state.mu.RLock()
-		defer state.mu.RUnlock()
-		return append([]string(nil), state.values...)
+		if p := state.values.Load(); p != nil {
+			return *p
+		}
 	}
 	return nil
 }

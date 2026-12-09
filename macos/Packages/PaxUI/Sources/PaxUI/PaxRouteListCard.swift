@@ -45,27 +45,38 @@ public final class PaxRouteListCard: PaxCard {
     heading.trailing =
       "共 \(items.count) 条   可用 \(items.filter { $0.samples.last?.milliseconds != nil }.count) 条"
     let visible = Array(items.prefix(PaxTheme.Dashboard.routeSlots))
-    if rows.map(\.item) != visible {
+    let countChanged = rows.count != visible.count
+    if countChanged {
       for row in rows { row.removeFromSuperview() }
       rows = visible.map { item in
         let row = RouteQualityRow(item: item)
         row.history.tooltipCoordinator = tooltip
-        row.onSelect = { [weak self] in self?.onSelect?(item.id) }
+        row.onSelect = { [weak self, weak row] in
+          if let id = row?.item.id { self?.onSelect?(id) }
+        }
         row.history.onSample = { [weak self, weak row] _ in
-          if row?.isEnabled == true { self?.onSelect?(item.id) }
+          if let row, row.isEnabled { self?.onSelect?(row.item.id) }
         }
         addSubview(row)
         return row
       }
+    } else {
+      for (row, item) in zip(rows, visible) where row.item != item {
+        row.apply(item: item)
+      }
     }
     for row in rows {
-      row.selected = row.item.id == selectedID
-      row.isEnabled = canSelect
+      let isSelected = row.item.id == selectedID
+      if row.selected != isSelected { row.selected = isSelected }
+      if row.isEnabled != canSelect { row.isEnabled = canSelect }
     }
+    let wasEmpty = empty.isHidden
     empty.isHidden = !rows.isEmpty
     add.isHidden = !rows.isEmpty
-    needsLayout = true
-    needsDisplay = true
+    if countChanged || wasEmpty != empty.isHidden {
+      needsLayout = true
+      needsDisplay = true
+    }
   }
   public override func layout() {
     super.layout()
@@ -107,6 +118,7 @@ final class RTTNumber: NSView {
   required init?(coder: NSCoder) { fatalError("代码构建") }
   override var isFlipped: Bool { true }
   func apply(value: Double?) {
+    guard value != self.value else { return }
     self.value = value
     setAccessibilityLabel(value.map { "\(Int($0)) ms" } ?? "暂无测量")
     needsDisplay = true
@@ -154,10 +166,11 @@ final class RTTNumber: NSView {
 
 @MainActor
 private final class RouteQualityRow: NSButton {
-  let item: PaxRouteQualityItem
+  private(set) var item: PaxRouteQualityItem
   var onSelect: (() -> Void)?
   var selected = false {
     didSet {
+      guard selected != oldValue else { return }
       needsDisplay = true
       setAccessibilityValue(selected ? "已选中" : "未选中")
     }
@@ -190,6 +203,23 @@ private final class RouteQualityRow: NSButton {
     setAccessibilityLabel(
       item.protocolName + "，" + item.name + "，" + (item.samples.last?.description ?? "未测"))
     setAccessibilityIdentifier("quality-row-" + item.id)
+  }
+  func apply(item: PaxRouteQualityItem) {
+    let sampleCountChanged = self.item.samples.count != item.samples.count
+    self.item = item
+    if name.stringValue != item.name {
+      name.stringValue = item.name
+      name.toolTip = item.name
+    }
+    if protocolLabel.stringValue != item.protocolName {
+      protocolLabel.stringValue = item.protocolName
+    }
+    number.apply(value: item.samples.last?.milliseconds)
+    history.samples = item.samples
+    setAccessibilityLabel(
+      item.protocolName + "，" + item.name + "，" + (item.samples.last?.description ?? "未测"))
+    setAccessibilityIdentifier("quality-row-" + item.id)
+    if sampleCountChanged { needsLayout = true }
   }
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("代码构建") }

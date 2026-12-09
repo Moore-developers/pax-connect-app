@@ -33,7 +33,7 @@ final class MCPAccessSettingsController: NSViewController, InterfaceLanguageCons
     content.orientation = .vertical
     content.alignment = .leading
     content.spacing = PaxTheme.Spacing.tight
-    interfaceCopy.picker(permission, keys: ["settings.mcp.read", "settings.mcp.diagnose"])
+    interfaceCopy.picker(permission, keys: ["settings.mcp.read", "settings.mcp.control"])
     permission.setAccessibilityIdentifier("mcp-initial-permissions")
     interfaceCopy.bind(permission, key: "settings.mcp.permissions_ax") {
       $0.setAccessibilityLabel($1)
@@ -108,7 +108,14 @@ final class MCPAccessSettingsController: NSViewController, InterfaceLanguageCons
     }
     rows.append(permissions)
     permission.isEnabled = !busy
-    let group = PaxPreferenceGroup(title: "", symbol: "terminal", rows: rows, style: .compact)
+    let guide = interfaceCopy.button(
+      PaxRouteButton(
+        "", symbol: "questionmark.circle", style: .quiet, target: self,
+        action: #selector(openUsageGuide)),
+      key: "settings.mcp.guide_button")
+    guide.setAccessibilityIdentifier("mcp-usage-guide")
+    let group = PaxPreferenceGroup(
+      title: "", symbol: "terminal", rows: rows, style: .compact, headingAccessory: guide)
     self.group = group
     interfaceCopy.group(group, key: "settings.mcp.title")
     content.addArrangedSubview(group)
@@ -200,6 +207,9 @@ final class MCPAccessSettingsController: NSViewController, InterfaceLanguageCons
       checkButton.intrinsicContentSize.width
       + verifyButton.intrinsicContentSize.width + PaxTheme.Spacing.tight
   }
+  @objc private func openUsageGuide() {
+    presentAsSheet(MCPUsageGuideSheetController(context: interfaceCopy.context))
+  }
   @objc private func inspect() { run("inspect") }
   @objc private func verifyEntry() { run(report?.entry == "repair" ? "repair" : "verify") }
   @objc private func connectClient(_ sender: NSButton) {
@@ -212,7 +222,7 @@ final class MCPAccessSettingsController: NSViewController, InterfaceLanguageCons
   private func run(_ action: String, client: MCPAccessReport.Client? = nil) {
     guard !busy else { return }
     busy = true
-    let allow = permission.indexOfSelectedItem == 1 ? "read,diagnose" : "read"
+    let allow = permission.indexOfSelectedItem == 1 ? "read,control" : "read"
     setFeedback(action == "inspect" ? nil : "settings.mcp.working", client: client)
     render()
     Task { [weak self] in

@@ -28,6 +28,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   var onboardingData: AIUsageDataStore?
 
   private let tooltip = PaxChartTooltipCoordinator()
+  private let objectIcons: WorkbenchObjectIcons
   private let navigation: WorkbenchNavigation
   private var _routes: RouteWorkbenchViewController?
   private var routes: RouteWorkbenchViewController {
@@ -58,6 +59,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
     self.demoStore = store
     store.presentationContext = language?.context ?? .chinese
     let icons = WorkbenchObjectIcons()
+    self.objectIcons = icons
     dashboard = WorkbenchDashboardViewController(store: store, tooltip: tooltip, objectIcons: icons)
     navigation = WorkbenchNavigation()
     let routes = RouteWorkbenchViewController(session: store, tooltip: tooltip)
@@ -102,6 +104,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   ) {
     self.language = language
     let icons = WorkbenchObjectIcons(telemetry: telemetry)
+    self.objectIcons = icons
     onboardingRoutes = routes
     onboardingData = aiUsage
     liveTelemetry = telemetry
@@ -201,7 +204,10 @@ public final class WorkbenchShellViewController: NSSplitViewController {
       return vc
     }
     let aboutHost = LazyTabHostViewController {
-      AboutViewController(store: AboutStore(connection: connection, update: appUpdate))
+      AboutViewController(
+        store: AboutStore(
+          connection: connection, telemetry: telemetry, update: appUpdate,
+          onTrimCache: { [weak self] in self?.trimTransientMemory() }))
     }
     lazyTabs = [
       1: routesHost, 2: routingHost, 3: logsHost, 4: usageHost, 5: settingsHost, 6: aboutHost,
@@ -321,6 +327,10 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   public func showDashboardPage() {
     navigation.select(0)
   }
+  public func trimTransientMemory() {
+    objectIcons.trimMemory()
+  }
+
   public func showRoutes() {
     navigation.select(1)
   }

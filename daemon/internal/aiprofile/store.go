@@ -49,7 +49,11 @@ func (m *Manager) writeState(ctx context.Context, kind, id string, value any) er
 			return StoreInvalid
 		}
 		next := m.recovery.clone()
-		next.Applied[CLI(id)] = a
+		if a.ProfileID == "" {
+			delete(next.Applied, CLI(id))
+		} else {
+			next.Applied[CLI(id)] = a
+		}
 		return m.persistRecovery(ctx, next)
 	}
 	path, e := m.statePath(kind, id)

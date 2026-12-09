@@ -8,15 +8,17 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"time"
 
-	"modernc.org/sqlite"
-
+	"pax-connect/daemon/internal/sqlitedriver"
 	"pax-connect/daemon/internal/storage"
 )
 
 const (
-	busyTimeoutMs = 5000
-	readerConns   = 4
+	busyTimeoutMs    = 5000
+	readerConns      = 4
+	readerMaxIdle    = 2
+	readerMaxIdleAge = 30 * time.Second
 	// sqliteCorrupt and sqliteNotADB are the primary result codes that mean the file itself is unusable.
 	sqliteCorrupt = 11
 	sqliteNotADB  = 26
@@ -75,10 +77,9 @@ func isCorrupt(err error) bool {
 	if errors.Is(err, errIntegrity) {
 		return true
 	}
-	var sqliteErr *sqlite.Error
-	if errors.As(err, &sqliteErr) {
-		code := sqliteErr.Code() & 0xff
-		return code == sqliteCorrupt || code == sqliteNotADB
+	if code, ok := sqlitedriver.ErrorCode(err); ok {
+		primary := code & 0xff
+		return primary == sqliteCorrupt || primary == sqliteNotADB
 	}
 	return false
 }
@@ -135,7 +136,8 @@ func openReader(path string, conns int) (*sql.DB, error) {
 		return nil, fmt.Errorf("historystore: open reader: %w", err)
 	}
 	r.SetMaxOpenConns(conns)
-	r.SetMaxIdleConns(conns)
+	r.SetMaxIdleConns(min(conns, readerMaxIdle))
+	r.SetConnMaxIdleTime(readerMaxIdleAge)
 	return r, nil
 }
 

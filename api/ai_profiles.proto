@@ -14,7 +14,10 @@ service AIProfilesService {
  rpc RefreshAIProfileModels(AIProfileModelsRequest) returns (AIProfilesWorkspace);
  rpc StartAIProfileModels(AIProfileModelsRequest) returns (OperationAck);
  rpc ApplyAIProfile(AIProfileApplyRequest) returns (AIProfilesWorkspace);
+ rpc ValidateAIProfile(AIProfileValidateRequest) returns (AIProfileValidateResult);
 }
+message AIProfileValidateRequest { string cli=1; string profile_id=2; }
+message AIProfileValidateResult { string state=1; string reason=2; string detail=3; int64 latency_ms=4; }
 message AIProfilesQuery {}
 message AIProfileHistoryQuery {
  string cli=1;
@@ -59,5 +62,11 @@ message AIProfilePlanRequest {
  uint64 template_revision=4 [deprecated=true]; string inspection_id=5; bool restore=6;
  // Explicit first API configuration creation; never converts account authentication.
  bool initialize=7; string model_id=8; OperationContext context=9;
+ // Clear all local CLI credentials and third-party overrides (Keychain / auth.json / env).
+ bool clear_local=10;
+ // Optional full directory wipe (~/.claude + ~/.claude.json, or ~/.codex) when clear_local is true.
+ bool wipe_directory=11;
+ // When wipe_directory is true, archive the directory before deleting it.
+ bool backup_directory=12;
 }
 message AIProfileApplyRequest { string plan_id=1; string operation_id=2; string choice=3 [deprecated=true]; OperationContext context=4; }

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "pax-connect/daemon/internal/sqlitedriver"
 	"pax-connect/daemon/internal/aiprofile"
 	"pax-connect/daemon/internal/aiusage"
 )

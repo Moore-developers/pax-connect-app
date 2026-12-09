@@ -127,7 +127,7 @@ func (c *Controller) runExitQueries(ctx context.Context, cancel context.CancelFu
 	defer cancel()
 	defer func() {
 		owner.mu.Lock()
-		delete(owner.ops, id)
+		owner.deleteOpLocked(id)
 		if owner.exitBatch == id {
 			owner.exitBatch = ""
 		}

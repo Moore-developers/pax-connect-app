@@ -16,15 +16,21 @@ extension PaxDataTable {
         for index in removals.reversed() { working.remove(at: index) }
         self.table.removeRows(at: removals, withAnimation: animated ? .effectFade : [])
       }
+      var indexByID = Dictionary<String, Int>(minimumCapacity: working.count)
+      for (i, id) in working.enumerated() { indexByID[id] = i }
       for (targetIndex, id) in nextIDs.enumerated() {
-        if let currentIndex = working.firstIndex(of: id) {
+        if let currentIndex = indexByID[id] {
           if currentIndex != targetIndex {
             working.remove(at: currentIndex)
             working.insert(id, at: targetIndex)
+            let lo = min(currentIndex, targetIndex)
+            let hi = max(currentIndex, targetIndex)
+            for i in lo...hi { indexByID[working[i]] = i }
             self.table.moveRow(at: currentIndex, to: targetIndex)
           }
         } else {
           working.insert(id, at: targetIndex)
+          for i in targetIndex..<working.count { indexByID[working[i]] = i }
           self.table.insertRows(
             at: IndexSet(integer: targetIndex), withAnimation: animated ? .effectFade : [])
         }

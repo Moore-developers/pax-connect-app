@@ -171,6 +171,9 @@ import PaxUI
       renderedKey = key
 
       if let key, let detailLimits {
+        if cachedDetailByKey[key] == nil && cachedDetailByKey.count >= 16 {
+          cachedDetailByKey.removeAll(keepingCapacity: true)
+        }
         cachedDetailByKey[key] = detailLimits
         if let base = cachedBaseSnapshot, let all {
           cachedBaseSnapshot = AISessionAdvisorMapper.patchSelected(

@@ -167,7 +167,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return socket.isEmpty ? nil : socket
   }
   var menuBar: MenuBarController?
-  var contextStatusItem: ContextMonitorStatusItem?
   var contextPanel: AISessionContextPanelController?
   var contextObserveActive = false
   var languageContext: PresentationContext { language?.context ?? .chinese }
@@ -422,7 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     revealWindowTask?.cancel()
     windowController?.flushWarmCache()
     contextObserveActive = false
-    contextStatusItem?.stop()
+    menuBar?.stop()
     contextPanel?.stop()
     diagnosticBrowser.stopPreservingFocus()
     workbenchWindow?.stopDemo()

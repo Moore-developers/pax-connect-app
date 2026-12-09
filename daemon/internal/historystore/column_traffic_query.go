@@ -200,22 +200,36 @@ func columnTrafficReadRows(ctx context.Context, q ColumnQuery, sql string, args 
 	if closeErr != nil {
 		return nil, closeErr
 	}
+	var dnsKeys []any
+	var dnsIdx map[string][]int
 	for i := range out {
 		f := &out[i].Fact
 		if f.DNS == nil || f.DNS.Answers == nil {
 			continue
 		}
-		r, e := q.QueryContext(ctx, "SELECT value FROM snap_col_answers WHERE owner_kind=1 AND owner_key=? ORDER BY ordinal", f.Key)
+		if dnsIdx == nil {
+			dnsIdx = make(map[string][]int)
+		}
+		if _, seen := dnsIdx[f.Key]; !seen {
+			dnsKeys = append(dnsKeys, f.Key)
+		}
+		dnsIdx[f.Key] = append(dnsIdx[f.Key], i)
+	}
+	if len(dnsKeys) > 0 {
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(dnsKeys)), ",")
+		r, e := q.QueryContext(ctx, "SELECT owner_key,value FROM snap_col_answers WHERE owner_kind=1 AND owner_key IN("+placeholders+") ORDER BY owner_key,ordinal", dnsKeys...)
 		if e != nil {
 			return nil, e
 		}
 		for r.Next() {
-			var answer string
-			if e = r.Scan(&answer); e != nil {
+			var ownerKey, answer string
+			if e = r.Scan(&ownerKey, &answer); e != nil {
 				_ = r.Close()
 				return nil, e
 			}
-			f.DNS.Answers = append(f.DNS.Answers, answer)
+			for _, idx := range dnsIdx[ownerKey] {
+				out[idx].Fact.DNS.Answers = append(out[idx].Fact.DNS.Answers, answer)
+			}
 		}
 		e = r.Err()
 		_ = r.Close()

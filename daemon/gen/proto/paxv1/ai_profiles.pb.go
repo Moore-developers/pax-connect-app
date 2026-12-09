@@ -21,6 +21,126 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type AIProfileValidateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cli           string                 `protobuf:"bytes,1,opt,name=cli,proto3" json:"cli,omitempty"`
+	ProfileId     string                 `protobuf:"bytes,2,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AIProfileValidateRequest) Reset() {
+	*x = AIProfileValidateRequest{}
+	mi := &file_ai_profiles_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AIProfileValidateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AIProfileValidateRequest) ProtoMessage() {}
+
+func (x *AIProfileValidateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ai_profiles_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AIProfileValidateRequest.ProtoReflect.Descriptor instead.
+func (*AIProfileValidateRequest) Descriptor() ([]byte, []int) {
+	return file_ai_profiles_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *AIProfileValidateRequest) GetCli() string {
+	if x != nil {
+		return x.Cli
+	}
+	return ""
+}
+
+func (x *AIProfileValidateRequest) GetProfileId() string {
+	if x != nil {
+		return x.ProfileId
+	}
+	return ""
+}
+
+type AIProfileValidateResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	State         string                 `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Detail        string                 `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	LatencyMs     int64                  `protobuf:"varint,4,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AIProfileValidateResult) Reset() {
+	*x = AIProfileValidateResult{}
+	mi := &file_ai_profiles_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AIProfileValidateResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AIProfileValidateResult) ProtoMessage() {}
+
+func (x *AIProfileValidateResult) ProtoReflect() protoreflect.Message {
+	mi := &file_ai_profiles_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AIProfileValidateResult.ProtoReflect.Descriptor instead.
+func (*AIProfileValidateResult) Descriptor() ([]byte, []int) {
+	return file_ai_profiles_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *AIProfileValidateResult) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *AIProfileValidateResult) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *AIProfileValidateResult) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *AIProfileValidateResult) GetLatencyMs() int64 {
+	if x != nil {
+		return x.LatencyMs
+	}
+	return 0
+}
+
 type AIProfilesQuery struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -29,7 +149,7 @@ type AIProfilesQuery struct {
 
 func (x *AIProfilesQuery) Reset() {
 	*x = AIProfilesQuery{}
-	mi := &file_ai_profiles_proto_msgTypes[0]
+	mi := &file_ai_profiles_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -41,7 +161,7 @@ func (x *AIProfilesQuery) String() string {
 func (*AIProfilesQuery) ProtoMessage() {}
 
 func (x *AIProfilesQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[0]
+	mi := &file_ai_profiles_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54,7 +174,7 @@ func (x *AIProfilesQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfilesQuery.ProtoReflect.Descriptor instead.
 func (*AIProfilesQuery) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{0}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{2}
 }
 
 type AIProfileHistoryQuery struct {
@@ -67,7 +187,7 @@ type AIProfileHistoryQuery struct {
 
 func (x *AIProfileHistoryQuery) Reset() {
 	*x = AIProfileHistoryQuery{}
-	mi := &file_ai_profiles_proto_msgTypes[1]
+	mi := &file_ai_profiles_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79,7 +199,7 @@ func (x *AIProfileHistoryQuery) String() string {
 func (*AIProfileHistoryQuery) ProtoMessage() {}
 
 func (x *AIProfileHistoryQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[1]
+	mi := &file_ai_profiles_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -92,7 +212,7 @@ func (x *AIProfileHistoryQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileHistoryQuery.ProtoReflect.Descriptor instead.
 func (*AIProfileHistoryQuery) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{1}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AIProfileHistoryQuery) GetCli() string {
@@ -119,7 +239,7 @@ type AIProfileHistoryCursor struct {
 
 func (x *AIProfileHistoryCursor) Reset() {
 	*x = AIProfileHistoryCursor{}
-	mi := &file_ai_profiles_proto_msgTypes[2]
+	mi := &file_ai_profiles_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -131,7 +251,7 @@ func (x *AIProfileHistoryCursor) String() string {
 func (*AIProfileHistoryCursor) ProtoMessage() {}
 
 func (x *AIProfileHistoryCursor) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[2]
+	mi := &file_ai_profiles_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -144,7 +264,7 @@ func (x *AIProfileHistoryCursor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileHistoryCursor.ProtoReflect.Descriptor instead.
 func (*AIProfileHistoryCursor) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{2}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AIProfileHistoryCursor) GetAtNs() int64 {
@@ -174,7 +294,7 @@ type AIProfileHistoryEvent struct {
 
 func (x *AIProfileHistoryEvent) Reset() {
 	*x = AIProfileHistoryEvent{}
-	mi := &file_ai_profiles_proto_msgTypes[3]
+	mi := &file_ai_profiles_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -186,7 +306,7 @@ func (x *AIProfileHistoryEvent) String() string {
 func (*AIProfileHistoryEvent) ProtoMessage() {}
 
 func (x *AIProfileHistoryEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[3]
+	mi := &file_ai_profiles_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -199,7 +319,7 @@ func (x *AIProfileHistoryEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileHistoryEvent.ProtoReflect.Descriptor instead.
 func (*AIProfileHistoryEvent) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{3}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *AIProfileHistoryEvent) GetAtMs() int64 {
@@ -247,7 +367,7 @@ type AIProfileHistoryPage struct {
 
 func (x *AIProfileHistoryPage) Reset() {
 	*x = AIProfileHistoryPage{}
-	mi := &file_ai_profiles_proto_msgTypes[4]
+	mi := &file_ai_profiles_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -259,7 +379,7 @@ func (x *AIProfileHistoryPage) String() string {
 func (*AIProfileHistoryPage) ProtoMessage() {}
 
 func (x *AIProfileHistoryPage) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[4]
+	mi := &file_ai_profiles_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -272,7 +392,7 @@ func (x *AIProfileHistoryPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileHistoryPage.ProtoReflect.Descriptor instead.
 func (*AIProfileHistoryPage) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{4}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AIProfileHistoryPage) GetEvents() []*AIProfileHistoryEvent {
@@ -299,7 +419,7 @@ type AIProfileModelsRequest struct {
 
 func (x *AIProfileModelsRequest) Reset() {
 	*x = AIProfileModelsRequest{}
-	mi := &file_ai_profiles_proto_msgTypes[5]
+	mi := &file_ai_profiles_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -311,7 +431,7 @@ func (x *AIProfileModelsRequest) String() string {
 func (*AIProfileModelsRequest) ProtoMessage() {}
 
 func (x *AIProfileModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[5]
+	mi := &file_ai_profiles_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -324,7 +444,7 @@ func (x *AIProfileModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileModelsRequest.ProtoReflect.Descriptor instead.
 func (*AIProfileModelsRequest) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{5}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AIProfileModelsRequest) GetProfileId() string {
@@ -354,7 +474,7 @@ type AIProfileSave struct {
 
 func (x *AIProfileSave) Reset() {
 	*x = AIProfileSave{}
-	mi := &file_ai_profiles_proto_msgTypes[6]
+	mi := &file_ai_profiles_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -366,7 +486,7 @@ func (x *AIProfileSave) String() string {
 func (*AIProfileSave) ProtoMessage() {}
 
 func (x *AIProfileSave) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[6]
+	mi := &file_ai_profiles_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -379,7 +499,7 @@ func (x *AIProfileSave) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileSave.ProtoReflect.Descriptor instead.
 func (*AIProfileSave) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{6}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AIProfileSave) GetProfile() *AIProfileSummary {
@@ -420,7 +540,7 @@ type AIProfileDelete struct {
 
 func (x *AIProfileDelete) Reset() {
 	*x = AIProfileDelete{}
-	mi := &file_ai_profiles_proto_msgTypes[7]
+	mi := &file_ai_profiles_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -432,7 +552,7 @@ func (x *AIProfileDelete) String() string {
 func (*AIProfileDelete) ProtoMessage() {}
 
 func (x *AIProfileDelete) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[7]
+	mi := &file_ai_profiles_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -445,7 +565,7 @@ func (x *AIProfileDelete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileDelete.ProtoReflect.Descriptor instead.
 func (*AIProfileDelete) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{7}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AIProfileDelete) GetProfileId() string {
@@ -475,7 +595,7 @@ type AIProfileImport struct {
 
 func (x *AIProfileImport) Reset() {
 	*x = AIProfileImport{}
-	mi := &file_ai_profiles_proto_msgTypes[8]
+	mi := &file_ai_profiles_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -487,7 +607,7 @@ func (x *AIProfileImport) String() string {
 func (*AIProfileImport) ProtoMessage() {}
 
 func (x *AIProfileImport) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[8]
+	mi := &file_ai_profiles_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -500,7 +620,7 @@ func (x *AIProfileImport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileImport.ProtoReflect.Descriptor instead.
 func (*AIProfileImport) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{8}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *AIProfileImport) GetCli() string {
@@ -548,7 +668,7 @@ type AIProfileTemplateInitialization struct {
 
 func (x *AIProfileTemplateInitialization) Reset() {
 	*x = AIProfileTemplateInitialization{}
-	mi := &file_ai_profiles_proto_msgTypes[9]
+	mi := &file_ai_profiles_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -560,7 +680,7 @@ func (x *AIProfileTemplateInitialization) String() string {
 func (*AIProfileTemplateInitialization) ProtoMessage() {}
 
 func (x *AIProfileTemplateInitialization) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[9]
+	mi := &file_ai_profiles_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -573,7 +693,7 @@ func (x *AIProfileTemplateInitialization) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileTemplateInitialization.ProtoReflect.Descriptor instead.
 func (*AIProfileTemplateInitialization) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{9}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AIProfileTemplateInitialization) GetCli() string {
@@ -607,7 +727,7 @@ type AIProfileMutation struct {
 
 func (x *AIProfileMutation) Reset() {
 	*x = AIProfileMutation{}
-	mi := &file_ai_profiles_proto_msgTypes[10]
+	mi := &file_ai_profiles_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -619,7 +739,7 @@ func (x *AIProfileMutation) String() string {
 func (*AIProfileMutation) ProtoMessage() {}
 
 func (x *AIProfileMutation) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[10]
+	mi := &file_ai_profiles_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -632,7 +752,7 @@ func (x *AIProfileMutation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileMutation.ProtoReflect.Descriptor instead.
 func (*AIProfileMutation) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{10}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AIProfileMutation) GetOperationId() string {
@@ -732,16 +852,22 @@ type AIProfilePlanRequest struct {
 	InspectionId     string `protobuf:"bytes,5,opt,name=inspection_id,json=inspectionId,proto3" json:"inspection_id,omitempty"`
 	Restore          bool   `protobuf:"varint,6,opt,name=restore,proto3" json:"restore,omitempty"`
 	// Explicit first API configuration creation; never converts account authentication.
-	Initialize    bool              `protobuf:"varint,7,opt,name=initialize,proto3" json:"initialize,omitempty"`
-	ModelId       string            `protobuf:"bytes,8,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
-	Context       *OperationContext `protobuf:"bytes,9,opt,name=context,proto3" json:"context,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Initialize bool              `protobuf:"varint,7,opt,name=initialize,proto3" json:"initialize,omitempty"`
+	ModelId    string            `protobuf:"bytes,8,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	Context    *OperationContext `protobuf:"bytes,9,opt,name=context,proto3" json:"context,omitempty"`
+	// Clear all local CLI credentials and third-party overrides (Keychain / auth.json / env).
+	ClearLocal bool `protobuf:"varint,10,opt,name=clear_local,json=clearLocal,proto3" json:"clear_local,omitempty"`
+	// Optional full directory wipe (~/.claude + ~/.claude.json, or ~/.codex) when clear_local is true.
+	WipeDirectory bool `protobuf:"varint,11,opt,name=wipe_directory,json=wipeDirectory,proto3" json:"wipe_directory,omitempty"`
+	// When wipe_directory is true, archive the directory before deleting it.
+	BackupDirectory bool `protobuf:"varint,12,opt,name=backup_directory,json=backupDirectory,proto3" json:"backup_directory,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AIProfilePlanRequest) Reset() {
 	*x = AIProfilePlanRequest{}
-	mi := &file_ai_profiles_proto_msgTypes[11]
+	mi := &file_ai_profiles_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -753,7 +879,7 @@ func (x *AIProfilePlanRequest) String() string {
 func (*AIProfilePlanRequest) ProtoMessage() {}
 
 func (x *AIProfilePlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[11]
+	mi := &file_ai_profiles_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -766,7 +892,7 @@ func (x *AIProfilePlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfilePlanRequest.ProtoReflect.Descriptor instead.
 func (*AIProfilePlanRequest) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{11}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AIProfilePlanRequest) GetCli() string {
@@ -833,6 +959,27 @@ func (x *AIProfilePlanRequest) GetContext() *OperationContext {
 	return nil
 }
 
+func (x *AIProfilePlanRequest) GetClearLocal() bool {
+	if x != nil {
+		return x.ClearLocal
+	}
+	return false
+}
+
+func (x *AIProfilePlanRequest) GetWipeDirectory() bool {
+	if x != nil {
+		return x.WipeDirectory
+	}
+	return false
+}
+
+func (x *AIProfilePlanRequest) GetBackupDirectory() bool {
+	if x != nil {
+		return x.BackupDirectory
+	}
+	return false
+}
+
 type AIProfileApplyRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	PlanId      string                 `protobuf:"bytes,1,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
@@ -846,7 +993,7 @@ type AIProfileApplyRequest struct {
 
 func (x *AIProfileApplyRequest) Reset() {
 	*x = AIProfileApplyRequest{}
-	mi := &file_ai_profiles_proto_msgTypes[12]
+	mi := &file_ai_profiles_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -858,7 +1005,7 @@ func (x *AIProfileApplyRequest) String() string {
 func (*AIProfileApplyRequest) ProtoMessage() {}
 
 func (x *AIProfileApplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ai_profiles_proto_msgTypes[12]
+	mi := &file_ai_profiles_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -871,7 +1018,7 @@ func (x *AIProfileApplyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIProfileApplyRequest.ProtoReflect.Descriptor instead.
 func (*AIProfileApplyRequest) Descriptor() ([]byte, []int) {
-	return file_ai_profiles_proto_rawDescGZIP(), []int{12}
+	return file_ai_profiles_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AIProfileApplyRequest) GetPlanId() string {
@@ -907,7 +1054,17 @@ var File_ai_profiles_proto protoreflect.FileDescriptor
 
 const file_ai_profiles_proto_rawDesc = "" +
 	"\n" +
-	"\x11ai_profiles.proto\x12\x06pax.v1\x1a\x17operation_context.proto\x1a\x0foperation.proto\x1a\x16ai_profile_state.proto\"\x11\n" +
+	"\x11ai_profiles.proto\x12\x06pax.v1\x1a\x17operation_context.proto\x1a\x0foperation.proto\x1a\x16ai_profile_state.proto\"K\n" +
+	"\x18AIProfileValidateRequest\x12\x10\n" +
+	"\x03cli\x18\x01 \x01(\tR\x03cli\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x02 \x01(\tR\tprofileId\"~\n" +
+	"\x17AIProfileValidateResult\x12\x14\n" +
+	"\x05state\x18\x01 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x1d\n" +
+	"\n" +
+	"latency_ms\x18\x04 \x01(\x03R\tlatencyMs\"\x11\n" +
 	"\x0fAIProfilesQuery\"a\n" +
 	"\x15AIProfileHistoryQuery\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x126\n" +
@@ -957,7 +1114,7 @@ const file_ai_profiles_proto_rawDesc = "" +
 	"\x06delete\x18\x03 \x01(\v2\x17.pax.v1.AIProfileDeleteH\x00R\x06delete\x12@\n" +
 	"\x0eimport_profile\x18\x04 \x01(\v2\x17.pax.v1.AIProfileImportH\x00R\rimportProfile\x12^\n" +
 	"\x13initialize_template\x18\x05 \x01(\v2'.pax.v1.AIProfileTemplateInitializationB\x02\x18\x01H\x00R\x12initializeTemplateB\b\n" +
-	"\x06action\"\xc2\x02\n" +
+	"\x06action\"\xb5\x03\n" +
 	"\x14AIProfilePlanRequest\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x12\x1d\n" +
 	"\n" +
@@ -970,12 +1127,17 @@ const file_ai_profiles_proto_rawDesc = "" +
 	"initialize\x18\a \x01(\bR\n" +
 	"initialize\x12\x19\n" +
 	"\bmodel_id\x18\b \x01(\tR\amodelId\x122\n" +
-	"\acontext\x18\t \x01(\v2\x18.pax.v1.OperationContextR\acontext\"\xa3\x01\n" +
+	"\acontext\x18\t \x01(\v2\x18.pax.v1.OperationContextR\acontext\x12\x1f\n" +
+	"\vclear_local\x18\n" +
+	" \x01(\bR\n" +
+	"clearLocal\x12%\n" +
+	"\x0ewipe_directory\x18\v \x01(\bR\rwipeDirectory\x12)\n" +
+	"\x10backup_directory\x18\f \x01(\bR\x0fbackupDirectory\"\xa3\x01\n" +
 	"\x15AIProfileApplyRequest\x12\x17\n" +
 	"\aplan_id\x18\x01 \x01(\tR\x06planId\x12!\n" +
 	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12\x1a\n" +
 	"\x06choice\x18\x03 \x01(\tB\x02\x18\x01R\x06choice\x122\n" +
-	"\acontext\x18\x04 \x01(\v2\x18.pax.v1.OperationContextR\acontext2\xba\x04\n" +
+	"\acontext\x18\x04 \x01(\v2\x18.pax.v1.OperationContextR\acontext2\x92\x05\n" +
 	"\x11AIProfilesService\x12G\n" +
 	"\x0fQueryAIProfiles\x12\x17.pax.v1.AIProfilesQuery\x1a\x1b.pax.v1.AIProfilesWorkspace\x12S\n" +
 	"\x14ListAIProfileHistory\x12\x1d.pax.v1.AIProfileHistoryQuery\x1a\x1c.pax.v1.AIProfileHistoryPage\x12I\n" +
@@ -983,7 +1145,8 @@ const file_ai_profiles_proto_rawDesc = "" +
 	"\x12PlanAIProfileApply\x12\x1c.pax.v1.AIProfilePlanRequest\x1a\x15.pax.v1.AIProfilePlan\x12U\n" +
 	"\x16RefreshAIProfileModels\x12\x1e.pax.v1.AIProfileModelsRequest\x1a\x1b.pax.v1.AIProfilesWorkspace\x12L\n" +
 	"\x14StartAIProfileModels\x12\x1e.pax.v1.AIProfileModelsRequest\x1a\x14.pax.v1.OperationAck\x12L\n" +
-	"\x0eApplyAIProfile\x12\x1d.pax.v1.AIProfileApplyRequest\x1a\x1b.pax.v1.AIProfilesWorkspaceB$Z\"pax-connect/daemon/gen/proto/paxv1b\x06proto3"
+	"\x0eApplyAIProfile\x12\x1d.pax.v1.AIProfileApplyRequest\x1a\x1b.pax.v1.AIProfilesWorkspace\x12V\n" +
+	"\x11ValidateAIProfile\x12 .pax.v1.AIProfileValidateRequest\x1a\x1f.pax.v1.AIProfileValidateResultB$Z\"pax-connect/daemon/gen/proto/paxv1b\x06proto3"
 
 var (
 	file_ai_profiles_proto_rawDescOnce sync.Once
@@ -997,56 +1160,60 @@ func file_ai_profiles_proto_rawDescGZIP() []byte {
 	return file_ai_profiles_proto_rawDescData
 }
 
-var file_ai_profiles_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_ai_profiles_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_ai_profiles_proto_goTypes = []any{
-	(*AIProfilesQuery)(nil),                 // 0: pax.v1.AIProfilesQuery
-	(*AIProfileHistoryQuery)(nil),           // 1: pax.v1.AIProfileHistoryQuery
-	(*AIProfileHistoryCursor)(nil),          // 2: pax.v1.AIProfileHistoryCursor
-	(*AIProfileHistoryEvent)(nil),           // 3: pax.v1.AIProfileHistoryEvent
-	(*AIProfileHistoryPage)(nil),            // 4: pax.v1.AIProfileHistoryPage
-	(*AIProfileModelsRequest)(nil),          // 5: pax.v1.AIProfileModelsRequest
-	(*AIProfileSave)(nil),                   // 6: pax.v1.AIProfileSave
-	(*AIProfileDelete)(nil),                 // 7: pax.v1.AIProfileDelete
-	(*AIProfileImport)(nil),                 // 8: pax.v1.AIProfileImport
-	(*AIProfileTemplateInitialization)(nil), // 9: pax.v1.AIProfileTemplateInitialization
-	(*AIProfileMutation)(nil),               // 10: pax.v1.AIProfileMutation
-	(*AIProfilePlanRequest)(nil),            // 11: pax.v1.AIProfilePlanRequest
-	(*AIProfileApplyRequest)(nil),           // 12: pax.v1.AIProfileApplyRequest
-	(*OperationContext)(nil),                // 13: pax.v1.OperationContext
-	(*AIProfileSummary)(nil),                // 14: pax.v1.AIProfileSummary
-	(*AIProfilesWorkspace)(nil),             // 15: pax.v1.AIProfilesWorkspace
-	(*AIProfilePlan)(nil),                   // 16: pax.v1.AIProfilePlan
-	(*OperationAck)(nil),                    // 17: pax.v1.OperationAck
+	(*AIProfileValidateRequest)(nil),        // 0: pax.v1.AIProfileValidateRequest
+	(*AIProfileValidateResult)(nil),         // 1: pax.v1.AIProfileValidateResult
+	(*AIProfilesQuery)(nil),                 // 2: pax.v1.AIProfilesQuery
+	(*AIProfileHistoryQuery)(nil),           // 3: pax.v1.AIProfileHistoryQuery
+	(*AIProfileHistoryCursor)(nil),          // 4: pax.v1.AIProfileHistoryCursor
+	(*AIProfileHistoryEvent)(nil),           // 5: pax.v1.AIProfileHistoryEvent
+	(*AIProfileHistoryPage)(nil),            // 6: pax.v1.AIProfileHistoryPage
+	(*AIProfileModelsRequest)(nil),          // 7: pax.v1.AIProfileModelsRequest
+	(*AIProfileSave)(nil),                   // 8: pax.v1.AIProfileSave
+	(*AIProfileDelete)(nil),                 // 9: pax.v1.AIProfileDelete
+	(*AIProfileImport)(nil),                 // 10: pax.v1.AIProfileImport
+	(*AIProfileTemplateInitialization)(nil), // 11: pax.v1.AIProfileTemplateInitialization
+	(*AIProfileMutation)(nil),               // 12: pax.v1.AIProfileMutation
+	(*AIProfilePlanRequest)(nil),            // 13: pax.v1.AIProfilePlanRequest
+	(*AIProfileApplyRequest)(nil),           // 14: pax.v1.AIProfileApplyRequest
+	(*OperationContext)(nil),                // 15: pax.v1.OperationContext
+	(*AIProfileSummary)(nil),                // 16: pax.v1.AIProfileSummary
+	(*AIProfilesWorkspace)(nil),             // 17: pax.v1.AIProfilesWorkspace
+	(*AIProfilePlan)(nil),                   // 18: pax.v1.AIProfilePlan
+	(*OperationAck)(nil),                    // 19: pax.v1.OperationAck
 }
 var file_ai_profiles_proto_depIdxs = []int32{
-	2,  // 0: pax.v1.AIProfileHistoryQuery.before:type_name -> pax.v1.AIProfileHistoryCursor
-	3,  // 1: pax.v1.AIProfileHistoryPage.events:type_name -> pax.v1.AIProfileHistoryEvent
-	2,  // 2: pax.v1.AIProfileHistoryPage.next:type_name -> pax.v1.AIProfileHistoryCursor
-	13, // 3: pax.v1.AIProfileModelsRequest.context:type_name -> pax.v1.OperationContext
-	14, // 4: pax.v1.AIProfileSave.profile:type_name -> pax.v1.AIProfileSummary
-	13, // 5: pax.v1.AIProfileMutation.context:type_name -> pax.v1.OperationContext
-	6,  // 6: pax.v1.AIProfileMutation.save:type_name -> pax.v1.AIProfileSave
-	7,  // 7: pax.v1.AIProfileMutation.delete:type_name -> pax.v1.AIProfileDelete
-	8,  // 8: pax.v1.AIProfileMutation.import_profile:type_name -> pax.v1.AIProfileImport
-	9,  // 9: pax.v1.AIProfileMutation.initialize_template:type_name -> pax.v1.AIProfileTemplateInitialization
-	13, // 10: pax.v1.AIProfilePlanRequest.context:type_name -> pax.v1.OperationContext
-	13, // 11: pax.v1.AIProfileApplyRequest.context:type_name -> pax.v1.OperationContext
-	0,  // 12: pax.v1.AIProfilesService.QueryAIProfiles:input_type -> pax.v1.AIProfilesQuery
-	1,  // 13: pax.v1.AIProfilesService.ListAIProfileHistory:input_type -> pax.v1.AIProfileHistoryQuery
-	10, // 14: pax.v1.AIProfilesService.MutateAIProfile:input_type -> pax.v1.AIProfileMutation
-	11, // 15: pax.v1.AIProfilesService.PlanAIProfileApply:input_type -> pax.v1.AIProfilePlanRequest
-	5,  // 16: pax.v1.AIProfilesService.RefreshAIProfileModels:input_type -> pax.v1.AIProfileModelsRequest
-	5,  // 17: pax.v1.AIProfilesService.StartAIProfileModels:input_type -> pax.v1.AIProfileModelsRequest
-	12, // 18: pax.v1.AIProfilesService.ApplyAIProfile:input_type -> pax.v1.AIProfileApplyRequest
-	15, // 19: pax.v1.AIProfilesService.QueryAIProfiles:output_type -> pax.v1.AIProfilesWorkspace
-	4,  // 20: pax.v1.AIProfilesService.ListAIProfileHistory:output_type -> pax.v1.AIProfileHistoryPage
-	15, // 21: pax.v1.AIProfilesService.MutateAIProfile:output_type -> pax.v1.AIProfilesWorkspace
-	16, // 22: pax.v1.AIProfilesService.PlanAIProfileApply:output_type -> pax.v1.AIProfilePlan
-	15, // 23: pax.v1.AIProfilesService.RefreshAIProfileModels:output_type -> pax.v1.AIProfilesWorkspace
-	17, // 24: pax.v1.AIProfilesService.StartAIProfileModels:output_type -> pax.v1.OperationAck
-	15, // 25: pax.v1.AIProfilesService.ApplyAIProfile:output_type -> pax.v1.AIProfilesWorkspace
-	19, // [19:26] is the sub-list for method output_type
-	12, // [12:19] is the sub-list for method input_type
+	4,  // 0: pax.v1.AIProfileHistoryQuery.before:type_name -> pax.v1.AIProfileHistoryCursor
+	5,  // 1: pax.v1.AIProfileHistoryPage.events:type_name -> pax.v1.AIProfileHistoryEvent
+	4,  // 2: pax.v1.AIProfileHistoryPage.next:type_name -> pax.v1.AIProfileHistoryCursor
+	15, // 3: pax.v1.AIProfileModelsRequest.context:type_name -> pax.v1.OperationContext
+	16, // 4: pax.v1.AIProfileSave.profile:type_name -> pax.v1.AIProfileSummary
+	15, // 5: pax.v1.AIProfileMutation.context:type_name -> pax.v1.OperationContext
+	8,  // 6: pax.v1.AIProfileMutation.save:type_name -> pax.v1.AIProfileSave
+	9,  // 7: pax.v1.AIProfileMutation.delete:type_name -> pax.v1.AIProfileDelete
+	10, // 8: pax.v1.AIProfileMutation.import_profile:type_name -> pax.v1.AIProfileImport
+	11, // 9: pax.v1.AIProfileMutation.initialize_template:type_name -> pax.v1.AIProfileTemplateInitialization
+	15, // 10: pax.v1.AIProfilePlanRequest.context:type_name -> pax.v1.OperationContext
+	15, // 11: pax.v1.AIProfileApplyRequest.context:type_name -> pax.v1.OperationContext
+	2,  // 12: pax.v1.AIProfilesService.QueryAIProfiles:input_type -> pax.v1.AIProfilesQuery
+	3,  // 13: pax.v1.AIProfilesService.ListAIProfileHistory:input_type -> pax.v1.AIProfileHistoryQuery
+	12, // 14: pax.v1.AIProfilesService.MutateAIProfile:input_type -> pax.v1.AIProfileMutation
+	13, // 15: pax.v1.AIProfilesService.PlanAIProfileApply:input_type -> pax.v1.AIProfilePlanRequest
+	7,  // 16: pax.v1.AIProfilesService.RefreshAIProfileModels:input_type -> pax.v1.AIProfileModelsRequest
+	7,  // 17: pax.v1.AIProfilesService.StartAIProfileModels:input_type -> pax.v1.AIProfileModelsRequest
+	14, // 18: pax.v1.AIProfilesService.ApplyAIProfile:input_type -> pax.v1.AIProfileApplyRequest
+	0,  // 19: pax.v1.AIProfilesService.ValidateAIProfile:input_type -> pax.v1.AIProfileValidateRequest
+	17, // 20: pax.v1.AIProfilesService.QueryAIProfiles:output_type -> pax.v1.AIProfilesWorkspace
+	6,  // 21: pax.v1.AIProfilesService.ListAIProfileHistory:output_type -> pax.v1.AIProfileHistoryPage
+	17, // 22: pax.v1.AIProfilesService.MutateAIProfile:output_type -> pax.v1.AIProfilesWorkspace
+	18, // 23: pax.v1.AIProfilesService.PlanAIProfileApply:output_type -> pax.v1.AIProfilePlan
+	17, // 24: pax.v1.AIProfilesService.RefreshAIProfileModels:output_type -> pax.v1.AIProfilesWorkspace
+	19, // 25: pax.v1.AIProfilesService.StartAIProfileModels:output_type -> pax.v1.OperationAck
+	17, // 26: pax.v1.AIProfilesService.ApplyAIProfile:output_type -> pax.v1.AIProfilesWorkspace
+	1,  // 27: pax.v1.AIProfilesService.ValidateAIProfile:output_type -> pax.v1.AIProfileValidateResult
+	20, // [20:28] is the sub-list for method output_type
+	12, // [12:20] is the sub-list for method input_type
 	12, // [12:12] is the sub-list for extension type_name
 	12, // [12:12] is the sub-list for extension extendee
 	0,  // [0:12] is the sub-list for field type_name
@@ -1060,7 +1227,7 @@ func file_ai_profiles_proto_init() {
 	file_operation_context_proto_init()
 	file_operation_proto_init()
 	file_ai_profile_state_proto_init()
-	file_ai_profiles_proto_msgTypes[10].OneofWrappers = []any{
+	file_ai_profiles_proto_msgTypes[12].OneofWrappers = []any{
 		(*AIProfileMutation_Save)(nil),
 		(*AIProfileMutation_Delete)(nil),
 		(*AIProfileMutation_ImportProfile)(nil),
@@ -1072,7 +1239,7 @@ func file_ai_profiles_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ai_profiles_proto_rawDesc), len(file_ai_profiles_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

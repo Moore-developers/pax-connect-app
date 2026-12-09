@@ -117,6 +117,8 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 	startupBegin := time.Now()
 	lifetime, finish := context.WithCancel(context.Background())
 	defer finish()
+	startDebugPprof(lifetime, logger)
+	configureDaemonMemory(lifetime, logger)
 	executable, err := os.Executable()
 	if err != nil {
 		return err

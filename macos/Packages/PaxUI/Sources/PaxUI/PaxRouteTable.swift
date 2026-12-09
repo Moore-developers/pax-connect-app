@@ -170,6 +170,8 @@ public final class PaxRouteTable: NSView {
       }
     }
     self.rows = rows
+    self.rowIndexByID = Dictionary(
+      rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { _, latest in latest })
     data.apply(
       rows: rows.map { .init(id: $0.id, values: []) }, emptyMessage: "", reloading: changed)
     data.updateCells(usageChanges)
@@ -185,8 +187,9 @@ public final class PaxRouteTable: NSView {
   public func setSortIndicator(column: Int?, ascending: Bool = true) {
     data.setSortIndicator(column: column, ascending: ascending)
   }
+  private var rowIndexByID: [String: Int] = [:]
   private func cell(id: String, index: Int) -> NSView? {
-    guard let ordinal = rows.firstIndex(where: { $0.id == id }) else { return nil }
+    guard let ordinal = rowIndexByID[id], ordinal < rows.count else { return nil }
     let item = rows[ordinal]
     let content: NSView
     if index == 6 {

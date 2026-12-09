@@ -76,13 +76,18 @@ func (r *CoreRuntime) closeRetired(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	closedAny := false
 	for _, c := range connections {
 		if !r.retiredSelectorConnection(c) {
 			continue
 		}
+		closedAny = true
 		if _, err := r.current().CloseConnection(ctx, &daemon.CloseConnectionRequest{Id: c.Id}); err != nil {
 			return errors.New("core_connections_pending")
 		}
+	}
+	if !closedAny {
+		return nil
 	}
 	remaining, err := r.activeNativeConnections(ctx)
 	if err != nil {

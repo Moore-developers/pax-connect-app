@@ -51,16 +51,20 @@ set -- "$@" \
 if [ "$CONFIGURATION" = "Debug" ]; then
   set -- "$@" "SWIFT_EMIT_LOC_STRINGS=NO"
 else
-  # Release 瘦身：剥离符号表、死代码消除、-Osize 与 Thin LTO。
+  # Release 瘦身与极限优化：WMO 全模块优化、Full LTO、去反射元数据、死代码消除与符号剥离。
   set -- "$@" \
     "DEPLOYMENT_POSTPROCESSING=YES" \
     "STRIP_INSTALLED_PRODUCT=YES" \
     "STRIP_STYLE=non-global" \
     "COPY_PHASE_STRIP=YES" \
     "DEAD_CODE_STRIPPING=YES" \
+    "ENABLE_TESTABILITY=NO" \
+    "SWIFT_COMPILATION_MODE=wholemodule" \
     "SWIFT_OPTIMIZATION_LEVEL=-Osize" \
+    "SWIFT_REFLECTION_METADATA_LEVEL=without-names" \
     "GCC_OPTIMIZATION_LEVEL=s" \
-    "LLVM_LTO=YES_THIN"
+    "ASSETCATALOG_COMPILER_OPTIMIZATION=space" \
+    "LLVM_LTO=YES"
   if [ -z "${PAX_WITH_DSYM:-}" ]; then
     # 本地 Release 候选不随 DMG 分发 .dSYM；需要符号表时可设 PAX_WITH_DSYM=1。
     set -- "$@" "DEBUG_INFORMATION_FORMAT=dwarf"

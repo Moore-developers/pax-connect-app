@@ -20,8 +20,8 @@ func physicalIPv6State(ctx context.Context, iface string, addresses []net.Addr) 
 		return classifyIPv6(mode, global, false, nil)
 	}
 	// Scope to the physical interface so our TUN cannot create this evidence.
-	data, err := readRouteCommand(ctx, "-n", "get", "-inet6", "-ifscope", iface, "2606:4700:4700::1111")
-	return classifyIPv6(mode, global, ParseRouteInterface(string(data)) == iface, err)
+	res, err := lookupRouteNative(ctx, "2606:4700:4700::1111", iface)
+	return classifyIPv6(mode, global, err == nil && res.Interface == iface, err)
 }
 
 func classifyIPv6(mode string, global, routed bool, routeErr error) string {
