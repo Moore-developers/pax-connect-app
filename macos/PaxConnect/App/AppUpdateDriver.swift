@@ -228,7 +228,9 @@ final class AppUpdateDriver {
         == errSecSuccess
   }
 
-  private func performInstall(feed: AppUpdateFeed, artifacts: AppUpdateStagedArtifacts) async throws {
+  private func performInstall(feed: AppUpdateFeed, artifacts: AppUpdateStagedArtifacts)
+    async throws -> AppUpdateInstallOutcome
+  {
     let context = language()
     if connection.proxyEnabled {
       let alert = NSAlert()
@@ -237,7 +239,7 @@ final class AppUpdateDriver {
       alert.addButton(withTitle: context.text("about.update.restart_now"))
       alert.addButton(withTitle: context.text("common.cancel"))
       if alert.runModal() != .alertFirstButtonReturn {
-        return
+        return .cancelled
       }
     }
     let currentApp = Bundle.main.bundleURL
@@ -250,11 +252,18 @@ final class AppUpdateDriver {
 
     guard canReplaceInPlace, let stagedApp = artifacts.stagedApp else {
       NSWorkspace.shared.open(artifacts.verifiedDMG)
-      return
+      return .openedDMG
     }
     try spawnAtomicSwapper(
       pid: ProcessInfo.processInfo.processIdentifier, currentApp: currentApp, stagedApp: stagedApp)
-    NSApp.terminate(nil)
+    // Defer NSApp.terminate outside this @MainActor Swift Task so the MainActor serial executor
+    // is released before AppKit enters -[NSApplication _shouldTerminate]'s modal RunLoop.
+    // Otherwise AppDelegate.applicationShouldTerminate's terminationTask cannot run on @MainActor
+    // to call reply(toApplicationShouldTerminate:), causing a permanent deadlock.
+    DispatchQueue.main.async {
+      NSApp.terminate(nil)
+    }
+    return .terminating
   }
 
   private func spawnAtomicSwapper(pid: Int32, currentApp: URL, stagedApp: URL) throws {
@@ -262,6 +271,7 @@ final class AppUpdateDriver {
       PID="$1"
       TARGET="$2"
       STAGED="$3"
+      STAGE_DIR="$(dirname "$STAGED")"
       BACKUP="${TARGET}.pax-update-backup"
       i=0
       while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 150 ]; do
@@ -280,7 +290,7 @@ final class AppUpdateDriver {
         exit 1
       fi
       if open -n "$TARGET"; then
-        rm -rf "$BACKUP"
+        rm -rf "$BACKUP" "$STAGE_DIR"
       else
         rm -rf "$TARGET"
         mv "$BACKUP" "$TARGET"

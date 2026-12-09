@@ -201,7 +201,7 @@ flowchart LR
 ```sh
 make daemon                        # 构建 4 合 1 Go 后台与内核（arm64）-> build/
 make app                           # 构建 daemon + AppKit App -> build/DerivedData/...
-scripts/package-release.sh 1.6.1   # 生成临时签名 Release App + ULMO DMG -> build/releases/
+scripts/package-release.sh 1.6.2   # 生成临时签名 Release App + ULMO DMG -> build/releases/
 ```
 
 Go 构建经由 `scripts/go.sh` 拉取固定版本 sing-box/sing-tun 并应用经校验的 [`patches/`](patches) 补丁。可覆盖 `GOPROXY`：`GOPROXY=https://proxy.golang.org,direct make daemon`。

@@ -59,6 +59,12 @@ public struct AppUpdateStagedArtifacts: Equatable, Sendable {
   }
 }
 
+public enum AppUpdateInstallOutcome: Equatable, Sendable {
+  case terminating
+  case cancelled
+  case openedDMG
+}
+
 public enum AppUpdateVerifier {
   public static func canonicalPayload(for feed: AppUpdateFeed) -> Data {
     Data(
@@ -167,25 +173,30 @@ public final class AppUpdateStore {
   private let downloadAndVerify:
     @Sendable (AppUpdateFeed, @escaping @Sendable (Double) -> Void) async throws ->
       AppUpdateStagedArtifacts
-  private let installUpdate: @MainActor (AppUpdateFeed, AppUpdateStagedArtifacts) async throws -> Void
+  private let installUpdate:
+    @MainActor (AppUpdateFeed, AppUpdateStagedArtifacts) async throws -> AppUpdateInstallOutcome
   private let openReleasePage: @MainActor (URL) -> Void
+  private let installTimeout: Duration
   private var activeTask: Task<Void, Never>?
+  private var installWatchdogTask: Task<Void, Never>?
 
   public init(
     currentVersion: String, currentBuild: String, defaults: UserDefaults = .standard,
     now: @escaping () -> Date = Date.init,
+    installTimeout: Duration = .seconds(35),
     fetchFeed: @escaping @Sendable () async throws -> AppUpdateFeed,
     downloadAndVerify:
       @escaping @Sendable (AppUpdateFeed, @escaping @Sendable (Double) -> Void) async throws ->
       AppUpdateStagedArtifacts,
-    installUpdate: @escaping @MainActor (AppUpdateFeed, AppUpdateStagedArtifacts) async throws ->
-      Void,
+    installUpdate: @escaping @MainActor (AppUpdateFeed, AppUpdateStagedArtifacts) async throws
+      -> AppUpdateInstallOutcome,
     openReleasePage: @escaping @MainActor (URL) -> Void = { _ in }
   ) {
     self.currentVersion = currentVersion
     self.currentBuild = currentBuild
     self.defaults = defaults
     self.now = now
+    self.installTimeout = installTimeout
     self.fetchFeed = fetchFeed
     self.downloadAndVerify = downloadAndVerify
     self.installUpdate = installUpdate
@@ -281,13 +292,28 @@ public final class AppUpdateStore {
       guard let self else { return }
       defer { self.activeTask = nil }
       do {
-        try await self.installUpdate(
+        let outcome = try await self.installUpdate(
           feed, AppUpdateStagedArtifacts(stagedApp: stagedApp, verifiedDMG: verifiedDMG))
+        if outcome != .terminating {
+          self.state = .readyToInstall(feed, stagedApp: stagedApp, verifiedDMG: verifiedDMG)
+        } else {
+          self.armInstallWatchdog(feed: feed, stagedApp: stagedApp, verifiedDMG: verifiedDMG)
+        }
       } catch let err as AppUpdateError {
         self.state = .failed(err.messageKey)
       } catch {
         self.state = .failed("about.update.error_install")
       }
+    }
+  }
+
+  private func armInstallWatchdog(feed: AppUpdateFeed, stagedApp: URL?, verifiedDMG: URL) {
+    installWatchdogTask?.cancel()
+    let timeout = installTimeout
+    installWatchdogTask = Task { [weak self] in
+      try? await Task.sleep(for: timeout)
+      guard !Task.isCancelled, let self, self.state == .installing(feed) else { return }
+      self.state = .readyToInstall(feed, stagedApp: stagedApp, verifiedDMG: verifiedDMG)
     }
   }
 

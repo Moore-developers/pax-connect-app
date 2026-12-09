@@ -201,7 +201,7 @@ flowchart LR
 ```sh
 make daemon                        # unified Go daemon/core binary (arm64) -> build/
 make app                           # builds daemon + AppKit app -> build/DerivedData/...
-scripts/package-release.sh 1.6.1   # ad-hoc signed Release app + ULMO DMG -> build/releases/
+scripts/package-release.sh 1.6.2   # ad-hoc signed Release app + ULMO DMG -> build/releases/
 ```
 
 Go builds run via `scripts/go.sh` (fetches pinned sing-box/sing-tun and applies checksum-verified [`patches/`](patches)). Override `GOPROXY` if needed: `GOPROXY=https://proxy.golang.org,direct make daemon`.
