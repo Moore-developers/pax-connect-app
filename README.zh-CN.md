@@ -23,7 +23,15 @@
 [官网](https://paxproxy.org) ·
 [English](README.md)
 
-<br>
+</div>
+
+https://github.com/user-attachments/assets/4c396180-1d3d-4587-979a-04e9462e467e
+
+<div align="center">
+
+<sub>▶ 37 秒产品宣传片（60fps）· 前往 <a href="https://paxproxy.org">paxproxy.org</a> 观看完整高清版 · <code>brew install --cask moore-developers/tap/pax-connect</code></sub>
+
+<br><br>
 
 <img src="docs/images/zh/overview.webp" width="880" alt="Pax Connect 网络概览：当前线路、今日流量、模型用量趋势与排行">
 
