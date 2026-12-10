@@ -23,7 +23,15 @@ Built in Swift 6 and Go for Apple Silicon. Instant split routing, fail-closed pi
 [Website](https://paxproxy.org) ·
 [中文](README.zh-CN.md)
 
-<br>
+</div>
+
+https://github.com/user-attachments/assets/ff5f8fed-ce1c-40df-8d70-400bcb0355e1
+
+<div align="center">
+
+<sub>▶ 30s product preview (60fps) · Watch the full 37s Launch Film at <a href="https://paxproxy.org/en/">paxproxy.org</a> · <code>brew install --cask moore-developers/tap/pax-connect</code></sub>
+
+<br><br>
 
 <img src="docs/images/en/overview.webp" width="880" alt="Pax Connect overview: current route, daily traffic, AI model usage trend and ranking">
 
