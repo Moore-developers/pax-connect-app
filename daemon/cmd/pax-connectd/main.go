@@ -285,7 +285,7 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 			result = err
 		}
 	}()
-	state.ConfigureSubscriptions(subfetch.New())
+	state.ConfigureSubscriptions(subfetch.NewWithOptions(subfetch.Options{SystemProxy: thirdPartySystemProxy}))
 	state.ConfigureSubscriptionRequestFetch(func(ctx context.Context, p config.RouteConfig, url, agent string) ([]byte, subfetch.Report, error) {
 		var body []byte
 		var report subfetch.Report
@@ -299,27 +299,20 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 
 	cacheRoot, cacheErr := os.UserCacheDir()
 	if cacheErr == nil {
-		iconStore, iconErr := siteicon.New(filepath.Join(cacheRoot, "Pax Connect", "ObjectIcons", "v1"), owner, func(iconCtx context.Context, host string) ([]byte, error) {
-			p, e := state.IconRoute(iconCtx)
-			if e != nil {
-				return nil, e
+		proxyIconFetcher := subfetch.NewWithOptions(subfetch.Options{LoopbackProxy: "http://127.0.0.1:17890"})
+		iconStore, iconErr := siteicon.NewWithMaxConcurrent(filepath.Join(cacheRoot, "Pax Connect", "ObjectIcons", "v1"), owner, 12, func(iconCtx context.Context, host string) ([]byte, error) {
+			if state.IconProxyAddress() != "" {
+				return proxyIconFetcher.FetchIcon(iconCtx, host)
 			}
-			if p == nil {
-				return subfetch.New().FetchIcon(iconCtx, host)
-			}
-			var body []byte
-			e = kernel.WithRouteNetwork(iconCtx, *p, func(dial func(context.Context, string, string) (net.Conn, error), lookup func(context.Context, string) ([]netip.Addr, error)) error {
-				var err error
-				body, err = subfetch.NewWithOptions(subfetch.Options{DialContext: dial, Lookup: lookup}).FetchIcon(iconCtx, host)
-				return err
-			})
-			return body, e
+			return subfetch.New().FetchIcon(iconCtx, host)
 		})
 		if iconErr == nil {
 			state.ConfigureObjectIcons(iconStore)
+			go state.StartHistoryIconWarmer(ctx)
 			defer iconStore.Close()
 		}
 	}
+	go state.StartTrafficWarmWriter(ctx)
 	server := grpc.NewServer()
 	paxv1.RegisterPaxServiceServer(server, state)
 	if profiles, err := userAIProfiles(directory); err == nil {

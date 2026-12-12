@@ -110,13 +110,21 @@ func (s *CatalogStore) Save(ctx context.Context, c Catalog) error {
 	if err := c.validate(); err != nil {
 		return err
 	}
+	for i := range c.Routes {
+		if c.Routes[i].Chain == nil {
+			c.Routes[i].initializeDocument()
+			raw := c.Routes[i].LocalDocument
+			if c.Routes[i].IsSubscription() {
+				raw = c.Routes[i].SourceDocument
+			}
+			if len(raw) == 0 || !json.Valid(raw) {
+				return ErrCatalogDocument
+			}
+		}
+	}
 	data, err := json.Marshal(c)
 	if err != nil || len(data) > 16*1024*1024 {
 		return errors.New("catalog_limit")
-	}
-	var verified Catalog
-	if json.Unmarshal(data, &verified) != nil || verified.validate() != nil {
-		return ErrCatalogDocument
 	}
 	if exists && old.SchemaVersion == 1 && c.SchemaVersion == 2 {
 		if err = s.backupSchema1(ctx); err != nil {

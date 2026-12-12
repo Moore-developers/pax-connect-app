@@ -14,21 +14,27 @@ import (
 // RouteConfig is a private product connection model, never sent wholesale to the App.
 // DebugProfile aliases it during the one-time migration from the S0 fixed route.
 type RouteConfig struct {
-	AddressFamilyState  string               `json:"-"`
-	IPv4Only            bool                 `json:"-"`
-	NetworkPrivacy      NetworkPrivacy       `json:"-"`
-	DNSRouteTags        map[string]string    `json:"-"`
-	Routing             *RoutingLibrary      `json:"-"`
-	RoutingApplications []RoutingApplication `json:"-"`
-	MeasurementNetwork  string               `json:"-"`
-	Front               *RouteConfig         `json:"-"`
-	MeasurementParallel int                  `json:"-"`
-	MeasurementLatency  int                  `json:"-"`
-	MeasurementExit     int                  `json:"-"`
-	// ResolvedConfigRevision freezes the owner-resolved connection version; never persisted.
-	ResolvedConfigRevision uint64          `json:"-"`
-	Method                 string          `json:"method,omitempty"`
-	Document               json.RawMessage `json:"document,omitempty"`
+	AddressFamilyState     string               `json:"-"`
+	IPv4Only               bool                 `json:"-"`
+	NetworkPrivacy         NetworkPrivacy       `json:"-"`
+	DNSRouteTags           map[string]string    `json:"-"`
+	Routing                *RoutingLibrary      `json:"-"`
+	RoutingApplications    []RoutingApplication `json:"-"`
+	MeasurementNetwork     string               `json:"-"`
+	Front                  *RouteConfig         `json:"-"`
+	MeasurementParallel    int                  `json:"-"`
+	MeasurementLatency     int                  `json:"-"`
+	MeasurementExit        int                  `json:"-"`
+	ResolvedConfigRevision uint64               `json:"-"`
+	docStampedTag          string               `json:"-"`
+	docStampedLen          int                  `json:"-"`
+	docStampedServer       string               `json:"-"`
+	docStampedPort         uint16               `json:"-"`
+	docStampedUUID         string               `json:"-"`
+	docStampedPass         string               `json:"-"`
+	docNoTag               json.RawMessage      `json:"-"`
+	Method                 string               `json:"method,omitempty"`
+	Document               json.RawMessage      `json:"document,omitempty"`
 	NodeProfile
 	SchemaVersion    int           `json:"schema_version"`
 	Username         string        `json:"username,omitempty"`
@@ -53,7 +59,17 @@ type RouteConfig struct {
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// ValidateRoute covers only supported protocol shapes, not arbitrary kernel JSON.
+func validV2RayTransport(transport string) bool {
+	switch transport {
+	case "tcp", "ws", "httpupgrade", "http", "grpc", "quic":
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidateRoute checks core identity invariants across all sing-box proxy protocols.
+// Full kernel option schema validation is enforced by singbox.ValidateImportedRouteDocument.
 func ValidateRoute(p RouteConfig) error {
 	invalid := errors.New("route_invalid")
 	if p.SchemaVersion != 1 || p.Name == "" || len(p.Name) > 128 || p.Server == "" || len(p.Server) > 253 || p.Port == 0 || strings.ContainsAny(p.Server, " /\t\n") || len(p.WSPath) > 2048 || len(p.Password) > 4096 {
@@ -80,17 +96,34 @@ func ValidateRoute(p RouteConfig) error {
 		if p.Password == "" || p.Security != "tls" || p.Transport != "tcp" {
 			return invalid
 		}
+	case "shadowtls":
+		if p.Password == "" || p.Security != "tls" || p.Transport != "tcp" {
+			return invalid
+		}
 	case "trojan":
-		if p.Password == "" || p.Security != "tls" || (p.Transport != "tcp" && p.Transport != "ws" && p.Transport != "httpupgrade") {
+		if p.Password == "" || (p.Security != "tls" && p.Security != "reality") {
+			return invalid
+		}
+		if !validV2RayTransport(p.Transport) {
+			return errors.New("unsupported_transport")
+		}
+		if p.Security == "reality" && !validRealityCredentials(p) {
 			return invalid
 		}
 	case "shadowsocks":
-		if p.Password == "" || p.Security != "none" || p.Transport != "tcp" || p.TLSSkipSuggested {
+		if p.Security != "none" || p.Transport != "tcp" || p.TLSSkipSuggested {
 			return invalid
 		}
 		switch p.Method {
-		case "aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305":
+		case "none":
+		case "aes-128-gcm", "aes-192-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305":
+			if p.Password == "" {
+				return invalid
+			}
 		case "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305":
+			if p.Password == "" {
+				return invalid
+			}
 			size := 32
 			if p.Method == "2022-blake3-aes-128-gcm" {
 				size = 16
@@ -108,35 +141,41 @@ func ValidateRoute(p RouteConfig) error {
 		if p.Password == "" || p.Security != "tls" || p.Transport != "quic" {
 			return invalid
 		}
-	case "vmess":
-		if !uuidPattern.MatchString(p.UUID) || (p.Transport != "ws" && p.Transport != "httpupgrade") || (p.Security != "tls" && p.Security != "none") || p.AlterID < 0 || p.AlterID > 65535 {
+	case "hysteria":
+		if p.Security != "tls" || p.Transport != "quic" {
 			return invalid
+		}
+	case "tuic":
+		if !uuidPattern.MatchString(p.UUID) || p.Security != "tls" || p.Transport != "quic" {
+			return invalid
+		}
+	case "vmess":
+		if !uuidPattern.MatchString(p.UUID) || (p.Security != "tls" && p.Security != "none") || p.AlterID < 0 || p.AlterID > 65535 {
+			return invalid
+		}
+		if !validV2RayTransport(p.Transport) {
+			return errors.New("unsupported_transport")
 		}
 	case "vless":
 		if !uuidPattern.MatchString(p.UUID) {
 			return invalid
 		}
-		switch p.Transport {
-		case "ws", "httpupgrade":
-			if p.Security != "tls" || p.Flow != "" {
-				return invalid
-			}
-		case "tcp":
-			if p.Security != "reality" || (p.Flow != "" && p.Flow != "xtls-rprx-vision") || !validRealityCredentials(p) {
-				return invalid
-			}
-		case "grpc":
-			if p.Security != "tls" && p.Security != "reality" {
-				return invalid
-			}
-			if p.Flow != "" || p.WSHost != "" || p.WSPath != "" || (len(p.ALPN) > 0 && !slices.Contains(p.ALPN, "h2")) {
+		if !validV2RayTransport(p.Transport) {
+			return errors.New("unsupported_transport")
+		}
+		if p.Security != "none" && p.Security != "tls" && p.Security != "reality" {
+			return invalid
+		}
+		if p.Flow != "" && (p.Flow != "xtls-rprx-vision" || p.Transport != "tcp" || (p.Security != "tls" && p.Security != "reality")) {
+			return invalid
+		}
+		if p.Security == "reality" && !validRealityCredentials(p) {
+			return invalid
+		}
+		if p.Transport == "grpc" {
+			if p.WSHost != "" || p.WSPath != "" || (len(p.ALPN) > 0 && !slices.Contains(p.ALPN, "h2")) {
 				return ErrDocumentField
 			}
-			if p.Security == "reality" && !validRealityCredentials(p) {
-				return invalid
-			}
-		default:
-			return errors.New("unsupported_transport")
 		}
 	default:
 		return errors.New("unsupported_protocol")

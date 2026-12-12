@@ -21,7 +21,7 @@ import (
 // readers (stable-interval and freshness checks in current_path_*) assume a sample at most
 // pathSampleFreshness old; while the route subscription is healthy the tick renews the last
 // verified sample without running /sbin/route, so real sampling is event-driven.
-const physicalSampleTick = pathStableInterval
+const physicalSampleTick = 2 * time.Second
 
 type physicalOwner struct {
 	local   localNetworkSample

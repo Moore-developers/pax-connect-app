@@ -8,7 +8,7 @@
 scripts/package-release.sh 0.1.5
 ```
 
-脚本统一注入版本、分配构建号，构建两个Go程序和Release App，校验后生成DMG。构建前自动运行 `scripts/check-singbox-upgrade.py --interactive` 巡检上游 `SagerNet/sing-box` 最新稳定版，发现新版本时询问是否先做补丁兼容预检并升级后再打包（离线或重跑可设 `PAX_SKIP_KERNEL_CHECK=1`）。输出在`build/releases/PaxConnect-版本-构建号-arm64/`；每次构建使用新目录，失败目录保留排查。构建过程不上传、不更改Gatekeeper、不安装系统服务，不清用户数据。
+脚本统一注入版本、分配构建号，构建两个Go程序和Release App，校验后生成DMG。默认跳过交互式上游 `sing-box` 巡检与个人数据冷备（分别可通过 `PAX_CHECK_KERNEL=1`、`PAX_RELEASE_BACKUP=1` 或单独运行 `scripts/check-singbox-upgrade.py` / `scripts/backup-release-data.py` 按需触发）。输出在`build/releases/PaxConnect-版本-构建号-arm64/`；每次构建使用新目录，失败目录保留排查。构建过程不上传、不更改Gatekeeper、不安装系统服务，不清用户数据。
 
 临时目录退出时清理；构建日志可重定向到`build/`。Release与日常Debug共用编译目录和Go产物，禁止同时构建；日常交付仍用`make relaunch`。
 
@@ -27,7 +27,7 @@ DMG根目录固定为App、指向/Applications的「应用程序」、离线HTML
 
 ## 发布者数据备份
 
-发布脚本成功生成并校验DMG后，调用`scripts/backup-release-data.py`，把当前用户的Pax数据与偏好备份到`~/.pax/backup-UTC时间/`。也可单独运行`python3 scripts/backup-release-data.py`。
+发布脚本默认不再在打包关键路径内强制退出本机应用并执行个人数据备份；需在覆盖升级前或按需备份时，可单独运行 `python3 scripts/backup-release-data.py`（或打包时设置 `PAX_RELEASE_BACKUP=1`），把当前用户的Pax数据与偏好备份到`~/.pax/backup-UTC时间/`。
 
 备份会通过现有退出流程暂时退出核验过身份的Pax实例，等它所属后台/core排空；仍有独立后台/core运行则拒绝复制。完成或失败后恢复原先运行的应用。开启代理时退出会释放网络，重新打开不承诺恢复代理，因此请选择允许暂时断开代理的时点构建。
 

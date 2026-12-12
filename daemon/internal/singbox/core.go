@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/experimental/paxgate"
@@ -28,6 +29,8 @@ type CoreRuntime struct {
 	fixedHealth    *fixedHealth
 	fixedPaused    bool
 	fixedNetwork   uint64
+	recovery       *recoveryGuard
+	blackhole      *passiveBlackholeGuard
 	routingProfile string
 	pathMu         sync.Mutex
 	pathVersion    atomic.Uint64
@@ -42,7 +45,7 @@ type CoreRuntime struct {
 	svc            *daemon.StartedService
 	ctx            context.Context
 	handler        *corePlatform
-	retired        map[string]bool
+	retired        map[string]time.Time
 	iface          string
 }
 
@@ -50,7 +53,14 @@ type CoreRuntime struct {
 func NewCoreRuntime(ctx context.Context) *CoreRuntime {
 	ctx = runtimeContext(ctx)
 	h := &corePlatform{}
-	r := &CoreRuntime{observations: newCoreObservations(), ctx: ctx, handler: h}
+	r := &CoreRuntime{observations: newCoreObservations(), ctx: ctx, handler: h, recovery: &recoveryGuard{}, blackhole: &passiveBlackholeGuard{}}
+	r.observations.onProxyOutcome = func(ok bool) {
+		if ok {
+			r.blackhole.recordSuccess()
+		} else if !r.fixedPaused {
+			r.blackhole.recordFailure(time.Now())
+		}
+	}
 	r.fixed = newFixedRouteProtection(r)
 	r.fixedHealth = newFixedHealth(ctx)
 	ctx = paxgate.WithGuard(ctx, r.fixed.gate.acquire)
@@ -72,6 +82,9 @@ func (r *CoreRuntime) Apply(profile string) error {
 	r.cancelCurrentPath(true)
 	r.fixedHealth.drain()
 	r.fixedNetwork = 0
+	if r.blackhole != nil {
+		r.blackhole.reset()
+	}
 	r.observations.collecting.Store(false)
 	defer func() { r.observations.collecting.Store(r.Status() == "STARTED") }()
 	var opts option.Options

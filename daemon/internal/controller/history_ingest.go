@@ -81,29 +81,29 @@ type historyIngest struct {
 	// onRows runs after a commit that stored observation or gap rows: the log job consumes them now.
 	onRows     func()
 	onBatch    func(config.ObservationBatch, time.Time)
-	route      func(*config.FlowFact)        // freezes observed runtime identity before live/journal publication
+	route      func(*config.FlowFact)         // freezes observed runtime identity before live/journal publication
 	routeBatch func(*config.ObservationBatch) // batch variant acquiring controller lock once per batch
 
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	started          bool
+	started           bool
 	streamUnsupported bool
-	spins            int                 // consecutive zero-delay steps without progress
-	cursor         historystore.Cursor // last committed journal cursor; the next pull starts here
-	seeding        bool                // live state still needs a baseline
-	resetToken     string
-	resetCursor    string
-	pending        *journalGap  // core gap not yet committed
-	extra          []journalGap // journal gaps not yet committed
-	coreBackoff    backoff
-	journalBackoff backoff
-	lastMaintain   time.Time
-	coreDown       bool
-	journalDown    bool
-	span           coverageSpan
-	coverage       atomic.Pointer[coverageSpan] // immutable successful-poll proof for alert reads
-	closed         []journalPoll                // ended spans waiting for a commit, oldest first
+	spins             int                 // consecutive zero-delay steps without progress
+	cursor            historystore.Cursor // last committed journal cursor; the next pull starts here
+	seeding           bool                // live state still needs a baseline
+	resetToken        string
+	resetCursor       string
+	pending           *journalGap  // core gap not yet committed
+	extra             []journalGap // journal gaps not yet committed
+	coreBackoff       backoff
+	journalBackoff    backoff
+	lastMaintain      time.Time
+	coreDown          bool
+	journalDown       bool
+	span              coverageSpan
+	coverage          atomic.Pointer[coverageSpan] // immutable successful-poll proof for alert reads
+	closed            []journalPoll                // ended spans waiting for a commit, oldest first
 }
 
 func newHistoryIngest(journal ingestJournal, core observationPager) *historyIngest {

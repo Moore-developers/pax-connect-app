@@ -38,25 +38,30 @@ func TestPrivateAndSpecialTargetsAreRejectedBeforeConnecting(t *testing.T) {
 		reached = true
 		return response(200, "vless://node"), nil
 	})
-	// 任何域名都解析到本机，覆盖「域名不是字面量」那条路径。
-	local := func(context.Context, string) ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
-	}
+	// 域名解析到局域网私有地址，覆盖「域名不是字面量」的内网拦截路径。
+	lan := lookupAll("192.168.1.10")
 	for _, target := range []string{
 		"https://127.0.0.1/sub", "https://localhost:8443/sub", "https://[::1]/sub",
 		"https://10.0.0.5/sub", "https://192.168.1.10/sub", "https://172.16.4.4/sub",
 		"https://169.254.169.254/latest/meta-data", "https://0.0.0.0/sub",
 		"https://100.64.3.9/sub", "https://198.18.0.1/sub", "https://[fe80::1]/sub",
 		"https://[fd00::1]/sub", "https://[2001:db8::1]/sub", "https://224.0.0.1/sub",
+		"https://router.local/sub", "https://nas.lan/sub", "https://intranet/sub",
 		"https://internal.example/sub",
 	} {
-		fetcher := NewWithOptions(Options{Lookup: local, Transport: transport})
+		fetcher := NewWithOptions(Options{Lookup: lan, Transport: transport})
 		if _, err := fetcher.FetchSubscription(context.Background(), target); !errors.Is(err, ErrTarget) {
 			t.Fatalf("%s: want ErrTarget, got %v", target, err)
 		}
 	}
+	for _, poisonedIP := range []string{"127.0.0.1", "0.0.0.0", "::1", "::", "100::1"} {
+		fetcher := NewWithOptions(Options{Lookup: lookupAll(poisonedIP), Transport: transport})
+		if _, err := fetcher.FetchSubscription(context.Background(), "https://poisoned.example/sub"); !errors.Is(err, ErrDNSPoisoned) {
+			t.Fatalf("poisoned %s: want ErrDNSPoisoned, got %v", poisonedIP, err)
+		}
+	}
 	if reached {
-		t.Fatal("private target was dialed")
+		t.Fatal("private or poisoned target was dialed")
 	}
 }
 

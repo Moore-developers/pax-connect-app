@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	paxv1 "pax-connect/daemon/gen/proto/paxv1"
 	"pax-connect/daemon/internal/config"
@@ -161,5 +162,11 @@ func TestSubscriptionDeniedRemainsSpecificAtProductRPC(t *testing.T) {
 	_, err := c.PreviewRoutes(context.Background(), &paxv1.PreviewRoutesRequest{Source: "https://example.test/sub", IsSubscription: true})
 	if status.Convert(err).Message() != "fetch_forbidden" {
 		t.Fatal("403 collapsed to generic fetch failure")
+	}
+
+	cPoisoned, _ := newSubscriptionController(t, &fakeFetcher{err: subfetch.ErrDNSPoisoned})
+	_, err = cPoisoned.PreviewRoutes(context.Background(), &paxv1.PreviewRoutesRequest{Source: "https://example.test/sub", IsSubscription: true})
+	if status.Code(err) != codes.Unavailable || status.Convert(err).Message() != "fetch_dns_poisoned" {
+		t.Fatalf("DNS poisoned collapsed at RPC boundary: %v", err)
 	}
 }

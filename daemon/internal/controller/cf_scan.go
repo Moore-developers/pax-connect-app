@@ -25,10 +25,32 @@ func (c *Controller) runCFScan(ctx context.Context, id string, physical network.
 		defer c.cf.mu.Unlock()
 		w := c.cf.workspace
 		if w.operation == id && w.scan != nil && ctx.Err() == nil {
-			w.scan.records = append(w.scan.records, r)
+			// Upsert in-place so Wave 2b colo trace enrichment updates the existing row instead of duplicating it.
+			replaced := false
+			for i := range w.scan.records {
+				if w.scan.records[i].IP == r.IP {
+					w.scan.records[i] = r
+					replaced = true
+					break
+				}
+			}
+			if !replaced {
+				w.scan.records = append(w.scan.records, r)
+			}
 		}
 	}, progress)
 	if err != nil {
+		// Preserve partial discovered records if user cancelled after finding reachable IPs.
+		if errors.Is(err, context.Canceled) {
+			c.cf.mu.Lock()
+			hasPartial := c.cf.workspace != nil && c.cf.workspace.operation == id && c.cf.workspace.scan != nil && len(c.cf.workspace.scan.records) > 0
+			c.cf.mu.Unlock()
+			if hasPartial {
+				saveCtx, stop := context.WithTimeout(context.Background(), 2*time.Second)
+				_ = c.commitCFScan(saveCtx, id, physical.Epoch)
+				stop()
+			}
+		}
 		return err
 	}
 	if probe.Validate != nil {

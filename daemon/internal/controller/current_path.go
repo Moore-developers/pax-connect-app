@@ -26,6 +26,7 @@ type pathCheckDone struct {
 	job        pathCheckJob
 	result     config.CurrentPathResult
 	network    string
+	iface      string
 	generation uint64
 	progress   bool
 }
@@ -42,6 +43,7 @@ type pathCheckState struct {
 	runtime     uint64
 	binding     runningBinding
 	waitNetwork bool
+	iface       string
 }
 
 func (c *Controller) publishCurrentPathLocked() {
@@ -110,7 +112,13 @@ func (c *Controller) beginPathCheck(operation, trigger string, waitNetwork bool,
 		timeout = 16 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(c.proxy.lifetime, timeout)
-	state := &pathCheckState{id: id, cancel: cancel, runtime: c.proxy.runtimeEpoch, binding: binding, waitNetwork: waitNetwork}
+	iface := ""
+	if !waitNetwork && c.physical != nil {
+		if sample, _ := c.physical.localSnapshot(); sample.valid {
+			iface = sample.physical.Name
+		}
+	}
+	state := &pathCheckState{id: id, cancel: cancel, runtime: c.proxy.runtimeEpoch, binding: binding, waitNetwork: waitNetwork, iface: iface}
 	c.proxy.pathCheck = state
 	c.proxy.mu.Lock()
 	c.proxy.pathCancel = cancel
@@ -119,8 +127,12 @@ func (c *Controller) beginPathCheck(operation, trigger string, waitNetwork bool,
 	if waitNetwork {
 		started = wakeAt
 	}
+	initialCause := ""
+	if !waitNetwork && isRecoveryTrigger(trigger) {
+		initialCause = "network_recovering"
+	}
 	c.mu.Lock()
-	c.current.CurrentPathCheck = &pb.CurrentPathCheck{CheckId: id, TriggerOperationId: operation, RouteId: binding.route, ConfigRevision: binding.revision, State: pathInitialState(waitNetwork), StartedAt: timestamppb.New(started), EvidenceScope: "current_mixed_egress"}
+	c.current.CurrentPathCheck = &pb.CurrentPathCheck{CheckId: id, TriggerOperationId: operation, RouteId: binding.route, ConfigRevision: binding.revision, State: pathInitialState(waitNetwork), Cause: initialCause, StartedAt: timestamppb.New(started), EvidenceScope: "current_mixed_egress"}
 	c.publishCurrentPathLocked()
 	c.mu.Unlock()
 	job := pathCheckJob{ctx: ctx, checkID: id, binding: binding, runtime: state.runtime, power: c.proxy.powerSequence, waitNetwork: waitNetwork, wakeAt: wakeAt, trigger: trigger}
@@ -151,15 +163,24 @@ func (c *Controller) finishCurrentPath(done pathCheckDone) {
 	if done.progress {
 		if c.physical != nil {
 			sample, _ := c.physical.localSnapshot()
-			if sample.generation != done.generation {
+			sameIface := sample.valid && done.iface != "" && sample.physical.Name == done.iface
+			if sample.generation != done.generation && !sameIface {
 				c.cancelCurrentPath("network_changed")
 				return
 			}
-			p.networkGeneration = done.generation
+			p.networkGeneration = sample.generation
+			if done.iface != "" {
+				state.iface = done.iface
+			}
 		}
 		state.waitNetwork = false
 		c.mu.Lock()
 		c.current.CurrentPathCheck.State = done.result.State
+		if isRecoveryTrigger(done.job.trigger) {
+			c.current.CurrentPathCheck.Cause = "network_recovering"
+		} else {
+			c.current.CurrentPathCheck.Cause = ""
+		}
 		c.current.CurrentPathCheck.StartedAt = timestamppb.New(done.result.StartedAt)
 		c.publishCurrentPathLocked()
 		c.mu.Unlock()
@@ -168,7 +189,8 @@ func (c *Controller) finishCurrentPath(done pathCheckDone) {
 	result := done.result
 	if done.network != "" && c.physical != nil {
 		sample, _ := c.physical.localSnapshot()
-		if sample.generation != done.generation || sample.epoch != done.network {
+		sameIfacePassed := result.State == "passed" && sample.valid && done.iface != "" && sample.physical.Name == done.iface
+		if (sample.generation != done.generation || sample.epoch != done.network) && !sameIfacePassed {
 			result.State = "stale"
 			result.Cause = "network_changed"
 		}
@@ -196,14 +218,27 @@ func (c *Controller) finishCurrentPath(done pathCheckDone) {
 	p.pathCancel = nil
 	p.mu.Unlock()
 	p.pathCheck = nil
+	retrying := false
+	if result.State != "passed" && p.desired.Load() && p.running.valid() && !p.sleeping {
+		retrying = c.reconcileFailure(result, done.job.trigger)
+	}
 	c.mu.Lock()
 	check := c.current.CurrentPathCheck
 	if check == nil || check.CheckId != state.id {
 		c.mu.Unlock()
 		return
 	}
-	check.State = result.State
-	check.Cause = result.Cause
+	if check.Cause != "captive_portal" {
+		if retrying {
+			// Still inside bounded Wi-Fi/wake recovery window: keep UI in "checking"
+			// with "network_recovering" instead of flashing a premature red route-failure alert.
+			check.State = "checking"
+			check.Cause = "network_recovering"
+		} else {
+			check.State = result.State
+			check.Cause = result.Cause
+		}
+	}
 	check.CoreSession = result.CoreSession
 	check.RuntimeVersion = result.RuntimeVersion
 	check.NetworkEpoch = done.network
@@ -213,6 +248,8 @@ func (c *Controller) finishCurrentPath(done pathCheckDone) {
 	title, level := "暂未确认当前通道连通", "info"
 	if result.State == "passed" {
 		title = "当前通道可用"
+		c.reconcilePassed()
+		c.triggerAutoLatencySample(done.job.trigger)
 	}
 	if result.State == "failed" {
 		title, level = "当前通道检查失败", "warning"

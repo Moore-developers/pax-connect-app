@@ -28,6 +28,6 @@ func (r *Runtime) DownloadRoute(ctx context.Context, p config.RouteConfig) (conf
 	return value, err
 }
 func downloadSample(ctx context.Context, client *http.Client, bytes uint64) (config.DownloadMeasurement, error) {
-	value, err := measurement.Download(ctx, client, bytes)
+	value, err := measurement.DownloadFast(ctx, client, bytes)
 	return config.DownloadMeasurement{Bytes: value.Bytes, Duration: value.Duration, BytesPerSecond: value.BytesPerSecond, Setup: value.Setup, End: value.End}, err
 }

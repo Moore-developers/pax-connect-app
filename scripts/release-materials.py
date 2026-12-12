@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 import plistlib
 import shutil
 import subprocess
@@ -37,7 +38,36 @@ def verify_binary(contents: Path, binary: str):
             raise SystemExit(f'nonportable library in {binary}: {path}')
 
 
+def _licenses_cache_key() -> str:
+    h = hashlib.sha256(f'{TAGS}\0'.encode())
+    inputs = [
+        ROOT / 'daemon/go.mod',
+        ROOT / 'daemon/go.sum',
+        ROOT / 'macos/PaxConnect.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+    ]
+    third_party = ROOT / 'third_party/licenses'
+    if third_party.is_dir():
+        inputs.extend(sorted(p for p in third_party.rglob('*') if p.is_file()))
+    for path in inputs:
+        if path.is_file():
+            h.update(f'{path.relative_to(ROOT)}\0'.encode())
+            h.update(path.read_bytes())
+    return h.hexdigest()[:20]
+
+
+def _clone_tree(src: Path, dst: Path):
+    res = subprocess.run(['cp', '-cR', str(src), str(dst)], stderr=subprocess.DEVNULL)
+    if res.returncode != 0:
+        shutil.copytree(src, dst)
+
+
 def gather_notices(destination):
+    cache_dir = ROOT / '.tools/licenses-cache' / _licenses_cache_key()
+    if (cache_dir / 'inventory.json').is_file():
+        _clone_tree(cache_dir, destination)
+        inventory = json.loads((destination / 'inventory.json').read_text())
+        return [entry['dependency'] for entry in inventory if not entry['notices']]
+
     modules = run('./../scripts/go.sh', 'list', '-deps', '-tags', TAGS,
                   '-f', '{{if .Module}}{{.Module.Dir}}{{end}}',
                   './cmd/pax-connectd', './cmd/pax-core', './cmd/pax-mcp', './cmd/pax-mcp-launcher', cwd=ROOT / 'daemon')
@@ -64,6 +94,13 @@ def gather_notices(destination):
         'source distribution obligations and bundled data terms still require review.\n'
         'This inventory alone is not a compliance declaration.\n'
         + 'Dependencies without root notices: ' + ', '.join(missing) + '\n')
+    cache_dir.parent.mkdir(parents=True, exist_ok=True)
+    tmp_cache = cache_dir.parent / f'.tmp-{cache_dir.name}-{os.getpid()}'
+    try:
+        _clone_tree(destination, tmp_cache)
+        tmp_cache.rename(cache_dir)
+    except OSError:
+        shutil.rmtree(tmp_cache, ignore_errors=True)
     return missing
 
 
@@ -81,29 +118,44 @@ def main():
     resources = contents / 'Resources'
     plist = contents / 'Library/LaunchDaemons/dev.moore.pax-connect.daemon.plist'
 
+    macos_dir = (contents / 'MacOS').resolve()
+    resolved_bins = {}
+    for name in binaries:
+        target = (contents / 'MacOS' / name).resolve()
+        if not target.is_file() or target.parent != macos_dir:
+            raise SystemExit(f'invalid binary or symlink target: {name} -> {target}')
+        resolved_bins[name] = target
+
+    unique_verify = {}
+    for name in binaries:
+        unique_verify.setdefault(resolved_bins[name], name)
+    unique_go = {}
+    for name in go_binaries:
+        unique_go.setdefault(resolved_bins[name], name)
+
     with ThreadPoolExecutor(max_workers=6) as pool:
-        verify_futs = [pool.submit(verify_binary, contents, b) for b in binaries]
+        verify_futs = [pool.submit(verify_binary, contents, b) for b in unique_verify.values()]
         deep_fut = pool.submit(run, 'codesign', '--verify', '--deep', '--strict', str(app))
         buildinfo_futs = {
-            name: pool.submit(run, 'go', 'version', '-m', str(contents / 'MacOS' / name))
-            for name in go_binaries
+            target: pool.submit(run, 'go', 'version', '-m', str(target))
+            for target in unique_go
         }
-        core_fp_fut = pool.submit(digest, contents / 'MacOS/pax-core')
+        bin_sha_futs = {target: pool.submit(digest, target) for target in unique_go}
         daemon_fp_fut = pool.submit(digest, contents / 'MacOS/pax-connectd', plist)
-        mcp_fp_futs = {name: pool.submit(digest, contents / 'MacOS' / name)
-                       for name in ('pax-mcp', 'pax-mcp-launcher')}
         notices_fut = pool.submit(gather_notices, output / 'licenses')
 
         for fut in verify_futs:
             fut.result()
         deep_fut.result()
-        for name, fut in buildinfo_futs.items():
-            (output / f'{name}-buildinfo.txt').write_text(fut.result() + '\n')
+        buildinfos = {target: fut.result() for target, fut in buildinfo_futs.items()}
+        for name in go_binaries:
+            (output / f'{name}-buildinfo.txt').write_text(buildinfos[resolved_bins[name]] + '\n')
+        bin_shas = {target: fut.result() for target, fut in bin_sha_futs.items()}
         checks = {
-            'core-fingerprint.txt': core_fp_fut.result(),
+            'core-fingerprint.txt': bin_shas[resolved_bins['pax-core']],
             'daemon-fingerprint.txt': daemon_fp_fut.result(),
         }
-        computed_mcp = {name: fut.result() for name, fut in mcp_fp_futs.items()}
+        computed_mcp = {name: bin_shas[resolved_bins[name]] for name in ('pax-mcp', 'pax-mcp-launcher')}
         missing = notices_fut.result()
 
     mcp_hashes = json.loads((resources / 'mcp-fingerprints.json').read_text())
@@ -126,7 +178,7 @@ def main():
         'version': info['CFBundleShortVersionString'], 'build': info['CFBundleVersion'],
         'bundleIdentifier': info['CFBundleIdentifier'], 'architecture': 'arm64',
         'minimumMacOS': info['LSMinimumSystemVersion'],
-        'sourceCommit': run('git', 'rev-parse', 'HEAD'),
+        'sourceCommit': os.environ.get('PAX_SOURCE_COMMIT') or run('git', 'rev-parse', 'HEAD'),
         'workingTreeChanges': run('git', 'status', '--porcelain').splitlines(),
         'daemonVersion': daemon_version,
         'kernelVersion': (resources / 'kernel-version.txt').read_text().strip(),

@@ -238,3 +238,33 @@ func TestCorePhysicalChangeAndPauseWakeUseExistingInstance(t *testing.T) {
 		t.Fatal("wake revived idle runtime")
 	}
 }
+
+func TestCoreSwitchRetiredTagsExpireAfterGracePeriod(t *testing.T) {
+	nodeA, nodeB := selectorNode(t, "A"), selectorNode(t, "B")
+	in := freeLoopbackPort(t)
+	profile := fmt.Sprintf(`{"experimental":{"clash_api":{},"cache_file":{"path":%q}},"inbounds":[{"type":"mixed","tag":"mixed","listen":"127.0.0.1","listen_port":%d}],"outbounds":[{"type":"selector","tag":"proxy","outbounds":["A","B"],"default":"A","interrupt_exist_connections":true},{"type":"socks","tag":"A","server":"127.0.0.1","server_port":%s},{"type":"socks","tag":"B","server":"127.0.0.1","server_port":%s},{"type":"direct","tag":"direct"}],"route":{"final":"proxy"}}`, filepath.Join(t.TempDir(), "cache.db"), in, mustNodePort(t, nodeA), mustNodePort(t, nodeB))
+	r := NewCoreRuntime(context.Background())
+	defer r.Close()
+	if err := r.Apply(profile); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Clear() }()
+	if _, _, err := r.SelectRoute(context.Background(), "A", "B"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.retired) != 1 {
+		t.Fatalf("retired=%v, want A tracked during grace window", r.retired)
+	}
+	if err := r.closeRetiredAt(context.Background(), time.Now().Add(retiredSweepGrace-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.retired) != 1 {
+		t.Fatal("retired tag pruned before grace window elapsed")
+	}
+	if err := r.closeRetiredAt(context.Background(), time.Now().Add(retiredSweepGrace+time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.retired) != 0 {
+		t.Fatalf("retired=%v, want empty after grace window so 1Hz scanning stops", r.retired)
+	}
+}

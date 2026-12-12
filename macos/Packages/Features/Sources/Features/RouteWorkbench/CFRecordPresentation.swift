@@ -1,9 +1,8 @@
 import AppKit
 import PaxCore
 import PaxUI
-import UniformTypeIdentifiers
 
-/// Edge measurements remain distinct from full draft validation.
+/// Projects both end-to-end route latency (validation) and physical CF edge metrics.
 @MainActor enum CFRecordPresentation {
   static func row(
     _ record: CFRecord, currentNetwork: String = "", selected: String, pendingColumn: Int? = nil,
@@ -30,8 +29,26 @@ import UniformTypeIdentifiers
         : time + context.text("route_readouts.bb62f62a2e")
           + MeasurementTimestamp.text(sample.attemptedAt)
     }
+    let routeMatches = record.validationMatches
+    let routeValue: Double? =
+      routeMatches && record.validation.errorCode.isEmpty && record.validation.value > 0
+      ? record.validation.value : nil
+    let validationFailed =
+      !currentNetwork.isEmpty && record.network == currentNetwork && routeMatches
+      && record.validation.attemptedAt != nil && !record.validation.errorCode.isEmpty
+    let routeLatencyText: String =
+      validationFailed
+      ? context.text("cf.workspace.route_failed")
+      : (MeasurementFormatting.latency(routeValue)?.text ?? "—")
+    let routeLatencyCaption: String =
+      validationFailed
+      ? ProductErrorPresentation.message(
+        ProductError(code: record.validation.errorCode), context: context)
+        + " · " + MeasurementTimestamp.text(record.validation.attemptedAt)
+      : (routeMatches ? caption(record.validation) : "")
     var values = [
       record.ip,
+      routeLatencyText,
       MeasurementFormatting.latency(record.tcp.value > 0 ? record.tcp.value : nil)?.text ?? "—",
       MeasurementFormatting.speed(
         bytesPerSecond: record.download.value > 0 ? record.download.value : nil)?.text ?? "—",
@@ -39,53 +56,29 @@ import UniformTypeIdentifiers
       "",
     ]
     var captions = [
-      record.prefix, caption(record.tcp), caption(record.download),
+      record.prefix,
+      routeLatencyCaption,
+      caption(record.tcp),
+      caption(record.download),
       location?.source ?? "",
       "",
     ]
-    let validationFailed =
-      !currentNetwork.isEmpty && record.network == currentNetwork && record.validationMatches
-      && record.validation.attemptedAt != nil && !record.validation.errorCode.isEmpty
-    if validationFailed {
-      captions[0] =
-        context.text("route_readouts.fe54b3e26d")
-        + ProductErrorPresentation.message(
-          ProductError(code: record.validation.errorCode), context: context)
-        + " · " + MeasurementTimestamp.text(record.validation.attemptedAt)
-    }
-    if let pendingColumn, (1...3).contains(pendingColumn) {
+    if let pendingColumn, (1...4).contains(pendingColumn) {
       let previous = values[pendingColumn]
       values[pendingColumn] =
-        pendingColumn == 3
+        pendingColumn == 4
         ? context.text("route_readouts.d302f90b09") : context.text("route_readouts.105a9082c3")
       captions[pendingColumn] =
-        previous == "—" || location == nil
+        previous == "—" || (pendingColumn == 4 && location == nil)
         ? context.text("route_readouts.029954b7a5")
         : context.text("route_readouts.4ce1601064") + previous
     }
     return .init(
       id: record.ip, values: values, captions: captions,
       numbers: [
-        1: record.tcp.value > 0 ? record.tcp.value : .infinity, 2: record.download.value,
-        3: record.validation.value,
+        1: routeValue ?? .infinity,
+        2: record.tcp.value > 0 ? record.tcp.value : .infinity,
+        3: record.download.value,
       ], failed: validationFailed)
-  }
-
-  static func export(
-    _ store: CFWorkspaceStore, in window: NSWindow?, report: @escaping (Error) -> Void
-  ) {
-    guard let window else { return }
-    let panel = NSSavePanel()
-    panel.nameFieldStringValue = "cf-records.json"
-    panel.allowedContentTypes = [.json, .commaSeparatedText]
-    panel.beginSheetModal(for: window) { response in
-      guard response == .OK, let url = panel.url else { return }
-      do {
-        let data =
-          url.pathExtension.lowercased() == "csv"
-          ? Data(store.exportCSV().utf8) : try store.exportJSON()
-        try data.write(to: url, options: .atomic)
-      } catch { report(error) }
-    }
   }
 }

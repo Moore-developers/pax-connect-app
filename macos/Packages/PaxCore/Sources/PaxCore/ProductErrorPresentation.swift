@@ -155,6 +155,7 @@ public enum ProductErrorPresentation {
     case "empty_import": context.text("error.empty_import")
     case "fetch_forbidden": context.text("error.fetch_forbidden")
     case "fetch_dns_failed": context.text("error.fetch_dns_failed")
+    case "fetch_dns_poisoned": context.text("error.fetch_dns_poisoned")
     case "fetch_tls_failed": context.text("error.fetch_tls_failed")
     case "fetch_timeout": context.text("error.fetch_timeout")
     case "fetch_http_failed": context.text("error.fetch_http_failed")
@@ -179,7 +180,10 @@ public enum ProductErrorPresentation {
       context.text("error.system_proxy_observation_unavailable")
     case "system_proxy_mutation_pending": context.text("error.system_proxy_mutation_pending")
     case "system_proxy_write_failed": context.text("error.system_proxy_write_failed")
-    case "mixed_port_in_use": context.text("error.mixed_port_in_use")
+    case "mixed_port_in_use":
+      portInUseMessage(
+        port: error.messageParams.first, owner: error.messageParams.dropFirst().first,
+        context: context)
     case "mixed_unavailable": context.text("error.mixed_unavailable")
     case "mixed_probe_failed": context.text("error.mixed_probe_failed")
     case "tun_taken_over": context.text("error.tun_taken_over")
@@ -238,8 +242,19 @@ public enum ProductErrorPresentation {
     case "core_unavailable": context.text("error.core_unavailable")
     case "core_profile_start_failed":
       switch error.messageParams.first {
-      case "address_in_use": context.text("error.address_in_use")
-      case "route_conflict": context.text("error.route_conflict")
+      case "address_in_use":
+        portInUseMessage(
+          port: error.messageParams.dropFirst().first,
+          owner: error.messageParams.dropFirst(2).first,
+          context: context)
+      case "route_conflict":
+        if let owner = error.messageParams.dropFirst().first, !owner.isEmpty {
+          error.messageParams.dropFirst(2).first == "network_extension"
+            ? context.text("error.tun_conflict_vpn", ["owner": owner])
+            : context.text("error.tun_conflict_app", ["owner": owner])
+        } else {
+          context.text("error.route_conflict")
+        }
       case "permission_denied": context.text("error.permission_denied")
       case "resource_unavailable": context.text("error.resource_unavailable")
       case "configuration_rejected": context.text("error.configuration_rejected")
@@ -259,5 +274,14 @@ public enum ProductErrorPresentation {
     case "stop_failed": context.text("error.stop_failed")
     default: context.text("error.proxy_incomplete")
     }
+  }
+  private static func portInUseMessage(port: String?, owner: String?, context: PresentationContext)
+    -> String
+  {
+    let resolvedPort = port.flatMap { $0.isEmpty ? nil : $0 } ?? "17890"
+    if let owner, !owner.isEmpty {
+      return context.text("error.address_in_use_owner", ["owner": owner, "port": resolvedPort])
+    }
+    return context.text("error.address_in_use", ["port": resolvedPort])
   }
 }

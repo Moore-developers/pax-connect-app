@@ -1,8 +1,8 @@
 import Foundation
 
 /// A recoverable problem owns its action; subscription failures never reconnect the proxy.
-public struct ConnectionFeedback: Equatable, Identifiable, Sendable {
-  public enum Action: Equatable, Sendable {
+public struct ConnectionFeedback: Equatable, Hashable, Identifiable, Sendable {
+  public enum Action: Equatable, Hashable, Sendable {
     case authorize, service, conflict, retryConnection, recheckCurrentPath, recoverBackend
     case retrySelection(String)
     case details
@@ -22,8 +22,8 @@ public struct ConnectionFeedback: Equatable, Identifiable, Sendable {
     switch action {
     case .authorize: context.text("network_controls.b423c50f29")
     case .service, .conflict: context.text("network_controls.db8db05304")
-    case .retryConnection, .retrySelection: context.text("network_controls.b8784c8dd5")
-    case .recheckCurrentPath: context.text("network_controls.73224d5fe5")
+    case .retryConnection, .retrySelection, .recheckCurrentPath:
+      context.text("network_controls.b8784c8dd5")
     case .recoverBackend: context.text("network_controls.2f13cbac4d")
     case .details: context.text("network_controls.856cba0533")
     }
@@ -134,7 +134,7 @@ extension ConnectionStore {
     {
       items.append(
         ConnectionFeedback(
-          id: "degraded", title: context.text("network_controls.6b8ba95e69"),
+          id: "degraded", title: degradedFeedbackTitle(error.code, context: context),
           detail: ProductErrorPresentation.message(error, context: context),
           action: [
             "route_lost", "tun_missing", "dns_unprotected", "proxy_unreachable",
@@ -151,17 +151,19 @@ extension ConnectionStore {
         if reason.code == "protection_unverified" && currentPathSupported { continue }
         items.append(
           ConnectionFeedback(
-            id: "degraded:" + reason.code, title: context.text("network_controls.6b8ba95e69"),
+            id: "degraded:" + reason.code,
+            title: degradedFeedbackTitle(reason.code, context: context),
             detail: ProductErrorPresentation.message(reason, context: context), action: .details))
       }
     }
-    if currentPathSupported && currentPathCheck.state == "failed" {
-      items.append(
-        ConnectionFeedback(
-          id: "current-path", title: context.text("network_controls.3cd70ae144"),
-          detail: ProductErrorPresentation.message(
-            .init(code: currentPathCheck.cause), context: context),
-          action: .recheckCurrentPath))
+    let routeFailureInconclusive =
+      currentPathCheck.state == "inconclusive"
+      && [
+        "egress_unconfirmed", "target_unconfirmed", "check_timeout", "target_http_unexpected",
+        "chain_front_unreachable", "chain_final_unreachable",
+      ].contains(currentPathCheck.cause)
+    if currentPathSupported && (currentPathCheck.state == "failed" || routeFailureInconclusive) {
+      items.append(currentPathFailureFeedback(context: context))
     }
     if powerForwardingFailed {
       items.append(
@@ -218,6 +220,76 @@ extension ConnectionStore {
     // Suppress presentation only; the authoritative failure and connection state stay intact.
     dismissedFeedback[issue.id] = issue
     dismissedFeedbackAttempt[issue.id] = routesStore?.feedbackOrder[issue.id]
+  }
+
+  private func degradedFeedbackTitle(_ code: String, context: PresentationContext) -> String {
+    switch code {
+    case "dns_unprotected": return context.text("network_controls.degraded_dns")
+    case "route_lost", "proxy_unreachable": return context.text("network_controls.degraded_route_lost")
+    case "tun_missing", "tun_taken_over": return context.text("network_controls.degraded_tun")
+    default: return context.text("network_controls.6b8ba95e69")
+    }
+  }
+
+  private func currentPathFailureFeedback(context: PresentationContext) -> ConnectionFeedback {
+    let active =
+      routes.first(where: { $0.id == currentPathCheck.routeID })
+      ?? currentRoute
+      ?? routesStore?.selectedRoute
+    let routeName = active?.name ?? ""
+    let frontName = active?.chain.flatMap { chain in
+      routes.first(where: { $0.id == chain.frontID })?.name
+    }
+    let finalName = active?.chain.flatMap { chain in
+      routes.first(where: { $0.id == chain.finalID })?.name
+    }
+    let isChain = active?.chain != nil
+    let title = context.text(
+      isChain ? "network_controls.chain_route_failed" : "network_controls.3cd70ae144")
+    let detail: String
+    switch currentPathCheck.cause {
+    case "chain_front_unreachable":
+      if let front = frontName, !front.isEmpty, !routeName.isEmpty {
+        detail = context.text(
+          "network_controls.route_failed_chain_front", ["front": front, "route": routeName])
+      } else {
+        detail = ProductErrorPresentation.message(
+          .init(code: currentPathCheck.cause), context: context)
+      }
+    case "chain_final_unreachable":
+      if let front = frontName, let final = finalName, !front.isEmpty, !final.isEmpty {
+        detail = context.text(
+          "network_controls.route_failed_chain_final", ["front": front, "final": final])
+      } else {
+        detail = ProductErrorPresentation.message(
+          .init(code: currentPathCheck.cause), context: context)
+      }
+    case "check_timeout":
+      detail =
+        !routeName.isEmpty
+        ? context.text("network_controls.route_failed_timeout", ["route": routeName])
+        : ProductErrorPresentation.message(.init(code: currentPathCheck.cause), context: context)
+    case "target_http_unexpected":
+      detail =
+        !routeName.isEmpty
+        ? context.text("network_controls.route_failed_http", ["route": routeName])
+        : ProductErrorPresentation.message(.init(code: currentPathCheck.cause), context: context)
+    case "egress_unconfirmed", "target_unconfirmed", "current_channel_failed", "check_failed":
+      if isChain, let front = frontName, !front.isEmpty, !routeName.isEmpty {
+        detail = context.text(
+          "network_controls.route_failed_chain_front", ["front": front, "route": routeName])
+      } else if !routeName.isEmpty {
+        detail = context.text("network_controls.route_failed_handshake", ["route": routeName])
+      } else {
+        detail = ProductErrorPresentation.message(
+          .init(code: currentPathCheck.cause), context: context)
+      }
+    default:
+      detail = ProductErrorPresentation.message(
+        .init(code: currentPathCheck.cause), context: context)
+    }
+    return ConnectionFeedback(
+      id: "current-path", title: title, detail: detail, action: .recheckCurrentPath)
   }
 
   private func proxyFeedback(

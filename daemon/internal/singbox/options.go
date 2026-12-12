@@ -72,18 +72,65 @@ func buildOptions(ctx context.Context, p config.DebugProfile, rules Rules, tun, 
 	}
 	doc := map[string]any{"log": map[string]any{"disabled": true}, "dns": resolver,
 		"outbounds": outbounds,
-		"route":     map[string]any{"final": config.DefaultRoutingOutbound, "auto_detect_interface": true, "find_process": tun}}
+		"route":     map[string]any{"final": config.DefaultRoutingOutbound, "auto_detect_interface": true, "find_process": tun && len(p.RoutingApplications) > 0}}
 	if tun {
 		if err := validateRules(rules); err != nil {
 			return option.Options{}, err
 		}
-		doc["inbounds"] = []any{map[string]any{"type": "tun", "tag": "tun-in", "address": tunAddress(ipv6), "mtu": 1500, "auto_route": true, "dns_mode": "hijack", "stack": "system"}, defaultMixedInbound()}
+		doc["inbounds"] = []any{map[string]any{"type": "tun", "tag": "tun-in", "address": tunAddress(ipv6), "mtu": 1400, "auto_route": true, "dns_mode": "hijack", "stack": "system"}, defaultMixedInbound()}
 		route := doc["route"].(map[string]any)
 		route["rule_set"] = []any{
 			map[string]any{"type": "local", "tag": "geosite-google", "format": "binary", "path": filepath.Join(rules.Directory, "geosite-google.srs")},
 			map[string]any{"type": "local", "tag": "geosite-cn", "format": "binary", "path": filepath.Join(rules.Directory, "geosite-cn.srs")},
 			map[string]any{"type": "local", "tag": "geoip-cn", "format": "binary", "path": filepath.Join(rules.Directory, "geoip-cn.srs")}}
 		route["rules"] = config.RoutingPolicy(ipv6)
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return option.Options{}, ErrConfig
+	}
+	var result option.Options
+	if err := result.UnmarshalJSONContext(ctx, data); err != nil {
+		return option.Options{}, ErrConfig
+	}
+	return result, nil
+}
+
+// buildMeasurementOptions constructs a minimal no-TUN measurement config with a
+// single lightweight UDP dns-local server instead of spinning up 3 DoH HTTPS
+// transports and a 4096-entry DNS router cache on every probe.
+func buildMeasurementOptions(ctx context.Context, p config.DebugProfile) (option.Options, error) {
+	if err := config.ValidateAddressFamily(p); err != nil {
+		return option.Options{}, err
+	}
+	if p.TLSResolved.NeedsConfirmation {
+		return option.Options{}, config.ErrTLSConfirmation
+	}
+	if p.TLSResolved.Mode != config.TLSStrict && p.TLSResolved.Mode != config.TLSSkip && p.TLSResolved.Mode != "" {
+		return option.Options{}, ErrConfig
+	}
+	planned, extraDNS, err := plannedOutbounds(p, "proxy")
+	if err != nil {
+		return option.Options{}, err
+	}
+	strategy := "prefer_ipv4"
+	if p.IPv4Only {
+		strategy = "ipv4_only"
+	}
+	servers := []any{map[string]any{"type": "udp", "tag": "dns-local", "server": "223.5.5.5"}}
+	for _, server := range extraDNS {
+		servers = append(servers, server)
+	}
+	resolver := map[string]any{"servers": servers, "final": "dns-local", "strategy": strategy, "cache_capacity": 32}
+	outbounds := []any{map[string]any{"type": "direct", "tag": "direct"}}
+	for _, out := range planned {
+		outbounds = append(outbounds, out)
+	}
+	doc := map[string]any{
+		"log":       map[string]any{"disabled": true},
+		"dns":       resolver,
+		"outbounds": outbounds,
+		"route":     map[string]any{"final": config.DefaultRoutingOutbound, "auto_detect_interface": true, "find_process": false},
 	}
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -129,6 +176,11 @@ func routeOutbound(p config.RouteConfig, tag string) (map[string]any, error) {
 		}
 	case "trojan", "anytls":
 		result["password"] = p.Password
+		if p.ProtocolName == "anytls" {
+			result["min_idle_session"] = 2
+			result["idle_session_check_interval"] = "30s"
+			result["idle_session_timeout"] = "30s"
+		}
 	case "shadowsocks":
 		result["method"] = p.Method
 		result["password"] = p.Password
@@ -170,7 +222,11 @@ func routeOutbound(p config.RouteConfig, tag string) (map[string]any, error) {
 		result["transport"] = map[string]any{"type": "httpupgrade", "path": p.WSPath, "host": p.WSHost}
 	}
 	if p.Transport == "ws" {
-		result["transport"] = map[string]any{"type": "ws", "path": p.WSPath, "headers": map[string]string{"Host": p.WSHost}}
+		result["transport"] = map[string]any{
+			"type":    "ws",
+			"path":    p.WSPath,
+			"headers": map[string]string{"Host": p.WSHost},
+		}
 	}
 	return result, nil
 }

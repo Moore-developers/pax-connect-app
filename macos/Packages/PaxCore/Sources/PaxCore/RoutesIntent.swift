@@ -5,6 +5,7 @@ extension RoutesStore {
     case select(NodeProfile)
     case saveChain(ChainEdit)
     case delete(NodeProfile)
+    case deleteBatch([String], UInt64)
     case save(RouteEdit)
     case saveGroups(RouteGroupsEdit)
     case confirm(RoutesPreview, [String])

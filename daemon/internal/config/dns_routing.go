@@ -133,3 +133,178 @@ func DNSRoutingRules(l RoutingLibrary, apps []RoutingApplication, tags map[strin
 	}
 	return append([]map[string]any{{"domain_suffix": []string{"local", "lan", "home.arpa"}, "server": "dns-intranet"}}, rules...), nil
 }
+
+// ApplyFakeIPDNSRules wraps proxy-bound DNS rules with A/AAAA FakeIP rules and
+// appends a final A/AAAA FakeIP fallback while keeping intranet, domestic/direct,
+// reject, fixed-route, process-scoped, and non-A/AAAA queries on real resolvers.
+func ApplyFakeIPDNSRules(rules []map[string]any, mode string) []map[string]any {
+	if mode == "" {
+		mode = "balanced"
+	}
+	out := make([]map[string]any, 0, len(rules)+5)
+	sawCatchAll := false
+	httpsRule := map[string]any{"query_type": []string{"HTTPS", "SVCB"}, "action": "predefined", "rcode": "NOERROR"}
+	httpsInserted := false
+	for _, rule := range rules {
+		if !httpsInserted && rule["server"] != "dns-intranet" {
+			out = append(out, httpsRule)
+			httpsInserted = true
+		}
+		if rule["server"] == "dns-remote" && len(rule) == 1 {
+			sawCatchAll = true
+		}
+		if fake := fakeIPRuleVariant(rule, mode); fake != nil {
+			out = append(out, fake)
+		}
+		out = append(out, rule)
+	}
+	if !httpsInserted {
+		out = append(out, httpsRule)
+	}
+	if !sawCatchAll {
+		out = append(out, map[string]any{"query_type": []string{"A", "AAAA"}, "server": "dns-fakeip"})
+	}
+	return out
+}
+
+func fakeIPRuleVariant(rule map[string]any, mode string) map[string]any {
+	if rule["server"] != "dns-remote" || len(rule) <= 1 {
+		return nil
+	}
+	if isSharedDNSFallback(rule) {
+		return logicalFakeIPVariant(rule)
+	}
+	if ruleHasProcessPredicate(rule) {
+		return nil
+	}
+	if mode != "balanced" && !isGoogleGeoSiteRule(rule) {
+		return nil
+	}
+	if rule["type"] == "logical" {
+		return logicalFakeIPVariant(rule)
+	}
+	fake := make(map[string]any, len(rule)+1)
+	for k, v := range rule {
+		fake[k] = v
+	}
+	fake["query_type"] = []string{"A", "AAAA"}
+	fake["server"] = "dns-fakeip"
+	return fake
+}
+
+func logicalFakeIPVariant(rule map[string]any) map[string]any {
+	base := make(map[string]any, len(rule))
+	for k, v := range rule {
+		if k == "server" {
+			continue
+		}
+		base[k] = v
+	}
+	return map[string]any{
+		"type":   "logical",
+		"mode":   "and",
+		"server": "dns-fakeip",
+		"rules":  []any{map[string]any{"query_type": []string{"A", "AAAA"}}, base},
+	}
+}
+
+func isSharedDNSFallback(rule map[string]any) bool {
+	return rule["type"] == "logical" && rule["mode"] == "or" && rule["server"] == "dns-remote"
+}
+
+// ApplyFakeIPDirectResolve inserts an action=resolve rule right before each
+// non-IP-only direct route rule so FakeIP connections routed to direct (such as
+// geosite-cn or direct app rules after mDNSResponder FakeIP lookup) resolve to
+// real IPs before PreMatchFlow, keeping sources 1-to-1 aligned.
+func ApplyFakeIPDirectResolve(rules []map[string]any, sources []string, mode string) ([]map[string]any, []string) {
+	resolveServer := "dns-domestic"
+	if mode == "strict" {
+		resolveServer = "dns-remote"
+	}
+	outRules := make([]map[string]any, 0, len(rules)+8)
+	var outSources []string
+	if sources != nil {
+		outSources = make([]string, 0, len(sources)+8)
+	}
+	for i, rule := range rules {
+		if needsDirectResolve(rule) {
+			resolve := make(map[string]any, len(rule)+1)
+			for k, v := range rule {
+				if k == "outbound" {
+					continue
+				}
+				resolve[k] = v
+			}
+			resolve["action"] = "resolve"
+			resolve["server"] = resolveServer
+			outRules = append(outRules, resolve)
+			if sources != nil {
+				outSources = append(outSources, "")
+			}
+		}
+		outRules = append(outRules, rule)
+		if sources != nil && i < len(sources) {
+			outSources = append(outSources, sources[i])
+		}
+	}
+	return outRules, outSources
+}
+
+func needsDirectResolve(rule map[string]any) bool {
+	if rule["outbound"] != "direct" {
+		return false
+	}
+	if _, ok := rule["ip_is_private"]; ok {
+		return false
+	}
+	if _, ok := rule["ip_cidr"]; ok {
+		return false
+	}
+	if rs, ok := rule["rule_set"]; ok {
+		switch tags := rs.(type) {
+		case []string:
+			if len(tags) == 1 && tags[0] == "geoip-cn" {
+				return false
+			}
+		case []any:
+			if len(tags) == 1 && tags[0] == "geoip-cn" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func ruleHasProcessPredicate(rule map[string]any) bool {
+	for k, v := range rule {
+		switch k {
+		case "process_name", "process_path", "process_path_regex":
+			return true
+		case "rules":
+			children, ok := v.([]any)
+			if !ok {
+				continue
+			}
+			for _, child := range children {
+				if sub, ok := child.(map[string]any); ok && ruleHasProcessPredicate(sub) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isGoogleGeoSiteRule(rule map[string]any) bool {
+	if len(rule) != 2 {
+		return false
+	}
+	switch tags := rule["rule_set"].(type) {
+	case []string:
+		return len(tags) == 1 && tags[0] == "geosite-google"
+	case []any:
+		return len(tags) == 1 && tags[0] == "geosite-google"
+	default:
+		return false
+	}
+}

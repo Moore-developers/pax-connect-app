@@ -65,6 +65,7 @@ public final class TelemetryStore {
   private let libraryMutation: @Sendable (RoutingMutation) async throws -> RoutingLibrarySnapshot
   private let rulesQuery: @Sendable () async throws -> RoutingRulesSnapshot
   private let iconQuery: @Sendable (String, Bool, UInt64) async throws -> ObjectIconResult
+  private let batchIconsQuery: @Sendable ([String], Bool, UInt64) async throws -> [ObjectIconResult]
   private let clearCommand: @Sendable (String, Date) async throws -> String
   private let retentionCommand: @Sendable (UInt32, UInt64, String, Date) async throws -> String
 
@@ -88,6 +89,7 @@ public final class TelemetryStore {
     icon: @escaping @Sendable (String, Bool, UInt64) async throws -> ObjectIconResult = { _, _, _ in
       throw ClientError.unavailable
     },
+    batchIcons: (@Sendable ([String], Bool, UInt64) async throws -> [ObjectIconResult])? = nil,
     recordDetail: @escaping @Sendable (LogDetailFilter) async throws -> HistoryLogDetail = { _ in
       throw ClientError.unavailable
     },
@@ -122,6 +124,21 @@ public final class TelemetryStore {
     libraryMutation = mutateRoutingLibrary
     rulesQuery = routingRules
     iconQuery = icon
+    if let batchIcons {
+      batchIconsQuery = batchIcons
+    } else {
+      let fallback = icon
+      batchIconsQuery = { hosts, fetch, gen in
+        var out: [ObjectIconResult] = []
+        out.reserveCapacity(hosts.count)
+        for h in hosts {
+          if let item = try? await fallback(h, fetch, gen) {
+            out.append(item)
+          }
+        }
+        return out
+      }
+    }
     recordDetailQuery = recordDetail
     updatesQuery = updates
     logsQuery = logs
@@ -338,6 +355,18 @@ public final class TelemetryStore {
       value.logDeletionGeneration == history.logDeletionGeneration
     else { throw CancellationError() }
     return value
+  }
+  public func batchObjectIcons(hosts: [String], fetch: Bool) async throws -> [ObjectIconResult] {
+    guard iconsAvailable else { throw ClientError.unavailable }
+    let session = sessionGeneration
+    let invalidation = invalidationGeneration
+    let gen = history.logDeletionGeneration
+    let items = try await batchIconsQuery(hosts, fetch, gen)
+    try Task.checkCancellation()
+    guard connected, session == sessionGeneration, invalidation == invalidationGeneration,
+      gen == history.logDeletionGeneration
+    else { throw CancellationError() }
+    return items.filter { $0.logDeletionGeneration == gen }
   }
   public func clearLogs() async -> Bool {
     guard available, !busy else { return false }

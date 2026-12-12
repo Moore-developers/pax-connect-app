@@ -33,6 +33,7 @@ service PaxService {
   rpc QueryGeoRules(GeoRulesQuery) returns (GeoRulesPage);
   rpc MutateRoutingLibrary(RoutingMutationRequest) returns (RoutingLibrarySnapshot);
   rpc QueryObjectIcon(ObjectIconRequest) returns (ObjectIconResult);
+  rpc BatchQueryObjectIcons(BatchObjectIconRequest) returns (BatchObjectIconResult);
   rpc QueryLogs(LogQuery) returns (LogPage);
   rpc QueryLogObjects(LogQuery) returns (LogObjectPage);
   rpc GetLogDetail(LogDetailRequest) returns (LogDetail);
@@ -58,6 +59,7 @@ service PaxService {
   rpc AddRoute(RouteEditRequest) returns (OperationAck);
   rpc UpdateRoute(RouteEditRequest) returns (OperationAck);
   rpc DeleteRoute(DeleteRouteRequest) returns (OperationAck);
+  rpc DeleteRoutes(DeleteRoutesRequest) returns (OperationAck);
   rpc GetRouteEditor(GetRouteEditorRequest) returns (RouteEditor);
   rpc GetRouteEditView(GetRouteEditorRequest) returns (RouteEditView);
   rpc SaveRouteEdit(SaveRouteEditRequest) returns (OperationAck);
@@ -510,6 +512,13 @@ message ConfirmImportRoutesRequest { string token = 1; repeated string item_ids 
 
 message DeleteRouteRequest { string route_id = 1; uint64 expected_revision = 2;  OperationContext context = 3;
 }
+message DeleteRoutesRequest {
+  repeated string route_ids = 1;
+  uint64 expected_catalog_revision = 2;
+  string client_id = 3;
+  string request_id = 4;
+  OperationContext context = 5;
+}
 
 
 
@@ -704,6 +713,8 @@ message ObjectIconResult {
  string host = 1; bytes png = 2; string state = 3; string reason = 4;
  google.protobuf.Timestamp expires_at = 5; uint64 log_deletion_generation = 6;
 }
+message BatchObjectIconRequest { repeated string hosts = 1; bool fetch = 2; uint64 log_deletion_generation = 3; }
+message BatchObjectIconResult { repeated ObjectIconResult items = 1; }
 
 // Read-only sanitized local configured policy while direct, or committed rules while running.
 message RoutingRule { string id=1; uint32 order=2; string match=3; string action=4; string source=5; }

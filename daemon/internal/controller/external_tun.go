@@ -102,4 +102,12 @@ func (c *Controller) setExternalTUN(next *paxv1.ExternalTUN) {
 	}
 	c.current.ExternalTun = next
 	c.commitLocked()
+	cleared := current != nil && next == nil
+	if cleared && c.proxy != nil && c.proxy.desired.Load() {
+		c.proxy.externalTUNCleared.Store(true)
+		select {
+		case c.proxy.networkSignal <- struct{}{}:
+		default:
+		}
+	}
 }

@@ -12,7 +12,7 @@ final class ProxyStatusAccessory: NSView {
   private weak var presenter: NSViewController?
   private let mode: NSView
   private let status = PaxInlineStatus()
-  private let popover = NSPopover()
+  private let popover = PaxPopover()
   private var primary: ConnectionFeedback?
   private var previousStatus: ProtectionStatus?
   private var successVisible = false
@@ -34,7 +34,6 @@ final class ProxyStatusAccessory: NSView {
       connection?.dismissAllFeedback()
       popover.close()
     }
-    popover.behavior = .transient
     observe()
     interfaceCopy.bind(self) { view, _ in view.renderPresentation() }
   }
@@ -119,11 +118,24 @@ final class ProxyStatusAccessory: NSView {
       && !connection.currentPathSummary(context: context).isEmpty
     {
       status.setVisible(true)
+      let pathState = connection.currentPathCheck.state
+      let pathCause = connection.currentPathCheck.cause
+      let isOffline =
+        (pathState == "waiting_network" && pathCause != "captive_portal")
+        || (pathState == "inconclusive"
+          && ["physical_network_wait", "wifi_disconnected"].contains(pathCause))
+      let isCaptive = pathState == "waiting_network" && pathCause == "captive_portal"
+      let inlineState: PaxInlineStatus.State =
+        isOffline || isCaptive
+        ? .warning
+        : ["checking", "stale"].contains(pathState)
+          ? .working
+          : pathState == "passed" ? .success : .idle
       applyStatus(
-        ["checking", "waiting_network"].contains(connection.currentPathCheck.state)
-          ? .working : connection.currentPathCheck.state == "passed" ? .success : .idle,
+        inlineState,
         text: connection.currentPathSummary(context: context),
-        action: connection.canCheckCurrentPath ? context.text("network_controls.73224d5fe5") : nil,
+        action: (!isOffline && connection.canCheckCurrentPath)
+          ? context.text("network_controls.73224d5fe5") : nil,
         detail: connection.currentPathVerificationTime(context: context)
       )
     } else if successVisible {
@@ -132,7 +144,11 @@ final class ProxyStatusAccessory: NSView {
     } else {
       status.setVisible(false)
     }
-    if popover.isShown { updateProblems() }
+    if primary != nil || popover.isShown {
+      // Pre-warm content as soon as the status pill appears (with O(1) fingerprint diff),
+      // so the click frame executes popover.show(...) with zero view/layout work at 120fps.
+      updateProblems()
+    }
   }
   private func applyStatus(
     _ state: PaxInlineStatus.State, text: String, action: String? = nil,
@@ -199,94 +215,158 @@ final class ProxyStatusAccessory: NSView {
   }
   private func showProblems() {
     updateProblems()
-    guard !popover.isShown, window != nil else { return }
-    popover.applyMotionPreference()
     popover.show(relativeTo: status.bounds, of: status, preferredEdge: .minY)
   }
+
+  private struct ProblemsFingerprint: Hashable {
+    let issues: [ConnectionFeedback]
+    let canReconnect: Bool
+    let locale: String
+  }
+
+  private static let headerSymbolConfig = NSImage.SymbolConfiguration(
+    pointSize: 13, weight: .semibold)
+
   private func updateProblems() {
     guard let connection else { return }
     let issues = connection.feedback(context: context)
     guard !issues.isEmpty else {
       popover.close()
+      popover.invalidate()
       return
     }
-    let controller = NSViewController()
-    let stack = NSStackView()
-    stack.orientation = .vertical
-    stack.alignment = .leading
-    stack.spacing = PaxTheme.Spacing.regular
-    stack.edgeInsets = NSEdgeInsets(
-      top: PaxTheme.Spacing.regular, left: PaxTheme.Spacing.regular,
-      bottom: PaxTheme.Spacing.regular, right: PaxTheme.Spacing.regular)
-    for issue in issues {
-      let title = NSTextField(wrappingLabelWithString: issue.title)
-      title.font = PaxTheme.Typography.label()
-      let detail = NSTextField(wrappingLabelWithString: issue.detail)
-      detail.font = PaxTheme.Typography.caption()
-      detail.textColor = PaxTheme.Color.textSecondary
-      detail.preferredMaxLayoutWidth = PaxTheme.InlineStatus.detailsWidth
-      stack.addArrangedSubview(title)
-      stack.addArrangedSubview(detail)
-      if issue.action != .details && issue.action != .service {
-        let button = FeedbackActionButton(title: issue.actionTitle(context: context)) {
-          [weak self] in
-          self?.perform(issue)
+    let canReconnect = connection.canReconnect
+    let fingerprint = ProblemsFingerprint(
+      issues: issues,
+      canReconnect: canReconnect,
+      locale: context.language.rawValue)
+
+    let popoverWidth: CGFloat = 296
+    let horizontalInset: CGFloat = PaxTheme.Spacing.regular
+    let contentWidth = popoverWidth - horizontalInset * 2
+
+    popover.prepare(
+      fingerprint: fingerprint,
+      width: popoverWidth,
+      maxHeight: PaxTheme.InlineStatus.detailsMaximumHeight
+    ) { [weak self] in
+      guard let self else { return NSView() }
+      let root = NSStackView()
+      root.orientation = .vertical
+      root.alignment = .leading
+      root.spacing = PaxTheme.Spacing.medium
+      root.edgeInsets = NSEdgeInsets(
+        top: 14, left: horizontalInset, bottom: 12, right: horizontalInset)
+
+      let singleIssue = issues.count == 1 ? issues[0] : nil
+      for (index, issue) in issues.enumerated() {
+        if index > 0 {
+          root.addArrangedSubview(self.makePopoverSeparator(width: contentWidth))
         }
-        stack.addArrangedSubview(button)
+        let block = NSStackView()
+        block.orientation = .vertical
+        block.alignment = .leading
+        block.spacing = PaxTheme.Spacing.xs
+
+        let header = NSStackView()
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.spacing = 6
+        let isWarning = issue.action == .authorize || issue.id == "degraded"
+        let symbolName = isWarning ? "exclamationmark.triangle.fill" : "xmark.circle.fill"
+        if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+          .withSymbolConfiguration(Self.headerSymbolConfig)
+        {
+          let icon = NSImageView(image: symbol)
+          icon.contentTintColor = isWarning ? .systemOrange : .systemRed
+          header.addArrangedSubview(icon)
+        }
+        let title = NSTextField(wrappingLabelWithString: issue.title)
+        title.font = PaxTheme.Typography.label(size: 13, weight: .semibold)
+        title.textColor = .labelColor
+        header.addArrangedSubview(title)
+        block.addArrangedSubview(header)
+
+        let detail = NSTextField(wrappingLabelWithString: issue.detail)
+        detail.font = PaxTheme.Typography.caption()
+        detail.textColor = PaxTheme.Color.textSecondary
+        detail.preferredMaxLayoutWidth = contentWidth
+        block.addArrangedSubview(detail)
+
+        if singleIssue == nil && issue.action != .details && issue.action != .service {
+          let row = NSStackView()
+          row.orientation = .horizontal
+          row.edgeInsets = NSEdgeInsets(top: 4, left: 0, bottom: 0, right: 0)
+          row.addArrangedSubview(
+            FeedbackActionButton(title: issue.actionTitle(context: self.context), prominent: false) {
+              [weak self] in self?.perform(issue)
+            })
+          block.addArrangedSubview(row)
+        }
+        root.addArrangedSubview(block)
       }
-    }
-    if let diagnostics = connection.trafficPathStore,
-      connection.connection == .connected,
-      connection.routesStore?.capabilities.contains("network.connection_diagnostics.v1") == true
-    {
-      let diagnose = FeedbackActionButton(title: context.text("network_controls.20e847f90a")) {
-        [weak self] in
-        guard let self, let presenter = self.presenter else { return }
-        self.popover.close()
-        presenter.presentRouteModal(
-          TrafficPathController(store: diagnostics, connection: self.connection))
+
+      var primaryButton: NSView?
+      if let issue = singleIssue, issue.action != .details && issue.action != .service {
+        primaryButton = FeedbackActionButton(
+          title: issue.actionTitle(context: self.context), prominent: true
+        ) { [weak self] in self?.perform(issue) }
       }
-      diagnose.setAccessibilityIdentifier("proxy-feedback-diagnostics")
-      stack.addArrangedSubview(diagnose)
-    }
-    if connection.canReconnect {
-      let reconnect = FeedbackActionButton(title: context.text("network_controls.08a29d58a2")) {
-        [weak self] in
-        self?.popover.close()
-        Task { await connection.reconnectProxy() }
+      if primaryButton == nil, canReconnect {
+        let reconnect = FeedbackActionButton(
+          title: self.context.text("network_controls.08a29d58a2"), prominent: true
+        ) { [weak self] in
+          self?.popover.close()
+          Task { await connection.reconnectProxy() }
+        }
+        reconnect.setAccessibilityIdentifier("proxy-reconnect")
+        primaryButton = reconnect
       }
-      reconnect.setAccessibilityIdentifier("proxy-reconnect")
-      stack.addArrangedSubview(reconnect)
+
+      if let primaryButton {
+        root.addArrangedSubview(self.makePopoverSeparator(width: contentWidth))
+        let footer = NSStackView()
+        footer.orientation = .horizontal
+        footer.alignment = .centerY
+        footer.spacing = PaxTheme.Spacing.tight
+        footer.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        footer.addArrangedSubview(spacer)
+        footer.addArrangedSubview(primaryButton)
+        root.addArrangedSubview(footer)
+      }
+      return root
     }
-    stack.widthAnchor.constraint(equalToConstant: PaxTheme.InlineStatus.detailsWidth).isActive =
-      true
-    let size = stack.fittingSize
-    stack.frame = NSRect(origin: .zero, size: size)
-    let scroll = NSScrollView(
-      frame: NSRect(
-        x: 0, y: 0, width: size.width,
-        height: min(size.height, PaxTheme.InlineStatus.detailsMaximumHeight)))
-    scroll.drawsBackground = false
-    scroll.hasVerticalScroller = true
-    scroll.autohidesScrollers = true
-    scroll.documentView = stack
-    controller.view = scroll
-    popover.contentViewController = controller
-    popover.contentSize = scroll.frame.size
-    stack.scroll(NSPoint(x: 0, y: stack.isFlipped ? 0 : size.height))
+  }
+
+  private func makePopoverSeparator(width: CGFloat) -> NSBox {
+    let box = NSBox()
+    box.boxType = .separator
+    box.widthAnchor.constraint(equalToConstant: width).isActive = true
+    return box
   }
 }
 
 @MainActor
 private final class FeedbackActionButton: NSButton {
   private let invoke: () -> Void
-  init(title: String, invoke: @escaping () -> Void) {
+  init(title: String, prominent: Bool, invoke: @escaping () -> Void) {
     self.invoke = invoke
     super.init(frame: .zero)
     self.title = title
-    isBordered = false
-    contentTintColor = PaxTheme.Color.accent
-    font = PaxTheme.Typography.caption()
+    controlSize = .small
+    if prominent {
+      bezelStyle = .push
+      isBordered = true
+      bezelColor = .controlAccentColor
+      keyEquivalent = "\r"
+      font = PaxTheme.Typography.label(size: 12, weight: .medium)
+    } else {
+      isBordered = false
+      contentTintColor = PaxTheme.Color.textSecondary
+      font = PaxTheme.Typography.caption()
+    }
     target = self
     action = #selector(performAction)
   }

@@ -34,13 +34,18 @@ func dnsPolicy(p config.RouteConfig, tun bool) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
+		compiled = config.ApplyFakeIPDNSRules(compiled, mode)
 		for _, rule := range compiled {
 			rules = append(rules, rule)
 		}
 	}
 	servers := []any{encryptedDNS("dns-remote", "1.1.1.1", "cloudflare-dns.com", "proxy"), encryptedDNS("dns-local", "223.5.5.5", "dns.alidns.com", ""), encryptedDNS("dns-domestic", "223.5.5.5", "dns.alidns.com", "")}
 	if tun {
-		servers = append(servers, map[string]any{"type": "local", "tag": "dns-intranet"})
+		fakeIP := map[string]any{"type": "fakeip", "tag": "dns-fakeip", "inet4_range": "198.18.0.0/15"}
+		if !p.IPv4Only {
+			fakeIP["inet6_range"] = "fc00::/18"
+		}
+		servers = append(servers, map[string]any{"type": "local", "tag": "dns-intranet"}, fakeIP)
 	}
-	return map[string]any{"servers": servers, "rules": rules, "final": "dns-remote", "strategy": strategy, "cache_capacity": 4096, "optimistic": false}, nil
+	return map[string]any{"servers": servers, "rules": rules, "final": "dns-remote", "strategy": strategy, "cache_capacity": 4096, "optimistic": true}, nil
 }

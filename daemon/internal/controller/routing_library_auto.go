@@ -43,7 +43,7 @@ func (c *Controller) startRoutingAutomatic() {
 					done()
 					continue
 				}
-				_, err := c.MutateRoutingLibrary(ctx, q)
+				_, err := c.mutateRoutingLibrary(ctx, q, true)
 				if err != nil && ctx.Err() == nil {
 					_ = c.query(ctx, func(context.Context) {
 						if status.Code(err) == codes.Aborted {

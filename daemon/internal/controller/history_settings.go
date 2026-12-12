@@ -57,6 +57,7 @@ func (c *Controller) clearLogs(ctx context.Context, q *pb.ClearLogsRequest, outc
 			return nil, historyError(errors.New("icon_cache_unavailable"))
 		}
 	}
+	c.removeTrafficWarmSnapshot()
 	return &pb.OperationAck{OperationId: q.OperationId}, nil
 }
 

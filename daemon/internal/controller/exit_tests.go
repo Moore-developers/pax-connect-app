@@ -112,7 +112,7 @@ func (c *Controller) testExit(ctx context.Context, req *pb.TestRouteRequest) (*p
 		}
 		c.beginMeasurementOutcome(id, outcomes)
 		c.publishCatalog(ctx)
-		parallel := measurement.DefaultParallel
+		parallel := max(64, measurement.DefaultParallel)
 		go c.runExitQueries(task, cancel, owner, lookup, items, id, parallel)
 		ack = &pb.OperationAck{OperationId: id}
 	})

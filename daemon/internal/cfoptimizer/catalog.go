@@ -43,9 +43,20 @@ type Document struct {
 	Records     []Record
 	ScanNetwork string    `json:",omitempty"`
 	ScanAt      time.Time `json:",omitempty"`
+	index       map[string]int
 }
 
 func NewDocument() Document { return Document{Version: 1, Records: []Record{}} }
+
+func (d *Document) ensureIndex() {
+	if d.index != nil && len(d.index) == len(d.Records) {
+		return
+	}
+	d.index = make(map[string]int, len(d.Records))
+	for i, r := range d.Records {
+		d.index[r.Network+"/"+r.IP] = i
+	}
+}
 
 // Observe keeps previous successful values on failure without publishing current success.
 func Observe(previous Sample, value float64, at time.Time, code string, rounds int) Sample {
@@ -59,18 +70,15 @@ func Observe(previous Sample, value float64, at time.Time, code string, rounds i
 	return previous
 }
 
-// Merge updates one stage without erasing other stages, and applies retention limits.
+// Merge updates one stage without erasing other stages in O(1) amortized time.
 func (d *Document) Merge(in Record, now time.Time) {
-	index := -1
-	for i, r := range d.Records {
-		if r.IP == in.IP && r.Network == in.Network {
-			index = i
-			break
-		}
-	}
-	if index < 0 {
+	d.ensureIndex()
+	key := in.Network + "/" + in.IP
+	index, exists := d.index[key]
+	if !exists || index < 0 || index >= len(d.Records) || d.Records[index].IP != in.IP || d.Records[index].Network != in.Network {
+		index = len(d.Records)
 		d.Records = append(d.Records, Record{IP: in.IP, Prefix: in.Prefix, Network: in.Network})
-		index = len(d.Records) - 1
+		d.index[key] = index
 	}
 	r := &d.Records[index]
 	if !in.Location.At.IsZero() {
@@ -94,7 +102,9 @@ func (d *Document) Merge(in Record, now time.Time) {
 	if !in.ScannedAt.IsZero() {
 		r.ScannedAt = in.ScannedAt
 	}
-	d.Prune(now)
+	if len(d.Records) > 2200 {
+		d.Prune(now)
+	}
 }
 func latest(r Record) time.Time {
 	at := r.TCP.Attempt
@@ -106,7 +116,7 @@ func latest(r Record) time.Time {
 	return at
 }
 
-// Prune retains at most four networks, 1000 records per network, for thirty days.
+// Prune retains at most four networks, 2000 records per network, for thirty days.
 func (d *Document) Prune(now time.Time) {
 	sort.SliceStable(d.Records, func(i, j int) bool { return latest(d.Records[i]).After(latest(d.Records[j])) })
 	counts := map[string]int{}
@@ -118,58 +128,76 @@ func (d *Document) Prune(now time.Time) {
 		if _, ok := counts[r.Network]; !ok && len(counts) >= 4 {
 			continue
 		}
-		if counts[r.Network] >= 1000 {
+		if counts[r.Network] >= 2000 {
 			continue
 		}
 		counts[r.Network]++
 		kept = append(kept, r)
 	}
 	d.Records = kept
+	d.index = nil
+}
+
+// Validate checks schema invariants directly in memory without redundant JSON round-trips.
+func (d Document) Validate() error {
+	if d.Version != 1 || len(d.Records) > 4000 {
+		return errors.New("cf_cache_invalid")
+	}
+	if len(d.ScanNetwork) > 128 || (d.ScanNetwork == "") != d.ScanAt.IsZero() {
+		return errors.New("cf_cache_invalid")
+	}
+	seen := make(map[string]struct{}, len(d.Records))
+	counts := map[string]int{}
+	for _, r := range d.Records {
+		key := r.Network + "/" + r.IP
+		if !IsAddress(r.IP) || len(r.Network) > 128 || r.Network == "" {
+			return errors.New("cf_cache_invalid")
+		}
+		if _, dup := seen[key]; dup {
+			return errors.New("cf_cache_invalid")
+		}
+		seen[key] = struct{}{}
+		counts[r.Network]++
+		if counts[r.Network] > 2000 || len(counts) > 4 || r.Prefix != "" && r.Prefix != Prefix(r.IP) || len(r.ValidationKey) > 64 {
+			return errors.New("cf_cache_invalid")
+		}
+		for _, field := range []string{r.Location.CountryCode, r.Location.Country, r.Location.Region, r.Location.City, r.Location.Source, r.Location.Error} {
+			if len(field) > 128 || strings.IndexFunc(field, unicode.IsControl) >= 0 {
+				return errors.New("cf_cache_invalid")
+			}
+		}
+		for _, s := range []Sample{r.TCP, r.Download, r.Validation} {
+			if s.Value < 0 || math.IsNaN(s.Value) || math.IsInf(s.Value, 0) || len(s.Error) > 64 {
+				return errors.New("cf_cache_invalid")
+			}
+		}
+	}
+	return nil
 }
 
 // Decode refuses malformed or oversized evidence instead of silently overwriting it.
 func Decode(data []byte) (Document, error) {
 	d := NewDocument()
-	if len(data) > 4*1024*1024 || json.Unmarshal(data, &d) != nil || d.Version != 1 || len(d.Records) > 4000 {
+	if len(data) > 4*1024*1024 || json.Unmarshal(data, &d) != nil {
 		return Document{}, errors.New("cf_cache_invalid")
 	}
-	if len(d.ScanNetwork) > 128 || (d.ScanNetwork == "") != d.ScanAt.IsZero() {
-		return Document{}, errors.New("cf_cache_invalid")
-	}
-	seen := map[string]bool{}
-	counts := map[string]int{}
-	for _, r := range d.Records {
-		// Explicit single-IP tests may add records for the current network beside the scan's own.
-		if !IsAddress(r.IP) || len(r.Network) > 128 || r.Network == "" || seen[r.Network+"/"+r.IP] {
-			return Document{}, errors.New("cf_cache_invalid")
-		}
-		seen[r.Network+"/"+r.IP] = true
-		counts[r.Network]++
-		if counts[r.Network] > 1000 || len(counts) > 4 || r.Prefix != "" && r.Prefix != Prefix(r.IP) || len(r.ValidationKey) > 64 {
-			return Document{}, errors.New("cf_cache_invalid")
-		}
-		for _, field := range []string{r.Location.CountryCode, r.Location.Country, r.Location.Region, r.Location.City, r.Location.Source, r.Location.Error} {
-			if len(field) > 128 || strings.IndexFunc(field, unicode.IsControl) >= 0 {
-				return Document{}, errors.New("cf_cache_invalid")
-			}
-		}
-		for _, s := range []Sample{r.TCP, r.Download, r.Validation} {
-			if s.Value < 0 || math.IsNaN(s.Value) || math.IsInf(s.Value, 0) || len(s.Error) > 64 {
-				return Document{}, errors.New("cf_cache_invalid")
-			}
-		}
+	if err := d.Validate(); err != nil {
+		return Document{}, err
 	}
 	return d, nil
 }
 
-// Encode validates the document before persistence or JSON export.
+// Encode validates the document directly before persistence without double JSON parsing.
 func Encode(d Document) ([]byte, error) {
+	if err := d.Validate(); err != nil {
+		return nil, err
+	}
 	data, err := json.Marshal(d)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = Decode(data); err != nil {
-		return nil, err
+	if len(data) > 4*1024*1024 {
+		return nil, errors.New("cf_cache_invalid")
 	}
 	return data, nil
 }

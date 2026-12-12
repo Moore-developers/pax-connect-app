@@ -6,6 +6,7 @@ extension RoutingWorkbenchStore {
   convenience init(telemetry: TelemetryStore) {
     self.init(session: WorkbenchDemoStore(), backendAvailable: false, initialPeriod: .day)
     self.telemetry = telemetry
+    seedFromDiskWarmSnapshot()
   }
   static func liveRow(_ row: PaxCore.TrafficRow, context: PresentationContext = .chinese)
     -> TrafficRow
@@ -62,9 +63,14 @@ extension RoutingWorkbenchStore {
     if session.scenario == .degraded { return context.text("traffic_details.09907f14c1") }
     return ""
   }
+  func loadMoreLive() {
+    guard !liveLoading, !livePage.nextCursor.isEmpty else { return }
+    liveFrozen = true
+    scheduleLive(force: true, more: true)
+  }
   func reloadLive(more: Bool = false, force: Bool = true, automatic: Bool = false) async {
     guard let telemetry, telemetry.trafficAvailable, tab == .traffic else { return }
-    if more && (liveNeedsRead || livePage.readToken.isEmpty || livePage.nextCursor.isEmpty) {
+    if more && !liveNeedsRead && livePage.nextCursor.isEmpty {
       return
     }
     let rebuilding = liveNeedsRead
@@ -99,47 +105,69 @@ extension RoutingWorkbenchStore {
     filter.window = period.window
     filter.search = search
     filter.groupApplications = dimension == .application
+    var usedCursor = false
     if more {
-      filter.cursor = livePage.nextCursor
-      filter.readToken = livePage.readToken
+      if !rebuilding, !previous.readToken.isEmpty, !previous.nextCursor.isEmpty {
+        filter.cursor = previous.nextCursor
+        filter.readToken = previous.readToken
+        usedCursor = true
+      } else {
+        filter.limit = UInt32(min(100, previous.items.count + livePageLimit))
+      }
+    }
+    func fetchExpandedSnapshot() async throws -> TrafficPage {
+      var expanded = filter
+      expanded.cursor = ""
+      expanded.readToken = ""
+      expanded.limit = UInt32(min(100, previous.items.count + livePageLimit))
+      return try await telemetry.traffic(expanded, force: true)
     }
     do {
-      var page = try await telemetry.traffic(filter, force: force)
+      var page: TrafficPage
+      do {
+        page = try await telemetry.traffic(filter, force: force)
+      } catch {
+        if more, usedCursor, !Task.isCancelled,
+          let product = error as? ProductError,
+          ["history_cursor_expired", "history_expired"].contains(product.code)
+        {
+          usedCursor = false
+          page = try await fetchExpandedSnapshot()
+        } else {
+          throw error
+        }
+      }
       guard !Task.isCancelled, generation == liveGeneration, session == telemetry.sessionGeneration,
         telemetry.connected, invalidation == telemetry.trafficInvalidationGeneration,
         period != .day || day == Calendar.current.startOfDay(for: Date())
       else { return }
       if more {
-        guard previous.readToken == page.readToken, previous.asOf == page.asOf else {
-          setLiveErrorKey("traffic_read.snapshot_changed")
-          return
+        if usedCursor {
+          if previous.readToken != page.readToken || previous.asOf != page.asOf {
+            page = try await fetchExpandedSnapshot()
+            guard !Task.isCancelled, generation == liveGeneration,
+              session == telemetry.sessionGeneration, telemetry.connected,
+              invalidation == telemetry.trafficInvalidationGeneration,
+              period != .day || day == Calendar.current.startOfDay(for: Date())
+            else { return }
+          } else {
+            let seen = Set(previous.items.map(\.id))
+            page.items = previous.items + page.items.filter { !seen.contains($0.id) }
+          }
         }
-        page.items = previous.items + page.items
         livePaginated = true
         liveFrozen = true
-      } else if automatic && !rebuilding && livePaginated {
-        // Keep the complete old token/cursor/count snapshot. Never splice new first-page rows into it.
+      } else if automatic && !rebuilding && (livePaginated || liveFrozen) {
+        // Keep the complete old token/cursor/count snapshot while user is reading or paginated.
+        // Resume adopts this candidate once scrolled back to top without clobbering nextCursor.
         pendingLivePage = page
         liveError = ""
         return
-      } else if automatic && !rebuilding && liveFrozen {
-        // A single read contains at most 15 rows. If a displayed identity falls out
-        // of it, retain the complete valid old snapshot rather than scan an unbounded
-        // ranking or attach old values to a new token. Resume adopts this candidate.
-        pendingLivePage = page
-        let wanted = Set(previous.items.map(\.id))
-        let latest = Dictionary(uniqueKeysWithValues: page.items.map { ($0.id, $0) })
-        guard wanted.isSubset(of: Set(latest.keys)) else {
-          liveError = ""
-          return
-        }
-        page.items = previous.items.compactMap { latest[$0.id] }
-        // Resume to the complete first page before allowing cursor pagination.
-        page.nextCursor = ""
       } else {
         livePaginated = false
         pendingLivePage = nil
       }
+      warmDiskSnapshotActive = false
       livePage = page
       liveError = ""
       now = page.asOf

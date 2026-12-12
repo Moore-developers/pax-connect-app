@@ -86,10 +86,25 @@ func NewCatalog() Catalog { return Catalog{SchemaVersion: 2, Revision: 1, Routes
 // normalizedConfig drops identity, display name and resolved policy so equivalence compares
 // connection parameters only.
 func normalizedConfig(p RouteConfig) RouteConfig {
+	if len(p.docNoTag) > 0 && len(p.Document) == p.docStampedLen &&
+		p.Server == p.docStampedServer && p.Port == p.docStampedPort &&
+		p.UUID == p.docStampedUUID && p.Password == p.docStampedPass {
+		p.ID = ""
+		p.Name = ""
+		p.TLSResolved = TLSPolicyView{}
+		p.Document = p.docNoTag
+		p.Server = canonicalHost(p.Server)
+		p.ServerName = canonicalHost(p.ServerName)
+		return p
+	}
 	p.ID = ""
 	p.Name = ""
 	p.TLSResolved = TLSPolicyView{}
-	object, _ := ParseDocument(DocumentForRoute(p))
+	raw := p.Document
+	if len(raw) == 0 {
+		raw = DocumentForRoute(p)
+	}
+	object, _ := ParseDocument(raw)
 	delete(object, "tag")
 	p.Document, _ = json.Marshal(object)
 
@@ -412,136 +427,7 @@ func (c *Catalog) RestoreRoute(id string, revision uint64) error {
 // connection identity, then a unique connection identity alone. Records that cannot be matched
 // are kept — marked removed only when the body was complete and trustworthy.
 func (c *Catalog) MergeSource(sourceID string, nodes []SourceNode, complete bool) (MergeReport, error) {
-	report := MergeReport{RefreshReport: RefreshReport{Partial: !complete}}
-	if _, ok := c.FindSubscription(sourceID); !ok {
-		return report, errors.New("subscription_not_found")
-	}
-	indexes := []int{}
-	for i, r := range c.Routes {
-		if r.IsSubscription() && r.SourceID == sourceID {
-			indexes = append(indexes, i)
-		}
-	}
-	used := map[int]bool{}
-	seen := map[string]bool{}
-	for _, node := range nodes {
-		if err := ValidateRoute(node.Config); err != nil {
-			return report, err
-		}
-		key := configKey(node.Config)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		match := -1
-		for _, i := range indexes {
-			if !used[i] && configKey(c.Routes[i].sourceConfig()) == key {
-				match = i
-				break
-			}
-		}
-		if match == -2 {
-			return report, errors.New("subscription_match_ambiguous")
-		}
-		if match < 0 {
-			match = uniqueMatch(c, indexes, used, func(r RouteRecord) string {
-				return sourceKey(r.SourceName, r.sourceConfig())
-			}, sourceKey(node.Name, node.Config))
-		}
-		if match == -2 {
-			return report, errors.New("subscription_match_ambiguous")
-		}
-		if match < 0 {
-			match = uniqueMatch(c, indexes, used, func(r RouteRecord) string {
-				return TLSIdentity(r.sourceConfig())
-			}, TLSIdentity(node.Config))
-		}
-		if match == -2 {
-			return report, errors.New("subscription_match_ambiguous")
-		}
-		if match < 0 {
-			if _, added, err := c.AddFromSource(node.Config, sourceID, node.Name, false); err != nil {
-				return report, err
-			} else if added {
-				report.Added++
-			} else {
-				report.Updated++
-			}
-			continue
-		}
-		record := c.Routes[match]
-		used[match] = true
-
-		record.initializeDocument()
-		next := node.Config
-		next.ID = record.Config.ID
-		next.Name = node.Name
-		record.SourceDocument = DocumentForRoute(next)
-		raw, err := applyOverrides(record.SourceDocument, record.Overrides)
-		if err != nil {
-			return report, err
-		}
-		next, err = RouteFromDocument(raw, next.ID, "")
-		if err != nil {
-			return report, err
-		}
-		if record.NameOverride != "" {
-			next.Name = record.NameOverride
-		}
-		changed := !routeEquivalent(record.Config, next) || record.Config.Name != next.Name || record.SourceName != node.Name || record.SourceRemoved
-		if !routeEquivalent(record.Config, next) {
-			record.ConfigRevision++
-		}
-		record.Config = next
-		record.SourceName = node.Name
-		record.SourceRemoved = false
-		if changed {
-			record.Revision++
-			c.Revision++
-		}
-		c.Routes[match] = record
-		if record.Hidden {
-			report.Hidden++
-		} else {
-			report.Updated++
-		}
-	}
-	for _, i := range indexes {
-		if used[i] {
-			continue
-		}
-		record := c.Routes[i]
-		if complete && !record.Hidden {
-			if !record.SourceRemoved {
-				record.SourceRemoved = true
-				record.Revision++
-				c.Routes[i] = record
-				c.Revision++
-			}
-			report.Removed++
-			continue
-		}
-		report.Kept++
-	}
-	// 记录本轮结果，使重连后的界面仍能解释「部分刷新失败」。
-	if err := c.recordRefresh(sourceID, report); err != nil {
-		return report, err
-	}
-	return report, nil
-}
-
-func uniqueMatch(c *Catalog, indexes []int, used map[int]bool, key func(RouteRecord) string, want string) int {
-	match := -1
-	for _, i := range indexes {
-		if used[i] || key(c.Routes[i]) != want {
-			continue
-		}
-		if match >= 0 {
-			return -2
-		}
-		match = i
-	}
-	return match
+	return c.fastMergeSource(sourceID, nodes, complete)
 }
 
 func (c Catalog) Clone() Catalog {

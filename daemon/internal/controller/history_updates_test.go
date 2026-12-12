@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
-	_ "pax-connect/daemon/internal/sqlitedriver"
 	pb "pax-connect/daemon/gen/proto/paxv1"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/historystore"
+	_ "pax-connect/daemon/internal/sqlitedriver"
 )
 
 func TestLogUpdatesIgnoreTrafficAndCountOnlyMatchingNewEvents(t *testing.T) {

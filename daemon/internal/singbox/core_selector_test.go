@@ -240,3 +240,66 @@ func normalizeSingletons(v any) any {
 	}
 	return v
 }
+
+func TestCoreCatalogProfileTrimsIdleRouteDNSServersAndEnablesSelectorInterrupt(t *testing.T) {
+	ctx := context.Background()
+	rules := testRules(t)
+	var catalog []config.RouteConfig
+	for i := 0; i < 20; i++ {
+		p := testProfile()
+		p.ID = "node-" + string(rune('a'+i))
+		p.ResolvedConfigRevision = uint64(i + 1)
+		catalog = append(catalog, p)
+	}
+	selected := catalog[0]
+	library := config.NewRoutingLibrary()
+	library.Packages[0].Rules = []config.RoutingEntry{
+		{ID: "pin-c", Method: "domain", Target: "api.anthropic.com", Destination: "route:" + catalog[2].ID, Enabled: true},
+	}
+	selected.Routing = &library
+
+	raw, err := CoreCatalogProfile(ctx, catalog, selected, rules, "127.0.0.1:17890")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		DNS struct {
+			Servers []struct {
+				Tag string `json:"tag"`
+			} `json:"servers"`
+		} `json:"dns"`
+		Outbounds []struct {
+			Tag                       string `json:"tag"`
+			InterruptExistConnections bool   `json:"interrupt_exist_connections"`
+		} `json:"outbounds"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	routeDNSCount := 0
+	hasPinnedDNS := false
+	wantPinnedDNS := "dns-route-" + config.RuntimeTag(catalog[2])
+	for _, srv := range doc.DNS.Servers {
+		if strings.HasPrefix(srv.Tag, "dns-route-") {
+			routeDNSCount++
+			if srv.Tag == wantPinnedDNS {
+				hasPinnedDNS = true
+			}
+		}
+	}
+	if routeDNSCount != 1 || !hasPinnedDNS {
+		t.Fatalf("routeDNSCount=%d hasPinnedDNS=%v, want exactly 1 (%s) out of 20 routes", routeDNSCount, hasPinnedDNS, wantPinnedDNS)
+	}
+	foundSelector := false
+	for _, out := range doc.Outbounds {
+		if out.Tag == "proxy" {
+			foundSelector = true
+			if !out.InterruptExistConnections {
+				t.Fatal("expected proxy selector to enable interrupt_exist_connections")
+			}
+		}
+	}
+	if !foundSelector {
+		t.Fatal("missing proxy selector")
+	}
+}

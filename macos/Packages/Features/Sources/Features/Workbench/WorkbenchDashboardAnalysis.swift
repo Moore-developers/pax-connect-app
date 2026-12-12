@@ -76,16 +76,17 @@ extension WorkbenchDashboardViewController {
 extension RoutingTrafficList {
   /// 把当前数据填入概览卡片：最多十行，不足五行用占位行补齐固定高度。
   func render(in card: PaxTrafficAnalysisCard, enabled: Bool = true) {
+    let limit = store.livePageLimit
     let count = min(
-      PaxTheme.Dashboard.maximumRows,
+      limit,
       store.telemetry == nil ? store.visibleRows.count : store.livePage.items.count)
     let message =
       store.liveLoading && count == 0
       ? context.text("traffic_details.b8735f7ddc") : emptyMessage(unknownSourceBelow: false)
     card.show(activeTable)
     let changed = render(
-      emptyMessage: "", limit: PaxTheme.Dashboard.maximumRows,
-      minimumRows: PaxTheme.Dashboard.minimumRows)
+      emptyMessage: "", limit: limit,
+      minimumRows: 0)
     card.apply(
       dimensionIndex: store.dimension.rawValue,
       filterIndex: min(2, store.direction.rawValue),

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -61,6 +60,8 @@ type routesOwner struct {
 	measurementLoadFailed bool
 }
 type routeOperation struct {
+	id              string
+	targetRouteID   string
 	result          *paxv1.RouteSaveResult
 	settingsResult  *paxv1.SettingsOperationResult
 	evidence        *config.SystemEvent
@@ -157,11 +158,16 @@ func (c *Controller) publishCatalog(ctx context.Context) {
 		tests.mu.Unlock()
 	}
 	c.mu.Unlock()
+	policyFn, err := c.catalogTLSPolicyResolver(ctx)
+	if err != nil {
+		c.profileError(tlsErrorCode(err))
+		return
+	}
 	var routes []*paxv1.NodeProfile
 	visible := map[string]uint32{}
 	hidden := map[string]uint32{}
 	for _, record := range c.routes.catalog.Routes {
-		resolved, err := c.resolvedRecord(ctx, record)
+		resolved, err := c.resolveRecordPolicy(ctx, record, policyFn)
 		if err != nil {
 			c.profileError(tlsErrorCode(err))
 			return
@@ -392,22 +398,33 @@ func (c *Controller) admitRouteOperation(_ context.Context, operation *routeOper
 	if p.lifetime.Err() != nil {
 		return nil, status.Error(codes.Unavailable, "daemon stopping")
 	}
-	if c.current.PendingOperationId != "" || len(p.queue) == cap(p.queue) {
+	supersedeSelect := operation.switchesRuntime && c.selectPending != "" && c.current.PendingOperationId == c.selectPending
+	if (c.current.PendingOperationId != "" && !supersedeSelect) || len(p.queue) == cap(p.queue) {
 		return nil, status.Error(codes.FailedPrecondition, "operation_busy")
 	}
 	id, err := operationID()
 	if err != nil {
 		return nil, status.Error(codes.Internal, "operation id unavailable")
 	}
+	if supersedeSelect {
+		if prevCancel, ok := p.routeCancels[c.selectPending]; ok && prevCancel != nil {
+			prevCancel()
+		}
+	}
+	operation.id = id
 	if operation.switchesRuntime {
 		operation.ctx, operation.cancel = context.WithCancel(p.lifetime)
 		if p.routeCancels == nil {
 			p.routeCancels = map[string]context.CancelFunc{}
 		}
 		p.routeCancels[id] = operation.cancel
+		c.selectPending = id
 	}
 	c.catalogPending = id
 	c.current.PendingOperationId = id
+	if operation.switchesRuntime && operation.targetRouteID != "" && c.current.Status != paxv1.ProtectionStatus_PROTECTION_STATUS_OFF {
+		c.current.PendingTargetRouteId = operation.targetRouteID
+	}
 	c.commitLocked()
 	label := "线路操作"
 	if operation.label != "" {
@@ -451,40 +468,48 @@ func (c *Controller) PreviewRoutes(ctx context.Context, req *paxv1.PreviewRoutes
 	if len(req.ClientId) > 128 {
 		return nil, status.Error(codes.InvalidArgument, "request_invalid")
 	}
-	body := []byte(req.Source)
+	sourceText := req.Source
+	if req.IsSubscription {
+		sourceText = sanitizeSubscriptionURLInput(sourceText)
+	}
+	body := []byte(sourceText)
 	var source *previewSource
 	var previousSourceID string
+	var batch importers.ParsedBatch
+	var parseErr error
 	if req.IsSubscription {
 		// Bind an existing source before the slow fetch: deletion during download
 		// must not turn an update into accidental creation of the same source.
 		if err := c.query(ctx, func(context.Context) {
-			if record, ok := c.routes.catalog.FindSubscriptionByURL(req.Source); ok {
+			if record, ok := c.routes.catalog.FindSubscriptionByURL(sourceText); ok {
 				previousSourceID = record.ID
 			}
 		}); err != nil {
 			return nil, err
 		}
 		// 订阅下载在 owner 之外完成：慢请求不阻塞既有 Stop/CRUD。
-		fetched, err := c.fetchSource(ctx, req.Source)
-		if err != nil {
-			code, message := fetchFailure(err)
+		fetched, parsedBatch, pErr, fetchErr := c.fetchAndParseSubscription(ctx, sourceText)
+		if fetchErr != nil {
+			code, message := fetchFailure(fetchErr)
 			return nil, status.Error(code, message)
 		}
 		body = fetched
-		source = sourceFor(req.Source, req.SourceName)
+		batch, parseErr = parsedBatch, pErr
+		source = sourceFor(sourceText, req.SourceName)
+	} else {
+		batch, parseErr = parseRouteBatch(ctx, body)
 	}
-	batch, err := parseRouteBatch(ctx, body)
 	if ctx.Err() != nil {
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	if err != nil && len(batch.Items) == 0 {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
+	if parseErr != nil && len(batch.Items) == 0 {
+		return nil, status.Error(codes.InvalidArgument, parseErr.Error())
 	}
 	var result *paxv1.RoutesPreview
 	var failure error
 	if err := c.query(ctx, func(ctx context.Context) {
 		if previousSourceID != "" {
-			record, ok := c.routes.catalog.FindSubscriptionByURL(req.Source)
+			record, ok := c.routes.catalog.FindSubscriptionByURL(sourceText)
 			if !ok || record.ID != previousSourceID {
 				failure = status.Error(codes.FailedPrecondition, "subscription_stale")
 				return
@@ -547,7 +572,7 @@ func (c *Controller) createPreview(ctx context.Context, batch importers.ParsedBa
 		result.SourceHost = source.host
 		result.SourceName = source.name
 	}
-	scratch := c.routes.catalog.Clone()
+	scratchIdx := c.routes.catalog.NewIndex()
 	seen := map[string]bool{}
 	for _, item := range batch.Items {
 		if ctx.Err() != nil {
@@ -563,7 +588,7 @@ func (c *Controller) createPreview(ctx context.Context, batch importers.ParsedBa
 		row := &paxv1.RoutePreviewItem{DisplayName: item.Name, ProtocolName: item.Protocol, ItemId: id, Line: uint32(item.Line), ErrorCode: item.Error}
 		if item.Route != nil {
 			route := *item.Route
-			duplicate, hidden, err := scratch.Register(route, sourceIDOf(source), seen)
+			duplicate, hidden, err := c.routes.catalog.RegisterWithIndex(scratchIdx, route, sourceIDOf(source), seen)
 			switch {
 			case err != nil:
 				entry.complete = false
@@ -609,8 +634,8 @@ func fetchFailure(err error) (codes.Code, string) {
 	switch {
 	case errors.Is(err, subfetch.ErrForbidden):
 		return codes.PermissionDenied, subfetch.ErrForbidden.Error()
-	case errors.Is(err, subfetch.ErrDNS):
-		return codes.Unavailable, subfetch.ErrDNS.Error()
+	case errors.Is(err, subfetch.ErrDNS), errors.Is(err, subfetch.ErrDNSPoisoned):
+		return codes.Unavailable, err.Error()
 	case errors.Is(err, subfetch.ErrTLS):
 		return codes.FailedPrecondition, subfetch.ErrTLS.Error()
 	case errors.Is(err, subfetch.ErrTimeout):
@@ -676,6 +701,7 @@ func (c *Controller) confirmImportRoutes(ctx context.Context, req *paxv1.Confirm
 				return err
 			}
 		} else {
+			idx := next.NewIndex()
 			seen := map[string]bool{}
 			for _, id := range req.ItemIds {
 				if seen[id] {
@@ -686,7 +712,7 @@ func (c *Controller) confirmImportRoutes(ctx context.Context, req *paxv1.Confirm
 				if !ok {
 					return errors.New("invalid_preview_item")
 				}
-				if _, _, err := next.Add(route); err != nil {
+				if _, _, err := next.AddWithIndex(idx, route); err != nil {
 					return err
 				}
 			}
@@ -749,6 +775,7 @@ func confirmSubscription(next *config.Catalog, p previewEntry, selected []string
 		_, err := next.MergeSource(record.ID, p.sourceNodes, p.complete)
 		return err
 	}
+	idx := next.NewIndex()
 	chosen := map[string]bool{}
 	for _, id := range selected {
 		chosen[id] = true
@@ -757,7 +784,7 @@ func confirmSubscription(next *config.Catalog, p previewEntry, selected []string
 		if !chosen[id] {
 			continue
 		}
-		if _, _, err := next.AddFromSource(route, record.ID, route.Name, false); err != nil {
+		if _, _, err := next.AddFromSourceWithIndex(idx, route, record.ID, route.Name, false); err != nil {
 			return err
 		}
 	}
@@ -843,36 +870,6 @@ func (c *Controller) DeleteRoute(ctx context.Context, req *paxv1.DeleteRouteRequ
 			return c.saveCatalog(ctx, next)
 		})
 	})
-}
-
-func (c *Controller) SelectRoute(ctx context.Context, req *paxv1.SelectRouteRequest) (*paxv1.OperationAck, error) {
-	admit := func() (*paxv1.OperationAck, error) { return c.selectRoute(ctx, req) }
-	if req.Context != nil {
-		return c.contextRequest(ctx, "route.select", req, req.Context, admit)
-	}
-	return c.appRequest(ctx, "route.select", req, "", admit)
-}
-func (c *Controller) selectRoute(ctx context.Context, req *paxv1.SelectRouteRequest) (*paxv1.OperationAck, error) {
-	return c.admitRouteOperation(ctx, &routeOperation{label: "切换线路", switchesRuntime: true, apply: func(ctx context.Context) error {
-		c.mu.Lock()
-		running := c.current.Status != paxv1.ProtectionStatus_PROTECTION_STATUS_OFF
-		c.mu.Unlock()
-		record, ok := c.routes.catalog.Find(req.RouteId)
-		if !ok {
-			return errors.New("route_not_found")
-		}
-		if record.Revision != req.ExpectedRouteRevision {
-			return &productError{code: "route_stale", params: []string{strconv.FormatUint(record.Revision, 10)}}
-		}
-		if running {
-			return c.selectCoreRoute(ctx, record)
-		}
-		next := c.routes.catalog.Clone()
-		if err := next.Select(req.RouteId); err != nil {
-			return err
-		}
-		return c.saveCatalog(ctx, next)
-	}})
 }
 
 // catalogFailure unwraps typed product errors so presentation params survive the owner queue.

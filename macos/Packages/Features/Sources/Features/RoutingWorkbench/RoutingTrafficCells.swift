@@ -196,11 +196,8 @@ func makeRoutingTrafficCell(
   tooltip: PaxChartTooltipCoordinator, context: PresentationContext = .chinese,
   rowActivationOnly: Bool = false, onActivate: @escaping () -> Void
 ) -> NSView? {
-  if id == "load-more", column == 0 {
-    return PaxTrafficCells.objectButton(context.text("traffic_details.af90a08fec")) {
-      store.liveFrozen = true
-      store.scheduleLive(more: true)
-    }
+  if id == RoutingTrafficList.loadMoreRowID || id == RoutingTrafficList.endOfListRowID {
+    return NSView()
   }
   if case .count(let count) = key { return RoutingTrafficCountCell(count, context: context) }
   guard
@@ -245,14 +242,14 @@ func makeRoutingTrafficCell(
   }
   if dimension == .application {
     if column == 1 {
-      if let fact { return applicationExitCell(fact, context: context, badges: rowActivationOnly) }
-      return applicationExitCell(row, context: context, badges: rowActivationOnly)
+      if let fact { return applicationExitCell(fact, context: context, badges: true) }
+      return applicationExitCell(row, context: context, badges: true)
     }
     if column == 2, let fact {
       return applicationRuleCell(fact, context: context, leading: rowActivationOnly)
     }
   }
-  if column == 1 && rowActivationOnly {
+  if column == 1 {
     if let fact, !fact.exits.isEmpty {
       return applicationExitCell(fact, context: context, badges: true)
     }

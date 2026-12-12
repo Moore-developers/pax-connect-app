@@ -23,6 +23,7 @@ import (
 type fixtureCore struct {
 	pb.UnimplementedPaxCoreServer
 	hello      *pb.HelloResponse
+	hellos     int
 	profiles   []string
 	attempts   int
 	cleared    int
@@ -34,6 +35,7 @@ type fixtureCore struct {
 }
 
 func (f *fixtureCore) Hello(context.Context, *emptypb.Empty) (*pb.HelloResponse, error) {
+	f.hellos++
 	return f.hello, nil
 }
 func (f *fixtureCore) ApplyProfile(_ context.Context, r *pb.ApplyProfileRequest) (*pb.ApplyProfileResponse, error) {
@@ -319,5 +321,65 @@ func TestReadRoutingRulesUsesCommittedProfileAndNeverStartsCore(t *testing.T) {
 	stale, err := s.ReadRoutingRules(context.Background())
 	if err != nil || len(stale.Rules) != 0 || stale.State != "not_running" {
 		t.Fatal("stale rule set shown active", stale, err)
+	}
+}
+
+func TestSessionPoolsConnectionAndEliminatesDuplicateHelloRPCs(t *testing.T) {
+	a := config.RouteConfig{NodeProfile: config.NodeProfile{ID: "a"}, ResolvedConfigRevision: 1}
+	b := a
+	b.ID = "b"
+	f := &fixtureCore{hello: &pb.HelloResponse{
+		ProtocolVersion: 6, Fingerprint: "fixture", OwnerPid: 123,
+		ServiceStatus: "STARTED", SelectedTag: config.RuntimeTag(a),
+		RuntimeSession: "sess-1", RuntimeVersion: 3,
+	}}
+	l := bufconn.Listen(1024 * 1024)
+	srv := grpc.NewServer()
+	pb.RegisterPaxCoreServer(srv, f)
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(srv.Stop)
+
+	connectCalls := 0
+	s := New("fixture", 123, nil)
+	s.connect = func(context.Context) (pb.PaxCoreClient, io.Closer, error) {
+		connectCalls++
+		conn, err := grpc.NewClient("passthrough:///fixture", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return l.Dial() }))
+		if err != nil {
+			return nil, nil, err
+		}
+		return pb.NewPaxCoreClient(conn), conn, nil
+	}
+	t.Cleanup(func() { s.invalidateClient(0) })
+
+	s.selected = config.RuntimeTag(a)
+	s.tags = map[string]bool{config.RuntimeTag(a): true, config.RuntimeTag(b): true}
+
+	// 1) SwitchRoute: 1 connect, 1 Hello, caches LastRuntimeSession.
+	committed, err := s.SwitchRoute(context.Background(), b)
+	if !committed || err != nil {
+		t.Fatalf("SwitchRoute committed=%v err=%v", committed, err)
+	}
+	if connectCalls != 1 || f.hellos != 1 {
+		t.Fatalf("after SwitchRoute: connectCalls=%d hellos=%d, want 1 and 1", connectCalls, f.hellos)
+	}
+	if got := s.LastRuntimeSession(config.RuntimeTag(b)); got != "sess-1" {
+		t.Fatalf("LastRuntimeSession=%q, want sess-1", got)
+	}
+
+	// 2) ObserveCore: reuses pooled connection (0 new connects), only 1 Hello (was 2).
+	obs, err := s.ObserveCore(context.Background())
+	if err != nil || obs.SelectedTag != config.RuntimeTag(b) {
+		t.Fatalf("ObserveCore obs=%+v err=%v", obs, err)
+	}
+	if connectCalls != 1 || f.hellos != 2 {
+		t.Fatalf("after ObserveCore: connectCalls=%d hellos=%d, want 1 and 2", connectCalls, f.hellos)
+	}
+
+	// 3) VerifyCurrentPath: reuses pooled connection (0 new connects), only 1 Hello (was 2).
+	_, _ = s.VerifyCurrentPath(context.Background(), config.CurrentPathRequest{
+		CheckID: "chk-1", ExpectedTag: config.RuntimeTag(b), ExpectedSession: "sess-1", ExpectedVersion: 3,
+	})
+	if connectCalls != 1 || f.hellos != 3 {
+		t.Fatalf("after VerifyCurrentPath: connectCalls=%d hellos=%d, want 1 and 3", connectCalls, f.hellos)
 	}
 }

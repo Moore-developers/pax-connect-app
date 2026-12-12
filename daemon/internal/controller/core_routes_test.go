@@ -13,13 +13,14 @@ import (
 
 type switchingCore struct {
 	fakeCoreSession
-	switchMu  sync.Mutex
-	selected  string
-	fail      error
-	committed bool
-	entered   chan struct{}
-	block     bool
-	power     []uint64
+	switchMu     sync.Mutex
+	selected     string
+	fail         error
+	committed    bool
+	entered      chan struct{}
+	block        bool
+	blockRouteID string
+	power        []uint64
 }
 
 func (f *switchingCore) ApplyCatalog(ctx context.Context, _ []config.RouteConfig, p config.RouteConfig) error {
@@ -29,10 +30,10 @@ func (f *switchingCore) ApplyCatalog(ctx context.Context, _ []config.RouteConfig
 	return f.Apply(ctx, p)
 }
 func (f *switchingCore) SwitchRoute(ctx context.Context, p config.RouteConfig) (bool, error) {
-	if f.entered != nil {
+	if f.entered != nil && (f.blockRouteID == "" || p.ID == f.blockRouteID) {
 		close(f.entered)
 	}
-	if f.block {
+	if f.block || (f.blockRouteID != "" && p.ID == f.blockRouteID) {
 		<-ctx.Done()
 		return false, ctx.Err()
 	}
@@ -233,5 +234,125 @@ func TestProductPowerRetriesFailedSequence(t *testing.T) {
 	}
 	if f.attempts != 2 {
 		t.Fatal("failed product sequence consumed")
+	}
+}
+
+func TestSelectRouteSupersedesUncommittedInFlightSwitch(t *testing.T) {
+	t.Parallel()
+	core := &switchingCore{entered: make(chan struct{})}
+	c, _, b := switchFixture(t, core)
+	results, stop := operationSink(c)
+	defer stop()
+	addAck, err := c.AddRoute(context.Background(), &pb.RouteEditRequest{Name: "C", Protocol: "trojan", Server: "203.0.113.12", Port: 443, Password: "fixture", Transport: "tcp", Security: "tls", ServerName: "example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := awaitResult(t, results, addAck.OperationId); !r.Ok {
+		t.Fatal(r)
+	}
+	snapshot := waitComplete(t, c)
+	var routeC *pb.NodeProfile
+	for _, r := range snapshot.Routes {
+		if r.Name == "C" {
+			routeC = r
+		}
+	}
+	if routeC == nil {
+		t.Fatal("route C missing")
+	}
+	core.blockRouteID = b.Id
+	ackB, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: b.Id, ExpectedRouteRevision: b.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-core.entered:
+	case <-time.After(time.Second):
+		t.Fatal("switch to B not entered")
+	}
+	ackC, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: routeC.Id, ExpectedRouteRevision: routeC.Revision})
+	if err != nil {
+		t.Fatalf("latest-wins switch to C rejected: %v", err)
+	}
+	resB := awaitResult(t, results, ackB.OperationId)
+	if resB.Ok || resB.GetError().GetCode() != "operation_cancelled" {
+		t.Fatalf("expected B to be superseded with operation_cancelled, got %+v", resB)
+	}
+	resC := awaitResult(t, results, ackC.OperationId)
+	if !resC.Ok {
+		t.Fatalf("expected C to succeed, got %+v", resC)
+	}
+	final := waitComplete(t, c)
+	if final.GetCurrentRoute().GetId() != routeC.Id || final.SelectedRouteId != routeC.Id || final.PendingTargetRouteId != "" {
+		t.Fatalf("unexpected final route state: current=%v selected=%s pendingTarget=%s", final.GetCurrentRoute().GetId(), final.SelectedRouteId, final.PendingTargetRouteId)
+	}
+}
+
+func TestBackgroundRoutingAutoUpdateDoesNotPublishPendingOperationLock(t *testing.T) {
+	t.Parallel()
+	c, _ := routingController(t)
+	queue := make(chan *pb.WatchEvent, 64)
+	c.mu.Lock()
+	c.subscribers[queue] = make(chan struct{})
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.subscribers, queue)
+		c.mu.Unlock()
+	}()
+	snap, err := c.QueryRoutingLibrary(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.mutateRoutingLibrary(context.Background(), &pb.RoutingMutationRequest{ExpectedRevision: snap.Revision, Action: "save_package", Package: &pb.RoutingPackage{Id: "bg", Name: "bg", Kind: "local", Destination: "direct"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case ev := <-queue:
+			if s := ev.GetSnapshot(); s != nil && s.PendingOperationId != "" {
+				t.Fatalf("background routing update locked PendingOperationId=%q", s.PendingOperationId)
+			}
+		default:
+			return
+		}
+	}
+}
+
+func TestSelectRouteMinimizesSnapshotBroadcasts(t *testing.T) {
+	t.Parallel()
+	core := &switchingCore{}
+	c, _, b := switchFixture(t, core)
+	queue := make(chan *pb.WatchEvent, 64)
+	c.mu.Lock()
+	c.subscribers[queue] = make(chan struct{})
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.subscribers, queue)
+		c.mu.Unlock()
+	}()
+	results, stop := operationSink(c)
+	defer stop()
+	ack, err := c.SelectRoute(context.Background(), &pb.SelectRouteRequest{RouteId: b.Id, ExpectedRouteRevision: b.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := awaitResult(t, results, ack.OperationId); !r.Ok {
+		t.Fatal(r)
+	}
+	snapshots := 0
+	for {
+		select {
+		case ev := <-queue:
+			if ev.GetSnapshot() != nil {
+				snapshots++
+			}
+		default:
+			if snapshots > 3 {
+				t.Fatalf("SelectRoute emitted %d full Snapshot broadcasts; want <= 3", snapshots)
+			}
+			return
+		}
 	}
 }

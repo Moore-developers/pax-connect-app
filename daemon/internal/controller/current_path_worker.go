@@ -47,6 +47,7 @@ func (c *Controller) runPathCheck(job pathCheckJob) pathCheckDone {
 			return done
 		}
 		done.network = sample.epoch
+		done.iface = sample.physical.Name
 		done.generation = sample.generation
 	}
 	observer, ok := c.coreSession.(coreObserver)
@@ -86,6 +87,7 @@ func (c *Controller) runPathCheck(job pathCheckJob) pathCheckDone {
 		if c.physical != nil {
 			sample, _ := c.physical.localSnapshot()
 			done.network = sample.epoch
+			done.iface = sample.physical.Name
 			done.generation = sample.generation
 		}
 		if done.network == "" && c.proxy.networkEpoch != nil {
@@ -93,7 +95,7 @@ func (c *Controller) runPathCheck(job pathCheckJob) pathCheckDone {
 		}
 	}
 	started := time.Now()
-	progress := pathCheckDone{job: job, progress: true, network: done.network, generation: done.generation, result: config.CurrentPathResult{State: "checking", StartedAt: started}}
+	progress := pathCheckDone{job: job, progress: true, network: done.network, iface: done.iface, generation: done.generation, result: config.CurrentPathResult{State: "checking", StartedAt: started}}
 	select {
 	case c.proxy.pathCompleted <- progress:
 	case <-job.ctx.Done():

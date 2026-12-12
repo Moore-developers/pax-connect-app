@@ -138,6 +138,19 @@ public enum Pax_V1_PaxService: Sendable {
                 type: .unary
             )
         }
+        /// Namespace for "BatchQueryObjectIcons" metadata.
+        public enum BatchQueryObjectIcons: Sendable {
+            /// Request type for "BatchQueryObjectIcons".
+            public typealias Input = Pax_V1_BatchObjectIconRequest
+            /// Response type for "BatchQueryObjectIcons".
+            public typealias Output = Pax_V1_BatchObjectIconResult
+            /// Descriptor for "BatchQueryObjectIcons".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "pax.v1.PaxService"),
+                method: "BatchQueryObjectIcons",
+                type: .unary
+            )
+        }
         /// Namespace for "QueryLogs" metadata.
         public enum QueryLogs: Sendable {
             /// Request type for "QueryLogs".
@@ -382,6 +395,19 @@ public enum Pax_V1_PaxService: Sendable {
             public static let descriptor = GRPCCore.MethodDescriptor(
                 service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "pax.v1.PaxService"),
                 method: "DeleteRoute",
+                type: .unary
+            )
+        }
+        /// Namespace for "DeleteRoutes" metadata.
+        public enum DeleteRoutes: Sendable {
+            /// Request type for "DeleteRoutes".
+            public typealias Input = Pax_V1_DeleteRoutesRequest
+            /// Response type for "DeleteRoutes".
+            public typealias Output = Pax_V1_OperationAck
+            /// Descriptor for "DeleteRoutes".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "pax.v1.PaxService"),
+                method: "DeleteRoutes",
                 type: .unary
             )
         }
@@ -903,6 +929,7 @@ public enum Pax_V1_PaxService: Sendable {
             QueryGeoRules.descriptor,
             MutateRoutingLibrary.descriptor,
             QueryObjectIcon.descriptor,
+            BatchQueryObjectIcons.descriptor,
             QueryLogs.descriptor,
             QueryLogObjects.descriptor,
             GetLogDetail.descriptor,
@@ -922,6 +949,7 @@ public enum Pax_V1_PaxService: Sendable {
             AddRoute.descriptor,
             UpdateRoute.descriptor,
             DeleteRoute.descriptor,
+            DeleteRoutes.descriptor,
             GetRouteEditor.descriptor,
             GetRouteEditView.descriptor,
             SaveRouteEdit.descriptor,
@@ -1158,6 +1186,25 @@ extension Pax_V1_PaxService {
             deserializer: some GRPCCore.MessageDeserializer<Pax_V1_ObjectIconResult>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_ObjectIconResult>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "BatchQueryObjectIcons" method.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Pax_V1_BatchObjectIconRequest` message.
+        ///   - serializer: A serializer for `Pax_V1_BatchObjectIconRequest` messages.
+        ///   - deserializer: A deserializer for `Pax_V1_BatchObjectIconResult` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func batchQueryObjectIcons<Result>(
+            request: GRPCCore.ClientRequest<Pax_V1_BatchObjectIconRequest>,
+            serializer: some GRPCCore.MessageSerializer<Pax_V1_BatchObjectIconRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Pax_V1_BatchObjectIconResult>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_BatchObjectIconResult>) async throws -> Result
         ) async throws -> Result where Result: Sendable
 
         /// Call the "QueryLogs" method.
@@ -1533,6 +1580,25 @@ extension Pax_V1_PaxService {
         func deleteRoute<Result>(
             request: GRPCCore.ClientRequest<Pax_V1_DeleteRouteRequest>,
             serializer: some GRPCCore.MessageSerializer<Pax_V1_DeleteRouteRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Pax_V1_OperationAck>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_OperationAck>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "DeleteRoutes" method.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Pax_V1_DeleteRoutesRequest` message.
+        ///   - serializer: A serializer for `Pax_V1_DeleteRoutesRequest` messages.
+        ///   - deserializer: A deserializer for `Pax_V1_OperationAck` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func deleteRoutes<Result>(
+            request: GRPCCore.ClientRequest<Pax_V1_DeleteRoutesRequest>,
+            serializer: some GRPCCore.MessageSerializer<Pax_V1_DeleteRoutesRequest>,
             deserializer: some GRPCCore.MessageDeserializer<Pax_V1_OperationAck>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_OperationAck>) async throws -> Result
@@ -2579,6 +2645,36 @@ extension Pax_V1_PaxService {
             )
         }
 
+        /// Call the "BatchQueryObjectIcons" method.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Pax_V1_BatchObjectIconRequest` message.
+        ///   - serializer: A serializer for `Pax_V1_BatchObjectIconRequest` messages.
+        ///   - deserializer: A deserializer for `Pax_V1_BatchObjectIconResult` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func batchQueryObjectIcons<Result>(
+            request: GRPCCore.ClientRequest<Pax_V1_BatchObjectIconRequest>,
+            serializer: some GRPCCore.MessageSerializer<Pax_V1_BatchObjectIconRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Pax_V1_BatchObjectIconResult>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_BatchObjectIconResult>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Pax_V1_PaxService.Method.BatchQueryObjectIcons.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
         /// Call the "QueryLogs" method.
         ///
         /// - Parameters:
@@ -3157,6 +3253,36 @@ extension Pax_V1_PaxService {
             try await self.client.unary(
                 request: request,
                 descriptor: Pax_V1_PaxService.Method.DeleteRoute.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
+        /// Call the "DeleteRoutes" method.
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Pax_V1_DeleteRoutesRequest` message.
+        ///   - serializer: A serializer for `Pax_V1_DeleteRoutesRequest` messages.
+        ///   - deserializer: A deserializer for `Pax_V1_OperationAck` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func deleteRoutes<Result>(
+            request: GRPCCore.ClientRequest<Pax_V1_DeleteRoutesRequest>,
+            serializer: some GRPCCore.MessageSerializer<Pax_V1_DeleteRoutesRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Pax_V1_OperationAck>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_OperationAck>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Pax_V1_PaxService.Method.DeleteRoutes.descriptor,
                 serializer: serializer,
                 deserializer: deserializer,
                 options: options,
@@ -4568,6 +4694,31 @@ extension Pax_V1_PaxService.ClientProtocol {
         )
     }
 
+    /// Call the "BatchQueryObjectIcons" method.
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Pax_V1_BatchObjectIconRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func batchQueryObjectIcons<Result>(
+        request: GRPCCore.ClientRequest<Pax_V1_BatchObjectIconRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_BatchObjectIconResult>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.batchQueryObjectIcons(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Pax_V1_BatchObjectIconRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Pax_V1_BatchObjectIconResult>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
     /// Call the "QueryLogs" method.
     ///
     /// - Parameters:
@@ -5052,6 +5203,31 @@ extension Pax_V1_PaxService.ClientProtocol {
         try await self.deleteRoute(
             request: request,
             serializer: GRPCProtobuf.ProtobufSerializer<Pax_V1_DeleteRouteRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Pax_V1_OperationAck>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "DeleteRoutes" method.
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Pax_V1_DeleteRoutesRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func deleteRoutes<Result>(
+        request: GRPCCore.ClientRequest<Pax_V1_DeleteRoutesRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_OperationAck>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.deleteRoutes(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Pax_V1_DeleteRoutesRequest>(),
             deserializer: GRPCProtobuf.ProtobufDeserializer<Pax_V1_OperationAck>(),
             options: options,
             onResponse: handleResponse
@@ -6302,6 +6478,35 @@ extension Pax_V1_PaxService.ClientProtocol {
         )
     }
 
+    /// Call the "BatchQueryObjectIcons" method.
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func batchQueryObjectIcons<Result>(
+        _ message: Pax_V1_BatchObjectIconRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_BatchObjectIconResult>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Pax_V1_BatchObjectIconRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.batchQueryObjectIcons(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
     /// Call the "QueryLogs" method.
     ///
     /// - Parameters:
@@ -6862,6 +7067,35 @@ extension Pax_V1_PaxService.ClientProtocol {
             metadata: metadata
         )
         return try await self.deleteRoute(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "DeleteRoutes" method.
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func deleteRoutes<Result>(
+        _ message: Pax_V1_DeleteRoutesRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Pax_V1_OperationAck>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Pax_V1_DeleteRoutesRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.deleteRoutes(
             request: request,
             options: options,
             onResponse: handleResponse

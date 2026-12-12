@@ -4,6 +4,9 @@ import PaxUI
 
 extension RouteWorkbenchViewController {
   func menu(_ id: String) -> NSMenu {
+    if selectedTableIDs.count >= 2 && selectedTableIDs.contains(id) {
+      return multiSelectionMenu(Array(selectedTableIDs))
+    }
     let menu = NSMenu()
     menu.autoenablesItems = false
     menu.delegate = destructiveTitles
@@ -120,6 +123,139 @@ extension RouteWorkbenchViewController {
     default: break
     }
   }
+  func bindWorkbenchBanners() {
+    batchBar.onSelectAll = { [weak self] in self?.table.selectAllRows() }
+    batchBar.onClear = { [weak self] in self?.exitBatchSelectionMode() }
+    batchBar.onAssignGroup = { [weak self] anchor in self?.presentBatchGroupMenu(from: anchor) }
+    batchBar.onTestSelected = { [weak self] in self?.testSelectedRoutes() }
+    batchBar.onDeleteSelected = { [weak self] in self?.confirmDeleteSelectedRoutes() }
+  }
+  private func presentBatchGroupMenu(from anchor: NSView) {
+    let ids = Array(selectedTableIDs)
+    guard !ids.isEmpty, store.canManageGroups else { return }
+    let assignTarget: (RouteGroupTarget) -> Void = { [weak self] target in
+      guard let self else { return }
+      Task { @MainActor in
+        _ = try? await RouteGroupPicker.assign(routeIDs: ids, target: target, store: self.store)
+        self.exitBatchSelectionMode()
+      }
+    }
+    RouteGroupPicker.presentMenu(
+      from: anchor, store: store, selected: nil, includeDefault: false,
+      onSelect: assignTarget,
+      onNewGroup: { [weak self] in
+        guard let self, let window = self.view.window else { return }
+        RouteGroupPicker.promptNewGroupName(from: window) { name in
+          assignTarget(.new(name: name))
+        }
+      })
+  }
+  @objc func toggleBatchSelectionMode() {
+    batchSelectionMode.toggle()
+    table.toggleSelectionOnClick = batchSelectionMode
+    if !batchSelectionMode {
+      table.clearSelection()
+      selectedTableIDs = []
+    }
+    updateBatchSelectionBar()
+  }
+  func exitBatchSelectionMode() {
+    batchSelectionMode = false
+    table.toggleSelectionOnClick = false
+    table.clearSelection()
+    selectedTableIDs = []
+    updateBatchSelectionBar()
+  }
+  func updateBatchSelectionBar() {
+    let deletable = selectedTableIDs.filter { !store.isCurrent($0) }
+    let activeProtected = deletable.count < selectedTableIDs.count
+    selectButton.title = batchSelectionMode ? "退出多选" : "多选"
+    batchBar.apply(
+      batchMode: batchSelectionMode, selectedCount: selectedTableIDs.count,
+      deletableCount: deletable.count, activeProtected: activeProtected, canDelete: store.canEdit)
+  }
+  private func multiSelectionMenu(_ ids: [String]) -> NSMenu {
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    menu.delegate = destructiveTitles
+    let testItem = NSMenuItem(
+      title: "批量测速（\(ids.count) 条）", action: #selector(batchTestMenuAction), keyEquivalent: "")
+    testItem.target = self
+    testItem.image = PaxRouteIcon.image("waveform.path.ecg")
+    testItem.preferVisibleImage()
+    menu.addItem(testItem)
+    menu.addItem(.separator())
+    let deletableCount = ids.filter { !store.isCurrent($0) }.count
+    let delItem = NSMenuItem(
+      title: "删除所选 \(deletableCount) 条线路…", action: #selector(batchDeleteMenuAction),
+      keyEquivalent: "")
+    delItem.target = self
+    delItem.image = PaxRouteIcon.image("trash")
+    delItem.preferVisibleImage()
+    delItem.isEnabled = store.canEdit && deletableCount > 0
+    destructiveTitles.mark(delItem)
+    menu.addItem(delItem)
+    return menu
+  }
+  @objc private func batchTestMenuAction() { testSelectedRoutes() }
+  @objc private func batchDeleteMenuAction() { confirmDeleteSelectedRoutes() }
+  private func testSelectedRoutes() {
+    let targets = store.visible.filter { selectedTableIDs.contains($0.id) }
+    guard !targets.isEmpty else { return }
+    Task { await store.routes?.perform(.testBatch(targets, false)) }
+  }
+  func confirmDeleteSelectedRoutes() {
+    let ids = Array(selectedTableIDs)
+    guard !ids.isEmpty else { return }
+    let deletable = ids.filter { !store.isCurrent($0) }
+    guard !deletable.isEmpty else { return }
+    let skipped = ids.count - deletable.count
+    let detail =
+      skipped > 0
+      ? "将从目录删除 \(deletable.count) 条线路（\(skipped) 条当前使用中将自动跳过）。订阅来源线路会隐藏并可恢复。"
+      : "将从目录删除 \(deletable.count) 条线路；订阅来源线路会隐藏并可恢复。"
+    confirmBatchDelete(deletable, title: "删除所选 \(deletable.count) 条线路？", detail: detail)
+  }
+  private func confirmBatchDelete(_ ids: [String], title: String, detail: String) {
+    guard let window = view.window else { return }
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText = detail
+    alert.addButton(withTitle: self.interfaceCopy.text("common.cancel"))
+    alert.addButton(withTitle: self.interfaceCopy.text("ai_usage.delete"))
+    alert.beginSheetModal(for: window) { [weak self] result in
+      guard result == .alertSecondButtonReturn, let self else { return }
+      Task { @MainActor in
+        do {
+          _ = try await self.store.routes?.deleteRoutes(ids)
+          self.table.clearSelection()
+          self.selectedTableIDs = []
+          self.updateBatchSelectionBar()
+        } catch {
+          // RoutesStore.deleteRoutes already records the user-facing error message.
+        }
+      }
+    }
+  }
+  @objc func diagnoseTrafficPath() {
+    guard let diagnostics = store.connectionStore?.trafficPathStore else { return }
+    presentRouteModal(TrafficPathController(store: diagnostics, connection: store.connectionStore))
+  }
+  @objc func reconnectProxy() {
+    guard let connection = store.connectionStore else { return }
+    Task { await connection.reconnectProxy() }
+  }
+  @objc func createProxy() {
+    presentRouteModal(
+      RouteProxyController(store: store) { [weak self] id in
+        guard let self else { return }
+        self.search.stringValue = ""
+        self.readingList = false
+        self.revealRouteID = id
+        self.render()
+      })
+  }
+  @objc func searchChanged() { store.perform(.search(search.stringValue)) }
   @objc func resetSorting() { store.perform(.sort(.source)) }
   @objc func refresh() {
     SubscriptionRefreshMenu.present(

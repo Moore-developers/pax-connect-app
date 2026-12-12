@@ -39,17 +39,21 @@ type Options struct {
 
 type server struct {
 	pb.UnimplementedPaxCoreServer
-	mu            sync.Mutex
-	opts          Options
-	runtime       Runtime
-	parse         ProfileValidator
-	fingerprint   string
-	identify      func(context.Context, string) (tunOwner, error)
-	releaseProxy  func(context.Context) error
-	done          chan struct{}
-	stopping      bool
-	powerSequence uint64
-	conflict      func(context.Context, string) network.ConflictResult
+	mu              sync.Mutex
+	opts            Options
+	runtime         Runtime
+	parse           ProfileValidator
+	fingerprint     string
+	identify        func(context.Context, string) (tunOwner, error)
+	releaseProxy    func(context.Context) error
+	done            chan struct{}
+	stopping        bool
+	powerSequence   uint64
+	conflict        func(context.Context, string) network.ConflictResult
+	physical        func(context.Context) (network.Physical, error)
+	physicalEpoch   string
+	physicalKnown   bool
+	physicalOffline bool
 }
 
 func newServer(o Options, r Runtime, parse ProfileValidator) (*server, error) {
@@ -114,6 +118,7 @@ func (s *server) ApplyProfile(ctx context.Context, req *pb.ApplyProfileRequest) 
 		s.runtime.RecordFailure("core_profile_start_failed: " + detail)
 		return nil, status.Error(codes.FailedPrecondition, "core_profile_start_failed: "+detail)
 	}
+	s.recordPhysicalBaselineLocked(ctx)
 	return &pb.ApplyProfileResponse{Revision: req.Revision}, nil
 }
 func (s *server) ClearProfile(ctx context.Context, _ *emptypb.Empty) (*emptypb.Empty, error) {
@@ -153,6 +158,9 @@ func (s *server) stop() error {
 // Once closing starts, cancellation of a client RPC must not strand OS proxy
 // settings. The root owner bounds this final cleanup independently of the client.
 func (s *server) clearRuntime(ctx context.Context) error {
+	s.physicalEpoch = ""
+	s.physicalKnown = false
+	s.physicalOffline = false
 	if err := s.runtime.Clear(); err != nil {
 		return err
 	}
@@ -300,4 +308,45 @@ func (s *server) configureRoutingSources(values []string) error {
 		runtime.SetRoutingSources(values)
 	}
 	return nil
+}
+
+func (s *server) recordPhysicalBaselineLocked(ctx context.Context) {
+	if s.physical == nil {
+		return
+	}
+	sampleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+	defer cancel()
+	if phys, err := s.physical(sampleCtx); err == nil && phys.Epoch != "" {
+		s.physicalEpoch = phys.Epoch
+		s.physicalKnown = true
+		s.physicalOffline = false
+	} else {
+		s.physicalOffline = true
+	}
+}
+
+func (s *server) handleNetworkChange(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping || s.runtime.Status() != "STARTED" {
+		return
+	}
+	if s.physical != nil {
+		sampleCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		phys, err := s.physical(sampleCtx)
+		cancel()
+		if err != nil || phys.Epoch == "" {
+			s.physicalOffline = true
+			return
+		}
+		if s.physicalKnown && !s.physicalOffline && phys.Epoch == s.physicalEpoch {
+			return
+		}
+		s.physicalEpoch = phys.Epoch
+		s.physicalKnown = true
+		s.physicalOffline = false
+	}
+	if rt, ok := s.runtime.(interface{ HandleKernelNetworkChange(context.Context) }); ok {
+		rt.HandleKernelNetworkChange(ctx)
+	}
 }

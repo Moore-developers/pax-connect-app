@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"pax-connect/daemon/internal/config"
 	"slices"
 	"strings"
@@ -18,17 +17,12 @@ func (s *Session) ReadRoutingRules(ctx context.Context) (config.RoutingRulesSnap
 	if s.lastProfile == "" {
 		return out, nil
 	}
-	client, closer, state, err := s.open(ctx)
+	_, _, hello, err := s.openHello(ctx)
 	if err != nil {
 		return out, err
 	}
-	defer func() { _ = closer.Close() }()
-	if state != "STARTED" {
+	if hello.ServiceStatus != "STARTED" {
 		return out, nil
-	}
-	hello, err := client.Hello(ctx, &emptypb.Empty{})
-	if err != nil {
-		return out, ErrUnavailable
 	}
 	if hello.RuntimeSession != s.rulesRuntimeSession || (hello.SelectedTag != "" && hello.SelectedTag != s.selected) {
 		return config.RoutingRulesSnapshot{State: "unknown", At: time.Now()}, nil

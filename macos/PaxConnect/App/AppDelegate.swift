@@ -28,48 +28,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var routesStore: RoutesStore = makeRoutesStore()
   private let diagnosticBrowser = DiagnosticBrowserOpener()
   private func makeRoutesStore() -> RoutesStore {
-    let connection = commandConnection
+    let c = commandConnection
     return RoutesStore(
-      preview: { try await connection.previewRoutes($0, subscription: $1, sourceName: $2) },
-      cancel: { try await connection.cancelPreview($0) },
-      cancelOperation: { try await connection.cancelOperation($0) },
-      editor: { try await connection.routeEditor($0) },
+      preview: { try await c.previewRoutes($0, subscription: $1, sourceName: $2) },
+      cancel: { try await c.cancelPreview($0) },
+      cancelOperation: { try await c.cancelOperation($0) },
+      editor: { try await c.routeEditor($0) },
       command: { intent in
         switch intent {
-        case .select(let route): try await connection.selectRoute(route)
-        case .delete(let route): try await connection.deleteRoute(route)
-        case .save(let edit): try await connection.saveRoute(edit)
-        case .saveChain(let edit): try await connection.saveChainRoute(edit)
-        case .saveGroups(let edit): try await connection.saveRouteGroups(edit)
-        case .confirmTLSBatch(let routes): try await connection.confirmTLSBatch(routes)
+        case .select(let route): try await c.selectRoute(route)
+        case .delete(let route): try await c.deleteRoute(route)
+        case .deleteBatch(let ids, let r): try await c.deleteRoutes(ids, catalogRevision: r)
+        case .save(let edit): try await c.saveRoute(edit)
+        case .saveChain(let edit): try await c.saveChainRoute(edit)
+        case .saveGroups(let edit): try await c.saveRouteGroups(edit)
+        case .confirmTLSBatch(let routes): try await c.confirmTLSBatch(routes)
         case .automaticImport(let preview, let items):
-          try await connection.confirmPreview(preview, items: items, automatic: true)
+          try await c.confirmPreview(preview, items: items, automatic: true)
         case .confirm(let preview, let items):
-          try await connection.confirmPreview(preview, items: items)
-        case .restore(let route): try await connection.restoreRoute(route)
-        case .refresh(let source): try await connection.refreshSubscription(source)
+          try await c.confirmPreview(preview, items: items)
+        case .restore(let route): try await c.restoreRoute(route)
+        case .refresh(let source): try await c.refreshSubscription(source)
         case .refreshSaved(let source):
-          try await connection.refreshSubscription(source, useLastChannel: true)
+          try await c.refreshSubscription(source, useLastChannel: true)
         case .replaceSource(let source, let address, let agent):
-          try await connection.refreshSubscription(
+          try await c.refreshSubscription(
             source, replacementURL: address, userAgent: agent, useLastChannel: true)
         case .refreshVia(let source, let route):
-          try await connection.refreshSubscription(source, via: route)
+          try await c.refreshSubscription(source, via: route)
         case .deleteSubscription(let source, let revision):
-          try await connection.deleteSubscription(source, catalogRevision: revision)
-        case .test(let route): try await connection.testRoute(route)
-        case .diagnose(let route): try await connection.testRoute(route, diagnostic: true)
-        case .queryExit(let route): try await connection.testRoute(route, exit: true)
+          try await c.deleteSubscription(source, catalogRevision: revision)
+        case .test(let route): try await c.testRoute(route)
+        case .diagnose(let route): try await c.testRoute(route, diagnostic: true)
+        case .queryExit(let route): try await c.testRoute(route, exit: true)
         case .queryExitBatch(let routes):
-          try await connection.testRoutes(routes, download: false, exit: true)
-        case .download(let route): try await connection.testRoute(route, download: true)
+          try await c.testRoutes(routes, download: false, exit: true)
+        case .download(let route): try await c.testRoute(route, download: true)
         case .testBatch(let routes, let download):
-          try await connection.testRoutes(routes, download: download)
+          try await c.testRoutes(routes, download: download)
         }
-      }, history: { try await connection.routeHistory($0, cursor: $1) },
-      periodUsage: { try await connection.routeUsage($0, window: $1) },
-      usage: { try await connection.routeUsage($0, cursor: $1, from: $2) },
-      measurement: { try await connection.measurement($0) })
+      }, history: { try await c.routeHistory($0, cursor: $1) },
+      periodUsage: { try await c.routeUsage($0, window: $1) },
+      usage: { try await c.routeUsage($0, cursor: $1, from: $2) },
+      measurement: { try await c.measurement($0) })
   }
   lazy var telemetry: TelemetryStore = makeTelemetry()
   private func makeTelemetry() -> TelemetryStore {
@@ -81,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       mutateRoutingLibrary: { try await c.mutateRoutingLibrary($0) },
       routingRules: { try await c.routingRules() },
       icon: { try await c.objectIcon(host: $0, fetch: $1, generation: $2) },
+      batchIcons: { try await c.batchObjectIcons(hosts: $0, fetch: $1, generation: $2) },
       recordDetail: { try await c.logRecordDetail($0) }, updates: { try await c.logUpdates($0) },
       logs: { try await c.queryLogs($0) }, objects: { try await c.queryLogObjects($0) },
       detail: { try await c.logDetail($0) }, traffic: { try await c.queryTraffic($0) },

@@ -21,11 +21,15 @@ func (c *Controller) coreProfiles(ctx context.Context) []config.RouteConfig {
 	if c.routes == nil {
 		return profiles
 	}
+	policyFn, err := c.catalogTLSPolicyResolver(ctx)
+	if err != nil {
+		return profiles
+	}
 	for _, record := range c.routes.catalog.Routes {
 		if record.Hidden {
 			continue
 		}
-		resolved, err := c.resolvedRecord(ctx, record)
+		resolved, err := c.resolveRecordPolicy(ctx, record, policyFn)
 		if err != nil || resolved.Config.TLSResolved.NeedsConfirmation {
 			continue
 		}
@@ -56,8 +60,9 @@ func (c *Controller) applyCore(ctx context.Context, p config.RouteConfig) error 
 		l.RouteNames = c.routingRouteNames()
 		p.Routing = &l
 		p.RoutingApplications = c.routing.apps
-		if len(p.RoutingApplications) == 0 {
-			p.RoutingApplications = c.routing.applicationQuery(ctx)
+		if len(p.RoutingApplications) == 0 && libraryHasEnabledApplicationRule(l) {
+			p.RoutingApplications = c.resolveRoutingAppsForCore(ctx)
+			c.routing.apps = p.RoutingApplications
 		}
 	}
 	if core, ok := c.coreSession.(catalogCore); ok {
@@ -69,11 +74,24 @@ func (c *Controller) applyCore(ctx context.Context, p config.RouteConfig) error 
 	return c.coreSession.Apply(ctx, p)
 }
 
-func (c *Controller) selectCoreRoute(ctx context.Context, record config.RouteRecord) (failure error) {
-	started := time.Now()
+func (c *Controller) selectCoreRoute(ctx context.Context, record config.RouteRecord) error {
 	c.mu.Lock()
 	operation := c.catalogPending
 	c.mu.Unlock()
+	return c.selectCoreRouteWithID(ctx, operation, record)
+}
+
+func hasPublishedRouteLocked(routes []*pb.NodeProfile, id string) bool {
+	for _, r := range routes {
+		if r.GetId() == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Controller) selectCoreRouteWithID(ctx context.Context, operation string, record config.RouteRecord) (failure error) {
+	started := time.Now()
 	c.beginConnectionAttempt(operation, record.Config)
 	coreAttempted := false
 	defer func() {
@@ -108,11 +126,14 @@ func (c *Controller) selectCoreRoute(ctx context.Context, record config.RouteRec
 		c.connectionStep("configuration", started, "tls_confirmation_required")
 		return config.ErrTLSConfirmation
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	sameFamily := true
 	if family, ok := c.coreSession.(interface{ MatchesAddressFamily(bool) bool }); ok {
 		sameFamily = family.MatchesAddressFamily(p.IPv4Only)
 	}
-	if sameFamily && c.proxy.running.valid() && c.proxy.running.tag == config.RuntimeTag(p) {
+	if sameFamily && c.proxy.running.valid() && c.proxy.running.tag == config.RuntimeTag(p) && c.proxy.running.revision == p.ResolvedConfigRevision {
 		if observer, ok := c.coreSession.(coreObserver); ok {
 			observe, cancel := context.WithTimeout(ctx, time.Second)
 			actual, observeErr := observer.ObserveCore(observe)
@@ -126,10 +147,19 @@ func (c *Controller) selectCoreRoute(ctx context.Context, record config.RouteRec
 	c.cancelCurrentPath("new_operation")
 	c.proxy.runtimeEpoch++
 	c.mu.Lock()
-	c.current.PendingTargetRouteId = p.ID
-	c.commitLocked()
+	if (c.selectPending == "" || c.selectPending == operation) && c.current.PendingTargetRouteId != p.ID {
+		c.current.PendingTargetRouteId = p.ID
+		c.commitLocked()
+	}
 	c.mu.Unlock()
-	defer func() { c.mu.Lock(); c.current.PendingTargetRouteId = ""; c.commitLocked(); c.mu.Unlock() }()
+	defer func() {
+		c.mu.Lock()
+		if c.selectPending == "" && c.current.PendingTargetRouteId == p.ID {
+			c.current.PendingTargetRouteId = ""
+			c.commitLocked()
+		}
+		c.mu.Unlock()
+	}()
 	next := c.routes.catalog.Clone()
 	if err := next.Select(p.ID); err != nil {
 		return err
@@ -142,9 +172,11 @@ func (c *Controller) selectCoreRoute(ctx context.Context, record config.RouteRec
 	}
 	coreAttempted = true
 	c.rememberHistoryRoute(p)
+	reloaded := false
 	committed, err := core.SwitchRoute(ctx, p)
 	if err != nil && err.Error() == "runtime_refresh_required" {
 		// Newly imported or edited nodes change the outbound structure; reload once.
+		reloaded = true
 		err = c.applyCore(ctx, p)
 		committed = err == nil
 	}
@@ -155,6 +187,9 @@ func (c *Controller) selectCoreRoute(ctx context.Context, record config.RouteRec
 		c.proxyState(pb.ProtectionStatus_PROTECTION_STATUS_DEGRADED, "runtime_observation_unavailable", nil)
 		c.mu.Lock()
 		c.current.CurrentRoute = nil
+		if c.selectPending == "" || c.selectPending == operation {
+			c.current.PendingTargetRouteId = ""
+		}
 		c.commitLocked()
 		c.mu.Unlock()
 		return err
@@ -172,23 +207,39 @@ func (c *Controller) selectCoreRoute(ctx context.Context, record config.RouteRec
 	}
 	c.markOperationCommitted(operation)
 	c.routes.catalog = next
-	c.publishCatalog(ctx)
 	c.bindCurrentPath(p)
-	c.activeTLS(p)
 	reason := "protection_unverified"
 	if err != nil {
 		reason = "route_connections_pending"
 	}
-	c.proxyState(pb.ProtectionStatus_PROTECTION_STATUS_DEGRADED, reason, &p.NodeProfile)
 	c.mu.Lock()
+	fastCatalog := !reloaded && len(c.current.Routes) == len(next.Routes) && hasPublishedRouteLocked(c.current.Routes, p.ID)
+	c.mu.Unlock()
+	if !fastCatalog {
+		c.publishCatalog(ctx)
+	}
+	telemetry.RecordDiagnostic(telemetry.Diagnostic{Stage: "proxy_state", Code: pb.ProtectionStatus_PROTECTION_STATUS_DEGRADED.String() + ":" + reason})
+	c.mu.Lock()
+	c.current.SelectedRouteId = next.SelectedID
+	c.current.CatalogRevision = next.Revision
+	c.current.ActiveTls = activeTLSProto(p)
+	c.current.ConnectionSession = "core-session"
+	c.current.ConnectionGeneration = c.proxy.runtimeEpoch
+	c.current.Status = pb.ProtectionStatus_PROTECTION_STATUS_DEGRADED
+	c.current.DegradedReason = &pb.ProductError{Code: reason}
+	c.current.DegradedReasons = []*pb.ProductError{c.current.DegradedReason}
 	for _, route := range c.current.Routes {
 		if route.Id == p.ID {
 			c.current.CurrentRoute = proto.Clone(route).(*pb.NodeProfile)
+			break
 		}
+	}
+	if c.selectPending == "" || c.selectPending == operation {
+		c.current.PendingTargetRouteId = ""
 	}
 	c.commitLocked()
 	c.mu.Unlock()
-	if err == nil {
+	if err == nil || err.Error() == "route_connections_pending" {
 		c.beginPathCheck(operation, "switch", false, time.Time{})
 	}
 	return err

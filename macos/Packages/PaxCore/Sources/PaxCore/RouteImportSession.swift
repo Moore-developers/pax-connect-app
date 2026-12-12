@@ -7,6 +7,9 @@ import PaxClient
 public final class RouteImportSession {
   public var source = ""
   public var sourceName = ""
+  /// When true (default), pasting immediately commits all valid items.
+  /// When false, pasting stops at preview so the user can check/uncheck items before importing.
+  public var autoImport = true
   public private(set) var preview: RoutesPreview?
   public private(set) var selected: Set<String> = []
   public private(set) var busy = false
@@ -65,8 +68,30 @@ public final class RouteImportSession {
     else { return }
     if enabled { selected.insert(id) } else { selected.remove(id) }
   }
+  public func selectAllValid() {
+    guard !busy, let preview else { return }
+    selected = Set(preview.items.filter(Self.selectable).map(\.id))
+  }
+  public func clearSelection() {
+    guard !busy else { return }
+    selected = []
+  }
+  public func resetForNextImport() {
+    guard !committing else { return }
+    recognition?.cancel()
+    generation += 1
+    source = ""
+    preview = nil
+    selected = []
+    busy = false
+    finished = false
+    phase = .idle
+    lastImportedInput = ""
+    setMessage(.init())
+  }
   /// Coalesce typing; invalidate old results immediately, including in-flight fetches.
-  public func recognize(_ text: String) {
+  /// Pass `immediate: true` for explicit paste or retry actions to skip the 300ms typing debounce.
+  public func recognize(_ text: String, immediate: Bool = false) {
     guard !committing else { return }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard trimmed != lastImportedInput || trimmed.isEmpty || trimmed.hasPrefix("https://") else {
@@ -84,13 +109,21 @@ public final class RouteImportSession {
     phase = trimmed.isEmpty ? .idle : .reading
     recognition = Task { [weak self] in
       if let old { await self?.discard(old.token) }
-      do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+      if immediate {
+        await Task.yield()
+      } else {
+        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+      }
       guard let self, !Task.isCancelled,
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       else { return }
       await self.makePreview()
       guard !Task.isCancelled else { return }
-      await self.importRecognized()
+      if self.autoImport {
+        await self.importRecognized()
+      } else if self.phase != .failed {
+        self.phase = .idle
+      }
     }
   }
   public func makePreview() async {
@@ -199,10 +232,13 @@ public final class RouteImportSession {
     }
     do {
       try await commit(preview, selected.sorted())
+      lastImportedInput = source.trimmingCharacters(in: .whitespacesAndNewlines)
       finished = true
+      phase = .completed
       self.preview = nil
       setMessage(RetainedProductMessage(key: "route_import.complete"))
     } catch {
+      phase = .failed
       setMessage(Self.failureMessage(error), suffix: .init(key: "route_import.failed_preview"))
       // An ACK may have committed before disconnect. Never resubmit this token automatically.
       self.preview = nil

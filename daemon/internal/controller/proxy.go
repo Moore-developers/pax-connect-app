@@ -32,10 +32,14 @@ type proxyIntent struct {
 type proxyOwner struct {
 	running            runningBinding
 	networkSignal      chan struct{}
+	externalTUNCleared atomic.Bool
 	networkGeneration  uint64
+	lastPhysicalIface  string
+	lastNetworkValid   bool
 	sleeping           bool
 	powerSequence      uint64
 	wakeFollowup       *wakeFollowup
+	reconcile          *pathReconciler
 	pathCancel         context.CancelFunc
 	pathJobs           chan pathCheckJob
 	pathCompleted      chan pathCheckDone
@@ -66,7 +70,7 @@ type proxyOwner struct {
 // cannot run a TUN; all networking lifecycle goes through its authenticated core.
 func (c *Controller) ConfigureOperations(lifetime context.Context, load func() (config.DebugProfile, error)) {
 	ctx, cancel := context.WithCancel(lifetime)
-	c.proxy = &proxyOwner{networkSignal: make(chan struct{}, 1), pathJobs: make(chan pathCheckJob, 1), pathCompleted: make(chan pathCheckDone, 2), pathWorkerDone: make(chan struct{}), lifetime: ctx, cancel: cancel, load: load, measurementSignal: make(chan struct{}, 1), queue: make(chan proxyIntent, 8), finished: make(chan struct{}), initialized: make(chan struct{})}
+	c.proxy = &proxyOwner{networkSignal: make(chan struct{}, 1), pathJobs: make(chan pathCheckJob, 1), pathCompleted: make(chan pathCheckDone, 2), pathWorkerDone: make(chan struct{}), lifetime: ctx, cancel: cancel, load: load, measurementSignal: make(chan struct{}, 1), queue: make(chan proxyIntent, 32), finished: make(chan struct{}), initialized: make(chan struct{})}
 	go c.currentPathWorker()
 	go c.proxyLoop()
 	<-c.proxy.initialized
@@ -115,6 +119,9 @@ func (c *Controller) admitProxy(_ context.Context, enabled bool) (*paxv1.Operati
 	}
 	c.mu.Lock()
 	c.current.PendingOperationId = id
+	if !enabled {
+		c.current.PendingTargetRouteId = ""
+	}
 	c.commitLocked()
 	c.mu.Unlock()
 	label := "关闭代理"
@@ -357,6 +364,7 @@ func (c *Controller) proxyLoop() {
 		case <-refresh:
 			refresh = nil
 			c.resumeWakeFollowup()
+			c.tickReconciler()
 			if c.routes != nil && (len(c.routes.testing) > 0 || len(c.routes.downloading) > 0 || len(c.routes.exiting) > 0) {
 				// Mutations and terminal callbacks publish their own catalog changes. Only
 				// in-flight progress needs periodic projection; an idle tick must not parse
@@ -370,7 +378,7 @@ func (c *Controller) proxyLoop() {
 // needsProxyRefresh reports whether the 1 s refresh has work: a measurement in flight or a wake
 // follow-up waiting for the network to settle. Owner goroutine only.
 func (c *Controller) needsProxyRefresh() bool {
-	if c.proxy.wakeFollowup != nil {
+	if c.proxy.wakeFollowup != nil || c.reconcileHasWork() {
 		return true
 	}
 	return c.routes != nil && (len(c.routes.testing) > 0 || len(c.routes.downloading) > 0 || len(c.routes.exiting) > 0)
@@ -418,6 +426,7 @@ func (c *Controller) proxyState(state paxv1.ProtectionStatus, reason string, rou
 	if state == paxv1.ProtectionStatus_PROTECTION_STATUS_OFF {
 		c.current.CurrentRoute = nil
 		c.current.ActiveTls = nil
+		c.current.PendingTargetRouteId = ""
 	}
 	c.commitLocked()
 }
@@ -439,6 +448,10 @@ func (c *Controller) completeOperationPayload(id, label, failure, from, to strin
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.selectPending == id {
+		c.selectPending = ""
+		c.current.PendingTargetRouteId = ""
+	}
 	if c.catalogPending == id {
 		c.catalogPending = ""
 	}

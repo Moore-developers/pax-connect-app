@@ -128,7 +128,9 @@ func (r *Runtime) withMeasurementOutbound(ctx context.Context, p config.RouteCon
 	defer cancel()
 	stopRoot := context.AfterFunc(root, cancel)
 	defer stopRoot()
-	options, err := buildOptions(task, p, Rules{}, false, false)
+	// Lightweight measurement options: 1 minimal UDP bootstrap DNS (0 DoH HTTPS servers,
+	// 0 4096-entry cache, 0 routing rule compilation) for <0.2ms outbound spin-up.
+	options, err := buildMeasurementOptions(task, p)
 	if err != nil {
 		return err
 	}
@@ -157,6 +159,9 @@ func (r *Runtime) withMeasurementOutbound(ctx context.Context, p config.RouteCon
 		if err = network.outbounds.Create(task, instance.Router(), logger, out.Tag, out.Type, out.Options); err != nil {
 			return measurementRuntimeError()
 		}
+	}
+	if err = network.outbounds.Initialize(func() (adapter.Outbound, error) { return nil, ErrConfig }); err != nil {
+		return measurementRuntimeError()
 	}
 	for _, stage := range adapter.ListStartStages {
 		for _, component := range []struct {

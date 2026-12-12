@@ -122,54 +122,72 @@ private final class DiagnosisPopoverController: NSViewController {
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
   override func loadView() {
-    let icon = PaxIcon.view(diagnosis.symbol, size: 14, weight: .semibold)
+    let popoverWidth: CGFloat = 256
+    let horizontalInset: CGFloat = 16
+    let verticalInset: CGFloat = 14
+    let contentWidth = popoverWidth - horizontalInset * 2
+
+    let icon = PaxIcon.view(diagnosis.symbol, size: 13, weight: .semibold)
     icon.contentTintColor = diagnosis.color
     let title = PaxText.label(
       diagnosis.title, font: PaxTheme.Typography.label(size: 13, weight: .semibold), wrapping: true)
-    title.textColor = diagnosis.color
+    title.textColor = PaxTheme.Color.text
     let head = AIUsageLayout.stack([icon, title], vertical: false)
+    head.alignment = .centerY
     head.spacing = 6
 
     var items: [NSView] = [head]
     if !diagnosis.targetDetail.isEmpty {
-      let target = PaxText.label(
-        diagnosis.targetDetail, font: PaxTheme.Typography.caption(), secondary: true, wrapping: true
-      )
+      let isPath = diagnosis.targetDetail.hasPrefix("/")
+      let displayTarget =
+        isPath
+        ? (diagnosis.targetDetail as NSString).abbreviatingWithTildeInPath
+        : diagnosis.targetDetail
+      let targetFont =
+        isPath
+        ? NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        : PaxTheme.Typography.caption()
+      let target = PaxText.label(displayTarget, font: targetFont, secondary: true, wrapping: true)
+      target.preferredMaxLayoutWidth = contentWidth
       items.append(target)
     }
     if let issue = diagnosis.issueDetail, !issue.isEmpty {
       let issueLabel = PaxText.label(
         issue, font: PaxTheme.Typography.caption(), secondary: false, wrapping: true)
       issueLabel.textColor = PaxTheme.Color.text
+      issueLabel.preferredMaxLayoutWidth = contentWidth
       items.append(issueLabel)
     }
+
+    let lastHeaderItem = items.last
     if !diagnosis.suggestion.isEmpty {
-      let sep = AIUsageLayout.separator()
-      sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
-      items.append(sep)
       let tip = PaxText.label(
-        diagnosis.suggestion, font: PaxTheme.Typography.caption(), secondary: false, wrapping: true)
-      tip.textColor = PaxTheme.Color.accent
+        diagnosis.suggestion, font: PaxTheme.Typography.caption(), secondary: true, wrapping: true)
+      tip.textColor = PaxTheme.Color.textSecondary
+      tip.preferredMaxLayoutWidth = contentWidth
       items.append(tip)
     }
 
     let stack = AIUsageLayout.stack(items)
-    stack.spacing = 6
-    stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+    stack.spacing = 4
+    if let lastHeaderItem, !diagnosis.suggestion.isEmpty {
+      stack.setCustomSpacing(10, after: lastHeaderItem)
+    }
     stack.translatesAutoresizingMaskIntoConstraints = false
 
     let container = NSView()
     container.addSubview(stack)
     NSLayoutConstraint.activate([
-      stack.topAnchor.constraint(equalTo: container.topAnchor),
-      stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-      stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-      stack.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-      container.widthAnchor.constraint(equalToConstant: 268),
+      stack.topAnchor.constraint(equalTo: container.topAnchor, constant: verticalInset),
+      stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: horizontalInset),
+      stack.trailingAnchor.constraint(
+        equalTo: container.trailingAnchor, constant: -horizontalInset),
+      stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -verticalInset),
+      container.widthAnchor.constraint(equalToConstant: popoverWidth),
     ])
     container.layoutSubtreeIfNeeded()
     let fit = container.fittingSize
-    preferredContentSize = NSSize(width: 268, height: max(68, ceil(fit.height)))
+    preferredContentSize = NSSize(width: popoverWidth, height: max(64, ceil(fit.height)))
     view = container
   }
 }

@@ -128,7 +128,8 @@ final class MenuBarSession {
           route: frozenRoute, checked: checked && !duplicate,
           enabled: routes.connected && unchanged && !checked
             && selectable(route) && (demo?.canOperate ?? connection.canSelectRoute)
-            && !routes.selecting, latency: latency, detail: presentation.detail)
+            && !(routes.selecting && routes.selectionTargetID == frozenRoute.id), latency: latency,
+          detail: presentation.detail)
       }
     }
     onChange?()

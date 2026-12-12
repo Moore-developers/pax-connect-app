@@ -44,8 +44,8 @@
     "error.measurement_store_failed": "Measurements could not be saved or restored. This result is temporary. Check the backend data directory.",
     "error.test_runtime_failed": "The route test instance could not be initialized.",
     "error.test_target_invalid": "Invalid test target configuration.",
-    "error.route_test_timeout": "The latency test timed out (20-second limit per route).",
-    "error.latency_timeout": "The HTTPS latency test timed out (no valid response within 10 seconds).",
+    "error.route_test_timeout": "Latency test timed out (6s limit).",
+    "error.latency_timeout": "Latency test timed out (no response within 6s).",
     "error.node_dns_failed": "The route server address could not be resolved.",
     "error.node_connection_refused": "The route server refused the connection.",
     "error.node_connection_reset": "The connection was reset while establishing the route tunnel.",
@@ -64,7 +64,7 @@
     "error.target_connection_closed": "The HTTPS connection closed before the request finished.",
     "error.download_body_interrupted": "The download started but its body was interrupted. No speed result was produced.",
     "error.target_connection_failed": "The test target request did not finish. This does not establish that the route server is unavailable.",
-    "error.download_timeout": "The download speed test timed out (30-second limit per route).",
+    "error.download_timeout": "Download speed test timed out (20s limit).",
     "error.measurement_busy": "A latency or route measurement is already running. Retry later."
   }
 }

@@ -46,6 +46,7 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   private var pageVisible = false
   private var shownPage: AIUsageStore.Page?
   private var retainedPopover: NSPopover?
+  private let overviewPopover = PaxPopover()
   init(
     store: AIUsageStore, tooltip: PaxChartTooltipCoordinator, session: WorkbenchDemoStore? = nil,
     connection: ConnectionStore? = nil, refresh: PaxRefresh? = nil
@@ -328,12 +329,69 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
     }
   }
   func show(_ kind: AIUsageDetailController.Kind, anchor: NSView? = nil) {
-    let controller = AIUsageDetailController(store: store, kind: kind)
     if let anchor {
+      let kindIndex: Int?
+      switch kind {
+      case .cost: kindIndex = 0
+      case .tokens: kindIndex = 1
+      case .requests: kindIndex = 2
+      case .model, .request: kindIndex = nil
+      }
+      if let kindIndex {
+        presentOverviewCardPopover(kind: kind, kindIndex: kindIndex, from: anchor)
+        return
+      }
+      let controller = AIUsageDetailController(store: store, kind: kind)
       presentPopover(controller, from: anchor)
     } else {
+      let controller = AIUsageDetailController(store: store, kind: kind)
       presentWorkbenchModal(controller)
     }
+  }
+
+  private func presentOverviewCardPopover(
+    kind: AIUsageDetailController.Kind,
+    kindIndex: Int,
+    from anchor: NSView
+  ) {
+    let popoverWidth: CGFloat = 432
+    let inset: CGFloat = PaxTheme.Spacing.card
+    let innerWidth = popoverWidth - inset * 2
+    let insets = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+    let fingerprint = AIUsageOverviewPopoverView.Fingerprint(
+      kind: kindIndex,
+      intervalStart: store.interval.lowerBound.timeIntervalSinceReferenceDate,
+      intervalEnd: store.interval.upperBound.timeIntervalSinceReferenceDate,
+      requestCount: store.summary.count,
+      totalTokens: store.summary.tokens,
+      invalidation: store.data?.invalidationVersion ?? 0,
+      locale: interfaceCopy.context.language.rawValue)
+
+    if overviewPopover.isShown {
+      overviewPopover.close()
+    }
+    overviewPopover.prepare(
+      fingerprint: fingerprint,
+      width: popoverWidth,
+      maxHeight: 520,
+      insets: insets
+    ) { [weak self] in
+      guard let self else { return NSView() }
+      let content = AIUsageOverviewPopoverView(
+        store: self.store, kind: kind, context: self.interfaceCopy.context, width: innerWidth)
+      content.onResize = { [weak self, weak content] in
+        guard let self, let content, self.overviewPopover.isShown else { return }
+        let fit = content.fittingSize
+        let next = NSSize(
+          width: popoverWidth,
+          height: min(520, ceil(fit.height) + inset * 2))
+        self.overviewPopover.resize(to: next)
+      }
+      return content
+    }
+    overviewPopover.show(
+      relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY,
+      appearance: anchor.effectiveAppearance)
   }
   func presentBinding(_ client: AIClient, from anchor: NSView) {
     let controller = AIBindingController(store: store, client: client)

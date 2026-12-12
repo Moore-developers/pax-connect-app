@@ -5,9 +5,10 @@ import AppKit
   var onReadoutResize: (() -> Void)? { get set }
 }
 
-/// A native popover with the shared card surface and hover dismissal.
+/// A native popover backed by the shared 120fps `PaxPopover` host with hover dismissal.
 @MainActor public final class PaxHoverReadout {
-  private let panel = NSPopover()
+  private let host = PaxPopover(behavior: .applicationDefined)
+  private var panel: NSPopover { host.popover }
   private weak var owner: NSView?
   private var monitor: Any?
   private weak var scrollingWindow: NSWindow?
@@ -20,7 +21,6 @@ import AppKit
   public init(interactive: Bool = false, cardStyle: PaxCard.Style = .standard) {
     self.cardStyle = cardStyle
     self.interactive = interactive
-    panel.behavior = .applicationDefined
     panel.animates = false
     monitor = NSEvent.addLocalMonitorForEvents(
       matching: [.scrollWheel, .mouseMoved, .leftMouseDown, .rightMouseDown, .keyDown]
@@ -41,54 +41,36 @@ import AppKit
     owner = nil
   }
   func isShowing(from host: NSView) -> Bool { panel.isShown && owner === host }
-  func show(_ content: NSView, from host: NSView) {
-    guard let window = host.window, window !== scrollingWindow else { return }
-    if interactive, panel.isShown, owner !== host {
-      if let panelWindow = panel.contentViewController?.view.window,
+  func canShow(in window: NSWindow?) -> Bool {
+    guard let window else { return false }
+    return window !== scrollingWindow
+  }
+  func show(_ content: NSView, from targetHost: NSView) {
+    guard let window = targetHost.window, window !== scrollingWindow else { return }
+    if interactive, host.isShown, owner !== targetHost {
+      if let panelWindow = host.contentWindow,
         panelWindow.frame.contains(NSEvent.mouseLocation)
       {
         return
       }
     }
     close()
-    owner = host
-    let controller = NSViewController()
+    owner = targetHost
     let inset = PaxTheme.Spacing.card
-    if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-      // 释放原生 NSPopover 托管材质（26/27 Liquid Glass，15 原生 popover vibrancy），避免实底 PaxCard 遮挡。
-      let host = NSView()
-      host.addSubview(content)
-      content.translatesAutoresizingMaskIntoConstraints = false
-      NSLayoutConstraint.activate([
-        content.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: inset),
-        content.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -inset),
-        content.topAnchor.constraint(equalTo: host.topAnchor, constant: inset),
-        content.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -inset),
-      ])
-      controller.view = host
-    } else {
-      let card = PaxCard(
-        insets: .init(top: inset, left: inset, bottom: inset, right: inset), style: cardStyle)
-      card.contentView = content
-      card.heightAnchor.constraint(equalTo: content.heightAnchor, constant: inset * 2).isActive = true
-      controller.view = card
-    }
-    controller.view.layoutSubtreeIfNeeded()
-    let size = controller.view.fittingSize
-    let (anchor, edge) = placement(for: host, in: window, size: size)
-    panel.appearance = host.effectiveAppearance
-    panel.contentViewController = controller
-    panel.contentSize = size
+    let insets = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+    let size = host.installContent(content, insets: insets, cardStyle: cardStyle)
+    let (anchor, edge) = placement(for: targetHost, in: window, size: size)
     if let resizable = content as? PaxResizableReadout {
-      resizable.onReadoutResize = { [weak self, weak controller, weak content] in
-        guard let self, let controller, let content, panel.contentViewController === controller
-        else { return }
+      resizable.onReadoutResize = { [weak self, weak content] in
+        guard let self, let content, self.host.isShown else { return }
         let fit = content.fittingSize
         let next = NSSize(width: fit.width + 2 * inset, height: fit.height + 2 * inset)
-        if panel.contentSize != next { panel.contentSize = next }
+        self.host.resize(to: next)
       }
     }
-    panel.show(relativeTo: anchor, of: host, preferredEdge: edge)
+    host.show(
+      relativeTo: anchor, of: targetHost, preferredEdge: edge,
+      appearance: targetHost.effectiveAppearance, animated: false)
   }
 
   /// Place the popover so it stays clear of the pointer and hovered row whenever screen space allows.
@@ -236,13 +218,17 @@ import AppKit
   }
   @available(*, unavailable) public required init?(coder: NSCoder) { fatalError("代码构建") }
   public override func mouseEntered(with event: NSEvent) {
-    if let content = content() { readout.show(content, from: self) }
+    guard readout.canShow(in: window), !readout.isShowing(from: self), let content = content() else {
+      return
+    }
+    readout.show(content, from: self)
   }
   public override func mouseMoved(with event: NSEvent) {
     // The coordinator keeps one panel; don't rebuild it for every pixel of movement.
-    if !readout.isShowing(from: self), let content = content() {
-      readout.show(content, from: self)
+    guard readout.canShow(in: window), !readout.isShowing(from: self), let content = content() else {
+      return
     }
+    readout.show(content, from: self)
   }
   public override func mouseExited(with event: NSEvent) { readout.leave(from: self) }
   public override func viewDidMoveToWindow() {

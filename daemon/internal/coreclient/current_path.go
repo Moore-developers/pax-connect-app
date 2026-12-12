@@ -3,7 +3,6 @@ package coreclient
 import (
 	"context"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 	pb "pax-connect/daemon/gen/proto/corev1"
 	"pax-connect/daemon/internal/config"
 	"time"
@@ -11,14 +10,9 @@ import (
 
 // VerifyCurrentPath reads only immutable launch identity; no lifecycle session fields.
 func (s *Session) VerifyCurrentPath(ctx context.Context, q config.CurrentPathRequest) (config.CurrentPathResult, error) {
-	client, closer, _, err := s.open(ctx)
+	client, gen, hello, err := s.openHello(ctx)
 	if err != nil {
 		return config.CurrentPathResult{}, err
-	}
-	defer func() { _ = closer.Close() }()
-	hello, err := client.Hello(ctx, &emptypb.Empty{})
-	if err != nil {
-		return config.CurrentPathResult{}, ErrUnavailable
 	}
 	if hello.SelectedTag != q.ExpectedTag {
 		return config.CurrentPathResult{CheckID: q.CheckID, State: "failed", Cause: "runtime_selection_mismatch", CoreSession: hello.RuntimeSession, RuntimeVersion: hello.RuntimeVersion}, nil
@@ -42,6 +36,7 @@ func (s *Session) VerifyCurrentPath(ctx context.Context, q config.CurrentPathReq
 		case "current_path_stale":
 			state = "stale"
 		default:
+			s.invalidateClient(gen)
 			return config.CurrentPathResult{}, ErrUnavailable
 		}
 		return config.CurrentPathResult{CheckID: q.CheckID, State: state, Cause: cause, CoreSession: hello.RuntimeSession, RuntimeVersion: hello.RuntimeVersion}, nil

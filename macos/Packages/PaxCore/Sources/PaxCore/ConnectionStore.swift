@@ -65,7 +65,7 @@ public final class ConnectionStore {
   var dismissedFeedbackAttempt: [String: UInt64] = [:]
   public private(set) var powerForwardingFailed = false
   public func setPowerForwardingFailed(_ failed: Bool) { powerForwardingFailed = failed }
-  public private(set) var operationError: ProductError?
+  public internal(set) var operationError: ProductError?
   private var lastProxyResultID: String?
   private var presentedConflictID: String?
   /// Shared pages claim each conflict once; browsing back does not repeat a dialog.
@@ -137,26 +137,6 @@ public final class ConnectionStore {
     completedIDs.removeAll()
     tlsSaving = false
     tlsSaveMessage = nil
-  }
-
-  /// Shared OFF-selection admission for Dashboard and Routes; snapshots remain authoritative.
-  public var canSelectRoute: Bool {
-    routesStore?.capabilities.contains("routes.select.off") == true
-      && routesStore?.canWrite == true && connection == .connected
-      && (status == .off
-        || (status != .starting
-          && routesStore?.capabilities.contains("routes.select.running") == true))
-      && !serviceUpdating && !requesting && !tlsSaving && pendingOperationID == nil
-  }
-
-  public func selectRoute(_ id: String) async {
-    guard canSelectRoute, let routesStore,
-      let route = routesStore.routes.first(where: { $0.id == id && !$0.hidden })
-    else { return }
-    operationError = nil
-    dismissedFeedback.removeValue(forKey: "proxy")
-    dismissedFeedback.removeValue(forKey: "selection")
-    await routesStore.perform(.select(route))
   }
 
   public var canOperate: Bool {

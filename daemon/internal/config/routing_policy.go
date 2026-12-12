@@ -10,6 +10,7 @@ const DefaultRoutingOutbound = "proxy"
 type RoutingPolicyRule struct {
 	View        RoutingRule `json:"-"`
 	Action      string      `json:"action,omitempty"`
+	Timeout     string      `json:"timeout,omitempty"`
 	Outbound    string      `json:"outbound,omitempty"`
 	Port        uint16      `json:"port,omitempty"`
 	Protocol    string      `json:"protocol,omitempty"`
@@ -21,7 +22,7 @@ type RoutingPolicyRule struct {
 // RoutingPolicy returns fresh policy values. It does not start or query a core.
 func RoutingPolicy(ipv6 bool) []RoutingPolicyRule {
 	values := []RoutingPolicyRule{
-		{View: RoutingRule{Match: "识别连接协议和目标域名", Action: "识别协议", Source: "内核配置"}, Action: "sniff"},
+		{View: RoutingRule{Match: "识别连接协议和目标域名", Action: "识别协议", Source: "内核配置"}, Action: "sniff", Timeout: "300ms"},
 		{View: RoutingRule{Match: "TCP/UDP 53 DNS", Action: "交由 Pax 处理", Source: "内核配置"}, Port: 53, Action: "hijack-dns"},
 	}
 	if !ipv6 {

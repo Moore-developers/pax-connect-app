@@ -2,12 +2,13 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	pb "pax-connect/daemon/gen/proto/paxv1"
 	cf "pax-connect/daemon/internal/cfoptimizer"
-	"pax-connect/daemon/internal/measurement"
+	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/network"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ type cfWorkspace struct {
 	proofs                             map[string]time.Time
 	readOnly                           bool
 	scan                               *cfScan
+	activeRoute                        *config.RouteConfig
 }
 
 // ConfigureCFWorkspace loads historical observations, never resurrecting route proofs.
@@ -129,7 +131,7 @@ func (c *Controller) runCFTask(ctx context.Context, r *pb.CFTaskRequest) (*pb.Op
 	if single && len(r.Ips) != 1 {
 		return nil, status.Error(codes.InvalidArgument, "cf_candidate_limit")
 	}
-	if r.Action != "scan" && r.Action != "download" && r.Action != "check" && r.Action != "locate" && !single {
+	if r.Action != "scan" && r.Action != "download" && r.Action != "check" && r.Action != "locate" && r.Action != "validate_all" && !single {
 		return nil, status.Error(codes.InvalidArgument, "cf_action_invalid")
 	}
 	physical, err := c.physical.sample(ctx)
@@ -169,7 +171,7 @@ func (c *Controller) runCFTask(ctx context.Context, r *pb.CFTaskRequest) (*pb.Op
 			seen[ip] = true
 		}
 	}
-	if (r.Action == "download" || r.Action == "check" || r.Action == "locate") && len(ips) == 0 {
+	if (r.Action == "download" || r.Action == "check" || r.Action == "locate" || r.Action == "validate_all") && len(ips) == 0 {
 		c.cf.mu.Unlock()
 		return nil, status.Error(codes.InvalidArgument, "cf_candidate_limit")
 	}
@@ -219,7 +221,50 @@ func (c *Controller) runCF(ctx context.Context, cancel context.CancelFunc, id, a
 	c.cf.mu.Lock()
 	w := c.cf.workspace
 	probe := w.probe(physical)
+	var activeRoute *config.RouteConfig
+	if w.activeRoute != nil {
+		cp := *w.activeRoute
+		activeRoute = &cp
+	}
 	c.cf.mu.Unlock()
+	// Route-tunneled CF download: when an active route context is bound to the workspace,
+	// measure real end-to-end throughput (local -> CF IP -> route origin -> download target).
+	if activeRoute != nil {
+		if downloader, ok := c.tester.(RouteDownloader); ok {
+			baseRoute := *activeRoute
+			probe.Download = func(dlCtx context.Context, ip string) (float64, error) {
+				p := baseRoute
+				var doc map[string]any
+				if json.Unmarshal(p.Document, &doc) != nil {
+					return 0, errors.New("route_invalid")
+				}
+				doc["server"] = ip
+				if p.Front == nil {
+					doc["bind_interface"] = physical.Name
+				}
+				p.Server = ip
+				p.Document, _ = json.Marshal(doc)
+				if p.Front != nil {
+					front := *p.Front
+					var fdoc map[string]any
+					if json.Unmarshal(front.Document, &fdoc) == nil {
+						fdoc["bind_interface"] = physical.Name
+						front.Document, _ = json.Marshal(fdoc)
+						p.Front = &front
+					}
+				}
+				p = bindRouteNetwork(p, physical)
+				if err := config.ValidateAddressFamily(p); err != nil {
+					return 0, err
+				}
+				measured, err := downloader.DownloadRoute(dlCtx, p)
+				if err != nil {
+					return 0, err
+				}
+				return measured.BytesPerSecond, nil
+			}
+		}
+	}
 	// One joined watcher invalidates all in-flight probes when the physical path changes. It
 	// follows the shared observer's epoch instead of sampling on its own clock.
 	watcherDone := make(chan struct{})
@@ -258,25 +303,38 @@ func (c *Controller) runCF(ctx context.Context, cancel context.CancelFunc, id, a
 		} else if probe.TCP == nil {
 			err = errors.New("cf_probe_unavailable")
 		} else {
-			reachable := []string{}
-			err = cf.MeasureTCP(ctx, ips, physical.Epoch, 3, 4, probe, func(r cf.Record) {
-				c.mergeCFExplicit(r)
-				if r.Reachable {
-					reachable = append(reachable, r.IP)
+			// Skip redundant 3-round TCP check for IPs already known reachable on this network.
+			c.cf.mu.Lock()
+			knownReachable := make(map[string]bool, len(ips))
+			for _, rec := range w.document.Records {
+				if rec.Network == physical.Epoch && rec.Reachable && rec.TCP.Value > 0 && time.Since(rec.CheckedAt) >= 0 && time.Since(rec.CheckedAt) < 10*time.Minute {
+					knownReachable[rec.IP] = true
+				}
+			}
+			c.cf.mu.Unlock()
+			var needCheck []string
+			reachable := make([]string, 0, len(ips))
+			for _, ip := range ips {
+				if knownReachable[ip] {
+					reachable = append(reachable, ip)
 				} else {
-					// This IP is terminal for the download request even though
-					// other candidates will continue transferring data.
-					c.mergeCFExplicit(cf.Record{IP: r.IP, Prefix: r.Prefix, Network: r.Network, Download: cf.Sample{Attempt: time.Now(), Error: "cf_tcp_unreachable"}})
+					needCheck = append(needCheck, ip)
 				}
-			}, func(v cf.Progress) { v.Phase = "check"; progress(v) })
-			if err == nil && len(reachable) > 0 {
-				for offset := 0; offset < len(reachable); offset += 20 {
-					chunk := reachable[offset:min(offset+20, len(reachable))]
-					err = cf.Download(ctx, physical.Epoch, chunk, downloadParallel, probe, c.mergeCFExplicit, func(v cf.Progress) { v.Completed += offset; v.Total = len(reachable); progress(v) })
-					if err != nil {
-						break
+			}
+			if len(needCheck) > 0 {
+				err = cf.MeasureTCP(ctx, needCheck, physical.Epoch, 1, 256, probe, func(r cf.Record) {
+					c.mergeCFExplicit(r)
+					if r.Reachable {
+						reachable = append(reachable, r.IP)
+					} else {
+						c.mergeCFExplicit(cf.Record{IP: r.IP, Prefix: r.Prefix, Network: r.Network, Download: cf.Sample{Attempt: time.Now(), Error: "cf_tcp_unreachable"}})
 					}
-				}
+				}, func(v cf.Progress) { v.Phase = "check"; progress(v) })
+			}
+			if err == nil && len(reachable) > 0 {
+				// Use low contention (<=2 concurrent transfers) so each CF IP measures true line rate.
+				dlConc := min(2, max(1, downloadParallel))
+				err = cf.Download(ctx, physical.Epoch, reachable, dlConc, probe, c.mergeCFExplicit, func(v cf.Progress) { v.Total = len(reachable); progress(v) })
 			}
 			if err == nil && len(reachable) == 0 {
 				err = errCFTCPUnreachable
@@ -284,11 +342,13 @@ func (c *Controller) runCF(ctx context.Context, cancel context.CancelFunc, id, a
 		}
 	case "locate":
 		err = c.locateCF(ctx, physical.Epoch, ips, probe, progress)
+	case "validate_all":
+		err = c.validateAllCF(ctx, physical, ips, progress)
 	case "check":
 		if probe.TCP == nil {
 			err = errors.New("cf_probe_unavailable")
 		} else {
-			err = cf.MeasureTCP(ctx, ips, physical.Epoch, 3, 4, probe, c.mergeCFExplicit, func(v cf.Progress) { v.Phase = "check"; progress(v) })
+			err = cf.MeasureTCP(ctx, ips, physical.Epoch, 3, 256, probe, c.mergeCFExplicit, func(v cf.Progress) { v.Phase = "check"; progress(v) })
 		}
 
 	}
@@ -392,10 +452,11 @@ func (c *Controller) locateCF(ctx context.Context, network string, ips []string,
 	if p.Locate == nil {
 		return errors.New("cf_probe_unavailable")
 	}
-	jobs := make(chan string)
-	results := make(chan cf.Record, 4)
+	workersCount := min(128, max(1, len(ips)))
+	jobs := make(chan string, workersCount)
+	results := make(chan cf.Record, workersCount)
 	var workers sync.WaitGroup
-	for i := 0; i < min(4, len(ips)); i++ {
+	for i := 0; i < workersCount; i++ {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
@@ -410,15 +471,13 @@ func (c *Controller) locateCF(ctx context.Context, network string, ips []string,
 				c.cf.mu.Unlock()
 				age := time.Since(cached.At)
 				if !cached.At.IsZero() && cached.Error == "" && age >= 0 && age < 24*time.Hour {
-					// Region evidence is IP-scoped. Reuse it on this network
-					// without inventing a new lookup time or losing the row.
 					select {
 					case results <- cf.Record{IP: ip, Prefix: cf.Prefix(ip), Network: network, Location: cached}:
 					case <-ctx.Done():
 					}
 					continue
 				}
-				bounded, stop := context.WithTimeout(ctx, measurement.TotalMeasureTimeout)
+				bounded, stop := context.WithTimeout(ctx, 2500*time.Millisecond)
 				value, err := p.Locate(bounded, ip)
 				stop()
 				if ctx.Err() != nil {

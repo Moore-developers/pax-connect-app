@@ -28,41 +28,60 @@ func cfSample(v cf.Sample) *pb.CFSample {
 	}
 	return out
 }
-func cfProofKey(p config.RouteConfig, ip, network string) string {
+func cfProofPrefix(p config.RouteConfig) (map[string]any, config.TLSPolicyView, []byte, bool) {
 	var document map[string]any
 	if json.Unmarshal(p.Document, &document) != nil {
-		return ""
+		return nil, config.TLSPolicyView{}, nil, false
+	}
+	delete(document, "bind_interface")
+	var extra []byte
+	if p.Front != nil {
+		front := *p.Front
+		var frontDoc map[string]any
+		if json.Unmarshal(front.Document, &frontDoc) != nil {
+			return nil, config.TLSPolicyView{}, nil, false
+		}
+		delete(frontDoc, "bind_interface")
+		front.Document, _ = json.Marshal(frontDoc)
+		extra, _ = json.Marshal(struct {
+			Document json.RawMessage
+			Policy   config.TLSPolicyView
+		}{front.Document, front.TLSResolved})
+	}
+	return document, p.TLSResolved, extra, true
+}
+
+func cfProofKeyWithTemplate(p config.RouteConfig, baseDoc map[string]any, resolved config.TLSPolicyView, extra []byte, ip, network string) string {
+	document := make(map[string]any, len(baseDoc)+1)
+	for k, v := range baseDoc {
+		document[k] = v
 	}
 	document["server"] = ip
-	delete(document, "bind_interface")
 	effective := p
 	effective.Server = ip
 	effective.Document, _ = json.Marshal(document)
 	policy := config.SourceTLSPolicy(effective)
-	if p.TLSResolved.IdentityToken == config.TLSIdentity(effective) {
-		policy = p.TLSResolved
+	if resolved.IdentityToken == config.TLSIdentity(effective) {
+		policy = resolved
 	}
 	raw, _ := json.Marshal(struct {
 		Document map[string]any
 		Policy   config.TLSPolicyView
 		Network  string
 	}{document, policy, network})
-	if p.Front != nil {
-		front := *p.Front
-		var document map[string]any
-		if json.Unmarshal(front.Document, &document) != nil {
-			return ""
-		}
-		delete(document, "bind_interface")
-		front.Document, _ = json.Marshal(document)
-		extra, _ := json.Marshal(struct {
-			Document json.RawMessage
-			Policy   config.TLSPolicyView
-		}{front.Document, front.TLSResolved})
+	if len(extra) > 0 {
 		raw = append(raw, extra...)
 	}
 	digest := sha256.Sum256(raw)
 	return hex.EncodeToString(digest[:])
+}
+
+func cfProofKey(p config.RouteConfig, ip, network string) string {
+	doc, resolved, extra, ok := cfProofPrefix(p)
+	if !ok {
+		return ""
+	}
+	return cfProofKeyWithTemplate(p, doc, resolved, extra, ip, network)
 }
 func (c *Controller) cfQueryProfile(ctx context.Context, r *pb.CFWorkspaceRequest) (config.RouteConfig, error) {
 	var profile config.RouteConfig
@@ -145,13 +164,76 @@ func (c *Controller) QueryCFWorkspace(ctx context.Context, r *pb.CFWorkspaceRequ
 		records = w.scan.records
 		out.Network = w.scan.network
 	}
-	for _, v := range records {
-		if p.Epoch == "" || v.Network != p.Epoch || v.Network != selected {
-			continue
+	// Persistent candidate pool: when no explicit network filter is passed,
+	// return all saved CF IPs across networks (preferring current network's
+	// sample per IP) so network changes never wipe the discovered list.
+	explicitFilter := r.Network != ""
+	type chosenRecord struct {
+		rec    cf.Record
+		valNet string
+	}
+	var chosen []chosenRecord
+	if explicitFilter {
+		for _, v := range records {
+			if v.Network == r.Network {
+				chosen = append(chosen, chosenRecord{rec: v, valNet: v.Network})
+			}
 		}
+	} else {
+		byIP := make(map[string]chosenRecord, len(records))
+		for _, v := range records {
+			prev, exists := byIP[v.IP]
+			if !exists {
+				byIP[v.IP] = chosenRecord{rec: v, valNet: v.Network}
+				continue
+			}
+			// Prefer current physical network record as base, while preserving
+			// prior-network TCP / Download / Location / Validation stages that
+			// have not yet been re-measured on the new network.
+			prevCurrent := p.Epoch != "" && prev.rec.Network == p.Epoch
+			curCurrent := p.Epoch != "" && v.Network == p.Epoch
+			primary, primaryValNet := prev.rec, prev.valNet
+			secondary, secondaryValNet := v, v.Network
+			if (curCurrent && !prevCurrent) || (curCurrent == prevCurrent && v.CheckedAt.After(prev.rec.CheckedAt)) {
+				primary, primaryValNet = v, v.Network
+				secondary, secondaryValNet = prev.rec, prev.valNet
+			}
+			if primary.TCP.Attempt.IsZero() && !secondary.TCP.Attempt.IsZero() {
+				primary.TCP = secondary.TCP
+				primary.Reachable = secondary.Reachable
+			}
+			if primary.Download.Attempt.IsZero() && !secondary.Download.Attempt.IsZero() {
+				primary.Download = secondary.Download
+			}
+			if primary.Location.At.IsZero() && !secondary.Location.At.IsZero() {
+				primary.Location = secondary.Location
+			}
+			if primary.Validation.Attempt.IsZero() && !secondary.Validation.Attempt.IsZero() {
+				primary.Validation = secondary.Validation
+				primary.ValidationKey = secondary.ValidationKey
+				primaryValNet = secondaryValNet
+			}
+			byIP[v.IP] = chosenRecord{rec: primary, valNet: primaryValNet}
+		}
+		chosen = make([]chosenRecord, 0, len(byIP))
+		for _, v := range byIP {
+			chosen = append(chosen, v)
+		}
+	}
+	var baseDoc map[string]any
+	var baseResolved config.TLSPolicyView
+	var baseExtra []byte
+	var hasProofTemplate bool
+	if r.RouteId != "" {
+		cp := profile
+		w.activeRoute = &cp
+		baseDoc, baseResolved, baseExtra, hasProofTemplate = cfProofPrefix(profile)
+	}
+	for _, entry := range chosen {
+		v := entry.rec
 		key := ""
-		if v.ValidationKey != "" && r.RouteId != "" {
-			key = cfProofKey(profile, v.IP, v.Network)
+		if v.ValidationKey != "" && hasProofTemplate {
+			key = cfProofKeyWithTemplate(profile, baseDoc, baseResolved, baseExtra, v.IP, entry.valNet)
 		}
 		location := v.Location
 		var geo *pb.CFIPLocation
@@ -159,7 +241,7 @@ func (c *Controller) QueryCFWorkspace(ctx context.Context, r *pb.CFWorkspaceRequ
 			geo = &pb.CFIPLocation{CountryCode: location.CountryCode, Country: location.Country, Region: location.Region, City: location.City, Source: location.Source, At: timestamppb.New(location.At), ErrorCode: location.Error}
 		}
 		proof := w.proofs[key]
-		fresh := v.Network == p.Epoch && p.Epoch != "" && key != "" && key == v.ValidationKey && v.Validation.Error == "" && !proof.IsZero() && time.Since(proof) < 5*time.Minute
+		fresh := entry.valNet == p.Epoch && p.Epoch != "" && key != "" && key == v.ValidationKey && v.Validation.Error == "" && !proof.IsZero() && time.Since(proof) < 5*time.Minute
 		out.Records = append(out.Records, &pb.CFRecord{Ip: v.IP, Location: geo, Prefix: v.Prefix, Network: v.Network, Tcp: cfSample(v.TCP), Download: cfSample(v.Download), Validation: cfSample(v.Validation), Reachable: v.Reachable, ProofCurrent: fresh, Issue: v.Issue, ValidationMatches: key != "" && key == v.ValidationKey})
 		if !v.CheckedAt.IsZero() && (out.OldestCheck == nil || v.CheckedAt.Before(out.OldestCheck.AsTime())) {
 			out.OldestCheck = timestamppb.New(v.CheckedAt)

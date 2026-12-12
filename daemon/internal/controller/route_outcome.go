@@ -17,8 +17,14 @@ func requestClient(legacy string, identity *pb.OperationContext) string {
 // MCP selects the fields specified for each tool, never inferring success from a later read.
 func catalogOutcome(out *pb.RouteSaveResult, before, after config.Catalog, action string) {
 	out.CatalogRevision = after.Revision
+	beforeByID := make(map[string]config.RouteRecord, len(before.Routes))
+	for _, r := range before.Routes {
+		beforeByID[r.Config.ID] = r
+	}
+	afterByID := make(map[string]bool, len(after.Routes))
 	for _, r := range after.Routes {
-		old, exists := before.Find(r.Config.ID)
+		afterByID[r.Config.ID] = true
+		old, exists := beforeByID[r.Config.ID]
 		if !exists {
 			out.ImportedRouteIds = append(out.ImportedRouteIds, r.Config.ID)
 			out.Created = true
@@ -32,7 +38,7 @@ func catalogOutcome(out *pb.RouteSaveResult, before, after config.Catalog, actio
 		}
 	}
 	for _, r := range before.Routes {
-		if _, exists := after.Find(r.Config.ID); !exists {
+		if !afterByID[r.Config.ID] {
 			out.DeletedRouteIds = append(out.DeletedRouteIds, r.Config.ID)
 			out.RouteId = r.Config.ID
 			out.Disposition = "deleted"

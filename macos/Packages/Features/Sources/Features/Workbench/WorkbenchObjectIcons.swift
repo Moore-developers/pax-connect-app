@@ -19,85 +19,284 @@ import PaxUI
   @ObservationIgnored private var fetching: Set<UUID> = []
   @ObservationIgnored private var waitingFetches: [WaitingFetch] = []
   private var cache: [Key: NSImage] = [:]
+  private var cacheOrder: [Key] = []
   private var bundledImages: [String: NSImage] = [:]
   fileprivate var iconRevision: UInt64 = 0
   private var presentations: [WeakIconView] = []
   private var onlineImages: [String: (image: NSImage, expires: Date)] = [:]
+  private var unavailableHosts: [String: Date] = [:]
   private var seenSession: UInt64 = 0
   private var seenInvalidation: UInt64 = 0
   let telemetry: TelemetryStore?
   private let catalog: ObjectIconCatalog
-  private let applicationIcon: @MainActor (String, String) -> NSImage?
+  private let customApplicationIcon: (@MainActor (String, String) -> NSImage?)?
+  private let appIconEngine = AppIconEngine()
+  private let siteAtlas: SiteIconAtlasReader?
+  @ObservationIgnored private var pendingBatchHosts: Set<String> = []
+  @ObservationIgnored private var batchFlushTask: Task<Void, Never>?
+
   public convenience init(telemetry: TelemetryStore? = nil) {
-    self.init(applicationIcon: Self.localApplicationIcon, telemetry: telemetry)
+    self.init(applicationIcon: nil, telemetry: telemetry)
+    appIconEngine.warmUpInstalledApplicationsIfNeeded()
+    siteAtlas?.warmExistingPagesAsync()
   }
   init(
-    applicationIcon: @escaping @MainActor (String, String) -> NSImage?,
-    catalog: ObjectIconCatalog = .bundled(), telemetry: TelemetryStore? = nil
+    applicationIcon: (@MainActor (String, String) -> NSImage?)?,
+    catalog: ObjectIconCatalog = .bundled(), telemetry: TelemetryStore? = nil,
+    siteAtlas: SiteIconAtlasReader? = SiteIconAtlasReader.defaultPath().map {
+      SiteIconAtlasReader(path: $0)
+    }
   ) {
-    self.applicationIcon = applicationIcon
+    self.customApplicationIcon = applicationIcon
     self.catalog = catalog
     self.telemetry = telemetry
+    self.siteAtlas = telemetry == nil ? nil : siteAtlas
   }
+
+  /// 统一主域归一：非合法域名（如 "仅记录 IP（域名未识别）"）返回 nil。
+  private func canonicalDomain(_ raw: String) -> String? {
+    DomainIconCanonicalizer.canonicalDomain(for: raw)
+  }
+
   func image(kind: Kind, id: String, name: String) -> NSImage {
-    if seenInvalidation != telemetry?.invalidationGeneration ?? 0
-      || seenSession != telemetry?.sessionGeneration ?? 0
-    {
-      onlineImages.removeAll()
-      seenInvalidation = telemetry?.invalidationGeneration ?? 0
-      seenSession = telemetry?.sessionGeneration ?? 0
-    }
-    if kind == .domain, let value = onlineImages[name.lowercased()], value.expires > Date() {
-      return value.image
+    syncPrivacyGenerationIfNeeded()
+    if kind == .domain {
+      // 非合法域名占位（例如 "仅记录 IP（域名未识别）"）显示原生 network 图标，不入表不抓取。
+      guard let canonical = canonicalDomain(name) else {
+        return PaxIcon.image("network", size: 32) ?? NSImage()
+      }
+      // 优先查内置高清透明品牌图集（15 ns 零网络、零黑角），未命中再查远程共享 mmap 图集。
+      if let asset = catalog.asset(kind: .domain, id: id, name: name)
+        ?? catalog.asset(kind: .domain, id: canonical, name: canonical),
+        let brand = bundledImage(asset)
+      {
+        return brand
+      }
+      if let cached = cachedOnlineImage(host: canonical) {
+        return cached
+      }
+      return PaxIcon.image("globe", size: 32) ?? NSImage()
     }
     let key = Key(kind: kind, id: id, name: name)
     if let image = cache[key] { return image }
-    let native = kind == .application ? applicationIcon(id, name) : nil
+    let native: NSImage?
+    if kind == .application {
+      if let customApplicationIcon {
+        native = customApplicationIcon(id, name)
+      } else {
+        native = appIconEngine.cachedImage(id: id, name: name)
+      }
+    } else {
+      native = nil
+    }
     let asset = catalog.asset(kind: kind, id: id, name: name)
     let image = native ?? asset.flatMap { bundledImage($0) }
     let symbol =
       kind == .application
-      ? catalog.symbol(id: id, name: name) ?? "app.dashed" : kind == .domain ? "globe" : "network"
+      ? catalog.symbol(id: id, name: name) ?? "app.dashed" : "network"
     let result = image ?? PaxIcon.image(symbol, size: 32) ?? NSImage()
-    if cache.count >= 256 {
-      for k in cache.keys.prefix(64) { cache.removeValue(forKey: k) }
+    if kind != .application || native != nil || customApplicationIcon != nil
+      || appIconEngine.isKnownMissing(id: id, name: name)
+    {
+      insertCache(key: key, image: result)
     }
-    cache[key] = result
     return result
   }
+
+  private func syncPrivacyGenerationIfNeeded() {
+    let inv = telemetry?.invalidationGeneration ?? 0
+    let ses = telemetry?.sessionGeneration ?? 0
+    if seenInvalidation != inv || seenSession != ses {
+      onlineImages.removeAll()
+      unavailableHosts.removeAll()
+      pendingBatchHosts.removeAll()
+      batchFlushTask?.cancel()
+      batchFlushTask = nil
+      siteAtlas?.reopen()
+      seenInvalidation = inv
+      seenSession = ses
+    }
+  }
+
+  private func insertCache(key: Key, image: NSImage) {
+    if cache[key] == nil {
+      cacheOrder.append(key)
+    }
+    cache[key] = image
+    if cache.count > 1024 {
+      let dropCount = min(256, cacheOrder.count)
+      for oldKey in cacheOrder.prefix(dropCount) {
+        cache.removeValue(forKey: oldKey)
+      }
+      cacheOrder.removeFirst(dropCount)
+    }
+  }
+
   func trimMemory() {
     cache.removeAll(keepingCapacity: false)
+    cacheOrder.removeAll(keepingCapacity: false)
     bundledImages.removeAll(keepingCapacity: false)
+    unavailableHosts.removeAll(keepingCapacity: false)
+    appIconEngine.trimMemory()
     presentations.removeAll { $0.value == nil }
   }
 
   func canFetch(kind: Kind, id: String, name: String) -> Bool {
-    kind == .domain && catalog.asset(kind: kind, id: id, name: name) == nil
-      && telemetry?.iconsAvailable == true
+    guard kind == .domain, telemetry?.iconsAvailable == true,
+      let canonical = canonicalDomain(name)
+    else { return false }
+    return catalog.asset(kind: .domain, id: id, name: name) == nil
+      && catalog.asset(kind: .domain, id: canonical, name: canonical) == nil
   }
+
+  /// SWR 软过期阈值：剩余有效期 < 23 天（即已缓存满 7 天）时继续 O(1) 返回旧图，同时后台静默刷新。
+  private static let swrRemainingThreshold: TimeInterval = 23 * 86400
+
   func cachedOnlineImage(host: String) -> NSImage? {
-    guard let value = onlineImages[host.lowercased()], value.expires > Date() else { return nil }
-    return value.image
+    syncPrivacyGenerationIfNeeded()
+    guard let canonical = canonicalDomain(host) else { return nil }
+    let now = Date()
+    if let value = onlineImages[canonical], value.expires > now {
+      if value.expires.timeIntervalSince(now) < Self.swrRemainingThreshold {
+        enqueueBatchFetch(host: canonical, allowStaleRefresh: true)
+      }
+      return value.image
+    }
+    if let exp = unavailableHosts[canonical], exp > now {
+      return nil
+    }
+    if let telemetry, let siteAtlas {
+      switch siteAtlas.lookup(
+        host: canonical, generation: telemetry.history.logDeletionGeneration, now: now)
+      {
+      case .ready(let cgImage, let expires):
+        let img = NSImage(cgImage: cgImage, size: NSSize(width: 32, height: 32))
+        img.isTemplate = false
+        storeOnlineImage(canonical, image: img, expires: expires)
+        if expires.timeIntervalSince(now) < Self.swrRemainingThreshold {
+          enqueueBatchFetch(host: canonical, allowStaleRefresh: true)
+        }
+        return img
+      case .unavailable(let expires):
+        unavailableHosts[canonical] = expires
+        return nil
+      case .miss:
+        break
+      }
+    }
+    return nil
   }
+
+  private func isKnownUnavailable(host: String) -> Bool {
+    guard let canonical = canonicalDomain(host) else { return true }
+    if let exp = unavailableHosts[canonical], exp > Date() { return true }
+    return false
+  }
+
+  private func storeOnlineImage(_ canonical: String, image: NSImage, expires: Date) {
+    if onlineImages.count >= 512 {
+      for k in onlineImages.keys.prefix(128) { onlineImages.removeValue(forKey: k) }
+    }
+    onlineImages[canonical] = (image, expires)
+    unavailableHosts.removeValue(forKey: canonical)
+  }
+
+  /// 将可视区多个冷主域在 12ms 窗口内合并为一次 BatchQueryObjectIcons RPC。
+  func enqueueBatchFetch(host: String, allowStaleRefresh: Bool = false) {
+    syncPrivacyGenerationIfNeeded()
+    guard let canonical = canonicalDomain(host) else { return }
+    if !allowStaleRefresh
+      && (onlineImages[canonical].map { $0.expires > Date() } == true
+        || isKnownUnavailable(host: canonical))
+    {
+      return
+    }
+    pendingBatchHosts.insert(canonical)
+    guard batchFlushTask == nil else { return }
+    batchFlushTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 12_000_000)
+      guard let self, !Task.isCancelled else { return }
+      self.batchFlushTask = nil
+      let batch = Array(self.pendingBatchHosts.prefix(12))
+      for h in batch { self.pendingBatchHosts.remove(h) }
+      guard !batch.isEmpty, let telemetry = self.telemetry, telemetry.iconsAvailable else { return }
+      do {
+        let items = try await telemetry.batchObjectIcons(hosts: batch, fetch: true)
+        var stillMissing: [String] = []
+        for value in items {
+          let key = self.canonicalDomain(value.host) ?? value.host.lowercased()
+          if value.state == "ready", value.png.count <= 32768, let raw = NSImage(data: value.png) {
+            let img: NSImage
+            if let cg = AppIconEngine.predecodeToBGRA64(raw) {
+              img = NSImage(cgImage: cg, size: NSSize(width: 32, height: 32))
+            } else {
+              img = raw
+            }
+            img.isTemplate = false
+            self.storeOnlineImage(
+              key, image: img, expires: value.expiresAt ?? Date().addingTimeInterval(30 * 86400))
+            self.notifyHostLoaded(key, image: img)
+          } else if value.state == "unavailable" {
+            self.unavailableHosts[key] =
+              value.expiresAt ?? Date().addingTimeInterval(24 * 3600)
+          } else {
+            stillMissing.append(key)
+          }
+        }
+        if !stillMissing.isEmpty {
+          self.scheduleAtlasRecheck(hosts: stillMissing)
+        }
+      } catch {
+        self.scheduleAtlasRecheck(hosts: batch)
+      }
+      if !self.pendingBatchHosts.isEmpty {
+        if let next = self.pendingBatchHosts.first {
+          self.enqueueBatchFetch(host: next)
+        }
+      }
+    }
+  }
+
+  private func scheduleAtlasRecheck(hosts: [String]) {
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 2_000_000_000)
+      guard let self, !Task.isCancelled else { return }
+      for host in hosts {
+        if let img = self.cachedOnlineImage(host: host) {
+          self.notifyHostLoaded(host, image: img)
+        }
+      }
+    }
+  }
+
   func load(host: String, fetch: Bool) async throws -> (NSImage?, String) {
-    if let cached = cachedOnlineImage(host: host) {
+    guard let canonical = canonicalDomain(host) else {
+      return (nil, "该对象不是可获取图标的域名")
+    }
+    if !fetch, let cached = cachedOnlineImage(host: canonical) {
       return (cached, "网站图标已缓存")
     }
     guard let telemetry else { throw ClientError.unavailable }
     let slot = try await acquireFetchSlot()
     defer { releaseFetchSlot(slot) }
     try Task.checkCancellation()
-    let value = try await telemetry.objectIcon(host: host, fetch: fetch)
-    if value.state == "ready", value.png.count <= 32768, let image = NSImage(data: value.png) {
-      let normalized = host.lowercased()
-      if onlineImages.count >= 256 {
-        for k in onlineImages.keys.prefix(64) { onlineImages.removeValue(forKey: k) }
+    let value = try await telemetry.objectIcon(host: canonical, fetch: fetch)
+    if value.state == "ready", value.png.count <= 32768, let raw = NSImage(data: value.png) {
+      let image: NSImage
+      if let cg = AppIconEngine.predecodeToBGRA64(raw) {
+        image = NSImage(cgImage: cg, size: NSSize(width: 32, height: 32))
+      } else {
+        image = raw
       }
-      onlineImages[normalized] = (
-        image, value.expiresAt ?? Date().addingTimeInterval(30 * 86400)
-      )
-      notifyHostLoaded(normalized, image: image)
+      image.isTemplate = false
+      storeOnlineImage(
+        canonical, image: image,
+        expires: value.expiresAt ?? Date().addingTimeInterval(30 * 86400))
+      notifyHostLoaded(canonical, image: image)
       return (image, "网站图标已缓存")
+    }
+    if value.state == "unavailable" {
+      unavailableHosts[canonical] = value.expiresAt ?? Date().addingTimeInterval(24 * 3600)
     }
     return (nil, value.state == "unavailable" ? "该站点暂无可用图标，24小时后可重试" : "正在后台补齐网站图标")
   }
@@ -110,24 +309,24 @@ import PaxUI
   private var hostObservers: [String: [HostObserverBox]] = [:]
 
   fileprivate func registerObserver(_ view: OnlineIdentityView, for host: String) {
-    let key = host.lowercased()
+    let key = canonicalDomain(host) ?? host.lowercased()
     var list = hostObservers[key] ?? []
     list.removeAll { $0.view == nil || $0.view === view }
     list.append(HostObserverBox(view))
     hostObservers[key] = list
   }
 
-  private func notifyHostLoaded(_ normalizedHost: String, image: NSImage) {
-    guard var list = hostObservers[normalizedHost] else { return }
+  private func notifyHostLoaded(_ canonicalHost: String, image: NSImage) {
+    guard var list = hostObservers[canonicalHost] else { return }
     list.removeAll { $0.view == nil }
     for box in list { box.view?.applyLoadedImage(image) }
-    hostObservers[normalizedHost] = list.isEmpty ? nil : list
+    hostObservers[canonicalHost] = list.isEmpty ? nil : list
   }
 
   private func acquireFetchSlot() async throws -> UUID {
     try Task.checkCancellation()
     let id = UUID()
-    if fetching.count < 2 {
+    if fetching.count < 12 {
       fetching.insert(id)
       return id
     }
@@ -160,7 +359,19 @@ import PaxUI
   ) -> NSView {
     let row = PaxObjectIdentityView(
       image: image(kind: kind, id: id, name: name), content: content,
-      iconSize: size, gap: gap, tint: tint)
+      iconSize: size, gap: gap, tint: tint, circularIcon: kind == .domain)
+    if kind == .application, customApplicationIcon == nil,
+      appIconEngine.cachedImage(id: id, name: name) == nil,
+      !appIconEngine.isKnownMissing(id: id, name: name)
+    {
+      let key = Key(kind: kind, id: id, name: name)
+      appIconEngine.resolveAsync(id: id, name: name) { [weak self, weak row] loaded in
+        guard let self, let loaded else { return }
+        self.insertCache(key: key, image: loaded)
+        row?.setImage(loaded)
+      }
+      return row
+    }
     guard canFetch(kind: kind, id: id, name: name) else { return row }
     let view = OnlineIdentityView(row: row, icons: self, host: name)
     presentations.removeAll { $0.value == nil }
@@ -175,41 +386,20 @@ import PaxUI
     if let image = bundledImages[name] { return image }
     guard let file = catalog.assets[name]?.file, file == "brands/" + name + ".png",
       let url = ObjectIconCatalog.resourceURL(name),
-      let image = NSImage(contentsOf: url)
+      let raw = NSImage(contentsOf: url)
     else { return nil }
+    let image: NSImage
+    if let cg = AppIconEngine.predecodeToBGRA64(raw) {
+      image = NSImage(cgImage: cg, size: NSSize(width: 32, height: 32))
+    } else {
+      image = raw
+    }
     image.isTemplate = false
     bundledImages[name] = image
     return image
   }
   static func recordedApplicationURL(_ raw: String) -> URL? {
-    let path = raw.hasPrefix("process:") ? String(raw.dropFirst(8)) : raw
-    guard path.hasPrefix("/") else { return nil }
-    let components = URL(fileURLWithPath: path).pathComponents
-    guard let index = components.firstIndex(where: { $0.hasSuffix(".app") }) else { return nil }
-    return URL(fileURLWithPath: NSString.path(withComponents: Array(components[...index])))
-  }
-  private static func localApplicationIcon(_ identity: String, _ name: String) -> NSImage? {
-    let identity = identity.hasPrefix("process:") ? String(identity.dropFirst(8)) : identity
-    var url = Self.recordedApplicationURL(identity)
-    if url == nil, !identity.isEmpty, !identity.hasPrefix("/") {
-      url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identity)
-    }
-    if url == nil, !name.isEmpty, !name.contains("/"), name != ".", name != ".." {
-      let roots = [
-        "/Applications", NSHomeDirectory() + "/Applications", "/System/Applications",
-        "/System/Applications/Utilities",
-      ]
-      url = roots.map { URL(fileURLWithPath: $0).appendingPathComponent(name + ".app") }
-        .first { FileManager.default.fileExists(atPath: $0.path) }
-    }
-    guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
-    let source = NSWorkspace.shared.icon(forFile: url.path)
-    let image = NSImage(size: NSSize(width: 32, height: 32))
-    image.lockFocus()
-    source.draw(in: NSRect(x: 0, y: 0, width: 32, height: 32))
-    image.unlockFocus()
-    image.isTemplate = false
-    return image
+    AppIconEngine.recordedApplicationURL(raw)
   }
 }
 
@@ -285,8 +475,8 @@ import PaxUI
       }
     }
   }
-  @objc private func fetchIcon() { request(fetch: true) }
-  private func request(fetch: Bool) {
+  @objc private func fetchIcon() { request(fetch: true, immediate: true) }
+  private func request(fetch: Bool, immediate: Bool = false) {
     task?.cancel()
     if let cached = icons.cachedOnlineImage(host: host) {
       row.setImage(cached)
@@ -295,6 +485,10 @@ import PaxUI
     guard icons.telemetry?.windowVisible == true, icons.telemetry?.appActive == true,
       icons.telemetry?.visiblePage == page
     else { return }
+    if fetch && !immediate {
+      icons.enqueueBatchFetch(host: host)
+      return
+    }
     task = Task { [weak self] in
       guard let self else { return }
       do {

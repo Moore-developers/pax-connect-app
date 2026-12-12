@@ -30,6 +30,11 @@ type providerHealth struct {
 	recent                    []time.Time
 }
 
+type geoFlight struct {
+	done  chan struct{}
+	value ExitResult
+}
+
 // ExitLookup schedules actual HTTP requests for route and physical clients.
 // It never owns their transports, credentials, product operations or native Box.
 type ExitLookup struct {
@@ -39,6 +44,7 @@ type ExitLookup struct {
 	cursor, limit, inflight                                int
 	health                                                 map[string]*providerHealth
 	cache                                                  map[string]geoCache
+	geoFlights                                             map[string]*geoFlight
 	sources                                                map[string]string
 	queue                                                  []*exitWaiter
 	changed                                                chan struct{}
@@ -48,7 +54,7 @@ type ExitLookup struct {
 }
 
 func NewExitLookup() *ExitLookup {
-	q := &ExitLookup{providers: append([]exitProvider(nil), exitProviders...), limit: 8, health: map[string]*providerHealth{}, cache: map[string]geoCache{}, sources: map[string]string{}, changed: make(chan struct{}), now: time.Now, queueTimeout: ExitQueueTimeout, queryTimeout: ExitTimeout, attemptTimeout: 5 * time.Second, hedgeDelay: 650 * time.Millisecond}
+	q := &ExitLookup{providers: append([]exitProvider(nil), exitProviders...), limit: 8, health: map[string]*providerHealth{}, cache: map[string]geoCache{}, geoFlights: map[string]*geoFlight{}, sources: map[string]string{}, changed: make(chan struct{}), now: time.Now, queueTimeout: ExitQueueTimeout, queryTimeout: ExitTimeout, attemptTimeout: 5 * time.Second, hedgeDelay: 450 * time.Millisecond}
 	for _, p := range q.providers {
 		q.health[p.id] = &providerHealth{}
 		q.health[p.id+"/unknown"] = &providerHealth{}
@@ -220,25 +226,50 @@ func (q *ExitLookup) QueryDetail(ctx context.Context, client Client, query ExitQ
 		value = copyGeo(value, cached.value)
 	}
 	if query.Purpose != "physical_ip" && !completeGeo(value) && requests < 3 && execution.Err() == nil {
-		task.tried[value.Source] = true
-		task.geo = true
-		task.retry = true
-		for requests < 3 && execution.Err() == nil {
-			p, code := q.acquire(execution, task, false)
-			if code != "" {
-				break
+		// Singleflight coalesce enrichment by unique ExitIP so 100 routes sharing
+		// the same exit server issue only 1 external GeoIP lookup instead of 100.
+		q.mu.Lock()
+		flight, inProgress := q.geoFlights[value.IP]
+		if !inProgress {
+			flight = &geoFlight{done: make(chan struct{})}
+			q.geoFlights[value.IP] = flight
+		}
+		q.mu.Unlock()
+		if inProgress {
+			select {
+			case <-flight.done:
+				if completeGeo(flight.value) {
+					value = copyGeo(value, flight.value)
+				}
+			case <-execution.Done():
+			case <-ctx.Done():
 			}
-			requests++
-			task.tried[p.provider.id] = true
-			q.event(ctx, "exit_running", requests)
-			geo, code, node := q.request(execution, client, p, task.scope, value.IP)
-			if node {
-				break
+		} else {
+			task.tried[value.Source] = true
+			task.geo = true
+			task.retry = true
+			for requests < 3 && execution.Err() == nil {
+				p, code := q.acquire(execution, task, false)
+				if code != "" {
+					break
+				}
+				requests++
+				task.tried[p.provider.id] = true
+				q.event(ctx, "exit_running", requests)
+				geo, code, node := q.request(execution, client, p, task.scope, value.IP)
+				if node {
+					break
+				}
+				if code == "" && geo.IP == value.IP && completeGeo(geo) {
+					value = copyGeo(value, geo)
+					flight.value = geo
+					break
+				}
 			}
-			if code == "" && geo.IP == value.IP && completeGeo(geo) {
-				value = copyGeo(value, geo)
-				break
-			}
+			q.mu.Lock()
+			delete(q.geoFlights, value.IP)
+			q.mu.Unlock()
+			close(flight.done)
 		}
 	}
 	if ctx.Err() != nil {

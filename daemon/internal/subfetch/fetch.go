@@ -8,6 +8,7 @@ package subfetch
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"io"
@@ -21,8 +22,13 @@ import (
 )
 
 const (
-	// UserAgent identifies the product; providers may independently reject a source or account.
-	UserAgent = "Pax-Connect/0.1"
+	// UserAgent identifies Pax Connect while advertising modern full-protocol capability
+	// (Clash.Meta / Mihomo / sing-box) so subscription panels emit Reality, Hysteria2, TUIC, and AnyTLS nodes.
+	UserAgent = "Pax-Connect/0.1 (Clash.Meta; Mihomo/1.19; sing-box/1.14)"
+	// FallbackUserAgent requests universal Base64 share-link output when a panel rejects structured UAs.
+	FallbackUserAgent = "v2rayN/7.0 (Pax-Connect/0.1)"
+	// SingboxUserAgent is preferred when a subscription URL explicitly carries flag=sing-box.
+	SingboxUserAgent = "sing-box/1.14 (Pax-Connect/0.1)"
 	// Deadline 是一次订阅下载的总上限，含 DNS、跳转与正文读取。
 	Deadline     = 25 * time.Second
 	maxRedirects = 3
@@ -31,28 +37,39 @@ const (
 
 // 产品错误码：UI 用 code 渲染文案，不拼接触底错误。
 var (
-	ErrDNS        = errors.New("fetch_dns_failed")
-	ErrTLS        = errors.New("fetch_tls_failed")
-	ErrTimeout    = errors.New("fetch_timeout")
-	ErrForbidden  = errors.New("fetch_forbidden")
-	ErrHTTP       = errors.New("fetch_http_failed")
-	ErrConnection = errors.New("fetch_connection_failed")
-	ErrScheme     = errors.New("fetch_scheme_unsupported")
-	ErrTarget     = errors.New("fetch_target_disallowed")
-	ErrRedirects  = errors.New("fetch_redirect_limit")
-	ErrTooLarge   = errors.New("fetch_too_large")
-	ErrFailed     = errors.New("fetch_failed")
-	ErrCancelled  = errors.New("operation_cancelled")
-	ErrInvalidURL = errors.New("fetch_url_invalid")
+	ErrDNS         = errors.New("fetch_dns_failed")
+	ErrDNSPoisoned = errors.New("fetch_dns_poisoned")
+	ErrTLS         = errors.New("fetch_tls_failed")
+	ErrTimeout     = errors.New("fetch_timeout")
+	ErrForbidden   = errors.New("fetch_forbidden")
+	ErrHTTP        = errors.New("fetch_http_failed")
+	ErrConnection  = errors.New("fetch_connection_failed")
+	ErrScheme      = errors.New("fetch_scheme_unsupported")
+	ErrTarget      = errors.New("fetch_target_disallowed")
+	ErrRedirects   = errors.New("fetch_redirect_limit")
+	ErrTooLarge    = errors.New("fetch_too_large")
+	ErrFailed      = errors.New("fetch_failed")
+	ErrCancelled   = errors.New("operation_cancelled")
+	ErrInvalidURL  = errors.New("fetch_url_invalid")
 )
 
 // Options allows substitutes in tests; the production constructor uses the system resolver.
 type Options struct {
 	Lookup    func(context.Context, string) ([]netip.Addr, error)
 	Transport http.RoundTripper
-	// DialContext receives only validated literal public destinations. It can be
+	// DialContext receives only validated destinations. It can be
 	// bound to an isolated proxy route without importing that route's types.
 	DialContext func(context.Context, string, string) (net.Conn, error)
+	// LoopbackProxy optionally routes icon fetches through the running pax-core loopback
+	// mixed-port (e.g. "http://127.0.0.1:17890") so active routes & split rules are honored
+	// without spawning a temporary sing-box kernel per request.
+	LoopbackProxy string
+	// SystemProxy optionally supplies an external HTTP/HTTPS/SOCKS5 proxy URL for
+	// subscription downloads. When non-nil, HTTPS domain requests are tried via the
+	// proxy with strict URL/redirect host guards, falling back once to direct fetching
+	// if the proxy connection itself fails.
+	SystemProxy func(*http.Request) (*url.URL, error)
+	rootCAs     *x509.CertPool
 }
 
 // Fetcher downloads one subscription body under the bounded product policy.
@@ -73,12 +90,27 @@ func NewWithOptions(options Options) *Fetcher {
 	}
 	transport := options.Transport
 	if transport == nil {
+		if options.LoopbackProxy != "" {
+			if proxyURL, err := url.Parse(options.LoopbackProxy); err == nil && (proxyURL.Hostname() == "127.0.0.1" || proxyURL.Hostname() == "::1") {
+				transport = &http.Transport{
+					Proxy:                 http.ProxyURL(proxyURL),
+					TLSHandshakeTimeout:   5 * time.Second,
+					ResponseHeaderTimeout: 6 * time.Second,
+					MaxIdleConns:          16,
+					MaxIdleConnsPerHost:   4,
+					IdleConnTimeout:       30 * time.Second,
+				}
+			}
+		}
+	}
+	if transport == nil {
 		dial := options.DialContext
 		if dial == nil {
 			dial = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext
 		}
 		transport = &http.Transport{
 			Proxy:                 nil,
+			TLSClientConfig:       tlsConfig(options.rootCAs),
 			TLSHandshakeTimeout:   5 * time.Second,
 			ResponseHeaderTimeout: 10 * time.Second,
 			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -86,22 +118,9 @@ func NewWithOptions(options Options) *Fetcher {
 				if err != nil {
 					return nil, ErrTarget
 				}
-				var addresses []netip.Addr
-				if ip, e := netip.ParseAddr(host); e == nil {
-					addresses = []netip.Addr{ip}
-				} else {
-					addresses, err = f.lookup(ctx, host)
-					if err != nil {
-						return nil, ErrDNS
-					}
-				}
-				if len(addresses) == 0 {
-					return nil, ErrDNS
-				}
-				for _, ip := range addresses {
-					if !allowedAddr(ip) {
-						return nil, ErrTarget
-					}
+				addresses, _, err := f.resolveHost(ctx, host)
+				if err != nil {
+					return nil, err
 				}
 				return dialAddresses(ctx, dial, network, port, addresses)
 			},
@@ -133,8 +152,33 @@ func (f *Fetcher) fetch(ctx context.Context, raw, agent string, observe func(str
 	if err != nil || len(raw) > 2048 {
 		return nil, ErrInvalidURL
 	}
+	if agent == "" {
+		agent = UserAgent
+	}
 	bounded, cancel := context.WithTimeout(ctx, Deadline)
 	defer cancel()
+
+	_, isLiteral, blockClass, err := checkURLSyntax(parsed)
+	if err != nil {
+		if blockClass != "" {
+			slog.Info("subscription fetch blocked", "block_class", blockClass)
+		}
+		return nil, err
+	}
+
+	if !isLiteral && f.canTrySystemProxy() {
+		probeReq, reqErr := http.NewRequestWithContext(bounded, http.MethodGet, parsed.String(), nil)
+		if reqErr == nil {
+			if proxyURL, proxyErr := f.options.SystemProxy(probeReq); proxyErr == nil && proxyURL != nil {
+				body, fallback, pErr := f.fetchViaSystemProxy(ctx, bounded, parsed, agent, proxyURL, observe)
+				if pErr == nil || !fallback {
+					return body, pErr
+				}
+				slog.Info("subscription system proxy failed; falling back to direct", "reason", pErr.Error())
+			}
+		}
+	}
+
 	if err := f.checkURL(bounded, parsed); err != nil {
 		if ctx.Err() != nil {
 			return nil, ErrCancelled
@@ -147,20 +191,89 @@ func (f *Fetcher) fetch(ctx context.Context, raw, agent string, observe func(str
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	return f.doClientGet(ctx, bounded, f.client, parsed, agent, observe)
+}
+
+func tlsConfig(roots *x509.CertPool) *tls.Config {
+	if roots == nil {
+		return nil
+	}
+	return &tls.Config{RootCAs: roots}
+}
+
+func (f *Fetcher) canTrySystemProxy() bool {
+	return f.options.SystemProxy != nil &&
+		f.options.Transport == nil &&
+		f.options.DialContext == nil &&
+		f.options.LoopbackProxy == ""
+}
+
+func (f *Fetcher) fetchViaSystemProxy(ctx, bounded context.Context, parsed *url.URL, agent string, proxyURL *url.URL, observe func(string, int, time.Duration)) ([]byte, bool, error) {
+	proxyTransport := &http.Transport{
+		Proxy:                 http.ProxyURL(proxyURL),
+		DialContext:           (&net.Dialer{Timeout: 4 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+		TLSClientConfig:       tlsConfig(f.options.rootCAs),
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 8 * time.Second,
+	}
+	defer proxyTransport.CloseIdleConnections()
+
+	proxyClient := &http.Client{
+		Transport: proxyTransport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxRedirects {
+				return ErrRedirects
+			}
+			if req.URL.User != nil {
+				return ErrInvalidURL
+			}
+			_, _, blockClass, err := checkURLSyntax(req.URL)
+			if err != nil {
+				if blockClass != "" {
+					slog.Info("subscription redirect blocked", "block_class", "redirect_"+blockClass)
+				}
+				return err
+			}
+			return nil
+		},
+	}
+
+	request, err := http.NewRequestWithContext(bounded, http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		return nil, false, ErrInvalidURL
+	}
+	request.Header.Set("User-Agent", agent)
+	response, err := proxyClient.Do(request)
+	if err != nil {
+		failure := classify(ctx, bounded, err)
+		if errors.Is(failure, ErrRedirects) || errors.Is(failure, ErrTarget) ||
+			errors.Is(failure, ErrScheme) || errors.Is(failure, ErrInvalidURL) ||
+			errors.Is(failure, ErrTLS) || ctx.Err() != nil || bounded.Err() != nil {
+			slog.Info("subscription fetch failed", "channel", "system_proxy", "reason", failure.Error())
+			return nil, false, failure
+		}
+		return nil, true, failure
+	}
+	body, readErr := readBoundedSubscriptionBody(ctx, bounded, response, observe)
+	return body, false, readErr
+}
+
+func (f *Fetcher) doClientGet(ctx, bounded context.Context, client *http.Client, parsed *url.URL, agent string, observe func(string, int, time.Duration)) ([]byte, error) {
 	request, err := http.NewRequestWithContext(bounded, http.MethodGet, parsed.String(), nil)
 	if err != nil {
 		return nil, ErrInvalidURL
 	}
-	if agent == "" {
-		agent = UserAgent
-	}
 	request.Header.Set("User-Agent", agent)
-	response, err := f.client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		failure := classify(ctx, bounded, err)
 		slog.Info("subscription fetch failed", "reason", failure.Error())
 		return nil, failure
 	}
+	return readBoundedSubscriptionBody(ctx, bounded, response, observe)
+}
+
+func readBoundedSubscriptionBody(ctx, bounded context.Context, response *http.Response, observe func(string, int, time.Duration)) ([]byte, error) {
 	defer func() { _ = response.Body.Close() }()
 	observe("response", response.StatusCode, 0)
 	if response.StatusCode < 200 || response.StatusCode > 299 {
@@ -191,70 +304,40 @@ func (f *Fetcher) fetch(ctx context.Context, raw, agent string, observe func(str
 	return body, nil
 }
 
-// checkURL enforces HTTPS and a public, non-metadata destination before any connection.
+// checkURL enforces HTTPS and a non-local, non-metadata destination before any connection.
 func (f *Fetcher) checkURL(ctx context.Context, parsed *url.URL) error {
-	if parsed.Scheme != "https" {
-		return ErrScheme
+	host, isLiteral, blockClass, err := checkURLSyntax(parsed)
+	if err != nil {
+		if blockClass != "" {
+			slog.Info("subscription fetch blocked", "block_class", blockClass)
+		}
+		return err
 	}
-	host := parsed.Hostname()
-	if host == "" {
-		return ErrInvalidURL
+	if isLiteral {
+		return nil
 	}
-	return f.checkHost(ctx, host)
+	_, blockClass, err = f.resolveHost(ctx, host)
+	if err != nil && blockClass != "" {
+		slog.Info("subscription fetch blocked", "block_class", blockClass)
+	}
+	return err
 }
 
-func (f *Fetcher) checkHost(ctx context.Context, host string) error {
+func (f *Fetcher) resolveHost(ctx context.Context, host string) ([]netip.Addr, string, error) {
 	if literal, err := netip.ParseAddr(host); err == nil {
-		if !allowedAddr(literal) {
-			return ErrTarget
+		if !allowedLiteralAddr(literal) {
+			return nil, "literal_disallowed", ErrTarget
 		}
-		return nil
+		return []netip.Addr{literal.Unmap()}, "", nil
+	}
+	if isLocalHostname(host) {
+		return nil, "local_hostname", ErrTarget
 	}
 	addresses, err := f.lookup(ctx, host)
 	if err != nil {
-		return ErrDNS
+		return nil, "", ErrDNS
 	}
-	if len(addresses) == 0 {
-		return ErrDNS
-	}
-	for _, address := range addresses {
-		if !allowedAddr(address) {
-			return ErrTarget
-		}
-	}
-	return nil
-}
-
-// allowedAddr rejects loopback, private, link-local, multicast, unspecified and other
-// special-purpose ranges, including the cloud metadata endpoints.
-func allowedAddr(address netip.Addr) bool {
-	if !address.IsValid() {
-		return false
-	}
-	address = address.Unmap()
-	if address.IsLoopback() || address.IsPrivate() || address.IsLinkLocalUnicast() ||
-		address.IsLinkLocalMulticast() || address.IsMulticast() || address.IsUnspecified() ||
-		address.IsInterfaceLocalMulticast() {
-		return false
-	}
-	for _, prefix := range specialPrefixes {
-		if prefix.Contains(address) {
-			return false
-		}
-	}
-	return true
-}
-
-var specialPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("100.64.0.0/10"),   // CGNAT
-	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
-	netip.MustParsePrefix("192.0.2.0/24"),    // documentation
-	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking
-	netip.MustParsePrefix("198.51.100.0/24"), // documentation
-	netip.MustParsePrefix("203.0.113.0/24"),  // documentation
-	netip.MustParsePrefix("240.0.0.0/4"),     // reserved
-	netip.MustParsePrefix("2001:db8::/32"),   // documentation
-	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64
+	return filterResolvedAddrs(addresses)
 }
 
 func classify(parent, bounded context.Context, err error) error {
@@ -264,8 +347,14 @@ func classify(parent, bounded context.Context, err error) error {
 	if errors.Is(err, ErrTarget) {
 		return ErrTarget
 	}
+	if errors.Is(err, ErrDNSPoisoned) {
+		return ErrDNSPoisoned
+	}
 	if errors.Is(err, ErrScheme) {
 		return ErrScheme
+	}
+	if errors.Is(err, ErrInvalidURL) {
+		return ErrInvalidURL
 	}
 	if parent.Err() != nil {
 		return parent.Err()

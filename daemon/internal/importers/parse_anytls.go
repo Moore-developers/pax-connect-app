@@ -3,6 +3,7 @@ package importers
 import (
 	"net/url"
 	"pax-connect/daemon/internal/config"
+	"strings"
 )
 
 func parseAnyTLS(u *url.URL) (config.RouteConfig, error) {
@@ -11,26 +12,23 @@ func parseAnyTLS(u *url.URL) (config.RouteConfig, error) {
 		return p, err
 	}
 	q := u.Query()
-	if err := checkQuery(q, "sni,alpn,fp,insecure,allowInsecure,udp"); err != nil {
-		return p, err
+	if t := strings.ToLower(strings.TrimSpace(q.Get("type"))); t != "" && t != "tcp" {
+		return p, config.ErrDocumentField
 	}
-	p.Password = u.User.Username()
-	if password, ok := u.User.Password(); ok {
-		p.Password += ":" + password
-	}
+	p.Password = userPassword(u)
 	p.Security = "tls"
 	p.Transport = "tcp"
 	applyTLS(&p, q)
 	if q.Has("udp") {
-		switch q.Get("udp") {
-		case "0":
+		switch strings.ToLower(strings.TrimSpace(q.Get("udp"))) {
+		case "0", "false":
 			out, err := config.ParseDocument(config.DocumentForRoute(p))
 			if err != nil {
 				return p, err
 			}
 			out["network"] = "tcp"
 			return routeFromObject(out)
-		case "1":
+		case "1", "true":
 		default:
 			return p, config.ErrDocumentField
 		}

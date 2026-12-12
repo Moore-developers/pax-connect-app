@@ -7,10 +7,10 @@ const (
 	DefaultParallel = 20
 	// HardParallel is the product-wide safety ceiling, not a default.
 	HardParallel     = 100
-	LatencyTimeout   = 20 * time.Second
-	ExitTimeout      = 10 * time.Second
+	LatencyTimeout   = 6 * time.Second
+	ExitTimeout      = 8 * time.Second
 	ExitQueueTimeout = 30 * time.Second
-	DownloadTimeout  = 30 * time.Second
+	DownloadTimeout  = 20 * time.Second
 	// TotalMeasureTimeout is retained for legacy CF queries; route latency uses LatencyTimeout.
 	TotalMeasureTimeout = 51 * time.Second
 	MaxDownloadBatch    = 20

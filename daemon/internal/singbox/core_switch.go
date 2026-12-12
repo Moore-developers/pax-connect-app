@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/daemon"
@@ -23,6 +24,8 @@ func (s *connectionSnapshot) Send(e *daemon.ConnectionEvents) error {
 	s.events = e
 	return errors.New("snapshot complete")
 }
+
+const retiredSweepGrace = 15 * time.Second
 
 // SelectRoute changes the native selector and closes only the old node's flows.
 // Lifecycle and this method are serialized by the root RPC server.
@@ -56,19 +59,31 @@ func (r *CoreRuntime) SelectRoute(ctx context.Context, expected, target string) 
 			return old, false, errors.New("core_selection_failed")
 		}
 		if r.retired == nil {
-			r.retired = map[string]bool{}
+			r.retired = map[string]time.Time{}
 		}
-		r.retired[old] = true
+		now := time.Now()
+		r.retired[old] = now
+		// Also retire the front hop of a chain route so no orphaned detour flows linger.
+		if front := r.pathDetours[old]; front != "" && front != target && front != r.pathDetours[target] {
+			r.retired[front] = now
+		}
 	}
 	delete(r.retired, target)
-	// Answers depend on the selected egress; reset native connections and cache.
-	instance.Box().Router().ResetNetwork()
+	if front := r.pathDetours[target]; front != "" {
+		delete(r.retired, front)
+	}
+	// Clear cached DNS answers for the new egress while preserving warm direct/fixed
+	// DoH transports and the kernel socket-to-process attribution cache.
 	instance.Box().DNSRouter().ClearCache()
 	err := r.closeRetired(ctx)
 	return target, err == nil, err
 }
 
 func (r *CoreRuntime) closeRetired(ctx context.Context) error {
+	return r.closeRetiredAt(ctx, time.Now())
+}
+
+func (r *CoreRuntime) closeRetiredAt(ctx context.Context, now time.Time) error {
 	if len(r.retired) == 0 || r.Status() != "STARTED" {
 		return nil
 	}
@@ -87,29 +102,50 @@ func (r *CoreRuntime) closeRetired(ctx context.Context) error {
 		}
 	}
 	if !closedAny {
+		for tag, at := range r.retired {
+			if now.Sub(at) >= retiredSweepGrace {
+				delete(r.retired, tag)
+			}
+		}
 		return nil
 	}
-	remaining, err := r.activeNativeConnections(ctx)
-	if err != nil {
-		return err
-	}
-	for _, c := range remaining {
-		if r.retiredSelectorConnection(c) {
-			return errors.New("core_connections_pending")
+	for attempt := 0; attempt < 4; attempt++ {
+		if attempt > 0 {
+			timer := time.NewTimer(15 * time.Millisecond)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			}
+		}
+		remaining, err := r.activeNativeConnections(ctx)
+		if err != nil {
+			return err
+		}
+		pending := false
+		for _, c := range remaining {
+			if r.retiredSelectorConnection(c) {
+				pending = true
+				break
+			}
+		}
+		if !pending {
+			return nil
 		}
 	}
-	return nil
+	return errors.New("core_connections_pending")
 }
 
 func (r *CoreRuntime) retiredSelectorConnection(c *daemon.Connection) bool {
 	if c == nil || c.ClosedAt != 0 || !slices.Contains(c.ChainList, "proxy") {
 		return false
 	}
-	if r.retired[c.Outbound] {
+	if _, ok := r.retired[c.Outbound]; ok {
 		return true
 	}
 	for _, tag := range c.ChainList {
-		if r.retired[tag] {
+		if _, ok := r.retired[tag]; ok {
 			return true
 		}
 	}
@@ -134,14 +170,30 @@ func (r *CoreRuntime) Maintain(ctx context.Context) {
 		}
 		r.DefaultInterfaceChanged(current.Name, current.Index)
 	}
-	// A gateway/Wi-Fi change can retain en0. Invalidate old verdicts before
-	// consuming their completion, even when the interface name did not change.
+	// A gateway/Wi-Fi change can retain en0. Invalidate old verdicts and reset
+	// stale connections/DoH transports even when the interface name did not change.
 	network := instance.Box().Network().NetworkEnvironment()
 	if network != r.fixedNetwork {
+		previous := r.fixedNetwork
 		r.fixedHealth.invalidate(r.pathVersion.Load())
 		r.fixedNetwork = network
+		if previous != 0 && !r.fixedPaused {
+			_ = r.ResetNetworkState(ctx, "network_env_changed", false)
+		}
+	}
+	if r.blackhole != nil && r.blackhole.consumeReset() && !r.fixedPaused {
+		_ = r.ResetNetworkState(ctx, "passive_blackhole", false)
 	}
 	r.maintainFixedRoutes(ctx)
+}
+
+// HandleKernelNetworkChange is called by pax-core's native SCDynamicStore watcher
+// on IPv4/IPv6/DNS/Link changes for sub-second data-plane reset.
+func (r *CoreRuntime) HandleKernelNetworkChange(ctx context.Context) {
+	if r.fixedPaused || r.Status() != "STARTED" {
+		return
+	}
+	_ = r.ResetNetworkState(ctx, "kernel_network_change", false)
 }
 
 // SetPaused forwards device state without constructing or reviving an instance.
@@ -158,20 +210,18 @@ func (r *CoreRuntime) SetPaused(paused bool) error {
 	}
 	if paused {
 		manager.DevicePause()
-	} else {
-		manager.DeviceWake()
-		_, err := r.current().CloseAllConnections(context.Background(), nil)
-		return err
+		// Proactively close active sockets before sleep so wake never inherits
+		// half-open TCP/QUIC/DoH connections from the pre-sleep network.
+		_, _ = r.current().CloseAllConnections(context.Background(), nil)
+		return nil
 	}
-	return nil
+	manager.DeviceWake()
+	return r.ResetNetworkState(context.Background(), "wake", true)
 }
 
-// NetworkChanged closes existing connections after a physical path change.
+// NetworkChanged executes Level-0 network reset after a physical path change.
 func (r *CoreRuntime) NetworkChanged() {
-	r.cancelCurrentPath(true)
-	if r.Status() == "STARTED" {
-		_, _ = r.current().CloseAllConnections(context.Background(), nil)
-	}
+	_ = r.ResetNetworkState(context.Background(), "interface_changed", false)
 }
 
 // SelectedTag reads the actual upstream group, not persisted selector cache.

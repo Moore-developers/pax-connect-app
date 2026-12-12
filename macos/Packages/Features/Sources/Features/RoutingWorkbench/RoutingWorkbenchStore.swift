@@ -152,11 +152,8 @@ final class RoutingWorkbenchStore {
       || t.logsInvalidated(since: savedLivePage.history, from: savedLivePage.from)
   }
   var liveDataInvalid: Bool {
-    if liveDayChanged { return true }
-    return telemetry.map {
-      $0.trafficDataInvalidationGeneration != trafficDataGeneration
-        || ($0.connected && $0.sessionGeneration != trafficSession)
-    } ?? false
+    computeLiveDataInvalid(
+      dayChanged: liveDayChanged, dataGen: trafficDataGeneration, session: trafficSession)
   }
   var livePage: TrafficPage {
     get {

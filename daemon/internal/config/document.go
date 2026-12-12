@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -85,31 +87,57 @@ func documentValue(d *json.Decoder, depth int) (any, error) {
 		return nil, errors.New("delimiter")
 	}
 }
+func isForbiddenDocumentKey(key string) bool {
+	switch key {
+	case "netns", "realm", "detour", "bind_interface", "inet4_bind_address", "inet6_bind_address",
+		"routing_mark", "reuse_addr", "domain_resolver", "network_strategy", "network_type",
+		"fallback_network_type", "certificate_path", "key_path", "certificate", "key",
+		"client_certificate_path", "client_key_path", "client_certificate", "client_key":
+		return true
+	}
+	return strings.HasSuffix(key, "_path") && key != "ws_path"
+}
+
 func checkDocumentScope(object map[string]any) error {
 	// Only the product-owned single outbound may be supplied; recursive path fields can read host secrets.
-	forbidden := map[string]bool{"netns": true, "realm": true, "detour": true, "bind_interface": true, "inet4_bind_address": true, "inet6_bind_address": true, "routing_mark": true, "reuse_addr": true, "domain_resolver": true, "network_strategy": true, "network_type": true, "fallback_network_type": true, "certificate_path": true, "key_path": true, "certificate": true, "key": true, "client_certificate_path": true, "client_key_path": true, "client_certificate": true, "client_key": true, "plugin": true, "plugin_opts": true}
-	var walk func(any) error
-	walk = func(value any) error {
+	// Built-in pure-Go SIP003 plugins (obfs-local, v2ray-plugin) on shadowsocks never touch the filesystem or exec.
+	isSS := stringField(object, "type") == "shadowsocks"
+	var walk func(any, bool) error
+	walk = func(value any, root bool) error {
 		switch v := value.(type) {
 		case map[string]any:
 			for key, child := range v {
-				if forbidden[key] || strings.HasSuffix(key, "_path") && key != "ws_path" {
+				if key == "plugin" || key == "plugin_opts" {
+					if !root || !isSS {
+						return ErrDocumentField
+					}
+					if key == "plugin" {
+						pName, ok := child.(string)
+						if !ok || (pName != "" && pName != "obfs-local" && pName != "simple-obfs" && pName != "v2ray-plugin") {
+							return ErrDocumentField
+						}
+					} else if _, ok := child.(string); !ok {
+						return ErrRouteDocument
+					}
+					continue
+				}
+				if isForbiddenDocumentKey(key) {
 					return ErrDocumentField
 				}
-				if err := walk(child); err != nil {
+				if err := walk(child, false); err != nil {
 					return err
 				}
 			}
 		case []any:
 			for _, child := range v {
-				if err := walk(child); err != nil {
+				if err := walk(child, false); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
 	}
-	return walk(object)
+	return walk(object, true)
 }
 func stringField(m map[string]any, key string) string { value, _ := m[key].(string); return value }
 func objectField(m map[string]any, key string) map[string]any {
@@ -118,19 +146,62 @@ func objectField(m map[string]any, key string) map[string]any {
 }
 func boolField(m map[string]any, key string) bool { value, _ := m[key].(bool); return value }
 
-// RouteFromDocument derives the legacy typed projection; Document remains authoritative and private.
+func truncateDisplayName(name string) (string, bool) {
+	if strings.ContainsFunc(name, unicode.IsControl) || !utf8.ValidString(name) {
+		return "", false
+	}
+	if len(name) <= 128 {
+		return name, true
+	}
+	end := 128
+	for end > 0 && !utf8.RuneStart(name[end]) {
+		end--
+	}
+	return strings.TrimSpace(name[:end]), end > 0
+}
+
+func extractDocumentPort(object map[string]any) (int64, error) {
+	if number, ok := object["server_port"].(json.Number); ok {
+		port, err := number.Int64()
+		if err == nil && port >= 1 && port <= 65535 {
+			return port, nil
+		}
+		if err != nil || port != 0 {
+			return 0, ErrRouteDocument
+		}
+	} else if _, exists := object["server_port"]; exists {
+		return 0, ErrRouteDocument
+	}
+	if rawPorts, exists := object["server_ports"]; exists {
+		var first string
+		switch typed := rawPorts.(type) {
+		case string:
+			first = typed
+		case []any:
+			if len(typed) > 0 {
+				first, _ = typed[0].(string)
+			}
+		}
+		if first != "" {
+			startStr, _, _ := strings.Cut(first, ":")
+			startStr, _, _ = strings.Cut(startStr, "-")
+			if p, err := strconv.ParseInt(strings.TrimSpace(startStr), 10, 64); err == nil && p >= 1 && p <= 65535 {
+				return p, nil
+			}
+		}
+	}
+	return 0, ErrRouteDocument
+}
+
+// RouteFromDocument derives the UI summary projection; Document remains authoritative and private.
 func RouteFromDocument(raw []byte, id, name string) (RouteConfig, error) {
 	object, err := ParseDocument(raw)
 	if err != nil {
 		return RouteConfig{}, err
 	}
-	number, ok := object["server_port"].(json.Number)
-	if !ok {
-		return RouteConfig{}, ErrRouteDocument
-	}
-	port, err := number.Int64()
-	if err != nil || port < 1 || port > 65535 {
-		return RouteConfig{}, ErrRouteDocument
+	port, err := extractDocumentPort(object)
+	if err != nil {
+		return RouteConfig{}, err
 	}
 	if name == "" {
 		name = stringField(object, "tag")
@@ -138,8 +209,14 @@ func RouteFromDocument(raw []byte, id, name string) (RouteConfig, error) {
 	if name == "" {
 		name = stringField(object, "server")
 	}
+	var okName bool
+	name, okName = truncateDisplayName(name)
+	if !okName || name == "" {
+		return RouteConfig{}, ErrRouteDocument
+	}
 	p := RouteConfig{NodeProfile: NodeProfile{ID: id, Name: name, ProtocolName: stringField(object, "type"), Server: stringField(object, "server"), Port: uint16(port)}, SchemaVersion: 1, Method: stringField(object, "method"), UUID: stringField(object, "uuid"), Username: stringField(object, "username"), Password: stringField(object, "password"), VMessSecurity: stringField(object, "security"), Flow: stringField(object, "flow"), Security: "none", Transport: "tcp"}
-	if p.ProtocolName == "hysteria2" {
+	switch p.ProtocolName {
+	case "hysteria2", "hysteria", "tuic":
 		p.Transport = "quic"
 	}
 	if n, ok := object["alter_id"].(json.Number); ok {
@@ -186,6 +263,9 @@ func RouteFromDocument(raw []byte, id, name string) (RouteConfig, error) {
 		}
 	}
 	p.ObfsPassword = stringField(objectField(object, "obfs"), "password")
+	if p.ProtocolName == "shadowsocks" && stringField(object, "plugin") == "simple-obfs" {
+		object["plugin"] = "obfs-local"
+	}
 	if p.ProtocolName == "socks" {
 		version, valid := object["version"].(string)
 		if _, exists := object["version"]; exists && !valid {
@@ -208,14 +288,26 @@ func RouteFromDocument(raw []byte, id, name string) (RouteConfig, error) {
 	if err = ValidateRoute(p); err != nil {
 		return p, err
 	}
+	delete(object, "tag")
+	noTag, _ := json.Marshal(object)
 	object["tag"] = name
 	p.Document, _ = json.Marshal(object)
+	p.docNoTag = noTag
+	p.docStampedTag = name
+	p.docStampedLen = len(p.Document)
+	p.docStampedServer = p.Server
+	p.docStampedPort = p.Port
+	p.docStampedUUID = p.UUID
+	p.docStampedPass = p.Password
 	return p, nil
 }
 
 // DocumentForRoute converts schema1 fixed fields once, retaining supported optional fields on later edits.
 func DocumentForRoute(p RouteConfig) json.RawMessage {
 	if len(p.Document) > 0 {
+		if p.docStampedTag != "" && p.docStampedTag == p.Name && p.docStampedLen == len(p.Document) {
+			return bytes.Clone(p.Document)
+		}
 		object, err := ParseDocument(p.Document)
 		if err != nil {
 			return bytes.Clone(p.Document)
@@ -227,6 +319,9 @@ func DocumentForRoute(p RouteConfig) json.RawMessage {
 	object := map[string]any{"type": p.ProtocolName, "tag": p.Name, "server": p.Server, "server_port": p.Port}
 	switch p.ProtocolName {
 	case "socks", "http":
+		if p.ProtocolName == "shadowsocks" && stringField(object, "plugin") == "simple-obfs" {
+			object["plugin"] = "obfs-local"
+		}
 		if p.ProtocolName == "socks" {
 			object["version"] = "5"
 		}

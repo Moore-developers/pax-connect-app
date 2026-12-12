@@ -87,6 +87,8 @@
     "traffic_details.ae4865a8fb": "No system or process connections in the selected time and search range",
     "traffic_details.7b7794e932": "No identified apps; unidentified sources appear below",
     "traffic_details.af90a08fec": "Load more",
+    "traffic_details.loading_more": "Loading more…",
+    "traffic_details.end_of_list": "End of list · {count} items",
     "traffic_details.a748cc074f": "View details",
     "traffic_details.6d363f5a1d": "Blocked",
     "traffic_details.28384d7afd": "Failed",

@@ -66,14 +66,17 @@ final class RoutingTrafficList: NSObject {
   let table: PaxDataTable
   let systemTable: PaxDataTable
   var onOpen: ((String) -> Void)?
-  private let style: Style
+  let style: Style
   let icons: WorkbenchObjectIcons
   let tooltip: PaxChartTooltipCoordinator
   private var renderedRows: [PaxCore.TrafficRow] = []
   private var renderedScope: String?
   private var renderedHasMore = false
+  private var renderedLoadingMore = false
   private var renderedMinimumRows = 0
   private var renderedEmptyMessage = ""
+  weak var loadMoreButton: NSButton?
+  weak var endOfListLabel: NSTextField?
   private var atTop = true
   private var selectedID: String?
   var activeTable: PaxDataTable { store.dimension == .system ? systemTable : table }
@@ -95,7 +98,7 @@ final class RoutingTrafficList: NSObject {
     self.icons = icons
     self.tooltip = tooltip
     self.style = style
-    let order = style.scrollMode == .page ? [0, 2, 1, 5, 3] : Array(Self.titles().indices)
+    let order = style.scrollMode == .page ? [0, 1, 2, 3, 5] : Array(Self.titles().indices)
     let application = order.filter { !style.hiddenColumns.contains($0) }
     let system = order.filter { !style.hiddenColumns.contains($0) }
     applicationLogical = application
@@ -251,6 +254,9 @@ final class RoutingTrafficList: NSObject {
     if !store.search.isEmpty || store.direction != .all {
       return context.text("traffic_details.d219ed51b5")
     }
+    if store.liveLoading && store.livePage.items.isEmpty {
+      return ""
+    }
     if collecting?() == false { return context.text("traffic_details.796e394e76") }
     if collecting?() == true && store.livePage.items.isEmpty {
       return context.text("traffic_details.00a9c305c7")
@@ -268,16 +274,24 @@ final class RoutingTrafficList: NSObject {
   func render(emptyMessage: String, limit: Int = .max, minimumRows: Int = 0) -> Bool {
     syncHeaders()
     guard store.telemetry != nil else {
-      let ids = store.visibleRows.prefix(limit).map(\.id)
+      let ids = Array(store.visibleRows.prefix(limit).map(\.id))
       activeTable.apply(
         rows: slots(
           ids, hasMore: style.paging && !store.livePage.nextCursor.isEmpty, minimum: minimumRows),
         emptyMessage: emptyMessage)
+      syncFooterRowViews(loadingMore: false, rowCount: ids.count)
       return true
     }
     let page = store.livePage
-    let rows = Array(page.items.prefix(limit))
+    let filtered =
+      store.dimension == .domain
+      ? page.items.filter {
+        $0.objectID != "target:ip-only" && DomainIconCanonicalizer.canonicalDomain(for: $0.name) != nil
+      }
+      : page.items
+    let rows = Array(filtered.prefix(limit))
     let hasMore = style.paging && !page.nextCursor.isEmpty
+    let loadingMore = hasMore && store.liveLoading
     let scope = self.scope
     let scopeChanged = scope != renderedScope
     let rowsChanged = rows != renderedRows
@@ -286,7 +300,11 @@ final class RoutingTrafficList: NSObject {
       || (rowsChanged && rows.map(\.id) != renderedRows.map(\.id))
     let emptyChanged =
       rows.isEmpty && !hasMore && minimumRows == 0 && emptyMessage != renderedEmptyMessage
-    guard structureChanged || rowsChanged || emptyChanged else { return false }
+    let loadingChanged = loadingMore != renderedLoadingMore
+    if loadingChanged || rowsChanged || scopeChanged {
+      syncFooterRowViews(loadingMore: loadingMore, rowCount: rows.count)
+    }
+    guard structureChanged || rowsChanged || emptyChanged || loadingChanged else { return false }
 
     let table = activeTable
     let useIdentityMoves = structureChanged && !scopeChanged && !renderedRows.isEmpty && !rows.isEmpty
@@ -305,8 +323,10 @@ final class RoutingTrafficList: NSObject {
     renderedRows = rows
     renderedScope = scope
     renderedHasMore = hasMore
+    renderedLoadingMore = loadingMore
     renderedMinimumRows = minimumRows
     renderedEmptyMessage = emptyMessage
+    syncFooterRowViews(loadingMore: loadingMore, rowCount: rows.count)
     return structureChanged
   }
 
@@ -357,17 +377,6 @@ final class RoutingTrafficList: NSObject {
     }
   }
 
-  private func slots(_ ids: [String], hasMore: Bool, minimum: Int) -> [PaxDataTable.Row] {
-    var rows = ids.map { PaxDataTable.Row(id: $0, values: []) }
-    if hasMore {
-      rows.append(.init(id: "load-more", values: [context.text("traffic_details.af90a08fec")]))
-    }
-    for index in rows.count..<max(rows.count, minimum) {
-      rows.append(.init(id: "placeholder-\(index)", values: []))
-    }
-    return rows
-  }
-
   private func wire(_ table: PaxDataTable, logical: @escaping (Int) -> Int) {
     table.cellProvider = { [weak self] id, column in
       guard let self else { return nil }
@@ -404,8 +413,9 @@ final class RoutingTrafficList: NSObject {
         self.updateReading()
       }
     }
+    wireFooterRows(on: table)
     table.menuForRow = { [weak self] id in
-      guard let self, id != "load-more", !id.hasPrefix("placeholder-") else {
+      guard let self, !self.isSpecialRow(id) else {
         return nil
       }
       let item = NSMenuItem(
@@ -420,9 +430,12 @@ final class RoutingTrafficList: NSObject {
     }
     table.heightForRow = { _ in PaxTheme.Table.memberRow }
     table.onActivate = { [weak self] id in
-      guard let self, id != "load-more", !id.hasPrefix("placeholder-") else {
+      guard let self else { return }
+      if id == Self.loadMoreRowID {
+        self.store.loadMoreLive()
         return
       }
+      guard !self.isSpecialRow(id) else { return }
       self.onOpen?(id)
     }
   }

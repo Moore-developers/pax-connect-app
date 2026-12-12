@@ -23,6 +23,8 @@ const (
 	autoRecorded     = "recorded"
 	autoDropped      = "dropped"
 	autoStopped      = "stopped"
+
+	autoLatencyWakeCooldown = 5 * time.Second
 )
 
 // autoLatencyTarget freezes what one round measures: the running binding plus the resolved record
@@ -49,6 +51,9 @@ func (c *Controller) autoLatencyLoop(owner *testOwner, ticks <-chan time.Time, t
 			}
 			return verdict == autoRecorded, nil
 		},
+	}
+	if owner.autoLatencyWake != nil {
+		loop.Wake = []<-chan struct{}{owner.autoLatencyWake}
 	}
 	if ticks != nil {
 		loop.After = func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }
@@ -193,4 +198,31 @@ func (c *Controller) tryAcquireLatency(owner *testOwner, limit int) bool {
 	}
 	owner.activeLatency++
 	return true
+}
+
+// triggerAutoLatencySample wakes the background latency sampler once a newly connected or
+// switched route passes current-path verification, subject to a short cooldown so rapid
+// switching cannot cause probe bursts.
+func (c *Controller) triggerAutoLatencySample(trigger string) {
+	if (trigger != "on" && trigger != "switch") || c.data == nil {
+		return
+	}
+	c.mu.Lock()
+	owner := c.tests
+	c.mu.Unlock()
+	if owner == nil || owner.autoLatencyWake == nil {
+		return
+	}
+	now := time.Now()
+	owner.mu.Lock()
+	if owner.closed || (!owner.lastAutoLatencyWake.IsZero() && now.Sub(owner.lastAutoLatencyWake) < autoLatencyWakeCooldown) {
+		owner.mu.Unlock()
+		return
+	}
+	owner.lastAutoLatencyWake = now
+	owner.mu.Unlock()
+	select {
+	case owner.autoLatencyWake <- struct{}{}:
+	default:
+	}
 }

@@ -13,9 +13,10 @@ public final class RoutesStore {
   public private(set) var catalogRevision: UInt64 = 0
   public private(set) var connected = false
   public private(set) var capabilities: Set<String> = []
-  public private(set) var busy = false
-  public private(set) var pendingID: String?
-  public private(set) var message = ""
+  public internal(set) var busy = false
+  public internal(set) var pendingID: String?
+  public internal(set) var message = ""
+  public internal(set) var recentImport: RecentImportBatch?
   public private(set) var actionFeedbacks: [String: ConnectionFeedback] = [:]
   public private(set) var feedbackOrder: [String: UInt64] = [:]
   private var feedbackSequence: UInt64 = 0
@@ -30,11 +31,13 @@ public final class RoutesStore {
     }
   }
   public private(set) var refreshFailures: [String: ProductError] = [:]
-  public private(set) var selectionError: ProductError?
-  public private(set) var selecting = false
-  public private(set) var selectionTargetID: String?
+  public internal(set) var selectionError: ProductError?
+  public internal(set) var selecting = false
+  public internal(set) var selectionTargetID: String?
   func clearSelectionFeedback() { selectionError = nil }
-  private var selectionOperationID: String?
+  var selectionOperationID: String?
+  var supersededSelectionIDs: Set<String> = []
+  var selectingCommandCount = 0
   public private(set) var measurementError: ProductError?
   public private(set) var physicalEgress: PhysicalEgress?
   public private(set) var exitPoolState: ExitPoolState?
@@ -77,17 +80,17 @@ public final class RoutesStore {
   public var browsedID: String?
   private let preview: @Sendable (String, Bool, String) async throws -> RoutesPreview
   private let cancel: @Sendable (String) async throws -> Void
-  private let cancelOperation: @Sendable (String) async throws -> Void
+  let cancelOperation: @Sendable (String) async throws -> Void
   private let editor: @Sendable (String) async throws -> RouteEdit
-  private let command: @Sendable (Intent) async throws -> String
-  private var saveWaiter: (id: String, continuation: CheckedContinuation<OperationResult, Error>)?
+  let command: @Sendable (Intent) async throws -> String
+  var saveWaiter: (id: String, continuation: CheckedContinuation<OperationResult, Error>)?
   private(set) var sessionGeneration: UInt64 = 0
-  private var localPending: String?
+  var localPending: String?
   private var pendingTests: [String: Bool] = [:]
   private var pendingTestRoutes: [String: Set<String>] = [:]
   private var exitIP = RouteExitCompare()
   private var assessmentIDs: Set<String> = []
-  private var results: [String: OperationResult] = [:]
+  var results: [String: OperationResult] = [:]
   private var completed: [String] = []
   public init(
     preview: @escaping @Sendable (String, Bool, String) async throws -> RoutesPreview,
@@ -175,6 +178,10 @@ public final class RoutesStore {
       failSaveWaiter()
       sessionGeneration &+= 1
       busy = false
+      selecting = false
+      selectionOperationID = nil
+      supersededSelectionIDs.removeAll()
+      selectingCommandCount = 0
       localPending = nil
       pendingTests.removeAll()
       pendingTestRoutes.removeAll()
@@ -192,6 +199,7 @@ public final class RoutesStore {
       for event in events {
         if case .snapshot(let s) = event { apply(s) }
         if case .operation(let r) = event {
+          let wasSuperseded = supersededSelectionIDs.remove(r.operationID) != nil
           let wasSelection = selectionOperationID == r.operationID
           if wasSelection {
             selecting = false
@@ -218,13 +226,15 @@ public final class RoutesStore {
               ? refreshDoneMessage(sourceID)
               : r.error.map(ProductErrorPresentation.message) ?? "操作失败"
           }
-          if r.operationID == localPending {
+          if r.operationID == localPending && !wasSuperseded {
             localPending = nil
             pendingID = nil
             message = r.ok ? "操作完成" : r.error.map(ProductErrorPresentation.message) ?? "操作失败"
 
           }
-          if let owner = feedbackOwners.removeValue(forKey: r.operationID), !wasSelection {
+          if let owner = feedbackOwners.removeValue(forKey: r.operationID),
+            !wasSelection && !wasSuperseded
+          {
             recordFeedback(
               owner, detail: r.ok ? nil : r.error.map(ProductErrorPresentation.message) ?? "操作失败")
           }
@@ -244,6 +254,8 @@ public final class RoutesStore {
     case .disconnected, .retrying, .failed:
       selecting = false
       selectionOperationID = nil
+      supersededSelectionIDs.removeAll()
+      selectingCommandCount = 0
       failSaveWaiter()
       sessionGeneration &+= 1
       connected = false
@@ -297,7 +309,8 @@ public final class RoutesStore {
         !$0.key.hasPrefix("subscription:") || validSources.contains($0.key)
       })
     setIf(&subscriptions, snapshot.subscriptions)
-    setIf(&refreshFailures, refreshFailures.filter { id, _ in subscriptions.contains { $0.id == id } })
+    setIf(
+      &refreshFailures, refreshFailures.filter { id, _ in subscriptions.contains { $0.id == id } })
     for source in subscriptions {
       let previous = previousSources.first { $0.id == source.id }
       if source.lastError != previous?.lastError
@@ -317,12 +330,17 @@ public final class RoutesStore {
     }
     setIf(&groups, snapshot.routeGroups)
     setIf(&testingRouteIDs, Set(snapshot.testingRouteIDs))
-    setIf(&testOperationIDs, capabilities.contains("measurement.test_cancel.v1") ? snapshot.testOperationIDs.filter { testingRouteIDs.contains($0.key) } : [:])
+    setIf(
+      &testOperationIDs,
+      capabilities.contains("measurement.test_cancel.v1")
+        ? snapshot.testOperationIDs.filter { testingRouteIDs.contains($0.key) } : [:])
     setIf(&latencyOperationID, poolSupported ? snapshot.latencyOperationID : "")
     setIf(&exitOperationIDs, snapshot.exitOperationIDs)
     setIf(&downloadingRouteIDs, Set(snapshot.downloadingRouteIDs))
     setIf(&downloadOperationID, snapshot.downloadOperationID)
-    setIf(&downloadQueue, capabilities.contains("routes.download.single_queue") ? snapshot.downloadQueue : nil)
+    setIf(
+      &downloadQueue,
+      capabilities.contains("routes.download.single_queue") ? snapshot.downloadQueue : nil)
     if measurementAdvanced || measurementError != snapshot.measurementError {
       actionFeedbacks["measurement"] = nil
     }
@@ -364,11 +382,6 @@ public final class RoutesStore {
       throw DocumentSaveError.unavailable
     }
     return result
-  }
-  /// Cancellation is a request; only the daemon terminal changes selection.
-  public func cancelSelection() async throws {
-    guard connected, let id = selectionOperationID else { return }
-    try await cancelOperation(id)
   }
   public func cancelPreview(_ token: String) async { try? await cancel(token) }
   public var hasLatencyTests: Bool {
@@ -466,18 +479,6 @@ public final class RoutesStore {
     guard capabilities.contains("routes.groups") else { throw DocumentSaveError.unavailable }
     try await performAndWait(.saveGroups(edit))
   }
-  public func confirmImport(_ preview: RoutesPreview, items: [String]) async throws {
-    guard !items.isEmpty else {
-      throw DocumentSaveError.rejected(ProductError(code: "empty_import_selection"))
-    }
-    try await performAndWait(.confirm(preview, items))
-  }
-  public func importAutomatically(_ preview: RoutesPreview, items: [String]) async throws {
-    guard capabilities.contains("routes.import.auto") else { throw DocumentSaveError.unavailable }
-    try Task.checkCancellation()
-    try await performAndWait(.automaticImport(preview, items))
-    message = preview.sourceHost.isEmpty ? "已自动导入线路" : "已自动创建或更新订阅分组"
-  }
   public func deleteSubscription(_ source: SubscriptionSummary, expectedCatalogRevision: UInt64)
     async throws -> UInt64
   {
@@ -542,6 +543,10 @@ public final class RoutesStore {
     return result.error.map(ProductErrorPresentation.message) ?? "测试失败"
   }
   public func perform(_ intent: Intent) async {
+    if case .select(let route) = intent {
+      await performSelectLatest(route)
+      return
+    }
     guard canWrite else { return }
     let generation = sessionGeneration
     busy = true
@@ -616,36 +621,19 @@ public final class RoutesStore {
           message = download ? "正在后台测速，可继续浏览，完成后自动更新" : "正在后台测量，完成后自动更新"
         }
       default:
-        if case .select(let route) = intent {
-          selecting = true
-          selectionError = nil
-          selectionTargetID = route.id
-        }
         let id = try await command(intent)
         guard generation == sessionGeneration && connected else { return }
         if let result = results[id] {
-          if case .select = intent {
-            selecting = false
-            selectionError = result.error
-          }
           message =
             result.ok ? "操作完成" : result.error.map(ProductErrorPresentation.message) ?? "操作失败"
-          if case .select = intent {
-          } else {
-            recordFeedback(owner, detail: result.ok ? nil : message)
-          }
+          recordFeedback(owner, detail: result.ok ? nil : message)
         } else {
-          if case .select = intent { selectionOperationID = id }
           localPending = id
           pendingID = id
-          if case .select = intent {} else { feedbackOwners[id] = owner }
+          feedbackOwners[id] = owner
         }
       }
     } catch {
-      if case .select = intent {
-        selecting = false
-        selectionError = (error as? ProductError) ?? ProductError(code: "route_selection_failed")
-      }
       guard generation == sessionGeneration && connected else { return }
       if let product = error as? ProductError {
         message = ProductErrorPresentation.message(product)
@@ -654,7 +642,7 @@ public final class RoutesStore {
       } else {
         message = "操作未完成，请检查后台连接或线路设置"
       }
-      if case .select = intent {} else { recordFeedback(owner, detail: message) }
+      recordFeedback(owner, detail: message)
     }
   }
 

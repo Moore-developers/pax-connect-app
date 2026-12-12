@@ -29,6 +29,7 @@ const (
 	PaxService_QueryGeoRules_FullMethodName                  = "/pax.v1.PaxService/QueryGeoRules"
 	PaxService_MutateRoutingLibrary_FullMethodName           = "/pax.v1.PaxService/MutateRoutingLibrary"
 	PaxService_QueryObjectIcon_FullMethodName                = "/pax.v1.PaxService/QueryObjectIcon"
+	PaxService_BatchQueryObjectIcons_FullMethodName          = "/pax.v1.PaxService/BatchQueryObjectIcons"
 	PaxService_QueryLogs_FullMethodName                      = "/pax.v1.PaxService/QueryLogs"
 	PaxService_QueryLogObjects_FullMethodName                = "/pax.v1.PaxService/QueryLogObjects"
 	PaxService_GetLogDetail_FullMethodName                   = "/pax.v1.PaxService/GetLogDetail"
@@ -48,6 +49,7 @@ const (
 	PaxService_AddRoute_FullMethodName                       = "/pax.v1.PaxService/AddRoute"
 	PaxService_UpdateRoute_FullMethodName                    = "/pax.v1.PaxService/UpdateRoute"
 	PaxService_DeleteRoute_FullMethodName                    = "/pax.v1.PaxService/DeleteRoute"
+	PaxService_DeleteRoutes_FullMethodName                   = "/pax.v1.PaxService/DeleteRoutes"
 	PaxService_GetRouteEditor_FullMethodName                 = "/pax.v1.PaxService/GetRouteEditor"
 	PaxService_GetRouteEditView_FullMethodName               = "/pax.v1.PaxService/GetRouteEditView"
 	PaxService_SaveRouteEdit_FullMethodName                  = "/pax.v1.PaxService/SaveRouteEdit"
@@ -109,6 +111,7 @@ type PaxServiceClient interface {
 	QueryGeoRules(ctx context.Context, in *GeoRulesQuery, opts ...grpc.CallOption) (*GeoRulesPage, error)
 	MutateRoutingLibrary(ctx context.Context, in *RoutingMutationRequest, opts ...grpc.CallOption) (*RoutingLibrarySnapshot, error)
 	QueryObjectIcon(ctx context.Context, in *ObjectIconRequest, opts ...grpc.CallOption) (*ObjectIconResult, error)
+	BatchQueryObjectIcons(ctx context.Context, in *BatchObjectIconRequest, opts ...grpc.CallOption) (*BatchObjectIconResult, error)
 	QueryLogs(ctx context.Context, in *LogQuery, opts ...grpc.CallOption) (*LogPage, error)
 	QueryLogObjects(ctx context.Context, in *LogQuery, opts ...grpc.CallOption) (*LogObjectPage, error)
 	GetLogDetail(ctx context.Context, in *LogDetailRequest, opts ...grpc.CallOption) (*LogDetail, error)
@@ -133,6 +136,7 @@ type PaxServiceClient interface {
 	AddRoute(ctx context.Context, in *RouteEditRequest, opts ...grpc.CallOption) (*OperationAck, error)
 	UpdateRoute(ctx context.Context, in *RouteEditRequest, opts ...grpc.CallOption) (*OperationAck, error)
 	DeleteRoute(ctx context.Context, in *DeleteRouteRequest, opts ...grpc.CallOption) (*OperationAck, error)
+	DeleteRoutes(ctx context.Context, in *DeleteRoutesRequest, opts ...grpc.CallOption) (*OperationAck, error)
 	GetRouteEditor(ctx context.Context, in *GetRouteEditorRequest, opts ...grpc.CallOption) (*RouteEditor, error)
 	GetRouteEditView(ctx context.Context, in *GetRouteEditorRequest, opts ...grpc.CallOption) (*RouteEditView, error)
 	SaveRouteEdit(ctx context.Context, in *SaveRouteEditRequest, opts ...grpc.CallOption) (*OperationAck, error)
@@ -267,6 +271,16 @@ func (c *paxServiceClient) QueryObjectIcon(ctx context.Context, in *ObjectIconRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ObjectIconResult)
 	err := c.cc.Invoke(ctx, PaxService_QueryObjectIcon_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxServiceClient) BatchQueryObjectIcons(ctx context.Context, in *BatchObjectIconRequest, opts ...grpc.CallOption) (*BatchObjectIconResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BatchObjectIconResult)
+	err := c.cc.Invoke(ctx, PaxService_BatchQueryObjectIcons_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -466,6 +480,16 @@ func (c *paxServiceClient) DeleteRoute(ctx context.Context, in *DeleteRouteReque
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(OperationAck)
 	err := c.cc.Invoke(ctx, PaxService_DeleteRoute_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paxServiceClient) DeleteRoutes(ctx context.Context, in *DeleteRoutesRequest, opts ...grpc.CallOption) (*OperationAck, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OperationAck)
+	err := c.cc.Invoke(ctx, PaxService_DeleteRoutes_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -882,6 +906,7 @@ type PaxServiceServer interface {
 	QueryGeoRules(context.Context, *GeoRulesQuery) (*GeoRulesPage, error)
 	MutateRoutingLibrary(context.Context, *RoutingMutationRequest) (*RoutingLibrarySnapshot, error)
 	QueryObjectIcon(context.Context, *ObjectIconRequest) (*ObjectIconResult, error)
+	BatchQueryObjectIcons(context.Context, *BatchObjectIconRequest) (*BatchObjectIconResult, error)
 	QueryLogs(context.Context, *LogQuery) (*LogPage, error)
 	QueryLogObjects(context.Context, *LogQuery) (*LogObjectPage, error)
 	GetLogDetail(context.Context, *LogDetailRequest) (*LogDetail, error)
@@ -906,6 +931,7 @@ type PaxServiceServer interface {
 	AddRoute(context.Context, *RouteEditRequest) (*OperationAck, error)
 	UpdateRoute(context.Context, *RouteEditRequest) (*OperationAck, error)
 	DeleteRoute(context.Context, *DeleteRouteRequest) (*OperationAck, error)
+	DeleteRoutes(context.Context, *DeleteRoutesRequest) (*OperationAck, error)
 	GetRouteEditor(context.Context, *GetRouteEditorRequest) (*RouteEditor, error)
 	GetRouteEditView(context.Context, *GetRouteEditorRequest) (*RouteEditView, error)
 	SaveRouteEdit(context.Context, *SaveRouteEditRequest) (*OperationAck, error)
@@ -983,6 +1009,9 @@ func (UnimplementedPaxServiceServer) MutateRoutingLibrary(context.Context, *Rout
 func (UnimplementedPaxServiceServer) QueryObjectIcon(context.Context, *ObjectIconRequest) (*ObjectIconResult, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QueryObjectIcon not implemented")
 }
+func (UnimplementedPaxServiceServer) BatchQueryObjectIcons(context.Context, *BatchObjectIconRequest) (*BatchObjectIconResult, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method BatchQueryObjectIcons not implemented")
+}
 func (UnimplementedPaxServiceServer) QueryLogs(context.Context, *LogQuery) (*LogPage, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QueryLogs not implemented")
 }
@@ -1039,6 +1068,9 @@ func (UnimplementedPaxServiceServer) UpdateRoute(context.Context, *RouteEditRequ
 }
 func (UnimplementedPaxServiceServer) DeleteRoute(context.Context, *DeleteRouteRequest) (*OperationAck, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method DeleteRoute not implemented")
+}
+func (UnimplementedPaxServiceServer) DeleteRoutes(context.Context, *DeleteRoutesRequest) (*OperationAck, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteRoutes not implemented")
 }
 func (UnimplementedPaxServiceServer) GetRouteEditor(context.Context, *GetRouteEditorRequest) (*RouteEditor, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetRouteEditor not implemented")
@@ -1336,6 +1368,24 @@ func _PaxService_QueryObjectIcon_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(PaxServiceServer).QueryObjectIcon(ctx, req.(*ObjectIconRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PaxService_BatchQueryObjectIcons_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BatchObjectIconRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxServiceServer).BatchQueryObjectIcons(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaxService_BatchQueryObjectIcons_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxServiceServer).BatchQueryObjectIcons(ctx, req.(*BatchObjectIconRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1671,6 +1721,24 @@ func _PaxService_DeleteRoute_Handler(srv interface{}, ctx context.Context, dec f
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(PaxServiceServer).DeleteRoute(ctx, req.(*DeleteRouteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PaxService_DeleteRoutes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteRoutesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxServiceServer).DeleteRoutes(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaxService_DeleteRoutes_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxServiceServer).DeleteRoutes(ctx, req.(*DeleteRoutesRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2421,6 +2489,10 @@ var PaxService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _PaxService_QueryObjectIcon_Handler,
 		},
 		{
+			MethodName: "BatchQueryObjectIcons",
+			Handler:    _PaxService_BatchQueryObjectIcons_Handler,
+		},
+		{
 			MethodName: "QueryLogs",
 			Handler:    _PaxService_QueryLogs_Handler,
 		},
@@ -2491,6 +2563,10 @@ var PaxService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteRoute",
 			Handler:    _PaxService_DeleteRoute_Handler,
+		},
+		{
+			MethodName: "DeleteRoutes",
+			Handler:    _PaxService_DeleteRoutes_Handler,
 		},
 		{
 			MethodName: "GetRouteEditor",

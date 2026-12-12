@@ -3,9 +3,45 @@ import PaxCore
 
 @MainActor
 final class TrafficTabCacheState {
+  /// 同一个 TelemetryStore 下，网络概览与流量监控共享今日读缓存，消除数据错位与重复 RPC。
+  private static var sharedCaches: [ObjectIdentifier: [RoutingWorkbenchStore.TrafficTabCacheKey: RoutingWorkbenchStore.TrafficTabSnapshot]] = [:]
+
   var cache: [RoutingWorkbenchStore.TrafficTabCacheKey: RoutingWorkbenchStore.TrafficTabSnapshot] = [:]
   var prefetchTask: Task<Void, Never>?
   var lastSwitchFreshHit = false
+  var warmDiskActive = false
+  var warmDiskDeletionGeneration: UInt64 = 0
+
+  func syncFromShared(telemetry: TelemetryStore?) {
+    guard let telemetry else { return }
+    if let shared = Self.sharedCaches[ObjectIdentifier(telemetry)] {
+      for (k, v) in shared {
+        if cache[k] == nil || (!v.isDiskWarm && cache[k]?.isDiskWarm == true)
+          || v.trafficRevision > (cache[k]?.trafficRevision ?? 0)
+        {
+          cache[k] = v
+        }
+      }
+    }
+  }
+
+  func publishToShared(
+    telemetry: TelemetryStore?,
+    key: RoutingWorkbenchStore.TrafficTabCacheKey,
+    snapshot: RoutingWorkbenchStore.TrafficTabSnapshot
+  ) {
+    guard let telemetry else { return }
+    let id = ObjectIdentifier(telemetry)
+    var bucket = Self.sharedCaches[id] ?? [:]
+    if bucket.count >= 24 { bucket.removeAll(keepingCapacity: true) }
+    bucket[key] = snapshot
+    Self.sharedCaches[id] = bucket
+  }
+
+  func clearShared(telemetry: TelemetryStore?) {
+    guard let telemetry else { return }
+    Self.sharedCaches.removeValue(forKey: ObjectIdentifier(telemetry))
+  }
 }
 
 extension RoutingWorkbenchStore {
@@ -24,6 +60,71 @@ extension RoutingWorkbenchStore {
     let invalidationGeneration: UInt64
     let sessionGeneration: UInt64
     let day: Date
+    let isDiskWarm: Bool
+    let diskDeletionGeneration: UInt64
+  }
+
+  var warmDiskSnapshotActive: Bool {
+    get { tabCacheState.warmDiskActive }
+    set { tabCacheState.warmDiskActive = newValue }
+  }
+  var warmDiskDeletionGeneration: UInt64 {
+    get { tabCacheState.warmDiskDeletionGeneration }
+    set { tabCacheState.warmDiskDeletionGeneration = newValue }
+  }
+
+  func computeLiveDataInvalid(
+    dayChanged: Bool, dataGen: UInt64, session: UInt64
+  ) -> Bool {
+    if dayChanged { return true }
+    if warmDiskSnapshotActive {
+      guard let t = telemetry else { return false }
+      if t.connected && t.history.logDeletionGeneration != warmDiskDeletionGeneration { return true }
+      return t.trafficDataInvalidationGeneration != dataGen
+    }
+    return telemetry.map {
+      $0.trafficDataInvalidationGeneration != dataGen || ($0.connected && $0.sessionGeneration != session)
+    } ?? false
+  }
+
+  /// 启动时 ~80 μs 零拷贝读入 daemon 预烘焙的今日三维度热快照（应用/域名/系统），
+  /// 点开流量监控首帧即满屏真实数据，随后由实时 QueryTraffic 在后台无感对账刷新。
+  func seedFromDiskWarmSnapshot() {
+    guard let telemetry else { return }
+    tabCacheState.syncFromShared(telemetry: telemetry)
+    if restoreTrafficTabSnapshot(for: currentTrafficTabCacheKey()).hit {
+      return
+    }
+    let expectedGen: UInt64? = telemetry.connected ? telemetry.history.logDeletionGeneration : nil
+    guard let warm = TrafficWarmSnapshotReader.loadToday(expectedGeneration: expectedGen) else {
+      return
+    }
+    let mapping: [(String, Dimension)] = [
+      ("application", .application),
+      ("domain", .domain),
+      ("system", .system),
+    ]
+    let today = Calendar.current.startOfDay(for: Date())
+    for (name, dim) in mapping {
+      guard let page = warm.pages[name], !page.items.isEmpty else { continue }
+      let key = currentTrafficTabCacheKey(dimension: dim, direction: .all, period: .day, search: "")
+      tabCacheState.cache[key] = TrafficTabSnapshot(
+        key: key,
+        page: page,
+        trafficRevision: 0,
+        logsRevision: 0,
+        invalidationGeneration: telemetry.trafficInvalidationGeneration,
+        sessionGeneration: telemetry.sessionGeneration,
+        day: today,
+        isDiskWarm: true,
+        diskDeletionGeneration: warm.logDeletionGeneration)
+    }
+    let initialKey = currentTrafficTabCacheKey()
+    if let initial = tabCacheState.cache[initialKey] {
+      livePage = initial.page
+      warmDiskSnapshotActive = true
+      warmDiskDeletionGeneration = warm.logDeletionGeneration
+    }
   }
 
   func currentTrafficTabCacheKey(
@@ -42,21 +143,41 @@ extension RoutingWorkbenchStore {
     let key = currentTrafficTabCacheKey()
     let day = Calendar.current.startOfDay(for: Date())
     if tabCacheState.cache.count >= 24 { tabCacheState.cache.removeAll(keepingCapacity: true) }
-    tabCacheState.cache[key] = TrafficTabSnapshot(
+    let snap = TrafficTabSnapshot(
       key: key,
       page: livePage,
       trafficRevision: telemetry.history.trafficRevision,
       logsRevision: telemetry.history.logsRevision,
       invalidationGeneration: telemetry.trafficInvalidationGeneration,
       sessionGeneration: telemetry.sessionGeneration,
-      day: day)
+      day: day,
+      isDiskWarm: false,
+      diskDeletionGeneration: telemetry.history.logDeletionGeneration)
+    tabCacheState.cache[key] = snap
+    tabCacheState.publishToShared(telemetry: telemetry, key: key, snapshot: snap)
   }
 
   /// Restores a cached tab snapshot in <1ms (0 white flash, 0 cell teardown).
   /// Returns `(hit, fresh)`.
   func restoreTrafficTabSnapshot(for key: TrafficTabCacheKey) -> (hit: Bool, fresh: Bool) {
+    tabCacheState.syncFromShared(telemetry: telemetry)
     guard let telemetry, let snap = tabCacheState.cache[key] else { return (false, false) }
     let today = Calendar.current.startOfDay(for: Date())
+    if snap.isDiskWarm {
+      guard snap.day == today,
+        !telemetry.connected || telemetry.history.logDeletionGeneration == snap.diskDeletionGeneration
+      else {
+        tabCacheState.cache.removeValue(forKey: key)
+        return (false, false)
+      }
+      livePage = snap.page
+      warmDiskSnapshotActive = true
+      warmDiskDeletionGeneration = snap.diskDeletionGeneration
+      liveError = ""
+      liveLoading = false
+      // 磁盘热快照立即可见，返回 fresh=false 让后台静默触发一次实时 SWR 对账刷新。
+      return (true, false)
+    }
     guard snap.invalidationGeneration == telemetry.trafficInvalidationGeneration,
       snap.sessionGeneration == telemetry.sessionGeneration,
       (key.period != .day || snap.day == today)
@@ -65,6 +186,7 @@ extension RoutingWorkbenchStore {
       return (false, false)
     }
     livePage = snap.page
+    warmDiskSnapshotActive = false
     liveError = ""
     liveLoading = false
     let fresh =
@@ -85,6 +207,8 @@ extension RoutingWorkbenchStore {
     tabCacheState.prefetchTask?.cancel()
     tabCacheState.prefetchTask = nil
     tabCacheState.cache.removeAll()
+    tabCacheState.clearShared(telemetry: telemetry)
+    warmDiskSnapshotActive = false
   }
 
   /// Quietly prefetches the sibling dimensions (.application / .domain / .system) in the
@@ -138,7 +262,9 @@ extension RoutingWorkbenchStore {
           logsRevision: telemetry.history.logsRevision,
           invalidationGeneration: invalidation,
           sessionGeneration: session,
-          day: day)
+          day: day,
+          isDiskWarm: false,
+          diskDeletionGeneration: telemetry.history.logDeletionGeneration)
       }
     }
   }

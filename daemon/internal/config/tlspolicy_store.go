@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -16,17 +16,52 @@ import (
 // TLSPolicyPath is never supplied by a product RPC.
 const TLSPolicyPath = "/Library/Application Support/Pax Connect/tls-policies.json"
 
+type tlsFileStamp struct {
+	dev       uint64
+	ino       uint64
+	mtimeNano int64
+	size      int64
+}
+
 // TLSPolicyStore validates private ownership and persists identity invalidations before returning.
 type TLSPolicyStore struct {
 	path         string
 	owner        uint32
 	gate         chan struct{}
 	beforeCommit func(context.Context)
+
+	cacheMu     sync.Mutex
+	cachedStamp tlsFileStamp
+	cachedDoc   *TLSPolicies
 }
 
 func NewTLSPolicyStore(path string, owner uint32) *TLSPolicyStore {
 	return &TLSPolicyStore{path: path, owner: owner, gate: make(chan struct{}, 1)}
 }
+
+func cloneTLSPolicies(src TLSPolicies) TLSPolicies {
+	records := make(map[string]TLSRecord, len(src.Records))
+	for k, v := range src.Records {
+		records[k] = v
+	}
+	return TLSPolicies{SchemaVersion: src.SchemaVersion, Records: records}
+}
+
+func (s *TLSPolicyStore) invalidateCache() {
+	s.cacheMu.Lock()
+	s.cachedDoc = nil
+	s.cachedStamp = tlsFileStamp{}
+	s.cacheMu.Unlock()
+}
+
+func (s *TLSPolicyStore) setCache(stamp tlsFileStamp, doc TLSPolicies) {
+	cloned := cloneTLSPolicies(doc)
+	s.cacheMu.Lock()
+	s.cachedStamp = stamp
+	s.cachedDoc = &cloned
+	s.cacheMu.Unlock()
+}
+
 func (s *TLSPolicyStore) parentOK() bool {
 	for p := filepath.Dir(s.path); p != "/"; p = filepath.Dir(p) {
 		info, err := os.Lstat(p)
@@ -41,23 +76,58 @@ func (s *TLSPolicyStore) parentOK() bool {
 	info, err := os.Lstat(filepath.Dir(s.path))
 	return err == nil && info.Mode().Perm() == 0700 && info.Sys().(*syscall.Stat_t).Uid == s.owner && (s.owner != 0 || info.Sys().(*syscall.Stat_t).Gid == 0)
 }
+
+func (s *TLSPolicyStore) validStat(info os.FileInfo) (tlsFileStamp, bool) {
+	if info == nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() > 256*1024 {
+		return tlsFileStamp{}, false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || st.Uid != s.owner || (st.Gid != 0 && s.owner == 0) {
+		return tlsFileStamp{}, false
+	}
+	return tlsFileStamp{
+		dev:       uint64(st.Dev),
+		ino:       st.Ino,
+		mtimeNano: st.Mtimespec.Nano(),
+		size:      info.Size(),
+	}, true
+}
+
 func (s *TLSPolicyStore) read() (TLSPolicies, error) {
 	if !s.parentOK() {
+		s.invalidateCache()
 		return TLSPolicies{}, ErrTLSStore
 	}
 	fd, err := syscall.Open(s.path, syscall.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if errors.Is(err, os.ErrNotExist) {
+		s.invalidateCache()
 		return NewTLSPolicies(), nil
 	}
 	if err != nil {
+		s.invalidateCache()
 		return TLSPolicies{}, ErrTLSStore
 	}
 	file := os.NewFile(uintptr(fd), "tls-policies")
 	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() > 256*1024 || info.Sys().(*syscall.Stat_t).Uid != s.owner || info.Sys().(*syscall.Stat_t).Gid != 0 && s.owner == 0 {
+	if err != nil {
+		s.invalidateCache()
 		return TLSPolicies{}, ErrTLSStore
 	}
+	stamp, ok := s.validStat(info)
+	if !ok {
+		s.invalidateCache()
+		return TLSPolicies{}, ErrTLSStore
+	}
+
+	s.cacheMu.Lock()
+	if s.cachedDoc != nil && s.cachedStamp == stamp {
+		hit := cloneTLSPolicies(*s.cachedDoc)
+		s.cacheMu.Unlock()
+		return hit, nil
+	}
+	s.cacheMu.Unlock()
+
 	decoder := json.NewDecoder(io.LimitReader(file, 256*1024+1))
 	decoder.DisallowUnknownFields()
 	var doc TLSPolicies
@@ -76,13 +146,16 @@ func (s *TLSPolicyStore) read() (TLSPolicies, error) {
 			return TLSPolicies{}, ErrTLSStore
 		}
 	}
+	s.setCache(stamp, doc)
 	return doc, nil
 }
+
 func (s *TLSPolicyStore) save(ctx context.Context, doc TLSPolicies) error {
 	if ctx.Err() != nil {
 		return ErrTLSSave
 	}
 	if !s.parentOK() {
+		s.invalidateCache()
 		return ErrTLSSave
 	}
 	if _, err := s.read(); err != nil {
@@ -112,6 +185,7 @@ func (s *TLSPolicyStore) save(ctx context.Context, doc TLSPolicies) error {
 		_ = file.Close()
 		return ErrTLSSave
 	}
+	info, statErr := file.Stat()
 	if file.Close() != nil {
 		return ErrTLSSave
 	}
@@ -119,10 +193,21 @@ func (s *TLSPolicyStore) save(ctx context.Context, doc TLSPolicies) error {
 		s.beforeCommit(ctx)
 	}
 	if ctx.Err() != nil {
+		s.invalidateCache()
 		return ErrTLSSave
 	}
 	if os.Rename(name, s.path) != nil {
+		s.invalidateCache()
 		return ErrTLSSave
+	}
+	if statErr == nil {
+		if stamp, ok := s.validStat(info); ok {
+			s.setCache(stamp, doc)
+		} else {
+			s.invalidateCache()
+		}
+	} else {
+		s.invalidateCache()
 	}
 	return nil
 }
@@ -133,18 +218,72 @@ func (s *TLSPolicyStore) resolve(ctx context.Context, p DebugProfile) (TLSPolicy
 	if err != nil {
 		return TLSPolicyView{}, err
 	}
-	before, _ := json.Marshal(doc)
+	prev, had := doc.Records[p.ID]
 	view, err := doc.Resolve(p)
 	if err != nil {
 		return view, err
 	}
-	after, _ := json.Marshal(doc)
-	if !bytes.Equal(before, after) {
+	if !had || prev != doc.Records[p.ID] {
 		if err := s.save(ctx, doc); err != nil {
 			return TLSPolicyView{}, err
 		}
 	}
 	return view, nil
+}
+
+// ResolveBatch resolves a slice of profiles in one atomic transaction, coalescing N new
+// route identities into at most one physical fsync and zero disk writes when clean.
+func (s *TLSPolicyStore) ResolveBatch(parent context.Context, profiles []DebugProfile) (map[string]TLSPolicyView, error) {
+	if len(profiles) == 0 {
+		return map[string]TLSPolicyView{}, nil
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	select {
+	case s.gate <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ErrTLSSave
+	}
+	type batchResult struct {
+		views map[string]TLSPolicyView
+		err   error
+	}
+	done := make(chan batchResult, 1)
+	go func() {
+		defer func() { <-s.gate }()
+		doc, err := s.read()
+		if err != nil {
+			done <- batchResult{nil, err}
+			return
+		}
+		views := make(map[string]TLSPolicyView, len(profiles))
+		dirty := false
+		for _, p := range profiles {
+			prev, had := doc.Records[p.ID]
+			view, err := doc.Resolve(p)
+			if err != nil {
+				done <- batchResult{nil, err}
+				return
+			}
+			if !had || prev != doc.Records[p.ID] {
+				dirty = true
+			}
+			views[p.ID] = view
+		}
+		if dirty {
+			if err := s.save(ctx, doc); err != nil {
+				done <- batchResult{nil, err}
+				return
+			}
+		}
+		done <- batchResult{views, nil}
+	}()
+	select {
+	case res := <-done:
+		return res.views, res.err
+	case <-ctx.Done():
+		return nil, ErrTLSSave
+	}
 }
 
 // Update invalidates identity first even if a stale confirmation is rejected.
@@ -170,8 +309,6 @@ func (s *TLSPolicyStore) update(ctx context.Context, p DebugProfile, token strin
 	return s.save(ctx, doc)
 }
 
-// transaction bounds caller waiting while a single owner retains unfinished filesystem I/O.
-// Cancellation is rechecked after Sync and before atomic rename, preventing late commits.
 func (s *TLSPolicyStore) transaction(parent context.Context, work func(context.Context) (TLSPolicyView, error)) (TLSPolicyView, error) {
 	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
@@ -193,9 +330,11 @@ func (s *TLSPolicyStore) transaction(parent context.Context, work func(context.C
 		return TLSPolicyView{}, ErrTLSSave
 	}
 }
+
 func (s *TLSPolicyStore) Resolve(ctx context.Context, p DebugProfile) (TLSPolicyView, error) {
 	return s.transaction(ctx, func(ctx context.Context) (TLSPolicyView, error) { return s.resolve(ctx, p) })
 }
+
 func (s *TLSPolicyStore) Update(ctx context.Context, p DebugProfile, token string, revision uint64, mode TLSMode, confirm bool) error {
 	_, err := s.transaction(ctx, func(ctx context.Context) (TLSPolicyView, error) {
 		return TLSPolicyView{}, s.update(ctx, p, token, revision, mode, confirm)

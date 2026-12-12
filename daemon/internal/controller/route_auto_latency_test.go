@@ -380,3 +380,24 @@ func TestAutoLatencyQueryReturnsLatest120ByDefault(t *testing.T) {
 		t.Fatalf("newest=%v oldest=%v, want 121 and 2", first.Value, last.Value)
 	}
 }
+
+func TestAutoLatencyWakesImmediatelyOnPostSwitchPassWithCooldown(t *testing.T) {
+	t.Parallel()
+	f := newAutoFixture(t)
+	f.tester.queue = []time.Duration{88 * time.Millisecond, 99 * time.Millisecond}
+	f.c.triggerAutoLatencySample("switch")
+	if v := f.verdict(t); v != "recorded" {
+		t.Fatalf("wake verdict %q", v)
+	}
+	items := f.history(t, "latency_auto")
+	if len(items) != 1 || items[0].Value != 88 {
+		t.Fatalf("expected immediate post-switch sample 88ms, got %+v", items)
+	}
+	// A second rapid switch trigger within the 5s cooldown must be suppressed.
+	f.c.triggerAutoLatencySample("switch")
+	select {
+	case v := <-f.rounds:
+		t.Fatalf("cooldown bypassed by rapid switch wake: %q", v)
+	case <-time.After(80 * time.Millisecond):
+	}
+}

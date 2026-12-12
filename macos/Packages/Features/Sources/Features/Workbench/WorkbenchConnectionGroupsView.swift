@@ -23,6 +23,7 @@ final class WorkbenchConnectionGroupsView: NSStackView {
   private var page = TrafficDetail()
   var loaded: [TrafficConnectionGroup] = []
   var shown: [TrafficConnectionGroup] = []
+  private var shownByID: [String: TrafficConnectionGroup] = [:]
   var searchText = ""
   var selectedExit = ""
   var selectedRule = ""
@@ -132,6 +133,9 @@ final class WorkbenchConnectionGroupsView: NSStackView {
     table.hoverReadout = readout
     table.rowReadout = { [weak self] id in self?.hover(id) }
     table.cellProvider = { [weak self] id, column in self?.cell(id, column: column) }
+    table.cellUpdater = { [weak self] existing, id, column in
+      self?.updateCell(existing, id: id, column: column) ?? false
+    }
     table.onActivate = { [weak self] id in self?.table.presentReadout(for: id) }
     table.menuForRow = { [weak self] id in
       guard let self else { return nil }
@@ -307,6 +311,7 @@ final class WorkbenchConnectionGroupsView: NSStackView {
 
   private func render() {
     shown = visibleGroups()
+    shownByID = Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0) })
     let hasFilter =
       !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       || !selectedExit.isEmpty || !selectedRule.isEmpty
@@ -340,8 +345,17 @@ final class WorkbenchConnectionGroupsView: NSStackView {
     onResize()
   }
 
+  private func updateCell(_ existing: NSView, id: String, column: Int) -> Bool {
+    guard let group = shownByID[id] else { return false }
+    if column == 1, let label = existing as? NSTextField {
+      label.stringValue = String(group.connections)
+      return true
+    }
+    return false
+  }
+
   private func cell(_ id: String, column: Int) -> NSView? {
-    guard let group = shown.first(where: { $0.id == id }) else { return nil }
+    guard let group = shownByID[id] else { return nil }
     switch column {
     case 0:
       return WorkbenchConnectionTargetCell(

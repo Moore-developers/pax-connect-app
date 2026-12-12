@@ -243,7 +243,8 @@ public actor DaemonConnection {
         "subscription_format_unsupported", "subscription_provider_unsupported", "invalid_base64",
         "empty_import", "import_too_large",
         "preview_limit", "catalog_invalid",
-        "fetch_forbidden", "fetch_dns_failed", "fetch_tls_failed", "fetch_timeout",
+        "fetch_forbidden", "fetch_dns_failed", "fetch_dns_poisoned", "fetch_tls_failed",
+        "fetch_timeout",
         "fetch_http_failed",
         "fetch_connection_failed",
         "subscription_stale", "subscription_unavailable", "fetch_failed",
@@ -348,6 +349,18 @@ public actor DaemonConnection {
         .with {
           $0.routeID = route.id
           $0.expectedRevision = route.revision
+        })
+      return ack.operationID
+    }
+  }
+  public func deleteRoutes(_ ids: [String], catalogRevision: UInt64) async throws -> String {
+    try await withAuthenticatedClient { client in
+      let ack = try await Pax_V1_PaxService.Client(wrapping: client).deleteRoutes(
+        .with {
+          $0.routeIds = ids
+          $0.expectedCatalogRevision = catalogRevision
+          $0.clientID = self.clientID
+          $0.requestID = UUID().uuidString
         })
       return ack.operationID
     }

@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,15 +14,45 @@ import (
 
 // Rule candidates are installed bundles, not the broader traffic source list.
 func (c *Controller) localRoutingApplications(ctx context.Context) []config.RoutingApplication {
+	values := c.installedRoutingBundleMap(ctx, routingApplicationRoots())
+	c.attachRecentApplicationDomains(ctx, values)
+	return sortedRoutingApplications(values)
+}
+
+func (c *Controller) localRoutingBundles(ctx context.Context) []config.RoutingApplication {
+	return sortedRoutingApplications(c.installedRoutingBundleMap(ctx, routingApplicationRoots()))
+}
+
+func (c *Controller) queryRoutingApplications(ctx context.Context) []config.RoutingApplication {
+	if c.routing != nil && c.routing.applicationQuery != nil {
+		return c.routing.applicationQuery(ctx)
+	}
+	return c.localRoutingApplications(ctx)
+}
+
+func (c *Controller) resolveRoutingAppsForCore(ctx context.Context) []config.RoutingApplication {
+	if c.routing != nil && c.routing.applicationQuery != nil {
+		return c.routing.applicationQuery(ctx)
+	}
+	return c.localRoutingBundles(ctx)
+}
+
+func routingApplicationRoots() []string {
 	roots := []string{"/Applications"}
 	if home, err := os.UserHomeDir(); err == nil {
 		roots = append(roots, filepath.Join(home, "Applications"))
 	}
-	return c.installedRoutingApplications(ctx, roots)
+	return roots
 }
+
 func (c *Controller) installedRoutingApplications(ctx context.Context, roots []string) []config.RoutingApplication {
+	values := c.installedRoutingBundleMap(ctx, roots)
+	c.attachRecentApplicationDomains(ctx, values)
+	return sortedRoutingApplications(values)
+}
+
+func (c *Controller) installedRoutingBundleMap(ctx context.Context, roots []string) map[string]config.RoutingApplication {
 	values := map[string]config.RoutingApplication{}
-	domainBudget := 4096
 	add := func(f config.FlowFact) {
 		source := config.ClassifyTrafficSource(f)
 		if source.Kind != "app" {
@@ -80,6 +111,11 @@ func (c *Controller) installedRoutingApplications(ctx context.Context, roots []s
 			}
 		}
 	}
+	return values
+}
+
+func (c *Controller) attachRecentApplicationDomains(ctx context.Context, values map[string]config.RoutingApplication) {
+	domainBudget := 4096
 	if job, e := c.logJob(); e == nil && ctx.Err() == nil {
 		if source, ok := job.logs.(interface {
 			RecentSummaries(context.Context, int64, int64, int) ([]config.LogConnectionSummary, error)
@@ -103,7 +139,9 @@ func (c *Controller) installedRoutingApplications(ctx context.Context, roots []s
 			}
 		}
 	}
+}
 
+func sortedRoutingApplications(values map[string]config.RoutingApplication) []config.RoutingApplication {
 	out := make([]config.RoutingApplication, 0, len(values))
 	for _, a := range values {
 		slices.Sort(a.Domains)
@@ -116,4 +154,88 @@ func (c *Controller) installedRoutingApplications(ctx context.Context, roots []s
 		return strings.Compare(a.ID, b.ID)
 	})
 	return out
+}
+
+func libraryHasEnabledApplicationRule(l config.RoutingLibrary) bool {
+	for _, pkg := range l.Packages {
+		if !pkg.Enabled {
+			continue
+		}
+		for _, r := range pkg.RulesForMatching() {
+			if r.Enabled && r.Method == "application" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *Controller) routingRouteTags(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	for _, p := range c.coreProfiles(ctx) {
+		out["route:"+p.ID] = config.RuntimeTag(p)
+	}
+	return out
+}
+
+func (c *Controller) routingRouteNames() map[string]string {
+	if c.routes == nil {
+		return nil
+	}
+	names := make(map[string]string, len(c.routes.catalog.Routes))
+	for _, record := range c.routes.catalog.Routes {
+		names["route:"+record.Config.ID] = record.Config.Name
+	}
+	return names
+}
+
+// Existing references survive loss of availability. New assignments must
+// name a route that the catalog can resolve, even while the rule is disabled.
+func validateNewRoutingDestinations(old, next config.RoutingLibrary, available map[string]string) error {
+	previous := map[[2]string]string{}
+	for _, p := range old.Packages {
+		previous[[2]string{p.ID, ""}] = p.Destination
+		if p.Kind == "priority" {
+			for _, r := range p.Rules {
+				previous[[2]string{p.ID, r.ID}] = r.Destination
+			}
+		}
+	}
+	missing := func(packageID, ruleID, destination string) bool {
+		return strings.HasPrefix(destination, "route:") &&
+			destination != previous[[2]string{packageID, ruleID}] && available[destination] == ""
+	}
+	for _, p := range next.Packages {
+		if missing(p.ID, "", p.Destination) {
+			return errors.New("routing_route_unavailable")
+		}
+		if p.Kind == "priority" {
+			for _, r := range p.Rules {
+				if missing(p.ID, r.ID, r.Destination) {
+					return errors.New("routing_route_unavailable")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// References include disabled rules: deleting a route cannot silently break a saved choice.
+func (c *Controller) routingReferences(id string) bool {
+	if c.routing == nil {
+		return false
+	}
+	for _, p := range c.routing.library.Packages {
+		if p.Destination == "route:"+id {
+			return true
+		}
+		if p.Kind == "priority" {
+			for _, r := range p.Rules {
+				if r.Destination == "route:"+id {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

@@ -3,10 +3,12 @@ package cfoptimizer
 import (
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
-// ScanDocument replaces every prior stage with fresh successful TCP observations.
+// ScanDocument replaces every prior stage with fresh successful TCP observations
+// while keeping freshly piggybacked cf-colo edge locations from the same scan.
 // Selection is by latency, never completion time. Empty scans are durable too.
 func ScanDocument(network string, records []Record, at time.Time) Document {
 	byIP := map[string]Record{}
@@ -14,7 +16,11 @@ func ScanDocument(network string, records []Record, at time.Time) Document {
 		if r.Network != network || !IsAddress(r.IP) || !r.Reachable || r.TCP.Error != "" || r.TCP.Rounds < 2 || r.TCP.Value <= 0 || math.IsNaN(r.TCP.Value) || math.IsInf(r.TCP.Value, 0) || r.TCP.At.IsZero() {
 			continue
 		}
-		byIP[r.IP] = Record{IP: r.IP, Prefix: Prefix(r.IP), Network: network, TCP: r.TCP, Reachable: true, ScannedAt: r.ScannedAt, CheckedAt: r.TCP.Attempt}
+		var loc Location
+		if strings.HasPrefix(r.Location.Source, "cf-colo:") && !r.Location.At.IsZero() && r.Location.Error == "" {
+			loc = r.Location
+		}
+		byIP[r.IP] = Record{IP: r.IP, Prefix: Prefix(r.IP), Network: network, Location: loc, TCP: r.TCP, Reachable: true, ScannedAt: r.ScannedAt, CheckedAt: r.TCP.Attempt}
 	}
 	out := Document{Version: 1, ScanNetwork: network, ScanAt: at, Records: []Record{}}
 	for _, r := range byIP {

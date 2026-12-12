@@ -27,6 +27,7 @@ type observedFlow struct {
 	rejectionRule string
 	at            time.Time
 	up, down      uint64
+	mainProxy     bool
 }
 
 type flowShard struct {
@@ -64,6 +65,7 @@ type coreObservations struct {
 	totals               map[string]config.UsageCounter
 	notify               chan struct{}
 	ringSink             func(config.Observation)
+	onProxyOutcome       func(bool)
 }
 
 func newCoreObservations() *coreObservations {
@@ -385,10 +387,13 @@ func (o *coreObservations) capture(e paxobs.Event) {
 		f.fact.Port = e.Port
 		recordFlowRule(&f.fact, e.Rule, e.At)
 		f.fact.RouteID = e.Outbound
+		f.mainProxy = e.Outbound == "proxy"
 		for _, tag := range e.Chain {
+			if tag == "proxy" {
+				f.mainProxy = true
+			}
 			if strings.HasPrefix(tag, "pax-node-") {
 				f.fact.RouteID = tag
-				break
 			}
 		}
 		f.fact.Direction = "proxy"
@@ -408,6 +413,12 @@ func (o *coreObservations) capture(e paxobs.Event) {
 	}
 	if e.Stage == "connected" {
 		f.fact.IP, f.fact.IPSource = e.IP, e.IPSource
+		if f.mainProxy && o.onProxyOutcome != nil {
+			o.onProxyOutcome(true)
+		}
+	}
+	if e.Stage == "failed" && f.mainProxy && f.fact.Purpose != "dns" && o.onProxyOutcome != nil {
+		o.onProxyOutcome(false)
 	}
 	if e.Stage == "dns_upstream" {
 		if f.fact.Purpose != "dns" || f.fact.DNS == nil {

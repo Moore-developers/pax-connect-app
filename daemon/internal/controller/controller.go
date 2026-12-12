@@ -106,6 +106,7 @@ type Controller struct {
 	tls                    TLSPolicyRepository
 	tlsPending             string
 	catalogPending         string
+	selectPending          string
 	routes                 *routesOwner
 	subs                   *subscriptionOwner
 	tester                 RouteTester
@@ -221,7 +222,7 @@ func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1
 	}
 	if c.routes != nil && c.proxy != nil {
 
-		capabilities = append(capabilities, "routes.select.off", "routes.documents", "routes.proxy.create", "routes.import", "routes.import.auto", "proxy.power", "subscriptions.delete", "routes.groups", "routes.chains")
+		capabilities = append(capabilities, "routes.select.off", "routes.documents", "routes.proxy.create", "routes.import", "routes.import.auto", "routes.delete.batch", "proxy.power", "subscriptions.delete", "routes.groups", "routes.chains")
 	}
 	if c.tester != nil && c.routes != nil && c.proxy != nil {
 		capabilities = append(capabilities, "routes.test.single", "routes.test.batch", "routes.diagnostics", "routes.measure.v2", "routes.measure.v3")

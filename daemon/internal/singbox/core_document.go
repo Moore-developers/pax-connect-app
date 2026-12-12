@@ -43,8 +43,9 @@ func CoreCatalogProfile(ctx context.Context, profiles []config.RouteConfig, p co
 	candidates := make([]config.RouteConfig, 0, len(profiles)+1)
 	candidates = append(candidates, profiles...)
 	candidates = append(candidates, p)
+	fixedDNSRefs := referencedRouteDestinations(p.Routing)
 	tagsByID := make(map[string]string, len(candidates))
-	p.DNSRouteTags = make(map[string]string, len(candidates))
+	p.DNSRouteTags = make(map[string]string, len(fixedDNSRefs))
 	var tags []string
 	var leaves []option.Outbound
 	var servers []option.DNSServerOptions
@@ -58,7 +59,10 @@ func CoreCatalogProfile(ctx context.Context, profiles []config.RouteConfig, p co
 		}
 		candidate = config.WithIPv4Only(candidate, p.IPv4Only)
 		tag := config.RuntimeTag(candidate)
-		dnsTag := "dns-route-" + tag
+		dnsTag := ""
+		if fixedDNSRefs[id] {
+			dnsTag = "dns-route-" + tag
+		}
 		outbounds, dns, err := catalogRouteOptions(checkCtx, candidate, tag, dnsTag)
 		if err != nil {
 			if tag == selectedTag {
@@ -68,7 +72,10 @@ func CoreCatalogProfile(ctx context.Context, profiles []config.RouteConfig, p co
 			// the traffic or DNS rule tables.
 			continue
 		}
-		tagsByID[id], p.DNSRouteTags[id] = tag, dnsTag
+		tagsByID[id] = tag
+		if dnsTag != "" {
+			p.DNSRouteTags[id] = dnsTag
+		}
 		tags = append(tags, tag)
 		leaves = append(leaves, outbounds...)
 		servers = append(servers, dns...)
@@ -82,7 +89,7 @@ func CoreCatalogProfile(ctx context.Context, profiles []config.RouteConfig, p co
 	if err != nil {
 		return "", err
 	}
-	opts.Outbounds = append([]option.Outbound{opts.Outbounds[0], {Type: "selector", Tag: "proxy", Options: &option.SelectorOutboundOptions{Outbounds: badoption.Listable[string](tags), Default: selectedTag}}}, leaves...)
+	opts.Outbounds = append([]option.Outbound{opts.Outbounds[0], {Type: "selector", Tag: "proxy", Options: &option.SelectorOutboundOptions{Outbounds: badoption.Listable[string](tags), Default: selectedTag, InterruptExistConnections: true}}}, leaves...)
 	opts.DNS.Servers = append(opts.DNS.Servers, servers...)
 	library := config.NewRoutingLibrary()
 	if p.Routing != nil {
@@ -93,6 +100,7 @@ func CoreCatalogProfile(ctx context.Context, profiles []config.RouteConfig, p co
 	if err != nil {
 		return "", err
 	}
+	compiled, _ = config.ApplyFakeIPDirectResolve(compiled, nil, p.NetworkPrivacy.DNSMode)
 	rawRules, err := json.Marshal(compiled)
 	if err != nil {
 		return "", err
@@ -146,7 +154,9 @@ func catalogRouteOptions(ctx context.Context, p config.RouteConfig, tag, dnsTag 
 	}
 	logger := log.NewNOPFactory().Logger()
 	check := service.FromContext[adapter.OutboundRegistry](ctx)
-	dnsServers = append(dnsServers, encryptedDNS(dnsTag, remoteDNSServer, "cloudflare-dns.com", tag))
+	if dnsTag != "" {
+		dnsServers = append(dnsServers, encryptedDNS(dnsTag, remoteDNSServer, "cloudflare-dns.com", tag))
+	}
 	servers := make([]option.DNSServerOptions, 0, len(dnsServers))
 	for _, server := range dnsServers {
 		raw, _ := json.Marshal(server)
@@ -168,7 +178,7 @@ func catalogRouteOptions(ctx context.Context, p config.RouteConfig, tag, dnsTag 
 		// Runtime detours and resolvers come from the builder, not a saved
 		// document. Keep the same product protocol boundary as the catalog.
 		switch doc["type"] {
-		case "vmess", "vless", "trojan", "shadowsocks", "hysteria2", "anytls", "socks", "http":
+		case "vmess", "vless", "trojan", "shadowsocks", "hysteria2", "hysteria", "tuic", "anytls", "shadowtls", "socks", "http":
 		default:
 			return nil, nil, ErrConfig
 		}
@@ -196,4 +206,24 @@ func catalogRouteOptions(ctx context.Context, p config.RouteConfig, tag, dnsTag 
 		outbounds = append(outbounds, leaf)
 	}
 	return outbounds, servers, nil
+}
+
+func referencedRouteDestinations(library *config.RoutingLibrary) map[string]bool {
+	out := map[string]bool{}
+	if library == nil {
+		return out
+	}
+	for _, pkg := range library.Packages {
+		if len(pkg.Destination) > 6 && pkg.Destination[:6] == "route:" {
+			out[pkg.Destination] = true
+		}
+		if pkg.Kind == "priority" {
+			for _, r := range pkg.Rules {
+				if len(r.Destination) > 6 && r.Destination[:6] == "route:" {
+					out[r.Destination] = true
+				}
+			}
+		}
+	}
+	return out
 }

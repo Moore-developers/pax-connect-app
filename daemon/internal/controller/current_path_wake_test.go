@@ -178,8 +178,17 @@ func TestCurrentPathWakeCancellationAndFollowupExpiry(t *testing.T) {
 				available.Store(true)
 				time.Sleep(8 * time.Second)
 				synctest.Wait()
-				if requestCount(core) != baseline {
-					t.Fatalf("%s revived a cancelled/expired check", scenario)
+				if scenario == "off" || scenario == "new_sleep" {
+					if requestCount(core) != baseline {
+						t.Fatalf("%s revived a cancelled/sleeping check", scenario)
+					}
+				} else {
+					// Under desired-state self-healing, returning network while proxy is
+					// enabled and awake must automatically recover instead of stranding stale.
+					waitPathState(t, c, "passed")
+					if requestCount(core) <= baseline {
+						t.Fatalf("%s did not auto-recover when network returned", scenario)
+					}
 				}
 			})
 		})

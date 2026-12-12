@@ -16,44 +16,6 @@ import (
 // ErrStreamUnsupported indicates the core does not implement StreamObservations.
 var ErrStreamUnsupported = errors.New("core_stream_unsupported")
 
-func (s *Session) openObs(ctx context.Context) (pb.PaxCoreClient, io.Closer, error) {
-	s.obsMu.Lock()
-	if s.obsClient != nil && s.obsCloser != nil {
-		c, cl := s.obsClient, s.obsCloser
-		s.obsMu.Unlock()
-		return c, cl, nil
-	}
-	s.obsMu.Unlock()
-
-	client, closer, _, err := s.open(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	s.obsMu.Lock()
-	if s.obsClient != nil && s.obsCloser != nil {
-		// Another goroutine raced and established a connection.
-		existing, existingCloser := s.obsClient, s.obsCloser
-		s.obsMu.Unlock()
-		_ = closer.Close()
-		return existing, existingCloser, nil
-	}
-	s.obsClient, s.obsCloser = client, closer
-	s.obsMu.Unlock()
-	return client, closer, nil
-}
-
-func (s *Session) resetObs(closer io.Closer) {
-	s.obsMu.Lock()
-	if s.obsCloser == closer {
-		s.obsClient = nil
-		s.obsCloser = nil
-	}
-	s.obsMu.Unlock()
-	if closer != nil {
-		_ = closer.Close()
-	}
-}
-
 // ReadObservations uses only immutable connection identity, never lifecycle state.
 func (s *Session) ReadObservations(ctx context.Context, session string, after uint64) (config.ObservationBatch, error) {
 	return s.ReadObservationPage(ctx, config.ObservationRead{Session: session, After: after, Limit: 256})
@@ -70,7 +32,7 @@ func (s *Session) ReadObservationPage(ctx context.Context, q config.ObservationR
 	}
 	var v *pb.ObservationBatch
 	for attempt := 0; attempt < 2; attempt++ {
-		client, closer, err := s.openObs(ctx)
+		client, gen, _, err := s.openHello(ctx)
 		if err != nil {
 			return config.ObservationBatch{}, err
 		}
@@ -78,7 +40,7 @@ func (s *Session) ReadObservationPage(ctx context.Context, q config.ObservationR
 		if err == nil {
 			break
 		}
-		s.resetObs(closer)
+		s.invalidateClient(gen)
 		if attempt == 1 || ctx.Err() != nil {
 			return config.ObservationBatch{}, ErrUnavailable
 		}
@@ -93,7 +55,7 @@ func (s *Session) StreamObservations(ctx context.Context, q config.ObservationRe
 	if err := s.streamObservationsSHM(ctx, q, onBatch); !errors.Is(err, errSHMFallback) {
 		return err
 	}
-	client, closer, err := s.openObs(ctx)
+	client, gen, _, err := s.openHello(ctx)
 	if err != nil {
 		return err
 	}
@@ -108,7 +70,7 @@ func (s *Session) StreamObservations(ctx context.Context, q config.ObservationRe
 		if status.Code(err) == codes.Unimplemented {
 			return ErrStreamUnsupported
 		}
-		s.resetObs(closer)
+		s.invalidateClient(gen)
 		return ErrUnavailable
 	}
 	for {
@@ -118,7 +80,7 @@ func (s *Session) StreamObservations(ctx context.Context, q config.ObservationRe
 				return ErrStreamUnsupported
 			}
 			if ctx.Err() == nil && !errors.Is(err, io.EOF) {
-				s.resetObs(closer)
+				s.invalidateClient(gen)
 			}
 			return ErrUnavailable
 		}

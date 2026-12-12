@@ -2,6 +2,19 @@ import Foundation
 import PaxClient
 
 @MainActor public enum ExitLocationPresentation {
+  /// Converts a 2-letter ISO 3166-1 alpha-2 country code (e.g. "US", "JP", "HK") into its flag emoji.
+  public static func flag(for countryCode: String) -> String? {
+    let code = countryCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    guard code.count == 2 else { return nil }
+    var scalars = String.UnicodeScalarView()
+    for ch in code.unicodeScalars {
+      guard ch.value >= 65 && ch.value <= 90,
+        let indicator = UnicodeScalar(0x1F1E6 + (ch.value - 65))
+      else { return nil }
+      scalars.append(indicator)
+    }
+    return String(scalars)
+  }
   public static func region(_ value: ExitLocation, context: PresentationContext = .chinese)
     -> String
   {
@@ -15,7 +28,12 @@ import PaxClient
     let parts = [country, value.region, value.city].filter {
       !$0.isEmpty && seen.insert($0.lowercased()).inserted
     }
-    return parts.isEmpty ? context.text("exit.region_missing") : parts.joined(separator: " · ")
+    guard !parts.isEmpty else { return context.text("exit.region_missing") }
+    let text = parts.joined(separator: " · ")
+    if let flag = flag(for: value.countryCode) {
+      return "\(flag) \(text)"
+    }
+    return text
   }
   public static func details(_ value: ExitLocation, context: PresentationContext = .chinese)
     -> String

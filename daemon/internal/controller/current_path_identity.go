@@ -15,7 +15,14 @@ type runningBinding struct {
 }
 
 func (c *Controller) bindCurrentPath(p config.RouteConfig) {
-	c.proxy.running = runningBinding{route: p.ID, tag: config.RuntimeTag(p), name: p.Name, revision: p.ResolvedConfigRevision}
+	tag := config.RuntimeTag(p)
+	c.proxy.running = runningBinding{route: p.ID, tag: tag, name: p.Name, revision: p.ResolvedConfigRevision}
+	if fast, ok := c.coreSession.(interface{ LastRuntimeSession(string) string }); ok {
+		if session := fast.LastRuntimeSession(tag); session != "" {
+			c.proxy.running.session = session
+			return
+		}
+	}
 	if observer, ok := c.coreSession.(coreObserver); ok {
 		ctx, cancel := context.WithTimeout(c.proxy.lifetime, time.Second)
 		defer cancel()

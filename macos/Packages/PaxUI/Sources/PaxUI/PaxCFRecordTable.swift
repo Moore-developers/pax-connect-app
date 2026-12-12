@@ -1,8 +1,8 @@
 import AppKit
 
-/// Stage-specific metrics, row actions and incremental updates share one native table.
+/// Stage-specific metrics, row actions and incremental updates share one virtualized native table.
 public final class PaxCFRecordTable: NSView {
-  public enum Action: Int, CaseIterable { case latency, download, both, location }
+  public enum Action: Int, CaseIterable { case routeLatency, latency, download, both, location }
   public struct Row: Equatable {
     public let id: String
     public let values: [String]
@@ -35,7 +35,8 @@ public final class PaxCFRecordTable: NSView {
   private let actionTitles: [Action: String]
   public init(
     columnTitles: (
-      ip: String, latency: String, download: String, location: String, actions: String
+      ip: String, routeLatency: String, latency: String, download: String, location: String,
+      actions: String
     ),
     configuredTitle: String, actionLabel: String, actionTitles: [Action: String]
   ) {
@@ -44,13 +45,18 @@ public final class PaxCFRecordTable: NSView {
     self.actionTitles = actionTitles
     table = PaxDataTable(
       columns: [
-        .init(columnTitles.ip, width: PaxTheme.Workbench.directionColumn, growth: 2),
+        .init(
+          columnTitles.ip, width: PaxTheme.Workbench.directionColumn, growth: 2,
+          contentLayout: .fill),
+        .init(
+          columnTitles.routeLatency, width: PaxTheme.Routes.measurementColumn, numeric: true,
+          sortable: true, contentLayout: .fill),
         .init(
           columnTitles.latency, width: PaxTheme.Routes.measurementColumn, numeric: true,
-          sortable: true),
+          sortable: true, contentLayout: .fill),
         .init(
           columnTitles.download, width: PaxTheme.Routes.measurementColumn, numeric: true,
-          sortable: true),
+          sortable: true, contentLayout: .fill),
         .init(
           columnTitles.location, width: PaxTheme.Workbench.directionColumn, sortable: false,
           contentLayout: .fill),
@@ -62,7 +68,7 @@ public final class PaxCFRecordTable: NSView {
       metrics: .init(
         rowHeight: PaxTheme.Table.memberRow, headerHeight: PaxTheme.Table.compactHeader,
         selectionRail: true),
-      selection: .multiple)
+      selection: .multiple, scrollMode: .fixedHeader)
     super.init(frame: .zero)
     table.translatesAutoresizingMaskIntoConstraints = false
     addSubview(table)
@@ -103,17 +109,17 @@ public final class PaxCFRecordTable: NSView {
     ids = newIDs
     self.configured = configured
     self.actionsEnabled = actionsEnabled
-    // Even selection/empty state updates use the light path; unchanged rows are not reloaded.
     table.apply(
       rows: rows.map { .init(id: $0.id, values: $0.values, numericValues: $0.numbers) },
       emptyMessage: empty, selectedID: selected, reloading: dataChanged ? changed : [],
-      selectedIDs: selectedIPs.isEmpty ? Set([selected]) : selectedIPs)
+      selectedIDs: selectedIPs.isEmpty ? Set([selected]) : selectedIPs,
+      reusingVisibleCells: true)
   }
   private func cell(_ id: String, _ column: Int) -> NSView? {
     let view: NSView =
-      column == 4
+      column == 5
       ? CFActionCell(label: actionLabel)
-      : column > 0 && column < 3 ? PaxMetricCell() : CFTextCell(configuredTitle: configuredTitle)
+      : (1...3).contains(column) ? PaxMetricCell() : CFTextCell(configuredTitle: configuredTitle)
     _ = update(view, id: id, column: column)
     return view
   }
@@ -161,63 +167,86 @@ public final class PaxCFRecordTable: NSView {
   }
 }
 
+/// Flat zero-NSStackView native text cell using O(1) frame layout for 120fps scrolling.
 private final class CFTextCell: NSView {
   private let value = PaxText.label("", font: PaxTheme.Typography.label(size: PaxTheme.Table.font))
   private let caption = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let configured: PaxFeatureTag
+  override var isFlipped: Bool { true }
   init(configuredTitle: String) {
     configured = PaxFeatureTag(configuredTitle, style: .protocolLabel)
     super.init(frame: .zero)
     value.lineBreakMode = .byTruncatingTail
+    value.maximumNumberOfLines = 1
     caption.lineBreakMode = .byTruncatingTail
-    let heading = NSStackView(views: [value, configured])
-    heading.spacing = PaxTheme.Spacing.xs
-    value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    let labels = NSStackView(views: [heading, caption])
-    labels.orientation = .vertical
-    labels.alignment = .leading
-    labels.spacing = PaxTheme.Spacing.xs
-    let body = NSStackView(views: [labels])
-    body.spacing = PaxTheme.Spacing.xs
-    body.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(body)
-    NSLayoutConstraint.activate([
-      body.leadingAnchor.constraint(equalTo: leadingAnchor),
-      body.trailingAnchor.constraint(equalTo: trailingAnchor),
-      body.centerYAnchor.constraint(equalTo: centerYAnchor),
-      body.topAnchor.constraint(greaterThanOrEqualTo: topAnchor),
-      body.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
-    ])
+    caption.maximumNumberOfLines = 1
+    addSubview(value)
+    addSubview(configured)
+    addSubview(caption)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+  override func layout() {
+    super.layout()
+    let w = bounds.width
+    let vh: CGFloat = 17
+    let ch: CGFloat = 13
+    let gap = PaxTheme.Spacing.xs
+    let hasCaption = !caption.isHidden
+    let total = hasCaption ? vh + gap + ch : vh
+    let top = max(0, floor((bounds.height - total) / 2))
+    if configured.isHidden {
+      value.frame = NSRect(x: 0, y: top, width: w, height: vh)
+    } else {
+      let tagSize = configured.intrinsicContentSize
+      let tagW = min(tagSize.width, max(0, w * 0.45))
+      let valW = max(0, min(value.intrinsicContentSize.width, w - tagW - gap))
+      value.frame = NSRect(x: 0, y: top, width: valW, height: vh)
+      let tagH = tagSize.height > 0 ? tagSize.height : vh
+      configured.frame = NSRect(
+        x: valW + gap, y: top + floor((vh - tagH) / 2), width: tagW, height: tagH)
+    }
+    if hasCaption {
+      caption.frame = NSRect(x: 0, y: top + vh + gap, width: w, height: ch)
+    }
+  }
   func apply(value: String, caption: String, configured: Bool, failed: Bool) {
-    self.value.stringValue = value
-    self.caption.stringValue = caption
+    if self.value.stringValue != value { self.value.stringValue = value }
+    if self.caption.stringValue != caption { self.caption.stringValue = caption }
     self.caption.textColor = failed ? PaxTheme.Color.error : PaxTheme.Color.textSecondary
-    self.caption.isHidden = caption.isEmpty
-    self.configured.isHidden = !configured
-    toolTip = value + (caption.isEmpty ? "" : " · " + caption)
+    let hideCaption = caption.isEmpty
+    let hideConfigured = !configured
+    if self.caption.isHidden != hideCaption || self.configured.isHidden != hideConfigured {
+      self.caption.isHidden = hideCaption
+      self.configured.isHidden = hideConfigured
+      needsLayout = true
+    } else if configured {
+      needsLayout = true
+    }
+    toolTip = value + (hideCaption ? "" : " · " + caption)
   }
 }
 
+/// Flat zero-constraint action cell for 120fps scrolling.
 private final class CFActionCell: NSView {
   let button = PaxRouteButton("", symbol: "ellipsis", style: .quiet)
   var openMenu: (() -> Void)?
+  override var isFlipped: Bool { true }
   init(label: String) {
     super.init(frame: .zero)
     button.target = self
     button.action = #selector(showMenu)
     button.imagePosition = .imageOnly
     button.setAccessibilityLabel(label)
-    button.translatesAutoresizingMaskIntoConstraints = false
     addSubview(button)
-    NSLayoutConstraint.activate([
-      button.centerXAnchor.constraint(equalTo: centerXAnchor),
-      button.centerYAnchor.constraint(equalTo: centerYAnchor),
-      button.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
-      button.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
-    ])
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+  override func layout() {
+    super.layout()
+    let size = button.intrinsicContentSize
+    let bw = min(bounds.width, max(24, size.width))
+    let bh = min(bounds.height, max(24, size.height))
+    button.frame = NSRect(
+      x: floor((bounds.width - bw) / 2), y: floor((bounds.height - bh) / 2), width: bw, height: bh)
+  }
   @objc private func showMenu() { openMenu?() }
 }

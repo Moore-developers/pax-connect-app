@@ -39,7 +39,7 @@ type routingLibraryOwner struct {
 // ConfigureRoutingLibrary installs local configuration before starting the serial owner.
 func (c *Controller) ConfigureRoutingLibrary(store RoutingLibraryRepository, decode func([]byte) ([]config.RoutingEntry, string, error)) {
 	l, _, err := store.Load()
-	c.routing = &routingLibraryOwner{geoReadGate: make(chan struct{}, 2), store: store, library: l, loadError: err, decode: decode, applicationQuery: c.localRoutingApplications}
+	c.routing = &routingLibraryOwner{geoReadGate: make(chan struct{}, 2), store: store, library: l, loadError: err, decode: decode}
 }
 
 // ConfigureClaudeRules saves the disabled settings once when upgrading the local library.
@@ -66,7 +66,7 @@ func (c *Controller) QueryRoutingLibrary(ctx context.Context, _ *emptypb.Empty) 
 	if c.routing == nil {
 		return nil, status.Error(codes.Unimplemented, "routing_library_unavailable")
 	}
-	apps := c.routing.applicationQuery(ctx)
+	apps := c.queryRoutingApplications(ctx)
 	var result *pb.RoutingLibrarySnapshot
 	var failure error
 	err := c.query(ctx, func(context.Context) {
@@ -125,6 +125,10 @@ func (c *Controller) routingLibrarySnapshot(message string) *pb.RoutingLibrarySn
 
 // MutateRoutingLibrary performs slow downloads outside the owner and commits with CAS inside it.
 func (c *Controller) MutateRoutingLibrary(ctx context.Context, req *pb.RoutingMutationRequest) (*pb.RoutingLibrarySnapshot, error) {
+	return c.mutateRoutingLibrary(ctx, req, false)
+}
+
+func (c *Controller) mutateRoutingLibrary(ctx context.Context, req *pb.RoutingMutationRequest, background bool) (*pb.RoutingLibrarySnapshot, error) {
 	if c.routing == nil || req.ExpectedRevision == 0 {
 		return nil, status.Error(codes.FailedPrecondition, "routing_library_unavailable")
 	}
@@ -194,7 +198,7 @@ func (c *Controller) MutateRoutingLibrary(ctx context.Context, req *pb.RoutingMu
 			}
 		}
 	}
-	apps := c.routing.applicationQuery(ctx)
+	apps := c.queryRoutingApplications(ctx)
 	var result *pb.RoutingLibrarySnapshot
 	evidence := operationEvidence("规则操作", "", "", "")
 	evidence.Type = "routing." + req.Action
@@ -202,7 +206,7 @@ func (c *Controller) MutateRoutingLibrary(ctx context.Context, req *pb.RoutingMu
 	if evidence.Name == "" {
 		evidence.Name = "修改分流规则"
 	}
-	err := c.routingCommandEvidence(ctx, evidence, func(ctx context.Context) error {
+	err := c.routingCommandEvidenceMode(ctx, evidence, background, func(ctx context.Context) error {
 		func() {
 			o := c.routing
 			if o.loadError != nil {
@@ -245,55 +249,6 @@ func (c *Controller) MutateRoutingLibrary(ctx context.Context, req *pb.RoutingMu
 		return nil, routingFailure(failure)
 	}
 	return result, nil
-}
-func (c *Controller) routingRouteTags(ctx context.Context) map[string]string {
-	out := map[string]string{}
-	for _, p := range c.coreProfiles(ctx) {
-		out["route:"+p.ID] = config.RuntimeTag(p)
-	}
-	return out
-}
-
-func (c *Controller) routingRouteNames() map[string]string {
-	if c.routes == nil {
-		return nil
-	}
-	names := make(map[string]string, len(c.routes.catalog.Routes))
-	for _, record := range c.routes.catalog.Routes {
-		names["route:"+record.Config.ID] = record.Config.Name
-	}
-	return names
-}
-
-// Existing references survive loss of availability. New assignments must
-// name a route that the catalog can resolve, even while the rule is disabled.
-func validateNewRoutingDestinations(old, next config.RoutingLibrary, available map[string]string) error {
-	previous := map[[2]string]string{}
-	for _, p := range old.Packages {
-		previous[[2]string{p.ID, ""}] = p.Destination
-		if p.Kind == "priority" {
-			for _, r := range p.Rules {
-				previous[[2]string{p.ID, r.ID}] = r.Destination
-			}
-		}
-	}
-	missing := func(packageID, ruleID, destination string) bool {
-		return strings.HasPrefix(destination, "route:") &&
-			destination != previous[[2]string{packageID, ruleID}] && available[destination] == ""
-	}
-	for _, p := range next.Packages {
-		if missing(p.ID, "", p.Destination) {
-			return errors.New("routing_route_unavailable")
-		}
-		if p.Kind == "priority" {
-			for _, r := range p.Rules {
-				if missing(p.ID, r.ID, r.Destination) {
-					return errors.New("routing_route_unavailable")
-				}
-			}
-		}
-	}
-	return nil
 }
 
 func routingFailure(err error) error {
@@ -479,31 +434,15 @@ func mutateRouting(l *config.RoutingLibrary, q *pb.RoutingMutationRequest, downl
 	return nil
 }
 
-// References include disabled rules: deleting a route cannot silently break a saved choice.
-func (c *Controller) routingReferences(id string) bool {
-	if c.routing == nil {
-		return false
-	}
-	for _, p := range c.routing.library.Packages {
-		if p.Destination == "route:"+id {
-			return true
-		}
-		if p.Kind == "priority" {
-			for _, r := range p.Rules {
-				if r.Destination == "route:"+id {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
 // routingCommand shares the existing cancellable product operation queue. A Stop
 // cancels in-flight core I/O; no mutation is smuggled through a read-only query.
 func (c *Controller) routingCommandEvidence(ctx context.Context, evidence *config.SystemEvent, apply func(context.Context) error) error {
+	return c.routingCommandEvidenceMode(ctx, evidence, false, apply)
+}
+
+func (c *Controller) routingCommandEvidenceMode(ctx context.Context, evidence *config.SystemEvent, background bool, apply func(context.Context) error) error {
 	done := make(chan error, 1)
-	_, err := c.admitRouteOperation(ctx, &routeOperation{label: "规则操作", evidence: evidence, apply: func(operation context.Context) error {
+	run := func(operation context.Context) error {
 		if operation.Err() != nil {
 			done <- operation.Err()
 			return operation.Err()
@@ -511,9 +450,19 @@ func (c *Controller) routingCommandEvidence(ctx context.Context, evidence *confi
 		err := apply(operation)
 		done <- err
 		return err
-	}})
-	if err != nil {
-		return err
+	}
+	if background {
+		id, err := operationID()
+		if err != nil {
+			return err
+		}
+		if !c.enqueueCatalogEvidence(id, "规则操作", evidence, run) {
+			return status.Error(codes.Unavailable, "daemon stopping")
+		}
+	} else {
+		if _, err := c.admitRouteOperation(ctx, &routeOperation{label: "规则操作", evidence: evidence, apply: run}); err != nil {
+			return err
+		}
 	}
 	select {
 	case err := <-done:
@@ -563,6 +512,19 @@ func (c *Controller) commitRoutingLibrary(ctx context.Context, next config.Routi
 			configured := next
 			configured.RouteNames = c.routingRouteNames()
 			failure = runtime.UpdateRouting(ctx, configured, apps, tags)
+			if failure != nil && failure.Error() == "routing_refresh_required" && c.proxy != nil && c.proxy.running.valid() {
+				o.library = next
+				o.apps = apps
+				if runningProfile, resolveErr := c.resolveRunningProfileForReload(ctx); resolveErr == nil {
+					failure = c.applyCore(ctx, runningProfile)
+					if failure == nil {
+						c.bindCurrentPath(runningProfile)
+					}
+				}
+				if failure != nil {
+					o.library = old
+				}
+			}
 		}
 		// Routing can change the path used by a verification request. Withdraw old
 		// evidence for both success and an uncertain apply; never leave a stale pass.
@@ -588,4 +550,14 @@ func (c *Controller) commitRoutingLibrary(ctx context.Context, next config.Routi
 	o.library = next
 	o.apps = apps
 	return nil
+}
+
+func (c *Controller) resolveRunningProfileForReload(ctx context.Context) (config.RouteConfig, error) {
+	if c.routes != nil && c.proxy != nil && c.proxy.running.route != "" {
+		if rec, ok := c.routes.catalog.Find(c.proxy.running.route); ok {
+			resolved, err := c.resolvedRecord(ctx, rec)
+			return resolved.Config, err
+		}
+	}
+	return c.resolveProfile(ctx)
 }

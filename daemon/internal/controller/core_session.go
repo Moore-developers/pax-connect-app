@@ -99,6 +99,7 @@ func (c *Controller) executeCoreIntent(ctx context.Context, intent proxyIntent, 
 	c.recordCoreStep(intent, "core_apply", applied, "pending", nil)
 	err = c.applyCore(ctx, profile)
 	code, params = catalogFailure(err)
+	params = c.enrichConflictParams(ctx, code, params)
 	c.recordCoreStep(intent, "core_apply", applied, code, params)
 	if err == nil && (ctx.Err() != nil || c.proxy.stopSerial.Load() > intent.serial) {
 		err = errors.New("operation_cancelled")

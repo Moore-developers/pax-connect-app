@@ -78,6 +78,8 @@ type testOwner struct {
 	progress             map[string]*paxv1.RouteMeasurementProgress
 	slots                chan struct{}
 	automatic            chan automaticRouteTest
+	autoLatencyWake      chan struct{}
+	lastAutoLatencyWake  time.Time
 	workers              sync.WaitGroup
 	probes               sync.WaitGroup
 	closed               bool
@@ -135,7 +137,7 @@ func (c *Controller) ConfigureRouteTester(tester RouteTester, parallel int) {
 	lifetime, cancel := context.WithCancel(lifetime)
 	owner := &testOwner{cancel: cancel, done: make(chan struct{}), latencyParallel: parallel,
 		lifetime: lifetime, parents: map[string]string{}, progress: map[string]*paxv1.RouteMeasurementProgress{}, networkChanged: map[string]bool{}, active: map[string]string{}, ops: map[string]context.CancelFunc{},
-		slots: make(chan struct{}, 100), automatic: make(chan automaticRouteTest, 1000),
+		slots: make(chan struct{}, 100), automatic: make(chan automaticRouteTest, 1000), autoLatencyWake: make(chan struct{}, 1),
 	}
 	for index := 0; index < 100; index++ {
 		owner.slots <- struct{}{}

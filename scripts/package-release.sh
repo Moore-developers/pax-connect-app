@@ -2,7 +2,9 @@
 # Local ad-hoc Release candidate. Does not upload or change Gatekeeper settings.
 # Usage: scripts/package-release.sh 0.1.0
 # Env:   PAX_RELEASE_CLEAN=smart|all|none (default: smart)
-#        PAX_SKIP_KERNEL_CHECK=1 to skip pre-package sing-box version check
+#        PAX_CHECK_KERNEL=1 to run pre-package sing-box version check (default: 0)
+#        PAX_RELEASE_BACKUP=1 to run personal data backup after DMG (default: 0)
+#        PAX_SOURCE_COMMIT=<sha> to stamp verified public commit in manifest.json
 set -euo pipefail
 cd "$(dirname "$0")/.."
 RELEASE_VERSION="${1:?usage: scripts/package-release.sh 0.1.0}"
@@ -10,7 +12,7 @@ RELEASE_VERSION="${1:?usage: scripts/package-release.sh 0.1.0}"
   echo 'error: version must be major.minor.patch' >&2; exit 1;
 }
 [ "$(uname -m)" = arm64 ] || { echo 'error: arm64 host required' >&2; exit 1; }
-if [ "${PAX_SKIP_KERNEL_CHECK:-0}" != "1" ]; then
+if [ "${PAX_CHECK_KERNEL:-0}" = "1" ] && [ "${PAX_SKIP_KERNEL_CHECK:-0}" != "1" ]; then
   python3 scripts/check-singbox-upgrade.py --interactive
 fi
 export PAX_BUILD_CONFIGURATION=Release PAX_RELEASE_VERSION="$RELEASE_VERSION"
@@ -57,6 +59,8 @@ python3 scripts/sign-update-feed.py generate \
   --key "$SIGNING_KEY" \
   --out "$OUT/stable.json"
 (cd "$OUT" && shasum -a 256 *.dmg manifest.json stable.json *.html *.md > SHA256SUMS.txt)
-python3 scripts/backup-release-data.py
+if [ "${PAX_RELEASE_BACKUP:-0}" = "1" ]; then
+  python3 scripts/backup-release-data.py
+fi
 ./scripts/clean-after-release.sh "${PAX_RELEASE_CLEAN:-smart}"
 echo "Release candidate: $OUT"

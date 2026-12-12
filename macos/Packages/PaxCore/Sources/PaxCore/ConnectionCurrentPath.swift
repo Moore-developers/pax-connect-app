@@ -26,14 +26,25 @@ extension ConnectionStore {
       return context.text("network_controls.f116cc9e73")
     }
     switch currentPathCheck.state {
-    case "waiting_network": return context.text("network_controls.da9fdc1a1e")
-    case "checking": return context.text("network_controls.8ddd9b79e3")
+    case "waiting_network":
+      switch currentPathCheck.cause {
+      case "captive_portal": return context.text("network_controls.captive_portal")
+      case "wifi_disconnected": return context.text("network_controls.wifi_disconnected")
+      default: return context.text("network_controls.da9fdc1a1e")
+      }
+    case "checking":
+      return currentPathCheck.cause == "network_recovering"
+        ? context.text("network_controls.1d0751517f")
+        : proxyProgressText(context: context)
     case "passed": return context.text("network_controls.d3db8fb9a0")
     case "failed": return context.text("network_controls.52b005b46c")
-    case "stale": return context.text("network_controls.37d64f39a9")
+    case "stale": return context.text("network_controls.1d0751517f")
     case "inconclusive":
-      return currentPathCheck.cause == "physical_network_wait"
-        ? context.text("network_controls.da9fdc1a1e") : context.text("network_controls.05fd8d8653")
+      switch currentPathCheck.cause {
+      case "wifi_disconnected": return context.text("network_controls.wifi_disconnected")
+      case "physical_network_wait": return context.text("network_controls.da9fdc1a1e")
+      default: return context.text("network_controls.05fd8d8653")
+      }
     default: return context.text("network_controls.b63f6d873e")
     }
   }

@@ -21,6 +21,28 @@ extension ConnectionStore {
     }
   }
 
+  /// Shared OFF/running selection admission for Dashboard, Routes and MenuBar.
+  /// Allows Latest-Wins superseding while an earlier route switch is still in flight.
+  public var canSelectRoute: Bool {
+    routesStore?.capabilities.contains("routes.select.off") == true
+      && routesStore?.canSelectOrSupersedeRoute == true && connection == .connected
+      && (status == .off
+        || (status != .starting
+          && routesStore?.capabilities.contains("routes.select.running") == true))
+      && !serviceUpdating && !requesting && !tlsSaving
+      && (pendingOperationID == nil || routesStore?.isSelectionPending(pendingOperationID) == true)
+  }
+
+  public func selectRoute(_ id: String) async {
+    guard canSelectRoute, let routesStore,
+      let route = routesStore.routes.first(where: { $0.id == id && !$0.hidden })
+    else { return }
+    operationError = nil
+    dismissedFeedback.removeValue(forKey: "proxy")
+    dismissedFeedback.removeValue(forKey: "selection")
+    await routesStore.perform(.select(route))
+  }
+
   func resumeBackendReadyWaiters(_ ready: Bool) {
     guard !backendReadyWaiters.isEmpty else { return }
     let waiters = backendReadyWaiters

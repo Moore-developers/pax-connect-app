@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""On-demand parallel DAG release orchestrator for Pax Connect.
+
+Zero-compromise release pipeline triggered only on explicit invocation:
+  Stage 0: Parallel fail-fast preflight gates (git clean, pins, credentials, tag)
+  Stage 1: Warm-cache parallel build (Go daemon + public Tree-Hash sync -> Full LTO Release App)
+  Stage 2: Verification & parallel packaging (release-materials -> ULMO Finder DMG || git pushes)
+  Stage 3: Parallel distribution (GitHub Release + streaming SHA256 verify -> Tap API PUT || Astro deploy)
+  Stage 4: Smart cleanup (preserves Xcode CAS & SourcePackages) + structured receipt
+
+Usage:
+  python3 scripts/release.py [auto|1.7.0] [--dry-run] [--local-only] [--skip-web] [--skip-tap]
+"""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release_lib import (  # noqa: E402
+    ROOT,
+    ReleaseError,
+    detect_auto_version,
+    parse_allowlist,
+    render_release_ts,
+    run,
+    stream_verify_url,
+    sync_public_snapshot,
+    update_homebrew_tap_api,
+)
+
+DEFAULT_PUBLIC_REPO = 'Moore-developers/pax-connect-app'
+DEFAULT_TAP_REPO = 'Moore-developers/homebrew-tap'
+DEFAULT_WEB_DIR = ROOT.parent / 'web' / 'pax-connect'
+DEFAULT_PUBLIC_CACHE = ROOT / '.tools' / 'public-repo-cache'
+PACKAGE_RESOLVED = 'macos/PaxConnect.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
+
+
+def resolve_notes_file() -> Path:
+    notes = ROOT / 'docs' / 'release' / 'RELEASE-NOTES.zh-CN.md'
+    if notes.is_file():
+        return notes
+    raise ReleaseError(f'missing single-source release notes: {notes}')
+
+
+def resolve_signing_key() -> Path:
+    env_key = os.environ.get('PAX_UPDATE_SIGNING_KEY', '').strip()
+    candidate = Path(env_key) if env_key else Path.home() / '.pax' / 'update-ed25519.pem'
+    if not candidate.is_file():
+        raise ReleaseError(f'update signing key not found: {candidate}')
+    return candidate
+
+
+def preflight(args: argparse.Namespace) -> dict[str, str]:
+    if not re.fullmatch(r'\d+\.\d+\.\d+', args.version):
+        raise ReleaseError(f'version must be major.minor.patch, got: {args.version}')
+    if os.uname().machine != 'arm64':
+        raise ReleaseError('arm64 macOS host required')
+    if Path('/Volumes/Pax Connect 安装').exists():
+        raise ReleaseError('请先在 Finder 推出已挂载的「Pax Connect 安装」卷后再发版')
+
+    notes = resolve_notes_file()
+    key = resolve_signing_key()
+    allowlist = parse_allowlist()
+
+    def check_tag() -> None:
+        res = subprocess.run(
+            ['gh', 'api', f'repos/{args.public_repo}/git/ref/tags/v{args.version}'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if res.returncode == 0:
+            raise ReleaseError(f'tag v{args.version} already exists in {args.public_repo}')
+
+    def check_web() -> None:
+        if not args.web_dir.is_dir():
+            raise ReleaseError(f'website directory not found: {args.web_dir}')
+        web_dirty = run(['git', 'status', '--porcelain'], cwd=args.web_dir, capture=True)
+        if web_dirty and not (args.dry_run and args.allow_dirty):
+            raise ReleaseError(f'website working tree is not clean: {args.web_dir}')
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        f_dirty = pool.submit(run, ['git', 'status', '--porcelain'], capture=True)
+        f_head = pool.submit(run, ['git', 'rev-parse', 'HEAD'], capture=True)
+        f_auth = None if args.local_only else pool.submit(run, ['gh', 'auth', 'status'], capture=True)
+        f_tag = None if args.local_only else pool.submit(check_tag)
+        f_web = None if (args.local_only or args.skip_web) else pool.submit(check_web)
+
+        if f_dirty.result() and not (args.dry_run and args.allow_dirty):
+            raise ReleaseError('private working tree is not clean; commit or stash changes before release')
+        private_commit = f_head.result()
+        for fut in (f_auth, f_tag, f_web):
+            if fut is not None:
+                fut.result()
+
+    return {
+        'private_commit': private_commit,
+        'notes_file': str(notes),
+        'signing_key': str(key),
+        'allowlist_count': str(len(allowlist)),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description='On-demand parallel DAG release orchestrator.')
+    parser.add_argument('version', nargs='?', default='auto',
+                        help='Release version (major.minor.patch or "auto", default: auto)')
+    parser.add_argument('--confirm-major', action='store_true',
+                        help='Explicitly confirm a MAJOR version bump when using auto mode')
+    parser.add_argument('--dry-run', action='store_true', help='Run preflight and print DAG plan without side effects')
+    parser.add_argument('--allow-dirty', action='store_true', help='Only valid with --dry-run to test on dirty tree')
+    parser.add_argument('--local-only', action='store_true', help='Build, package, and verify locally without pushing')
+    parser.add_argument('--skip-web', action='store_true', help='Skip website build and Cloudflare Pages deploy')
+    parser.add_argument('--skip-tap', action='store_true', help='Skip Homebrew Tap update')
+    parser.add_argument('--public-repo', default=os.environ.get('PAX_RELEASE_REPO', DEFAULT_PUBLIC_REPO))
+    parser.add_argument('--public-remote', default='')
+    parser.add_argument('--public-repo-dir', type=Path, default=DEFAULT_PUBLIC_CACHE)
+    parser.add_argument('--tap-repo', default=DEFAULT_TAP_REPO)
+    parser.add_argument('--web-dir', type=Path, default=DEFAULT_WEB_DIR)
+    parser.add_argument('--clean', choices=('smart', 'all', 'none'), default='smart')
+    args = parser.parse_args(argv)
+
+    version_plan: dict | None = None
+    if args.version == 'auto':
+        version_plan = detect_auto_version(ROOT)
+        args.version = version_plan['nextVersion']
+        if version_plan['requiresConfirmation'] and not args.confirm_major and not args.dry_run:
+            raise ReleaseError(
+                f'auto version detected MAJOR bump ({version_plan["currentVersion"]} -> {args.version}); '
+                f're-run with --confirm-major or pass explicit version. Reasons: {version_plan["reasons"]}'
+            )
+
+    public_remote = args.public_remote or f'ssh://git@ssh.github.com:443/{args.public_repo}.git'
+    timings: dict[str, float] = {}
+    t_start = time.monotonic()
+
+    # Stage 0: Parallel Preflight
+    t0 = time.monotonic()
+    info = preflight(args)
+    timings['stage0_preflight'] = time.monotonic() - t0
+    if args.dry_run:
+        print(json.dumps({
+            'mode': 'dry-run',
+            'version': args.version,
+            'versionPlan': version_plan,
+            'preflight': info,
+            'public_repo': args.public_repo,
+            'tap_repo': None if (args.local_only or args.skip_tap) else args.tap_repo,
+            'web_dir': None if (args.local_only or args.skip_web) else str(args.web_dir),
+            'clean_mode': args.clean,
+            'stage0_seconds': round(timings['stage0_preflight'], 3),
+        }, ensure_ascii=False, indent=2))
+        return 0
+
+    allowlist = parse_allowlist()
+
+    # Stage 1: Parallel Go build + public snapshot Tree-Hash sync -> Full LTO Release App build
+    t1 = time.monotonic()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        daemon_fut = pool.submit(run, ['./scripts/build-daemon.sh'], env={'VERSION': args.version})
+        public_fut = pool.submit(
+            sync_public_snapshot, args.public_repo_dir, public_remote, args.version, allowlist
+        )
+        daemon_fut.result()
+        public_commit, tree_hash = public_fut.result()
+
+    build_env = {'PAX_BUILD_CONFIGURATION': 'Release', 'PAX_RELEASE_VERSION': args.version}
+    build_env.pop('PAX_BUILD_BUNDLE_ID', None)
+    run(['./scripts/build-app.sh'], env=build_env)
+    if run(['git', 'status', '--porcelain', '--', PACKAGE_RESOLVED], capture=True):
+        raise ReleaseError('Xcode modified Package.resolved during Release build; aborting')
+    timings['stage1_build_and_sync'] = time.monotonic() - t1
+
+    # Stage 2: Materials verification -> Parallel DMG (ULMO + Finder) & Git pushes
+    t2 = time.monotonic()
+    app_path = ROOT / 'build/DerivedData/Build/Products/Release/PaxConnect.app'
+    app_info = plistlib.loads((app_path / 'Contents/Info.plist').read_bytes())
+    build_num = int(app_info['CFBundleVersion'])
+    out_dir = ROOT / 'build' / 'releases' / f'PaxConnect-{args.version}-{build_num}-arm64'
+    out_dir.mkdir(parents=True, exist_ok=False)
+    dmg_path = out_dir / f'PaxConnect-{args.version}-arm64.dmg'
+
+    with tempfile.TemporaryDirectory(prefix='release-stage.', dir=ROOT / 'build') as stage_tmp:
+        stage = Path(stage_tmp)
+        run(['cp', '-cR', str(app_path), str(stage / 'PaxConnect.app')])
+        os.symlink('/Applications', stage / '应用程序')
+        shutil.copyfile(ROOT / 'docs/release/INSTALL.zh-CN.html', stage / '安装与首次打开.html')
+        docs_dir = stage / '说明与许可'
+        docs_dir.mkdir()
+        shutil.copyfile(ROOT / 'docs/release/RELEASE-NOTES.zh-CN.md', docs_dir / '版本说明.md')
+
+        run(['python3', 'scripts/release-materials.py', str(stage / 'PaxConnect.app'), str(out_dir)],
+            env={'PAX_SOURCE_COMMIT': public_commit})
+        run(['cp', '-cR', str(out_dir / 'licenses'), str(docs_dir / '第三方许可')])
+        shutil.copyfile(out_dir / 'manifest.json', docs_dir / 'manifest.json')
+        pax_lic = docs_dir / 'Pax 许可'
+        pax_lic.mkdir()
+        shutil.copyfile(ROOT / 'LICENSE', pax_lic / 'GPL-3.0.txt')
+        shutil.copyfile(ROOT / 'api/LICENSE', pax_lic / 'API-MIT.txt')
+        shutil.copyfile(ROOT / 'TRADEMARKS.md', pax_lic / 'TRADEMARKS.md')
+
+        def push_repos() -> None:
+            run(['git', 'tag', '-a', f'v{args.version}', '-m', f'Pax Connect v{args.version}', public_commit],
+                cwd=args.public_repo_dir, capture=True)
+            with ThreadPoolExecutor(max_workers=2) as push_pool:
+                f_priv = push_pool.submit(run, ['git', 'push', 'origin', 'main'], capture=True)
+                f_pub = push_pool.submit(
+                    run, ['git', 'push', 'origin', 'main', f'v{args.version}'],
+                    cwd=args.public_repo_dir, capture=True,
+                )
+                f_priv.result()
+                f_pub.result()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            dmg_fut = pool.submit(run, ['python3', 'scripts/create-release-dmg.py', str(stage), str(dmg_path)])
+            push_fut = None if args.local_only else pool.submit(push_repos)
+            dmg_fut.result()
+            if push_fut is not None:
+                push_fut.result()
+
+    shutil.copyfile(ROOT / 'docs/release/INSTALL.zh-CN.html', out_dir / 'INSTALL.zh-CN.html')
+    shutil.copyfile(ROOT / 'docs/release/RELEASE-NOTES.zh-CN.md', out_dir / 'RELEASE-NOTES.zh-CN.md')
+
+    download_url = f'https://github.com/{args.public_repo}/releases/download/v{args.version}/{dmg_path.name}'
+    release_url = f'https://github.com/{args.public_repo}/releases/tag/v{args.version}'
+    run([
+        'python3', 'scripts/sign-update-feed.py', 'generate',
+        '--manifest', str(out_dir / 'manifest.json'),
+        '--dmg', str(dmg_path),
+        '--download-url', download_url,
+        '--release-url', release_url,
+        '--notes', 'docs/release/RELEASE-NOTES.zh-CN.md',
+        '--key', info['signing_key'],
+        '--out', str(out_dir / 'stable.json'),
+    ])
+    dmg_bytes = dmg_path.stat().st_size
+    dmg_sha256 = hashlib.sha256(dmg_path.read_bytes()).hexdigest()
+    checksum_files = sorted([
+        dmg_path.name, 'manifest.json', 'stable.json', 'INSTALL.zh-CN.html', 'RELEASE-NOTES.zh-CN.md'
+    ])
+    sums = [f'{hashlib.sha256((out_dir / name).read_bytes()).hexdigest()}  {name}' for name in checksum_files]
+    (out_dir / 'SHA256SUMS.txt').write_text('\n'.join(sums) + '\n', encoding='utf-8')
+    timings['stage2_package_and_push'] = time.monotonic() - t2
+
+    # Stage 3: Parallel distribution + streaming public SHA256 verification
+    t3 = time.monotonic()
+    tap_commit: str | None = None
+    web_deployed = False
+    if not args.local_only:
+        assets = [str(out_dir / name) for name in (*checksum_files, 'SHA256SUMS.txt')]
+
+        def publish_and_verify_github() -> None:
+            run([
+                'gh', 'release', 'create', f'v{args.version}',
+                '--repo', args.public_repo,
+                '--title', f'Pax Connect v{args.version} (Beta)',
+                '--notes-file', info['notes_file'],
+                *assets,
+            ])
+            stream_verify_url(download_url, dmg_bytes, dmg_sha256)
+
+        def prepare_web() -> None:
+            rel_ts = args.web_dir / 'src' / 'lib' / 'release.ts'
+            rel_ts.write_text(
+                render_release_ts(
+                    rel_ts.read_text(encoding='utf-8'),
+                    version=args.version, build=build_num, size_bytes=dmg_bytes, sha256=dmg_sha256,
+                ),
+                encoding='utf-8',
+            )
+            run(['npm', 'run', 'check'], cwd=args.web_dir)
+            run(['npm', 'run', 'build'], cwd=args.web_dir)
+            run(['npm', 'run', 'verify'], cwd=args.web_dir)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            gh_fut = pool.submit(publish_and_verify_github)
+            web_prep_fut = None if args.skip_web else pool.submit(prepare_web)
+            gh_fut.result()
+            if web_prep_fut is not None:
+                web_prep_fut.result()
+
+        def deploy_and_push_web() -> bool:
+            run(['git', 'add', 'src/lib/release.ts'], cwd=args.web_dir, capture=True)
+            if run(['git', 'status', '--porcelain'], cwd=args.web_dir, capture=True):
+                run(['git', 'commit', '-m', f'chore(release): update download metadata for v{args.version}'],
+                    cwd=args.web_dir, capture=True)
+            with ThreadPoolExecutor(max_workers=2) as wpool:
+                f_deploy = wpool.submit(run, ['npm', 'run', 'deploy'], cwd=args.web_dir)
+                f_push = wpool.submit(run, ['git', 'push', 'origin', 'main'], cwd=args.web_dir, capture=True)
+                f_deploy.result()
+                f_push.result()
+            return True
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            tap_fut = None if args.skip_tap else pool.submit(
+                update_homebrew_tap_api, args.tap_repo, args.version, dmg_sha256
+            )
+            web_fut = None if args.skip_web else pool.submit(deploy_and_push_web)
+            if tap_fut is not None:
+                tap_commit = tap_fut.result()
+            if web_fut is not None:
+                web_deployed = web_fut.result()
+    timings['stage3_distribute_and_verify'] = time.monotonic() - t3
+
+    # Stage 4: Smart cleanup + structured receipt
+    t4 = time.monotonic()
+    run(['./scripts/clean-after-release.sh', args.clean])
+    residual = [
+        str(p) for p in (ROOT / 'build').rglob('PaxConnect.app')
+        if not str(p).startswith(str(ROOT / 'build' / 'releases'))
+    ]
+    if residual:
+        raise ReleaseError(f'residual non-release app bundles found: {residual}')
+    timings['stage4_cleanup'] = time.monotonic() - t4
+    timings['total'] = time.monotonic() - t_start
+
+    receipt = {
+        'version': args.version,
+        'build': build_num,
+        'dmg': str(dmg_path),
+        'bytes': dmg_bytes,
+        'sha256': dmg_sha256,
+        'privateCommit': info['private_commit'],
+        'publicCommit': public_commit,
+        'allowlistTreeHash': tree_hash,
+        'releaseUrl': None if args.local_only else release_url,
+        'downloadUrl': None if args.local_only else download_url,
+        'homebrewTapCommit': tap_commit,
+        'websiteDeployed': web_deployed,
+        'residualBuildApps': 0,
+        'timingsSeconds': {k: round(v, 2) for k, v in timings.items()},
+    }
+    print(json.dumps(receipt, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except ReleaseError as exc:
+        print(f'release error: {exc}', file=sys.stderr)
+        raise SystemExit(1)

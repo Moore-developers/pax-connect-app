@@ -98,6 +98,8 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
   }
   public var canSelectRow: ((String) -> Bool)?
   public var onActivate: ((String) -> Void)?
+  public var onDeleteSelection: (() -> Void)?
+  public var onEscapeSelection: (() -> Void)?
   public var onSelection: ((Set<String>) -> Void)?
   public var onSelect: ((String?) -> Void)?
   public var onScrollPosition: ((Bool) -> Void)?
@@ -122,7 +124,7 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
   public var contextOnReturn = false
   var columns: [Column]
   let metrics: Metrics
-  private let selection: Selection
+  let selection: Selection
   var rows: [Row] = []
   let table = PaxNativeTable()
   let scroll = NSScrollView()
@@ -180,6 +182,8 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     table.dataSource = ds
     table.delegate = self
     table.activate = { [weak self] in self?.activateRow() }
+    table.onDelete = { [weak self] in self?.onDeleteSelection?() }
+    table.onEscape = { [weak self] in self?.onEscapeSelection?() }
     table.context = { [weak self] index in
       guard let self, self.rows.indices.contains(index) else { return nil }
       return self.menuForRow?(self.rows[index].id)
@@ -281,10 +285,23 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       let oldCount = previousIDs.count
       let newCount = self.rows.count
       let nextRowIDs = self.rows.map(\.id)
+      let customRowChanged: Bool = {
+        guard rowContent != nil else { return false }
+        let shared = min(oldCount, newCount)
+        let normalID = NSUserInterfaceItemIdentifier("pax-row")
+        for i in 0..<shared where previousIDs[i] != nextRowIDs[i] {
+          if let rowView = table.rowView(atRow: i, makeIfNecessary: false),
+            rowView.identifier != normalID
+          {
+            return true
+          }
+        }
+        return false
+      }()
       if animateMoves && oldCount > 0 && newCount > 0 {
         partialReloadCount += 1
         applyIdentityDiff(from: previousIDs, to: nextRowIDs, animated: window != nil)
-      } else if reusingVisibleCells && oldCount > 0 && newCount > 0 {
+      } else if reusingVisibleCells && !customRowChanged && oldCount > 0 && newCount > 0 {
         if oldCount != newCount {
           table.beginUpdates()
           if newCount < oldCount {
@@ -476,6 +493,11 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       columns.indices.contains(index)
     else { return nil }
     let item = rows[row]
+    if let rowView = table.rowView(atRow: row, makeIfNecessary: false) as? PaxDataRowView,
+      rowView.hasCustomContent
+    {
+      return nil
+    }
     let config = columns[index]
     let identifier = NSUserInterfaceItemIdentifier("pax-column-\(index)")
     let cell =
@@ -575,6 +597,7 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       }
     }
     if let content = customContent {
+      view.hasCustomContent = true
       content.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(content)
       view.setAccessibilityChildren([content])
@@ -691,30 +714,6 @@ private final class PaxTableDataSource: NSObject, NSTableViewDataSource {
     dropOperation: NSTableView.DropOperation
   ) -> Bool {
     owner?.tableView(tableView, acceptDrop: info, row: row, dropOperation: dropOperation) ?? false
-  }
-}
-final class PaxNativeTable: NSTableView {
-  var activate: (() -> Void)?
-  var context: ((Int) -> NSMenu?)?
-  override func menu(for event: NSEvent) -> NSMenu? {
-    let index = row(at: convert(event.locationInWindow, from: nil))
-    guard index >= 0 else { return nil }
-    return context?(index)
-  }
-  func present(_ menu: NSMenu, row: Int) {
-    let point = NSPoint(x: PaxTheme.Table.inset, y: rect(ofRow: row).midY)
-    menu.popUp(positioning: nil, at: point, in: self)
-  }
-  override func keyDown(with event: NSEvent) {
-    if event.keyCode == 109 && event.modifierFlags.contains(.shift), selectedRow >= 0,
-      let menu = context?(selectedRow)
-    {
-      present(menu, row: selectedRow)
-    } else if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49 {
-      activate?()
-    } else {
-      super.keyDown(with: event)
-    }
   }
 }
 private final class PaxReusableTableCell: NSTableCellView {

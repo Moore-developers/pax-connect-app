@@ -17,21 +17,38 @@ import (
 )
 
 type host struct {
-	conflict  func(context.Context, string) network.ConflictResult
-	lease     func(context.Context, Options, processidentity.Identity) (func(), error)
-	euid      func() int
-	prepare   func(Options) error
-	copyRules func(Options) error
-	listen    func(Options) (net.Listener, error)
-	cleanup   func(context.Context, int) error
-	release   func(context.Context, int) error
-	readOwner func(int) (processidentity.Identity, error)
-	alive     func(processidentity.Identity) bool
-	ticks     <-chan time.Time
+	conflict   func(context.Context, string) network.ConflictResult
+	lease      func(context.Context, Options, processidentity.Identity) (func(), error)
+	euid       func() int
+	prepare    func(Options) error
+	copyRules  func(Options) error
+	listen     func(Options) (net.Listener, error)
+	cleanup    func(context.Context, int) error
+	release    func(context.Context, int) error
+	readOwner  func(int) (processidentity.Identity, error)
+	alive      func(processidentity.Identity) bool
+	ticks      <-chan time.Time
+	powerWatch func(context.Context) (<-chan bool, func())
+	netWatch   func(context.Context) (<-chan struct{}, func())
+	physical   func(context.Context) (network.Physical, error)
 }
 
 func nativeHost() host {
-	return host{conflict: network.AssessOwnedConflict, lease: coreLease, euid: os.Geteuid, prepare: preparePaths, copyRules: copyRuleSets, listen: listenSocket, cleanup: cleanupProxyNative, release: releaseProxyNative, readOwner: processidentity.Read, alive: processidentity.Alive}
+	return host{
+		conflict:   network.AssessOwnedConflict,
+		lease:      coreLease,
+		euid:       os.Geteuid,
+		prepare:    preparePaths,
+		copyRules:  copyRuleSets,
+		listen:     listenSocket,
+		cleanup:    cleanupProxyNative,
+		release:    releaseProxyNative,
+		readOwner:  processidentity.Read,
+		alive:      processidentity.Alive,
+		powerWatch: startNativePowerWatch,
+		netWatch:   startNativeNetWatch,
+		physical:   network.PhysicalNetwork,
+	}
 }
 
 // Run serves until the owner exits, a signal cancels ctx, or Shutdown succeeds.
@@ -66,6 +83,7 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 		return err
 	}
 	s.conflict = h.conflict
+	s.physical = h.physical
 	if h.release != nil {
 		s.releaseProxy = func(ctx context.Context) error { return h.release(ctx, o.MixedPort) }
 	}
@@ -104,7 +122,21 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 		defer ticker.Stop()
 		ticks = ticker.C
 	}
-	err = waitOwnerWithExit(ctx, s.done, ownerExited, ticks, func() bool {
+	var powerEvents <-chan bool
+	var netEvents <-chan struct{}
+	watchCtx, cancelWatches := context.WithCancel(ctx)
+	defer cancelWatches()
+	if h.powerWatch != nil {
+		var stopPower func()
+		powerEvents, stopPower = h.powerWatch(watchCtx)
+		defer stopPower()
+	}
+	if h.netWatch != nil {
+		var stopNet func()
+		netEvents, stopNet = h.netWatch(watchCtx)
+		defer stopNet()
+	}
+	err = waitOwnerWithEvents(ctx, s.done, ownerExited, ticks, powerEvents, netEvents, func() bool {
 		s.mu.Lock()
 		if runtime, ok := r.(interface{ Maintain(context.Context) }); ok {
 			runtime.Maintain(ctx)
@@ -114,6 +146,17 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 			return true
 		}
 		return h.alive(owner)
+	}, func(sleeping bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.stopping {
+			return
+		}
+		if rt, ok := r.(interface{ SetPaused(bool) error }); ok {
+			_ = rt.SetPaused(sleeping)
+		}
+	}, func() {
+		s.handleNetworkChange(ctx)
 	}, served)
 	clearErr := s.stop()
 	// Drain the Shutdown response, but do not let open subscriptions hold exit.
@@ -140,6 +183,10 @@ func waitOwner(ctx context.Context, shutdown <-chan struct{}, ticks <-chan time.
 }
 
 func waitOwnerWithExit(ctx context.Context, shutdown <-chan struct{}, ownerExited <-chan struct{}, ticks <-chan time.Time, alive func() bool, served <-chan error) error {
+	return waitOwnerWithEvents(ctx, shutdown, ownerExited, ticks, nil, nil, alive, nil, nil, served)
+}
+
+func waitOwnerWithEvents(ctx context.Context, shutdown <-chan struct{}, ownerExited <-chan struct{}, ticks <-chan time.Time, powerEvents <-chan bool, netEvents <-chan struct{}, alive func() bool, onPower func(bool), onNet func(), served <-chan error) error {
 	for {
 		select {
 		case <-ctx.Done():
@@ -150,6 +197,14 @@ func waitOwnerWithExit(ctx context.Context, shutdown <-chan struct{}, ownerExite
 			return nil
 		case err := <-served:
 			return err
+		case sleeping := <-powerEvents:
+			if onPower != nil {
+				onPower(sleeping)
+			}
+		case <-netEvents:
+			if onNet != nil {
+				onNet()
+			}
 		case <-ticks:
 			if !alive() {
 				return nil

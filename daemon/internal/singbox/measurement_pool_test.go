@@ -6,6 +6,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	M "github.com/sagernet/sing/common/metadata"
 	"net"
+	"pax-connect/daemon/internal/config"
 	"sync"
 	"testing"
 	"time"
@@ -52,5 +53,22 @@ func TestMeasurementEarlyHandshakeHonorsRequestDeadline(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("early handshake outlived request budget")
+	}
+}
+
+func TestMeasurementInitializesLifecycleOutbounds(t *testing.T) {
+	rt := NewMeasurements(nil)
+	defer func() { _ = rt.Close(context.Background()) }()
+	doc := []byte(`{"type":"anytls","tag":"anytls-init","server":"127.0.0.1","server_port":1,"password":"fixture","tls":{"enabled":true,"server_name":"localhost"}}`)
+	profile, err := config.RouteFromDocument(doc, "anytls-init", "")
+	if err != nil {
+		t.Fatalf("RouteFromDocument: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	// Must initialize anytls sessionClient via outbound Manager.Initialize/Start without panicking.
+	_, err = rt.MeasureRoute(ctx, profile, nil)
+	if err == nil {
+		t.Fatal("expected refused connection error against 127.0.0.1:1")
 	}
 }

@@ -16,7 +16,36 @@ import (
 
 var ErrProbe = errors.New("proxy probe failed")
 
-var latencyTargets = []string{"https://www.google.com/generate_204", "https://www.gstatic.com/generate_204"}
+// Never put a Cloudflare-hosted target (like cp.cloudflare.com) first: CF Workers /
+// CF CDN proxy nodes block or hang on CF-to-CF self-looping outbound requests.
+var latencyTargets = []string{"http://www.gstatic.com/generate_204", "http://www.google.com/generate_204"}
+var fastVerifyTargets = []string{"http://www.gstatic.com/generate_204", "http://www.google.com/generate_204"}
+
+// FastVerifyRoute performs a single-round concurrent HTTP 204 race inside the
+// encrypted proxy tunnel (0 inner TLS handshake) for sub-second CF verification.
+func (r *Runtime) FastVerifyRoute(ctx context.Context, p config.DebugProfile) (time.Duration, error) {
+	var duration time.Duration
+	err := r.withMeasurementOutbound(ctx, p, func(ctx context.Context, outbound adapter.Outbound) error {
+		probe, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		defer cancel()
+		client, cleanup := latencyClient(outbound)
+		defer cleanup()
+		d, err := measurement.FastVerifyLatency(probe, client, fastVerifyTargets)
+		if err != nil {
+			if probe.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+				return &measurement.Failure{Code: "latency_timeout", Stage: "target_https"}
+			}
+			var failure *measurement.Failure
+			if errors.As(err, &failure) && failure.Code == "tls_certificate_invalid" {
+				return &CertificateError{Reason: failure.Reason}
+			}
+			return errors.Join(ErrProbe, err)
+		}
+		duration = d
+		return nil
+	})
+	return duration, err
+}
 
 // TestRoute runs one bounded real connection through a temporary no-TUN instance and measures
 // dial-to-first-response. The caller bounds the context; classification matches Probe.
@@ -41,9 +70,9 @@ func (r *Runtime) measureRoute(ctx context.Context, p config.DebugProfile, repor
 		if duration == 0 {
 			duration = sample.Cold
 		} // Legacy consumers use successful reachability, not a warm claim.
-		target := "google"
+		target := "gstatic"
 		if len(latencyTargets) > 1 && sample.Target == latencyTargets[1] {
-			target = "gstatic"
+			target = "google"
 		}
 		value = config.RouteMeasurement{Duration: duration, Cold: sample.Cold, Stable: sample.Stable, StableSamples: sample.StableSamples, StableError: sample.StableError, TestTarget: target, Method: measurement.SessionLatencyMethod, FirstError: sample.FirstError}
 

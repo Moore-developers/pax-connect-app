@@ -20,6 +20,13 @@ import (
 
 const currentPathTarget = "https://www.google.com/generate_204"
 
+// currentPathRaceTargets races two distinct global CDN 204 endpoints (Cloudflare + Google)
+// so a single provider hiccup never delays or false-fails sub-second recovery.
+var currentPathRaceTargets = []string{
+	"https://cp.cloudflare.com/generate_204",
+	"https://www.gstatic.com/generate_204",
+}
+
 type currentPathLease struct {
 	ctx            context.Context
 	cancel         context.CancelFunc
@@ -43,7 +50,7 @@ func (r *CoreRuntime) PrepareCurrentPath(ctx context.Context, q config.CurrentPa
 		return nil, errors.New("current_path_stale")
 	}
 	r.cancelCurrentPath(false)
-	leaseCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	leaseCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
 	lease := &currentPathLease{ctx: leaseCtx, cancel: cancel, request: q, version: r.pathVersion.Load(), session: o.session, mixed: r.mixedAddress}
 	if lease.mixed == "" {
 		cancel()
@@ -67,10 +74,12 @@ func (r *CoreRuntime) PrepareCurrentPath(ctx context.Context, q config.CurrentPa
 		defer stop()
 		target := r.pathTarget
 		tlsOptions := r.pathTLS // private test injection; no product input
-		if target == "" {
-			target = currentPathTarget
+		var result config.CurrentPathResult
+		if target != "" {
+			result = r.runCurrentPath(runCtx, lease, target, tlsOptions)
+		} else {
+			result = r.raceCurrentPath(runCtx, lease, currentPathRaceTargets, tlsOptions)
 		}
-		result := r.runCurrentPath(runCtx, lease, target, tlsOptions)
 		r.pathMu.Lock()
 		if r.pathLease == lease {
 			r.pathLease = nil
@@ -110,7 +119,7 @@ func (r *CoreRuntime) runCurrentPath(ctx context.Context, lease *currentPathLeas
 		r.observations.probeMu.Unlock()
 	}()
 	proxyURL, _ := url.Parse("http://" + lease.mixed)
-	dialer := &net.Dialer{Timeout: 3 * time.Second, Control: func(_, address string, raw syscall.RawConn) error {
+	dialer := &net.Dialer{Timeout: 1800 * time.Millisecond, Control: func(_, address string, raw syscall.RawConn) error {
 		if address != lease.mixed {
 			return errors.New("probe_endpoint_invalid")
 		}
@@ -185,13 +194,21 @@ func (r *CoreRuntime) runCurrentPath(ctx context.Context, lease *currentPathLeas
 		result.Cause = "check_timeout"
 	}
 
+	isChain := len(lease.expected) > 1
 	if !matched {
 		result.State = "inconclusive"
 		result.Cause = "egress_unconfirmed"
+		if isChain && logicalMatched {
+			result.State = "failed"
+			result.Cause = "chain_front_unreachable"
+		}
 		if result.ActualTag != "" && result.ActualTag != lease.request.ExpectedTag && !logicalMatched {
 			result.State = "failed"
 			result.Cause = "runtime_selection_mismatch"
 		}
+	} else if isChain && result.State != "passed" && result.Cause != "check_timeout" {
+		result.State = "failed"
+		result.Cause = "chain_final_unreachable"
 	}
 	if source == "" || errors.Is(err, syscall.ECONNREFUSED) && result.ActualTag == "" {
 		result.State = "failed"

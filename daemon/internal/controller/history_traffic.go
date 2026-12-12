@@ -12,6 +12,7 @@ import (
 
 	pb "pax-connect/daemon/gen/proto/paxv1"
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/siteicon"
 	"pax-connect/daemon/internal/stats"
 )
 
@@ -118,6 +119,7 @@ func (c *Controller) QueryTraffic(ctx context.Context, q *pb.TrafficQuery) (*pb.
 		if err := c.readTokens.ensureLive(ctx, cached.ReadToken); err != nil {
 			return nil, historyError(err)
 		}
+		c.prefetchTrafficPageIcons(cached)
 		return cached, nil
 	}
 	out := &pb.TrafficPage{}
@@ -161,7 +163,43 @@ func (c *Controller) QueryTraffic(ctx context.Context, q *pb.TrafficQuery) (*pb.
 	if err := c.readTokens.ensureLive(ctx, out.ReadToken); err != nil {
 		return nil, historyError(err)
 	}
+	c.prefetchTrafficPageIcons(out)
+	c.maybeRefreshTrafficWarmAsync(q)
 	return out, nil
+}
+
+func (c *Controller) prefetchTrafficPageIcons(page *pb.TrafficPage) {
+	if c.icons == nil || page == nil || len(page.Items) == 0 {
+		return
+	}
+	seen := make(map[string]struct{}, 12)
+	var hosts []string
+	for _, item := range page.Items {
+		if item == nil || item.GetKind() != "domain" {
+			continue
+		}
+		if name := item.GetName(); name != "" {
+			canonical, err := siteicon.CanonicalHost(name)
+			if err != nil {
+				continue
+			}
+			if _, dup := seen[canonical]; dup {
+				continue
+			}
+			seen[canonical] = struct{}{}
+			hosts = append(hosts, canonical)
+			if len(hosts) >= 12 {
+				break
+			}
+		}
+	}
+	if len(hosts) == 0 {
+		return
+	}
+	c.mu.Lock()
+	gen := c.current.GetHistory().GetLogDeletionGeneration()
+	c.mu.Unlock()
+	c.icons.Prefetch(hosts, gen)
 }
 
 // Direct maintenance calls and the owner observer share the same generation

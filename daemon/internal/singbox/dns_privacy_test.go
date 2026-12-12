@@ -86,7 +86,7 @@ func TestGeneratedDNSPrivacyIsEncryptedAndModesDiffer(t *testing.T) {
 		}
 		for _, v := range doc["servers"].([]any) {
 			server := v.(map[string]any)
-			if server["tag"] == "dns-intranet" {
+			if server["tag"] == "dns-intranet" || (server["tag"] == "dns-fakeip" && server["type"] == "fakeip") {
 				continue
 			}
 			if server["type"] != "https" || server["tls"].(map[string]any)["enabled"] != true {

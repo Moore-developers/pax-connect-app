@@ -22,7 +22,7 @@ type DocumentSecretUpdate struct {
 
 func secretPath(path string) bool {
 	switch path {
-	case "/username", "/password", "/uuid", "/obfs/password", "/transport/path", "/tls/reality/short_id", "/path":
+	case "/username", "/password", "/uuid", "/obfs/password", "/auth_str", "/auth", "/plugin_opts", "/transport/path", "/tls/reality/short_id", "/path":
 		return true
 	}
 	for _, prefix := range []string{"/transport/headers/", "/headers/"} {
@@ -42,6 +42,12 @@ func documentSecrets(object map[string]any) (map[string]any, error) {
 	walk = func(m map[string]any, parent string) error {
 		for key, value := range m {
 			path := parent + "/" + pointerPart(key)
+			if path == "/obfs" {
+				if _, isObj := value.(map[string]any); !isObj {
+					found[path] = value
+					continue
+				}
+			}
 			if secretPath(path) {
 				found[path] = value
 				continue
@@ -158,7 +164,7 @@ func MergeRouteSecrets(raw, previous []byte, updates []DocumentSecretUpdate) ([]
 	total := 0
 	for _, update := range updates {
 		total += len(update.Path)
-		if !secretPath(update.Path) || seen[update.Path] || (update.Value == nil) == !update.Clear {
+		if !secretPath(update.Path) && update.Path != "/obfs" || seen[update.Path] || (update.Value == nil) == !update.Clear {
 			return nil, errors.New("secret_update_invalid")
 		}
 		seen[update.Path] = true
@@ -192,10 +198,12 @@ func MergeRouteSecrets(raw, previous []byte, updates []DocumentSecretUpdate) ([]
 }
 func requiredSecretsMissing(m map[string]any) bool {
 	switch stringField(m, "type") {
-	case "vmess", "vless":
+	case "vmess", "vless", "tuic":
 		return stringField(m, "uuid") == ""
-	case "hysteria2", "trojan", "anytls", "shadowsocks":
+	case "hysteria2", "trojan", "anytls", "shadowtls":
 		return stringField(m, "password") == ""
+	case "shadowsocks":
+		return stringField(m, "method") != "none" && stringField(m, "password") == ""
 	case "socks", "http":
 		return (stringField(m, "username") == "") != (stringField(m, "password") == "")
 	}

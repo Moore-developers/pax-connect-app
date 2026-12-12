@@ -7,22 +7,22 @@ import AppKit
   private let content: NSView
   private var iconSize: CGFloat
   private let gap: CGFloat
+  private let circularIcon: Bool
   public init(
     image: NSImage, content: NSView, iconSize: CGFloat = 20,
-    gap: CGFloat = PaxTheme.Spacing.tight, tint: NSColor? = nil
+    gap: CGFloat = PaxTheme.Spacing.tight, tint: NSColor? = nil,
+    circularIcon: Bool = false
   ) {
     assignedImage = image
     icon = NSImageView(image: PaxImageInk.normalized(image))
     self.content = content
     self.iconSize = iconSize
     self.gap = gap
+    self.circularIcon = circularIcon
     super.init(frame: .zero)
     icon.imageScaling = .scaleProportionallyUpOrDown
     icon.wantsLayer = true
-    icon.layer?.shadowColor = PaxTheme.Color.text.cgColor
-    icon.layer?.shadowOpacity = PaxTheme.Dashboard.objectShadowOpacity
-    icon.layer?.shadowRadius = PaxTheme.Dashboard.objectShadowRadius
-    icon.layer?.shadowOffset = PaxTheme.Dashboard.objectShadowOffset
+    applyIconShape(for: image)
     icon.contentTintColor = image.isTemplate ? tint : nil
     addSubview(icon)
     addSubview(content)
@@ -33,6 +33,7 @@ import AppKit
     assignedImage = image
     icon.image = PaxImageInk.normalized(image)
     icon.contentTintColor = image.isTemplate ? PaxTheme.Color.textSecondary : nil
+    applyIconShape(for: image)
   }
   public func update(
     image: NSImage, iconSize: CGFloat, tint: NSColor?,
@@ -48,12 +49,28 @@ import AppKit
       self.iconSize = iconSize
       needsLayout = true
     }
+    applyIconShape(for: image)
     if let label = content as? NSTextField {
       if let title {
         if label.stringValue != title { label.stringValue = title }
         if label.toolTip != title { label.toolTip = title }
       }
       if let textColor, label.textColor != textColor { label.textColor = textColor }
+    }
+  }
+  private func applyIconShape(for image: NSImage) {
+    guard let layer = icon.layer else { return }
+    if circularIcon && !image.isTemplate {
+      layer.cornerRadius = iconSize * 0.5
+      layer.masksToBounds = true
+      layer.shadowOpacity = 0
+    } else {
+      layer.cornerRadius = 0
+      layer.masksToBounds = false
+      layer.shadowColor = PaxTheme.Color.text.cgColor
+      layer.shadowOpacity = PaxTheme.Dashboard.objectShadowOpacity
+      layer.shadowRadius = PaxTheme.Dashboard.objectShadowRadius
+      layer.shadowOffset = PaxTheme.Dashboard.objectShadowOffset
     }
   }
   public override var isFlipped: Bool { true }
@@ -65,6 +82,9 @@ import AppKit
   public override func layout() {
     super.layout()
     icon.frame = NSRect(x: 0, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
+    if circularIcon && !assignedImage.isTemplate {
+      icon.layer?.cornerRadius = iconSize * 0.5
+    }
     let height = max(0, content.intrinsicContentSize.height)
     content.frame = NSRect(
       x: iconSize + gap, y: (bounds.height - height) / 2,

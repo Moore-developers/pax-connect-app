@@ -9,7 +9,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   let interfaceCopy = InterfaceCopyBindings()
   private var importButton: PaxRouteButton?
   private var createButton: PaxRouteButton?
-  private var revealRouteID: String?
+  var revealRouteID: String?
   private let certificateButton = PaxRouteButton(
     "处理证书异常", symbol: "exclamationmark.shield", style: .quiet)
   private var groupButton: PaxRouteButton?
@@ -19,13 +19,18 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   private var displayedGroup: String?
   private var displayedOrder: [String] = []
   private var orderingKey = ""
-  private var readingList = false
+  var readingList = false
   private let tabs = PaxTabBar()
-  private let search = PaxRouteSearchField()
+  let search = PaxRouteSearchField()
   private let resetSort = PaxRouteButton("默认排序", symbol: "arrow.uturn.backward", style: .quiet)
   private let notice = PaxRouteText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let tunNotice = PaxRouteText.label(
     "", font: PaxTheme.Typography.caption(), secondary: true)
+  let batchBar = RouteBatchSelectionBar()
+  let selectButton = PaxRouteButton("多选", symbol: "checklist", style: .quiet)
+  var selectedTableIDs: Set<String> = []
+  var batchSelectionMode = false
+  private var lastRevealedImportID: UUID?
   private let empty = PaxEmptyState(
     symbol: "tray", title: "暂无线路", caption: "新增代理线路，或导入分享链接与订阅", identifier: "routes-empty")
   let refreshButton = PaxRouteButton("刷新订阅", symbol: "arrow.clockwise", style: .quiet)
@@ -145,6 +150,14 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       self.presentRouteModal(
         RouteDetailController(store: self.store, id: id, tooltip: self.tooltip))
     }
+    table.onSelectionChange = { [weak self] ids in
+      guard let self else { return }
+      self.selectedTableIDs = ids
+      self.updateBatchSelectionBar()
+    }
+    table.onDeleteSelection = { [weak self] in self?.confirmDeleteSelectedRoutes() }
+    table.onEscapeSelection = { [weak self] in self?.exitBatchSelectionMode() }
+    bindWorkbenchBanners()
     refreshButton.target = self
     refreshButton.action = #selector(refresh)
     refreshButton.showsDisclosure = true
@@ -160,8 +173,12 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     reconnectButton.target = self
     reconnectButton.action = #selector(reconnectProxy)
     reconnectButton.setAccessibilityIdentifier("routes-reconnect")
+    selectButton.target = self
+    selectButton.action = #selector(toggleBatchSelectionMode)
+    selectButton.setAccessibilityIdentifier("routes-batch-select")
     let tools = NSStackView(views: [
-      search, resetSort, NSView(), refreshButton, reconnectButton, pathButton, testButton,
+      search, resetSort, NSView(), selectButton, refreshButton, reconnectButton, pathButton,
+      testButton,
     ])
     tools.spacing = PaxTheme.Spacing.tight
     let searchWidth = search.widthAnchor.constraint(equalToConstant: PaxTheme.Routes.searchWidth)
@@ -171,6 +188,8 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     let card = PaxCard(insets: NSEdgeInsets(), style: .routesList)
     card.contentView = table
     let list = NSView()
+    list.setContentHuggingPriority(.defaultLow, for: .vertical)
+    list.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
     list.addSubview(card)
     list.addSubview(empty)
     card.translatesAutoresizingMaskIntoConstraints = false
@@ -184,7 +203,9 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       empty.centerXAnchor.constraint(equalTo: list.centerXAnchor),
       empty.centerYAnchor.constraint(equalTo: list.centerYAnchor),
     ])
-    let stack = NSStackView(views: [header, groupRow, tools, tunNotice, list, notice])
+    let stack = NSStackView(views: [
+      header, groupRow, tools, batchBar, tunNotice, list, notice,
+    ])
     stack.orientation = .vertical
     stack.alignment = .leading
     stack.spacing = PaxTheme.Routes.toolsGap
@@ -219,6 +240,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   override func viewDidDisappear() {
     super.viewDidDisappear()
     table.closeUsageReadout()
+    store.routes?.clearRecentImport()
   }
   func focusSearch() { view.window?.makeFirstResponder(search) }
   private func observe() {
@@ -228,7 +250,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       Task { @MainActor [weak self] in self?.observe() }
     }
   }
-  private func render() {
+  func render() {
     reconnectButton.isEnabled = store.connectionStore?.canReconnect == true
     reconnectButton.isHidden = store.connectionStore?.proxyEnabled != true
     pathButton.isEnabled =
@@ -272,6 +294,8 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     groupButton?.toolTip =
       store.canManageGroups ? nil : interfaceCopy.text("routes.group_unavailable")
     importButton?.toolTip = store.canImport ? nil : interfaceCopy.text("routes.import_unavailable")
+    let recentBatch = store.routes?.recentImport
+    let recentIDs = Set(recentBatch?.routeIDs ?? [])
     let key = "\(store.selectedGroup)|\(store.sort.rawValue)|\(search.stringValue)"
     let nodes = store.visible
     if !readingList || key != orderingKey {
@@ -318,6 +342,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
           latencyCaption: stale.latency,
           speed: p.speed.display(.speed, context: interfaceCopy.context),
           latencyColor: p.latency.latencyColor)
+        row.newlyImported = recentIDs.contains(n.id)
         if let summary = store.routes?.usageMonitor.summary(n.id) {
           row.uploadText = TrafficFormatting.compactBytes(summary.todayUpload)
           row.downloadText = TrafficFormatting.compactBytes(summary.todayDownload)
@@ -358,6 +383,15 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       RouteExternalTUNNotice.text(
         store.connectionStore?.externalTUN, context: interfaceCopy.context) ?? ""
     tunNotice.isHidden = tunNotice.stringValue.isEmpty
+    let visibleSet = Set(displayedOrder)
+    selectedTableIDs = selectedTableIDs.intersection(visibleSet)
+    updateBatchSelectionBar()
+    if let batch = recentBatch, batch.id != lastRevealedImportID, let first = batch.routeIDs.first,
+      visibleSet.contains(first)
+    {
+      lastRevealedImportID = batch.id
+      table.reveal(first)
+    }
     if let id = revealRouteID, ordered.contains(where: { $0.id == id }) {
       table.reveal(id)
       revealRouteID = nil
@@ -367,23 +401,4 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     notice.isHidden = notice.stringValue.isEmpty
   }
-  @objc private func diagnoseTrafficPath() {
-    guard let diagnostics = store.connectionStore?.trafficPathStore else { return }
-    presentRouteModal(TrafficPathController(store: diagnostics, connection: store.connectionStore))
-  }
-  @objc private func reconnectProxy() {
-    guard let connection = store.connectionStore else { return }
-    Task { await connection.reconnectProxy() }
-  }
-  @objc private func createProxy() {
-    presentRouteModal(
-      RouteProxyController(store: store) { [weak self] id in
-        guard let self else { return }
-        self.search.stringValue = ""
-        self.readingList = false
-        self.revealRouteID = id
-        self.render()
-      })
-  }
-  @objc private func searchChanged() { store.perform(.search(search.stringValue)) }
 }

@@ -20,6 +20,34 @@ type TLSPolicyRepository interface {
 
 // ConfigureTLS composes persistence before ConfigureProxy starts its owner.
 func (c *Controller) ConfigureTLS(repository TLSPolicyRepository) { c.tls = repository }
+
+func (c *Controller) catalogTLSPolicyResolver(ctx context.Context) (func(context.Context, config.RouteConfig) (config.TLSPolicyView, error), error) {
+	if c.tls == nil {
+		return nil, nil
+	}
+	batcher, ok := c.tls.(interface {
+		ResolveBatch(context.Context, []config.DebugProfile) (map[string]config.TLSPolicyView, error)
+	})
+	if !ok {
+		return c.tls.Resolve, nil
+	}
+	var tlsProfiles []config.DebugProfile
+	for _, rec := range c.routes.catalog.Routes {
+		if rec.Chain == nil && rec.Config.Security == "tls" {
+			tlsProfiles = append(tlsProfiles, rec.Config)
+		}
+	}
+	views, err := batcher.ResolveBatch(ctx, tlsProfiles)
+	if err != nil {
+		return nil, err
+	}
+	return func(_ context.Context, p config.RouteConfig) (config.TLSPolicyView, error) {
+		if v, exists := views[p.ID]; exists {
+			return v, nil
+		}
+		return c.tls.Resolve(ctx, p)
+	}, nil
+}
 func modeProto(mode config.TLSMode) paxv1.TLSMode {
 	if mode == config.TLSSkip {
 		return paxv1.TLSMode_TLS_MODE_SKIP_VERIFY
@@ -167,18 +195,21 @@ func tlsErrorCode(err error) string {
 		return "profile_invalid"
 	}
 }
+func activeTLSProto(p config.DebugProfile) *paxv1.ActiveTLS {
+	if p.Security == "none" && (p.Front == nil || p.Front.Security == "none") {
+		return nil
+	}
+	mode := p.TLSResolved.Mode
+	if p.Front != nil && p.Front.TLSResolved.Mode == config.TLSSkip {
+		mode = config.TLSSkip
+	}
+	return &paxv1.ActiveTLS{RouteId: p.ID, IdentityToken: p.TLSResolved.IdentityToken, Mode: modeProto(mode), Verified: false, Skipped: mode == config.TLSSkip}
+}
+
 func (c *Controller) activeTLS(p config.DebugProfile) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if p.Security == "none" && (p.Front == nil || p.Front.Security == "none") {
-		c.current.ActiveTls = nil
-		c.commitLocked()
-		return
-	}
-	if p.Front != nil && p.Front.TLSResolved.Mode == config.TLSSkip {
-		p.TLSResolved.Mode = config.TLSSkip
-	}
-	c.current.ActiveTls = &paxv1.ActiveTLS{RouteId: p.ID, IdentityToken: p.TLSResolved.IdentityToken, Mode: modeProto(p.TLSResolved.Mode), Verified: false, Skipped: p.TLSResolved.Mode == config.TLSSkip}
+	c.current.ActiveTls = activeTLSProto(p)
 	c.commitLocked()
 }
 func (c *Controller) profileError(code string) {

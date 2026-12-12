@@ -10,11 +10,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 
-	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
-	"github.com/sagernet/sing/service"
 )
 
 const coreProfileLimit = 4 << 20
@@ -44,7 +43,7 @@ func ValidateCoreOptions(ctx context.Context, raw []byte, state string, mixedPor
 	if _, ok := doc.(map[string]any); !ok {
 		return "", coreInvalid()
 	}
-	ctx = service.ContextWithDefaultRegistry(include.Context(ctx))
+	ctx = coreRegistryContext(ctx)
 	opts, err := json.UnmarshalExtendedContext[option.Options](ctx, raw)
 	if err != nil {
 		return "", coreInvalid()
@@ -165,20 +164,65 @@ func coreExactKeys(raw any, v reflect.Value) bool {
 	}
 	return true
 }
-func coreJSONFields(v reflect.Value, fields map[string]reflect.Value) {
-	for i := 0; i < v.NumField(); i++ {
-		sf, f := v.Type().Field(i), v.Field(i)
-		if !sf.IsExported() {
+
+type cachedFieldSpec struct {
+	index    int
+	jsonName string
+	embed    bool
+}
+
+var coreStructSpecs sync.Map // reflect.Type -> []cachedFieldSpec
+
+func getCoreStructSpecs(t reflect.Type) []cachedFieldSpec {
+	if v, ok := coreStructSpecs.Load(t); ok {
+		return v.([]cachedFieldSpec)
+	}
+	allowed := " " + coreAllowedFields[t.Name()] + " "
+	var specs []cachedFieldSpec
+	for i := 0; i < t.NumField(); i++ {
+		sf := t.Field(i)
+		if !sf.IsExported() || !strings.Contains(allowed, " "+sf.Name+" ") {
 			continue
 		}
-		// Exact keys and field presence both obey the static allowlist. An upstream
-		// addition is rejected even if its supplied value happens to be zero.
-		allowed := coreAllowedFields[v.Type().Name()]
-		if !strings.Contains(" "+allowed+" ", " "+sf.Name+" ") {
-			continue
-		}
-		name := strings.Split(sf.Tag.Get("json"), ",")[0]
+		name, _, _ := strings.Cut(sf.Tag.Get("json"), ",")
 		if sf.Anonymous || name == "-" {
+			specs = append(specs, cachedFieldSpec{index: i, embed: true})
+		} else if name != "" {
+			specs = append(specs, cachedFieldSpec{index: i, jsonName: name})
+		}
+	}
+	coreStructSpecs.Store(t, specs)
+	return specs
+}
+
+func coreJSONFields(v reflect.Value, fields map[string]reflect.Value) {
+	t := v.Type()
+	if t.Name() == "V2RayTransportOptions" {
+		fields["type"] = v.FieldByName("Type")
+		var branch string
+		switch v.FieldByName("Type").String() {
+		case "http":
+			branch = "HTTPOptions"
+		case "ws":
+			branch = "WebsocketOptions"
+		case "quic":
+			branch = "QUICOptions"
+		case "grpc":
+			branch = "GRPCOptions"
+		case "httpupgrade":
+			branch = "HTTPUpgradeOptions"
+		}
+		if branch != "" {
+			if sub := v.FieldByName(branch); sub.IsValid() {
+				coreJSONFields(sub, fields)
+			}
+		}
+		return
+	}
+	optPkg := reflect.TypeFor[option.Options]().PkgPath()
+	for _, spec := range getCoreStructSpecs(t) {
+		f := v.Field(spec.index)
+		if spec.embed {
 			for f.Kind() == reflect.Pointer || f.Kind() == reflect.Interface {
 				if f.IsNil() {
 					f = reflect.Value{}
@@ -186,11 +230,11 @@ func coreJSONFields(v reflect.Value, fields map[string]reflect.Value) {
 				}
 				f = f.Elem()
 			}
-			if f.IsValid() && f.Kind() == reflect.Struct && f.Type().PkgPath() == reflect.TypeFor[option.Options]().PkgPath() {
+			if f.IsValid() && f.Kind() == reflect.Struct && f.Type().PkgPath() == optPkg {
 				coreJSONFields(f, fields)
 			}
-		} else if name != "" {
-			fields[name] = f
+		} else {
+			fields[spec.jsonName] = f
 		}
 	}
 }
@@ -226,12 +270,16 @@ func coreOptionsPolicy(o *option.Options, state string, mixedPort int) error {
 		}
 	}
 	for _, out := range o.Outbounds {
-		// Importers/builders emit these six protocols; socks/http are explicitly included by
-		// the core contract. No TUIC/WireGuard builder exists. Never allow tor/ssh.
+		// Admit all memory-safe sing-box proxy outbounds; never allow tor/ssh.
 		switch out.Type {
-		case "direct", "block", "selector", "urltest", "vmess", "vless", "trojan", "shadowsocks", "hysteria2", "anytls", "socks", "http":
+		case "direct", "block", "selector", "urltest", "vmess", "vless", "trojan", "shadowsocks", "hysteria2", "hysteria", "tuic", "anytls", "shadowtls", "socks", "http":
 		default:
 			return fail("core_outbound_forbidden")
+		}
+		if ss, ok := out.Options.(*option.ShadowsocksOutboundOptions); ok {
+			if ss.Plugin != "" && ss.Plugin != "obfs-local" && ss.Plugin != "v2ray-plugin" {
+				return fail("core_outbound_forbidden")
+			}
 		}
 	}
 	if o.DNS != nil {
@@ -241,6 +289,11 @@ func coreOptionsPolicy(o *option.Options, state string, mixedPort int) error {
 			case "local":
 				local, ok := s.Options.(*option.LocalDNSServerOptions)
 				if s.Tag != "dns-intranet" || !ok || !reflect.ValueOf(*local).IsZero() {
+					return fail("core_dns_server_forbidden")
+				}
+			case "fakeip":
+				fake, ok := s.Options.(*option.FakeIPDNSServerOptions)
+				if s.Tag != "dns-fakeip" || !ok || fake == nil || fake.Inet4Range == nil {
 					return fail("core_dns_server_forbidden")
 				}
 			default:
@@ -304,8 +357,21 @@ func coreOptionsPolicy(o *option.Options, state string, mixedPort int) error {
 	if o.Experimental == nil {
 		o.Experimental = &option.ExperimentalOptions{}
 	}
-	o.Experimental.CacheFile = &option.CacheFileOptions{Enabled: true, Path: filepath.Join(state, "cache.db")}
+	hasFakeIP := coreHasFakeIPServer(o)
+	o.Experimental.CacheFile = &option.CacheFileOptions{Enabled: true, Path: filepath.Join(state, "cache.db"), StoreDNS: hasFakeIP}
 	return nil
+}
+
+func coreHasFakeIPServer(o *option.Options) bool {
+	if o == nil || o.DNS == nil {
+		return false
+	}
+	for _, s := range o.DNS.Servers {
+		if s.Type == "fakeip" && s.Tag == "dns-fakeip" {
+			return true
+		}
+	}
+	return false
 }
 
 func coreAllowedValue(v reflect.Value) bool {

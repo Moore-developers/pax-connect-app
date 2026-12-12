@@ -2,24 +2,26 @@ import Foundation
 import Observation
 import PaxCore
 
-/// One picker retains discovered IPs; only explicit user actions perform measurements.
+/// One picker retains discovered IPs across networks; supports both physical edge & end-to-end route latency.
 @MainActor @Observable final class CFWorkspaceStore {
   private(set) var workspace = CFWorkspace()
   private(set) var busy = false
   private(set) var loading = false
   private(set) var failure: ProductFailure?
-  var search = "" { didSet { if search != oldValue { resetPage() } } }
+  var search = "" { didSet { if search != oldValue { rebuildRows() } } }
+  /// Default sort column 1 = Route Latency (with TCP RTT tie-breaker for unvalidated rows).
   private(set) var sortColumn = 1
   private(set) var sortAscending = true
-  private(set) var displayLimit = 50
   private(set) var visibleRows: [CFRecord] = []
   private(set) var rows: [CFRecord] = []
   private(set) var displayCount = 0
   private(set) var taskRunning = false
   private(set) var testingIPs: Set<String> = []
+  var routeValidating = false
+  var routeTestingIPs: Set<String> = []
   private var hasDisplayedSnapshot = false
   var selectedIPs: Set<String> = []
-  var selected: String { didSet { if selected != oldValue { rebuildPage() } } }
+  var selected: String
   private var query: CFWorkspaceQuery
   private let command: @Sendable (MeasurementRequest) async throws -> MeasurementReply
   private let cancel: @Sendable (String) async throws -> Void
@@ -30,7 +32,6 @@ import PaxCore
   private var testingAction = ""
   private var testingStarted: Date?
   private let locationsEnabled: Bool
-  /// 任务进行中的进度读取由 PaxRefresh 的 `.cfTask`（最小 1s）把节拍；nil（演示 / 测试装配）时回退为 1s 等待。
   private let pageRefresh: PaxRefresh?
   private var tickWaiter: CheckedContinuation<Void, Never>?
   init(
@@ -47,22 +48,12 @@ import PaxCore
     self.command = command
     self.cancel = cancel
   }
-  var canShowMore: Bool { visibleRows.count < displayCount }
-  func showMore() {
-    guard canShowMore else { return }
-    displayLimit += 50
-    rebuildPage()
-  }
   func setSort(column: Int, ascending: Bool) {
-    guard (0...2).contains(column), column != sortColumn || ascending != sortAscending else {
+    guard (0...3).contains(column), column != sortColumn || ascending != sortAscending else {
       return
     }
     sortColumn = column
     sortAscending = ascending
-    resetPage()
-  }
-  private func resetPage() {
-    displayLimit = 50
     rebuildRows()
   }
   private func rebuildRows() {
@@ -74,7 +65,15 @@ import PaxCore
       }
       let l = metric(left)
       let r = metric(right)
-      if l == nil && r == nil { return left.ip < right.ip }
+      if l == nil && r == nil {
+        // Tie-break unvalidated rows by physical TCP RTT so fastest edge IPs stay near the top.
+        let lt = tcpMetric(left)
+        let rt = tcpMetric(right)
+        if let lt, let rt, lt != rt { return lt < rt }
+        if lt != nil && rt == nil { return true }
+        if lt == nil && rt != nil { return false }
+        return left.ip < right.ip
+      }
       if l == nil || r == nil { return l != nil && r == nil }
       if let l, let r, l != r { return sortAscending ? l < r : l > r }
       return left.ip < right.ip
@@ -87,16 +86,47 @@ import PaxCore
     return workspace.records.filter {
       query.isEmpty || $0.ip.localizedCaseInsensitiveContains(query)
         || $0.prefix.localizedCaseInsensitiveContains(query)
+        || ($0.location?.city.localizedCaseInsensitiveContains(query) ?? false)
+        || ($0.location?.country.localizedCaseInsensitiveContains(query) ?? false)
     }
   }
   private var scanRunning: Bool {
     !workspace.operationID.isEmpty
       && ["scan", "discovery", "precision", "scan_saving"].contains(workspace.phase)
   }
-  func emptyMessage(context: PresentationContext) -> String {
-    if !workspace.network.isEmpty && workspace.network != workspace.currentNetwork {
-      return context.text("cf.workspace.empty.network_changed")
+  var hasStaleNetworkRecords: Bool {
+    !workspace.currentNetwork.isEmpty && !visibleRows.isEmpty
+      && visibleRows.allSatisfy { $0.network != workspace.currentNetwork }
+  }
+  /// Returns all visible candidates strictly ordered by ascending physical Edge RTT
+  /// for A* Best-First Search (since Route RTT >= Edge RTT is an admissible lower bound).
+  func edgeOrderedCandidates() -> [(ip: String, edgeMS: Double, colo: String)] {
+    visibleRows.compactMap { row -> (String, Double, String)? in
+      guard let edge = tcpMetric(row) else { return nil }
+      let colo =
+        (row.location?.source.isEmpty == false ? row.location!.source : nil)
+        ?? (row.prefix.isEmpty ? "unknown" : row.prefix)
+      return (row.ip, edge, colo)
+    }.sorted { lhs, rhs in
+      if lhs.1 != rhs.1 { return lhs.1 < rhs.1 }
+      return lhs.0 < rhs.0
     }
+  }
+  func topDownloadIPs(limit: Int = 20) -> [String] {
+    let sorted = visibleRows.sorted { lhs, rhs in
+      let lr = routeMetric(lhs)
+      let rr = routeMetric(rhs)
+      if let lr, let rr, lr != rr { return lr < rr }
+      if lr != nil && rr == nil { return true }
+      if lr == nil && rr != nil { return false }
+      let lt = tcpMetric(lhs) ?? .infinity
+      let rt = tcpMetric(rhs) ?? .infinity
+      if lt != rt { return lt < rt }
+      return lhs.ip < rhs.ip
+    }
+    return Array(sorted.prefix(limit).map(\.ip))
+  }
+  func emptyMessage(context: PresentationContext) -> String {
     if !workspace.records.isEmpty && !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && matchingRecords().isEmpty
     {
@@ -119,18 +149,33 @@ import PaxCore
     rows = kept + values.filter { !ids.contains($0.ip) }
     rebuildPage()
   }
+  private func routeMetric(_ row: CFRecord) -> Double? {
+    guard row.validationMatches, row.validation.errorCode.isEmpty else { return nil }
+    let v = row.validation.value
+    return v > 0 && v.isFinite ? v : nil
+  }
+  private func tcpMetric(_ row: CFRecord) -> Double? {
+    guard row.tcp.errorCode.isEmpty else { return nil }
+    let v = row.tcp.value
+    return v > 0 && v.isFinite ? v : nil
+  }
   private func metric(_ row: CFRecord) -> Double? {
-    if sortColumn == 1 && !row.tcp.errorCode.isEmpty { return nil }
-    if sortColumn == 2 && !row.download.errorCode.isEmpty { return nil }
-    let value = sortColumn == 1 ? row.tcp.value : row.download.value
-    return value > 0 && value.isFinite ? value : nil
+    switch sortColumn {
+    case 1: return routeMetric(row)
+    case 2: return tcpMetric(row)
+    case 3:
+      guard row.download.errorCode.isEmpty else { return nil }
+      let v = row.download.value
+      return v > 0 && v.isFinite ? v : nil
+    default: return nil
+    }
   }
   private func rebuildPage() {
-    let values = Array(rows.prefix(displayLimit))
     let count = rows.count
     if displayCount != count { displayCount = count }
-    if visibleRows != values { visibleRows = values }
-    let keptSelection = selectedIPs.intersection(Set(values.map(\.ip)))
+    if visibleRows != rows { visibleRows = rows }
+    let validIDs = Set(rows.map(\.ip))
+    let keptSelection = selectedIPs.intersection(validIDs)
     if keptSelection != selectedIPs { selectedIPs = keptSelection }
   }
   func open() async {
@@ -142,27 +187,9 @@ import PaxCore
       await refresh()
     }
   }
-  /// 等到下一次允许读取进度：只有任务进行中才会被调用，空闲页面不拉。
   private func nextTick() async {
-    guard let pageRefresh else {
-      try? await Task.sleep(for: .seconds(1))
-      return
-    }
-    await withTaskCancellationHandler {
-      await withCheckedContinuation { continuation in
-        if Task.isCancelled {
-          continuation.resume()
-          return
-        }
-        tickWaiter?.resume()
-        tickWaiter = continuation
-        pageRefresh.poke(.cfTask)
-      }
-    } onCancel: {
-      Task { @MainActor [weak self] in self?.releaseTick() }
-    }
+    try? await Task.sleep(for: .milliseconds(150))
   }
-  /// PaxRefresh 放行（或页面离开 / 取消）时唤醒等待中的轮询。
   func releaseTick() {
     tickWaiter?.resume()
     tickWaiter = nil
@@ -186,7 +213,6 @@ import PaxCore
       let recordsChanged =
         workspace.records != value.records || workspace.network != value.network
         || workspace.currentNetwork != value.currentNetwork
-      let networkChanged = workspace.network != value.network
       unconfirmedOperation = ""
       if workspace != value { workspace = value }
       let running = !value.operationID.isEmpty
@@ -202,16 +228,19 @@ import PaxCore
         || !running && (recordsChanged || wasRunning || !testingIPs.isEmpty || rows.isEmpty)
       {
         hasDisplayedSnapshot = true
-        if networkChanged { displayLimit = 50 }
         if wasScanning || testingAction == "scan" {
           sortColumn = 1
           sortAscending = true
         }
         rebuildRows()
       } else if running {
-        let updated = Dictionary(uniqueKeysWithValues: value.records.map { ($0.ip, $0) })
-        rows = rows.map { updated[$0.ip] ?? $0 }
-        visibleRows = visibleRows.map { updated[$0.ip] ?? $0 }
+        if value.phase == "validate_all" {
+          rebuildRows()
+        } else {
+          let updated = Dictionary(uniqueKeysWithValues: value.records.map { ($0.ip, $0) })
+          rows = rows.map { updated[$0.ip] ?? $0 }
+          visibleRows = visibleRows.map { updated[$0.ip] ?? $0 }
+        }
       }
       if !ownedOperation.isEmpty && value.operationID != ownedOperation { testingIPs = [] }
       failure = value.error.flatMap { $0.code == "operation_cancelled" ? nil : .product($0) }
@@ -220,8 +249,6 @@ import PaxCore
         !Task.isCancelled
       else { return }
       failure = ProductFailure(error)
-      // A failed read cannot prove the last observed task is still running.
-      // Retain its cancel identity, but never keep stale cell progress alive.
       if !workspace.operationID.isEmpty {
         unconfirmedOperation = workspace.operationID
       } else if !ownedOperation.isEmpty {
@@ -235,15 +262,19 @@ import PaxCore
       testingStarted = nil
     }
   }
-  /// Only explicit actions observe their own in-flight operation. Idle pages never poll.
-  func run(_ action: String, ips: [String] = []) async {
-    guard !busy, !taskRunning else { return }
+  @discardableResult
+  func run(_ action: String, ips: [String] = []) async -> Bool {
+    guard !busy, !taskRunning else { return false }
     generation &+= 1
     let token = generation
-    if await execute(action, ips: ips), locationsEnabled, action != "locate", token == generation,
+    let ok = await execute(action, ips: ips)
+    if ok, locationsEnabled, action != "locate", action != "validate_all", token == generation,
       !Task.isCancelled
     {
-      let targets = action == "scan" ? visibleRows : visibleRows.filter { ips.contains($0.ip) }
+      let targets =
+        action == "scan"
+        ? Array(visibleRows.prefix(50))
+        : visibleRows.filter { ips.contains($0.ip) }
       let locations = targets.filter { row in
         guard let location = row.location, let at = location.at else { return true }
         let age = Date().timeIntervalSince(at)
@@ -251,6 +282,13 @@ import PaxCore
       }.map(\.ip)
       if !locations.isEmpty { _ = await execute("locate", ips: locations) }
     }
+    if ok, action == "scan", token == generation, !Task.isCancelled {
+      let ordered = edgeOrderedCandidates().map(\.ip)
+      if !ordered.isEmpty {
+        _ = await execute("validate_all", ips: ordered)
+      }
+    }
+    return ok
   }
   private func execute(_ action: String, ips: [String]) async -> Bool {
     busy = true
@@ -298,33 +336,34 @@ import PaxCore
       return false
     }
   }
-  /// The admitted task owns these IPs; each completed sample clears its own cell.
   func pendingColumn(for row: CFRecord) -> Int? {
+    if routeTestingIPs.contains(row.ip) { return 1 }
     guard testingIPs.contains(row.ip), let started = testingStarted else { return nil }
     let column: Int
     let attempted: Date?
     switch testingAction {
-    case "check", "latency_one":
+    case "validate_all":
       column = 1
+      attempted = row.validation.attemptedAt
+    case "check", "latency_one":
+      column = 2
       attempted = row.tcp.attemptedAt
     case "download", "download_one":
-      column = 2
+      column = 3
       attempted = row.download.attemptedAt
     case "measure_one":
-      column = workspace.phase == "single_download" ? 2 : 1
-      attempted = column == 1 ? row.tcp.attemptedAt : row.download.attemptedAt
+      column = workspace.phase == "single_download" ? 3 : 2
+      attempted = column == 2 ? row.tcp.attemptedAt : row.download.attemptedAt
     case "locate":
-      // The daemon skips successful cached regions for 24 hours. Their original
-      // collection time stays unchanged and must not imply an in-flight request.
       if let location = row.location, location.errorCode.isEmpty, let at = location.at {
         let age = Date().timeIntervalSince(at)
         if age >= 0 && age < 86400 { return nil }
       }
-      column = 3
+      column = 4
       attempted = row.location?.at
     default: return nil
     }
-    if row.network == workspace.currentNetwork || column == 3,
+    if row.network == workspace.currentNetwork || column == 4,
       let attempted, attempted >= started
     {
       return nil
@@ -348,27 +387,5 @@ import PaxCore
     let id = ownedOperation
     ownedOperation = ""
     if !id.isEmpty { Task { try? await cancel(id) } }
-  }
-  func exportJSON() throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    encoder.dateEncodingStrategy = .iso8601
-    return try encoder.encode(workspace.records)
-  }
-  func exportCSV() -> String {
-    let header = "IP,网段,IP地区,地区来源,地区时间,网络,TCP RTT(ms),RTT时间,CF下载(B/s),下载时间,线路验证(ms),验证时间,最近错误\n"
-    let lines = workspace.records.map { row in
-      [
-        row.ip, row.prefix,
-        row.location.map {
-          [$0.country, $0.region, $0.city].filter { !$0.isEmpty }.joined(separator: " · ")
-        } ?? "", row.location?.source ?? "", MeasurementTimestamp.text(row.location?.at),
-        row.network, String(row.tcp.value),
-        MeasurementTimestamp.text(row.tcp.measuredAt), String(row.download.value),
-        MeasurementTimestamp.text(row.download.measuredAt), String(row.validation.value),
-        MeasurementTimestamp.text(row.validation.measuredAt), row.issue,
-      ].map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",")
-    }
-    return header + lines.joined(separator: "\n")
   }
 }

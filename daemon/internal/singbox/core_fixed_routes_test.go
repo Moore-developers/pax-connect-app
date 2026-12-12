@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/daemon"
@@ -117,7 +118,7 @@ func TestFixedRouteNativeOwnershipKeepsSelectorAndClosedConnectionsOut(t *testin
 			if got := fixedConnectionUses(test.connection, "A"); got != test.fixed {
 				t.Fatalf("fixed fault ownership = %v, want %v", got, test.fixed)
 			}
-			runtime := &CoreRuntime{retired: map[string]bool{"A": true}}
+			runtime := &CoreRuntime{retired: map[string]time.Time{"A": time.Now()}}
 			if got := runtime.retiredSelectorConnection(test.connection); got != test.retired {
 				t.Fatalf("selector retirement ownership = %v, want %v", got, test.retired)
 			}

@@ -365,18 +365,58 @@ func (c *Controller) runRefresh(ctx context.Context, cancel context.CancelFunc, 
 	var body []byte
 	var err error
 	var report subfetch.Report
-	if route == nil {
-		if fetcher, ok := owner.fetcher.(interface {
-			FetchSubscriptionRequest(context.Context, string, string) ([]byte, subfetch.Report, error)
-		}); ok {
-			body, report, err = fetcher.FetchSubscriptionRequest(ctx, raw, agent)
-		} else {
-			body, err = owner.fetcher.FetchSubscription(ctx, raw)
+	doOneFetch := func(ua string) ([]byte, subfetch.Report, error) {
+		if route == nil {
+			if fetcher, ok := owner.fetcher.(interface {
+				FetchSubscriptionRequest(context.Context, string, string) ([]byte, subfetch.Report, error)
+			}); ok {
+				return fetcher.FetchSubscriptionRequest(ctx, raw, ua)
+			}
+			b, e := owner.fetcher.FetchSubscription(ctx, raw)
+			return b, subfetch.Report{}, e
 		}
-	} else if owner.routeRequest != nil {
-		body, report, err = owner.routeRequest(ctx, *route, raw, agent)
-	} else {
-		body, err = owner.routeFetch(ctx, *route, raw)
+		if owner.routeRequest != nil {
+			return owner.routeRequest(ctx, *route, raw, ua)
+		}
+		b, e := owner.routeFetch(ctx, *route, raw)
+		return b, subfetch.Report{}, e
+	}
+
+	canNegotiateUA := agent == "" && (route != nil && owner.routeRequest != nil || route == nil)
+	if route == nil {
+		_, canNegotiateUA = owner.fetcher.(interface {
+			FetchSubscriptionRequest(context.Context, string, string) ([]byte, subfetch.Report, error)
+		})
+		canNegotiateUA = canNegotiateUA && agent == ""
+	}
+	effectiveUA := agent
+	if canNegotiateUA {
+		effectiveUA = preferredSubscriptionUA(raw)
+	}
+	body, report, err = doOneFetch(effectiveUA)
+	var preParsedBatch *importers.ParsedBatch
+	var preDecodeErr error
+	if err == nil && canNegotiateUA {
+		b, dErr := parseRouteBatch(ctx, body)
+		preParsedBatch = &b
+		preDecodeErr = dErr
+	}
+	if canNegotiateUA && effectiveUA != subfetch.FallbackUserAgent && ctx.Err() == nil {
+		itemCount := 0
+		if preParsedBatch != nil {
+			itemCount = len(preParsedBatch.Items)
+		}
+		if shouldRetryWithFallbackUA(err, preDecodeErr, itemCount) {
+			fbBody, fbReport, fbErr := doOneFetch(subfetch.FallbackUserAgent)
+			if fbErr == nil {
+				fbBatch, fbDecodeErr := parseRouteBatch(ctx, fbBody)
+				if len(fbBatch.Items) > 0 || fbDecodeErr == nil {
+					body, report, err = fbBody, fbReport, nil
+					preParsedBatch = &fbBatch
+					preDecodeErr = fbDecodeErr
+				}
+			}
+		}
 	}
 	attempt.Phase = report.Phase
 	if attempt.Phase == "" {
@@ -406,7 +446,13 @@ func (c *Controller) runRefresh(ctx context.Context, cancel context.CancelFunc, 
 		c.submitRefreshAttempt(id, source, nil, false, code, attempt, request, agent)
 		return
 	}
-	batch, decodeError := parseRouteBatch(ctx, body)
+	var batch importers.ParsedBatch
+	var decodeError error
+	if preParsedBatch != nil {
+		batch, decodeError = *preParsedBatch, preDecodeErr
+	} else {
+		batch, decodeError = parseRouteBatch(ctx, body)
+	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		c.completeOperation(id, refreshLabel, "operation_cancelled")
 		return

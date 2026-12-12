@@ -83,9 +83,12 @@ type Session struct {
 	lastRevision        uint64
 	connect             func(context.Context) (pb.PaxCoreClient, io.Closer, error)
 	ringDial            func(context.Context) (*net.UnixConn, error)
-	obsMu               sync.Mutex
-	obsClient           pb.PaxCoreClient
-	obsCloser           io.Closer
+	connMu              sync.Mutex
+	pooledClient        pb.PaxCoreClient
+	pooledCloser        io.Closer
+	pooledGen           uint64
+	verifiedSession     string
+	verifiedTag         string
 }
 
 // New binds the expected signed bundle executable digest and App owner PID.
@@ -106,52 +109,26 @@ func New(fingerprint string, ownerPID int, build func(context.Context, config.Ro
 	}
 	return s
 }
-func (s *Session) open(ctx context.Context) (pb.PaxCoreClient, io.Closer, string, error) {
-	client, closer, err := s.connect(ctx)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	probe, done := context.WithTimeout(ctx, time.Second)
-	defer done()
-	hello, err := client.Hello(probe, &emptypb.Empty{})
-	if err != nil {
-		_ = closer.Close()
-		return nil, nil, "", ErrUnavailable
-	}
-	if hello.ProtocolVersion != 6 || hello.Fingerprint != s.fingerprint || s.fingerprint == "" || int(hello.OwnerPid) != s.ownerPID {
-		_ = closer.Close()
-		return nil, nil, "", ErrIdentity
-	}
-	switch hello.ServiceStatus {
-	case "IDLE", "STARTED", "FATAL":
-	default:
-		_ = closer.Close()
-		return nil, nil, "", ErrUnavailable
-	}
-	return client, closer, hello.ServiceStatus, nil
-}
 
 // Ready performs a read-only Hello check; it never starts or reloads a profile.
 func (s *Session) Ready(ctx context.Context) error {
-	_, closer, _, err := s.open(ctx)
-	if err == nil {
-		_ = closer.Close()
-	}
+	_, _, _, err := s.openHello(ctx)
 	return err
 }
 
 // Apply re-establishes configuration from paxd's selected profile, including after FATAL.
 func (s *Session) Apply(ctx context.Context, p config.RouteConfig) error {
-	c, closer, state, err := s.open(ctx)
+	c, gen, initialHello, err := s.openHello(ctx)
 	if err != nil {
 		if errors.Is(err, ErrUnavailable) {
 			return ErrRequired
 		}
 		return err
 	}
-	defer func() { _ = closer.Close() }()
+	state := initialHello.ServiceStatus
 	if state == "FATAL" {
 		if _, err = c.ClearProfile(ctx, &emptypb.Empty{}); err != nil {
+			s.invalidateClient(gen)
 			return ErrUnavailable
 		}
 	}
@@ -179,10 +156,11 @@ func (s *Session) Apply(ctx context.Context, p config.RouteConfig) error {
 		tags["route:"+p.ID] = config.RuntimeTag(p)
 		library := *p.Routing
 		library.WebRTC = p.NetworkPrivacy.WebRTC
-		_, sources, err = config.CompileRoutingEvidence(library, p.RoutingApplications, tags, !p.IPv4Only)
+		compiled, compiledSources, err := config.CompileRoutingEvidence(library, p.RoutingApplications, tags, !p.IPv4Only)
 		if err != nil {
 			return err
 		}
+		_, sources = config.ApplyFakeIPDirectResolve(compiled, compiledSources, p.NetworkPrivacy.DNSMode)
 	}
 	digest := sha256.Sum256([]byte(profile))
 	if state == "STARTED" && s.hasApplied && s.applied == digest && slices.Equal(s.lastRoutingSources, sources) {
@@ -200,8 +178,10 @@ func (s *Session) Apply(ctx context.Context, p config.RouteConfig) error {
 	}
 	hello, err := c.Hello(ctx, &emptypb.Empty{})
 	if err != nil || hello.ServiceStatus != "STARTED" {
+		s.invalidateClient(gen)
 		return ErrUnavailable
 	}
+	s.recordVerifiedRuntime(hello)
 	s.lastProfile = profile
 	s.lastRoutingSources = sources
 	s.lastWebRTC = p.NetworkPrivacy.WebRTC
@@ -218,17 +198,18 @@ func (s *Session) Apply(ctx context.Context, p config.RouteConfig) error {
 
 // Clear releases network resources while retaining the core process.
 func (s *Session) Clear(ctx context.Context) error {
-	c, closer, _, err := s.open(ctx)
+	c, gen, _, err := s.openHello(ctx)
 	if errors.Is(err, ErrRequired) && !s.hasApplied {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	defer func() { _ = closer.Close() }()
 	if _, err = c.ClearProfile(ctx, &emptypb.Empty{}); err != nil {
+		s.invalidateClient(gen)
 		return ErrUnavailable
 	}
+	s.recordVerifiedRuntime(&pb.HelloResponse{ServiceStatus: "IDLE"})
 	s.hasApplied = false
 	s.lastProfile = ""
 	s.lastRoutingSources = nil
@@ -242,14 +223,16 @@ func (s *Session) Clear(ctx context.Context) error {
 
 // Shutdown drains this App's core during paxd shutdown, including while OFF.
 func (s *Session) Shutdown(ctx context.Context) error {
-	c, closer, _, err := s.open(ctx)
+	c, gen, _, err := s.openHello(ctx)
 	if errors.Is(err, ErrRequired) && !s.hasApplied {
+		s.invalidateClient(0)
 		return nil
 	}
 	if err != nil {
+		s.invalidateClient(0)
 		return err
 	}
-	defer func() { _ = closer.Close() }()
+	defer s.invalidateClient(gen)
 	if _, err = c.Shutdown(ctx, &emptypb.Empty{}); err != nil {
 		return ErrUnavailable
 	}
@@ -267,12 +250,11 @@ func (s *Session) ApplyCatalog(ctx context.Context, routes []config.RouteConfig,
 	previousSources := s.lastRoutingSources
 	previous, revision, tag, tags, digest := s.lastProfile, s.lastRevision, s.selected, s.tags, s.applied
 	if previous != "" {
-		_, closer, state, err := s.open(ctx)
+		_, _, hello, err := s.openHello(ctx)
 		if err != nil {
 			return err
 		}
-		_ = closer.Close()
-		if state != "STARTED" {
+		if hello.ServiceStatus != "STARTED" {
 			previous = ""
 		}
 	}
@@ -286,13 +268,11 @@ func (s *Session) ApplyCatalog(ctx context.Context, routes []config.RouteConfig,
 	// last known profile and selection, rather than claim the old TUN survived.
 	recovery, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer done()
-	client, closer, _, openErr := s.open(recovery)
+	client, _, hello, openErr := s.openHello(recovery)
 	if openErr != nil {
 		return errors.New("core_selection_unknown")
 	}
-	defer func() { _ = closer.Close() }()
-	hello, readErr := client.Hello(recovery, &emptypb.Empty{})
-	if readErr == nil && hello.ServiceStatus == "STARTED" && hello.SelectedTag == tag {
+	if hello.ServiceStatus == "STARTED" && hello.SelectedTag == tag {
 		return err
 	}
 	if ctx.Err() != nil {
@@ -304,7 +284,7 @@ func (s *Session) ApplyCatalog(ctx context.Context, routes []config.RouteConfig,
 	if _, restoreErr := client.ApplyProfile(recovery, &pb.ApplyProfileRequest{ProfileJson: previous, Revision: revision, RoutingSources: previousSources}); restoreErr != nil {
 		return errors.New("core_selection_unknown")
 	}
-	hello, readErr = client.Hello(recovery, &emptypb.Empty{})
+	hello, readErr := client.Hello(recovery, &emptypb.Empty{})
 	if readErr != nil {
 		return errors.New("core_selection_unknown")
 	}
@@ -312,6 +292,7 @@ func (s *Session) ApplyCatalog(ctx context.Context, routes []config.RouteConfig,
 	if restoreErr != nil || ack.SelectedTag != tag {
 		return errors.New("core_selection_unknown")
 	}
+	s.recordVerifiedRuntime(&pb.HelloResponse{ServiceStatus: "STARTED", RuntimeSession: hello.RuntimeSession, SelectedTag: tag})
 	s.lastProfile, s.lastRevision, s.selected, s.tags, s.applied = previous, revision, tag, tags, digest
 	return err
 }
@@ -329,12 +310,11 @@ func (s *Session) SwitchRoute(ctx context.Context, p config.RouteConfig) (bool, 
 	if !s.tags[target] {
 		return false, errors.New("runtime_refresh_required")
 	}
-	c, closer, state, err := s.open(ctx)
+	c, gen, initialHello, err := s.openHello(ctx)
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = closer.Close() }()
-	if state != "STARTED" {
+	if initialHello.ServiceStatus != "STARTED" {
 		return false, ErrUnavailable
 	}
 	ack, err := c.SelectRoute(ctx, &pb.SelectRouteRequest{OutboundTag: target, ExpectedTag: s.selected})
@@ -343,8 +323,10 @@ func (s *Session) SwitchRoute(ctx context.Context, p config.RouteConfig) (bool, 
 		defer done()
 		hello, observeErr := c.Hello(recovery, &emptypb.Empty{})
 		if observeErr != nil || hello.ServiceStatus != "STARTED" {
+			s.invalidateClient(gen)
 			return false, errors.New("core_selection_unknown")
 		}
+		s.recordVerifiedRuntime(hello)
 		if hello.SelectedTag == target {
 			s.selected = target
 			return true, errors.New("route_connections_pending")
@@ -358,6 +340,7 @@ func (s *Session) SwitchRoute(ctx context.Context, p config.RouteConfig) (bool, 
 		return false, errors.New("route_selection_failed")
 	}
 	s.selected = target
+	s.recordVerifiedRuntime(&pb.HelloResponse{ServiceStatus: "STARTED", RuntimeSession: initialHello.RuntimeSession, SelectedTag: target})
 	if !ack.OldConnectionsClosed {
 		return true, errors.New("route_connections_pending")
 	}
@@ -366,19 +349,19 @@ func (s *Session) SwitchRoute(ctx context.Context, p config.RouteConfig) (bool, 
 
 // Power does not request authorization or start a missing/idle core.
 func (s *Session) Power(ctx context.Context, sleeping bool, sequence uint64) error {
-	c, closer, state, err := s.open(ctx)
+	c, gen, hello, err := s.openHello(ctx)
 	if errors.Is(err, ErrRequired) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	defer func() { _ = closer.Close() }()
-	if state != "STARTED" {
+	if hello.ServiceStatus != "STARTED" {
 		return nil
 	}
 	_, err = c.SetPaused(ctx, &pb.SetPausedRequest{Paused: sleeping, Sequence: sequence})
 	if err != nil {
+		s.invalidateClient(gen)
 		return errors.New("core_power_failed")
 	}
 	return nil
@@ -391,13 +374,13 @@ func (e *tunConflict) ProductFailure() (string, []string) { return e.Error(), e.
 
 // ReadUsage authenticates the root boundary and returns only product counters.
 func (s *Session) ReadUsage(ctx context.Context) (config.UsageSnapshot, error) {
-	c, closer, _, err := s.open(ctx)
+	c, gen, _, err := s.openHello(ctx)
 	if err != nil {
 		return config.UsageSnapshot{}, err
 	}
-	defer func() { _ = closer.Close() }()
 	v, err := c.ReadUsage(ctx, &emptypb.Empty{})
 	if err != nil {
+		s.invalidateClient(gen)
 		return config.UsageSnapshot{}, ErrUnavailable
 	}
 	out := config.UsageSnapshot{Session: v.Session, Sequence: v.Sequence, At: time.UnixMilli(v.SampledUnixMilli), Partial: v.Partial, ConnectionsKnown: v.ConnectionsKnown}
@@ -409,17 +392,9 @@ func (s *Session) ReadUsage(ctx context.Context) (config.UsageSnapshot, error) {
 
 // ObserveCore reads authenticated status without changing the runtime or adapter state.
 func (s *Session) ObserveCore(ctx context.Context) (config.CoreObservation, error) {
-	client, closer, _, err := s.open(ctx)
+	_, _, hello, err := s.openHello(ctx)
 	if err != nil {
 		return config.CoreObservation{}, err
-	}
-	defer func() { _ = closer.Close() }()
-	hello, err := client.Hello(ctx, &emptypb.Empty{})
-	if err != nil {
-		return config.CoreObservation{}, ErrUnavailable
-	}
-	if hello.ProtocolVersion != 6 || hello.Fingerprint != s.fingerprint || int(hello.OwnerPid) != s.ownerPID {
-		return config.CoreObservation{}, ErrIdentity
 	}
 	return config.CoreObservation{Status: hello.ServiceStatus, Interface: hello.Interface, SelectedTag: hello.SelectedTag, RuntimeSession: hello.RuntimeSession, RuntimeVersion: hello.RuntimeVersion}, nil
 }

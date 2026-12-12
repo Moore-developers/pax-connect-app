@@ -44,8 +44,8 @@
     "error.measurement_store_failed": "测量记录无法保存或恢复，本次结果仅暂存，请检查后台数据目录",
     "error.test_runtime_failed": "线路测试实例初始化失败",
     "error.test_target_invalid": "测试目标配置无效",
-    "error.route_test_timeout": "延迟测试超时（单条执行上限 20 秒）",
-    "error.latency_timeout": "HTTPS 延迟测试超时（10 秒内未取得有效响应）",
+    "error.route_test_timeout": "延迟测试超时（6 秒）",
+    "error.latency_timeout": "延迟测试超时（6 秒内无响应）",
     "error.node_dns_failed": "无法解析线路服务器地址",
     "error.node_connection_refused": "线路服务器拒绝连接",
     "error.node_connection_reset": "建立线路通道时连接被重置",
@@ -64,7 +64,7 @@
     "error.target_connection_closed": "HTTPS 连接提前关闭，未完成本次请求",
     "error.download_body_interrupted": "下载已开始，但正文传输中途断开，本次不生成速度结果",
     "error.target_connection_failed": "测试目标请求未完成，不能据此确认线路服务器不可用",
-    "error.download_timeout": "下载测速超时（单条执行上限 30 秒）",
+    "error.download_timeout": "下载测速超时（20 秒）",
     "error.measurement_busy": "已有延迟或线路测量正在执行，请稍后重试"
   }
 }

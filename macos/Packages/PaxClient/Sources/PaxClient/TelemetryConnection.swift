@@ -221,6 +221,29 @@ extension DaemonConnection {
       return value
     }
   }
+
+  public func batchObjectIcons(hosts: [String], fetch: Bool, generation: UInt64) async throws
+    -> [ObjectIconResult]
+  {
+    try await historyRPC { service, options in
+      let response = try await service.batchQueryObjectIcons(
+        .with {
+          $0.hosts = hosts
+          $0.fetch = fetch
+          $0.logDeletionGeneration = generation
+        }, options: options)
+      return response.items.map { item in
+        var value = ObjectIconResult()
+        value.host = item.host
+        value.png = item.png
+        value.state = item.state
+        value.reason = item.reason
+        value.expiresAt = item.hasExpiresAt ? item.expiresAt.date : nil
+        value.logDeletionGeneration = item.logDeletionGeneration
+        return value
+      }
+    }
+  }
 }
 
 extension DaemonConnection {

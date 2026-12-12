@@ -7,21 +7,39 @@ final class ProductErrorPresentationTests: XCTestCase {
     XCTAssertEqual(
       ProductErrorPresentation.message(
         ProductError(code: "core_profile_start_failed", messageParams: ["address_in_use"])),
-      "代理内核启动资源被占用，请检查本地代理端口后重试。")
+      "17890 端口正被别的软件占用，请先关掉它，或换个端口再试。")
+  }
+
+  func testCoreStartFailureNamesPortOwnerWhenAvailable() {
+    XCTAssertEqual(
+      ProductErrorPresentation.message(
+        ProductError(
+          code: "core_profile_start_failed",
+          messageParams: ["address_in_use", "17890", "Clash Verge"])),
+      "Clash Verge 占用了 17890 端口，请先关掉它，或换个端口再试。")
   }
 
   func testRouteConflictSuggestsManualTUNRelease() {
     let message = ProductErrorPresentation.message(
       ProductError(code: "core_profile_start_failed", messageParams: ["route_conflict"]))
-    XCTAssertTrue(message.contains("系统路由冲突"))
+    XCTAssertTrue(message.contains("VPN"))
     XCTAssertFalse(message.contains("线路配置"))
+  }
+
+  func testRouteConflictNamesOwnerWhenAvailable() {
+    XCTAssertEqual(
+      ProductErrorPresentation.message(
+        ProductError(
+          code: "core_profile_start_failed",
+          messageParams: ["route_conflict", "Tailscale", "network_extension"])),
+      "Tailscale 正在使用 VPN，请到「系统设置 → VPN」里关掉它再试。")
   }
 
   func testCoreStartFailureFallsBackForUnknownReason() {
     XCTAssertEqual(
       ProductErrorPresentation.message(
         ProductError(code: "core_profile_start_failed", messageParams: ["unknown"])),
-      "代理内核启动失败，尚未确认原因，请查看诊断记录后重试。")
+      "开启代理失败，请打开「线路诊断」查看原因后再试。")
   }
   func testUnknownRuntimeDoesNotClaimTrafficStopped() {
     let message = ProductErrorPresentation.message(
@@ -48,5 +66,12 @@ final class ProductErrorPresentationTests: XCTestCase {
     let message = ProductErrorPresentation.message(
       ProductError(code: "node_ws_handshake_failed", messageParams: ["403"]))
     XCTAssertEqual(message, "WS 握手失败（HTTP 403），请核对 Host、路径与服务端")
+  }
+
+  func testDNSPoisonedSubscriptionErrorProvidesActionableGuidance() {
+    let message = ProductErrorPresentation.message(ProductError(code: "fetch_dns_poisoned"))
+    XCTAssertTrue(message.contains("DNS"), message)
+    XCTAssertTrue(message.contains("粘贴"), message)
+    XCTAssertFalse(message.contains("指向内网或保留地址"), message)
   }
 }

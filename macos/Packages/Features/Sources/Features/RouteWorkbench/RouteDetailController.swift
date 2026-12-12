@@ -697,6 +697,7 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
           if var d = self.draft {
             try self.store.synchronizeJSON(&d)
             self.draft = d
+            if self.store.isLive, !self.saving { self.save(); return }
           }
           self.render()
         } catch { self.showError(error) }

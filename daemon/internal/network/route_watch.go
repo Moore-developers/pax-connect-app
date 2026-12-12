@@ -10,8 +10,8 @@ import (
 // sample after the burst settles is enough. maxWait stops continuous churn (for example a
 // TUN coming up) from postponing the sample forever.
 const (
-	RouteDebounce = 200 * time.Millisecond
-	RouteMaxWait  = time.Second
+	RouteDebounce = 80 * time.Millisecond
+	RouteMaxWait  = 300 * time.Millisecond
 )
 
 // RouteMessageSource delivers kernel routing-change notifications. Next blocks until a

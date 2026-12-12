@@ -87,6 +87,8 @@
     "traffic_details.ae4865a8fb": "当前时间与搜索范围暂无系统或进程连接",
     "traffic_details.7b7794e932": "暂无已识别应用，未识别来源见下方",
     "traffic_details.af90a08fec": "加载更多",
+    "traffic_details.loading_more": "正在加载更多…",
+    "traffic_details.end_of_list": "已到底部 · 共 {count} 项",
     "traffic_details.a748cc074f": "查看详情",
     "traffic_details.6d363f5a1d": "阻断",
     "traffic_details.28384d7afd": "失败",

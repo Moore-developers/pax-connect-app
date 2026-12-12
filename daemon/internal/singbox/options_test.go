@@ -75,7 +75,7 @@ func TestOptionsIPv4OnlyTUNCarriesNoIPv6(t *testing.T) {
 	if err := stdjson.Unmarshal(document["inbounds"], &inbound); err != nil {
 		t.Fatal(err)
 	}
-	if len(inbound) != 2 || inbound[0].MTU != 1500 {
+	if len(inbound) != 2 || inbound[0].MTU != 1400 {
 		t.Fatalf("IPv4-only TUN contract: %s", document["inbounds"])
 	}
 	if addresses := tunAddressValues(t, inbound[0].Address); len(addresses) != 1 || addresses[0] != "172.29.231.1/30" {

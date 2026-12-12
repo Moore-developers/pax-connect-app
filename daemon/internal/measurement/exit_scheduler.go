@@ -87,7 +87,7 @@ func (q *ExitLookup) remove(w *exitWaiter) {
 func (q *ExitLookup) acquire(ctx context.Context, w *exitWaiter, opportunistic bool) (exitLease, string) {
 	q.mu.Lock()
 	if !opportunistic {
-		if len(q.queue) >= 128 {
+		if len(q.queue) >= 512 {
 			q.mu.Unlock()
 			return exitLease{}, "exit_queue_full"
 		}

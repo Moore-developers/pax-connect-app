@@ -1,9 +1,11 @@
 import AppKit
 
 final class PaxDataRowView: NSTableRowView {
+  var hasCustomContent = false
   var readout: PaxHoverReadout?
   var readoutContent: (() -> NSView?)?
   private var hoverTracking: NSTrackingArea?
+  private var hoverDwellTask: Task<Void, Never>?
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     if let hoverTracking { removeTrackingArea(hoverTracking) }
@@ -15,15 +17,43 @@ final class PaxDataRowView: NSTableRowView {
     hoverTracking = area
     addTrackingArea(area)
   }
-  override func mouseEntered(with event: NSEvent) { showReadout() }
-  override func mouseMoved(with event: NSEvent) { showReadout() }
-  override func mouseExited(with event: NSEvent) { readout?.leave(from: self) }
+  override func mouseEntered(with event: NSEvent) { scheduleReadout() }
+  override func mouseMoved(with event: NSEvent) { scheduleReadout() }
+  override func mouseExited(with event: NSEvent) {
+    hoverDwellTask?.cancel()
+    hoverDwellTask = nil
+    readout?.leave(from: self)
+  }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    if window == nil { readout?.close(from: self) }
+    if window == nil {
+      hoverDwellTask?.cancel()
+      hoverDwellTask = nil
+      readout?.close(from: self)
+    }
+  }
+  private func scheduleReadout() {
+    // Short-circuit BEFORE calling readoutContent?() while scrolling or already showing,
+    // so zero popover view trees are allocated during 120fps scrolling.
+    guard let readout, readout.canShow(in: window), !readout.isShowing(from: self) else {
+      hoverDwellTask?.cancel()
+      hoverDwellTask = nil
+      return
+    }
+    if hoverDwellTask != nil { return }
+    hoverDwellTask = Task { @MainActor [weak self] in
+      do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
+      guard let self else { return }
+      self.hoverDwellTask = nil
+      self.showReadout()
+    }
   }
   func showReadout(focus: Bool = false) {
-    guard let readout, !readout.isShowing(from: self), let content = readoutContent?() else {
+    hoverDwellTask?.cancel()
+    hoverDwellTask = nil
+    guard let readout, readout.canShow(in: window), !readout.isShowing(from: self),
+      let content = readoutContent?()
+    else {
       return
     }
     readout.show(content, from: self)

@@ -138,7 +138,7 @@ func (c *Controller) runDownload(ctx context.Context, cancel context.CancelFunc,
 	}
 	code := ""
 	var params []string
-	if err == nil && (value.Bytes < 256*1024 || value.Bytes > measurement.DownloadBudget || value.Duration < time.Second || value.BytesPerSecond <= 0 || math.IsNaN(value.BytesPerSecond) || math.IsInf(value.BytesPerSecond, 0)) {
+	if err == nil && (value.Bytes < 64*1024 || value.Bytes > measurement.DownloadBudget || value.Duration <= 0 || value.BytesPerSecond <= 0 || math.IsNaN(value.BytesPerSecond) || math.IsInf(value.BytesPerSecond, 0)) {
 		err = singbox.ErrDownloadIncomplete
 	}
 	if errors.Is(err, config.ErrIPv6Unavailable) {
