@@ -2,10 +2,20 @@ import AppKit
 import PaxCore
 import PaxUI
 
-/// Interactive 3-part row: semantic status pill + primary-colored benefit headline + changelog hint.
+/// Interactive 3-part row: semantic status pill + primary benefit headline (or 120fps PaxShareBar
+/// horizontal progress bar during download/verify) + changelog hint.
 @MainActor
 final class AboutUpdateHeadlineRow: NSView {
   private let statusBadge = PaxToneBadge("", tone: .neutral)
+  private let progressIcon = NSImageView()
+  private let progressTitle = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 12, weight: .medium))
+  private let progressBar = PaxShareBar(
+    segments: [PaxChartSegment("download", value: 0)],
+    colors: [PaxTheme.Color.accent],
+    gradient: true,
+    total: 1)
+  private let progressReadout = NSTextField(labelWithString: "")
   private let headlineLabel = PaxText.label("", font: PaxTheme.Typography.label(size: 12, weight: .regular))
   private let chevron = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private var trackingArea: NSTrackingArea?
@@ -30,6 +40,25 @@ final class AboutUpdateHeadlineRow: NSView {
     statusBadge.setContentHuggingPriority(.required, for: .horizontal)
     statusBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
 
+    progressIcon.imageScaling = .scaleProportionallyDown
+    progressIcon.translatesAutoresizingMaskIntoConstraints = false
+    progressIcon.widthAnchor.constraint(equalToConstant: 14).isActive = true
+    progressIcon.heightAnchor.constraint(equalToConstant: 14).isActive = true
+    progressIcon.isHidden = true
+
+    progressTitle.setContentHuggingPriority(.required, for: .horizontal)
+    progressTitle.setContentCompressionResistancePriority(.required, for: .horizontal)
+    progressTitle.isHidden = true
+
+    progressBar.translatesAutoresizingMaskIntoConstraints = false
+    progressBar.widthAnchor.constraint(equalToConstant: 156).isActive = true
+    progressBar.heightAnchor.constraint(equalToConstant: 8).isActive = true
+    progressBar.isHidden = true
+
+    progressReadout.setContentHuggingPriority(.required, for: .horizontal)
+    progressReadout.setContentCompressionResistancePriority(.required, for: .horizontal)
+    progressReadout.isHidden = true
+
     headlineLabel.textColor = .labelColor
     headlineLabel.lineBreakMode = .byTruncatingTail
     headlineLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -39,10 +68,13 @@ final class AboutUpdateHeadlineRow: NSView {
     chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
     chevron.isHidden = true
 
-    let row = NSStackView(views: [statusBadge, headlineLabel, chevron])
+    let row = NSStackView(views: [
+      statusBadge, progressIcon, progressTitle, progressBar, progressReadout, headlineLabel, chevron,
+    ])
     row.orientation = .horizontal
     row.alignment = .centerY
     row.spacing = 8
+    row.setCustomSpacing(5, after: progressIcon)
     row.translatesAutoresizingMaskIntoConstraints = false
     addSubview(row)
     NSLayoutConstraint.activate([
@@ -56,16 +88,98 @@ final class AboutUpdateHeadlineRow: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   func apply(
-    badge: String, tone: PaxToneBadge.Tone, headline: String, hint: String, interactive: Bool
+    badge: String, tone: PaxToneBadge.Tone, headline: String, hint: String, interactive: Bool,
+    barFraction: Double? = nil, barColor: NSColor = PaxTheme.Color.accent,
+    barSymbol: String? = nil, barTitle: String? = nil,
+    barPercentText: String? = nil, barReadout: String? = nil
   ) {
-    statusBadge.isHidden = badge.isEmpty
-    statusBadge.text = badge
-    statusBadge.tone = tone
+    if let fraction = barFraction {
+      statusBadge.isHidden = true
+      let symbolName = barSymbol ?? "arrow.down.circle.fill"
+      let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+      progressIcon.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+        .withSymbolConfiguration(cfg)
+      progressIcon.contentTintColor = barColor
+      progressIcon.isHidden = false
+
+      let title = barTitle ?? badge
+      progressTitle.stringValue = title
+      progressTitle.textColor = .labelColor
+      progressTitle.isHidden = title.isEmpty
+
+      let clamped = max(0.015, min(1.0, fraction))
+      progressBar.isHidden = false
+      progressBar.update(
+        segments: [PaxChartSegment(title, value: clamped)],
+        colors: [barColor],
+        total: 1.0)
+
+      let attr = NSMutableAttributedString()
+      if let pct = barPercentText, !pct.isEmpty {
+        attr.append(
+          NSAttributedString(
+            string: pct,
+            attributes: [
+              .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+              .foregroundColor: NSColor.labelColor,
+            ]))
+      }
+      if let readout = barReadout, !readout.isEmpty {
+        if attr.length > 0 {
+          attr.append(
+            NSAttributedString(
+              string: " · ",
+              attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular),
+                .foregroundColor: NSColor.tertiaryLabelColor,
+              ]))
+        }
+        attr.append(
+          NSAttributedString(
+            string: readout,
+            attributes: [
+              .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular),
+              .foregroundColor: NSColor.secondaryLabelColor,
+            ]))
+      }
+      progressReadout.attributedStringValue = attr
+      progressReadout.isHidden = attr.length == 0
+      headlineLabel.isHidden = true
+    } else {
+      statusBadge.isHidden = badge.isEmpty
+      statusBadge.text = badge
+      statusBadge.tone = tone
+      progressIcon.isHidden = true
+      progressTitle.isHidden = true
+      progressBar.isHidden = true
+      progressReadout.isHidden = true
+      headlineLabel.isHidden = false
+    }
     headlineLabel.stringValue = headline
     headlineLabel.textColor = tone == .error ? .systemRed : .labelColor
     chevron.stringValue = interactive ? "\(hint) ›" : ""
     isInteractive = interactive
     toolTip = interactive ? (headline.isEmpty ? badge : headline) : nil
+  }
+
+  static func formatDownloadReadout(
+    telemetry: AppUpdateDownloadProgress, fallbackSize: Int64
+  ) -> String {
+    let total = telemetry.totalBytes > 0 ? telemetry.totalBytes : fallbackSize
+    let mb: (Int64) -> String = { String(format: "%.1f", Double($0) / 1_048_576.0) }
+    var parts: [String] = []
+    if total > 0 {
+      parts.append("\(mb(telemetry.bytesWritten)) / \(mb(total)) MB")
+    }
+    if telemetry.bytesPerSecond > 0 {
+      let rateMB = telemetry.bytesPerSecond / 1_048_576.0
+      if rateMB >= 1.0 {
+        parts.append(String(format: "%.1f MB/s", rateMB))
+      } else {
+        parts.append(String(format: "%.0f KB/s", telemetry.bytesPerSecond / 1024.0))
+      }
+    }
+    return parts.joined(separator: " · ")
   }
 
   override func updateTrackingAreas() {

@@ -180,16 +180,19 @@ def stream_verify_url(url: str, expected_bytes: int, expected_sha256: str,
     last_err: Exception | None = None
     for attempt in range(1, retries + 1):
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'pax-connect-release-verifier'})
+            proc = subprocess.Popen(
+                ['curl', '-fsSL', '--max-time', str(int(timeout)), url],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
             hasher = hashlib.sha256()
             total = 0
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                while True:
-                    chunk = resp.read(256 * 1024)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    hasher.update(chunk)
+            assert proc.stdout is not None
+            for chunk in iter(lambda: proc.stdout.read(256 * 1024), b''):
+                total += len(chunk)
+                hasher.update(chunk)
+            _, err = proc.communicate()
+            if proc.returncode != 0:
+                raise ReleaseError(f'curl failed ({proc.returncode}): {err.decode("utf-8", "replace").strip()}')
             digest = hasher.hexdigest()
             if total != expected_bytes or digest != expected_sha256:
                 raise ReleaseError(

@@ -64,12 +64,31 @@ public struct AppUpdateFeed: Codable, Equatable, Sendable {
   }
 }
 
+/// Real-time download progress telemetry (bytes written, expected total, smoothed rate).
+public struct AppUpdateDownloadProgress: Equatable, Sendable {
+  public let fraction: Double
+  public let bytesWritten: Int64
+  public let totalBytes: Int64
+  public let bytesPerSecond: Double
+
+  public init(
+    fraction: Double, bytesWritten: Int64 = 0, totalBytes: Int64 = 0, bytesPerSecond: Double = 0
+  ) {
+    self.fraction = max(0, min(1, fraction))
+    self.bytesWritten = max(0, bytesWritten)
+    self.totalBytes = max(0, totalBytes)
+    self.bytesPerSecond = max(0, bytesPerSecond)
+  }
+
+  public static let zero = AppUpdateDownloadProgress(fraction: 0)
+}
+
 public enum AppUpdateState: Equatable, Sendable {
   case idle
   case checking
   case upToDate(checkedAt: Date)
   case available(AppUpdateFeed)
-  case downloading(AppUpdateFeed, progress: Double)
+  case downloading(AppUpdateFeed, progress: Double, telemetry: AppUpdateDownloadProgress = .zero)
   case verifying(AppUpdateFeed)
   case readyToInstall(AppUpdateFeed, stagedApp: URL?, verifiedDMG: URL)
   case installing(AppUpdateFeed)
@@ -198,7 +217,7 @@ public final class AppUpdateStore {
   private let now: () -> Date
   private let fetchFeed: @Sendable () async throws -> AppUpdateFeed
   private let downloadAndVerify:
-    @Sendable (AppUpdateFeed, @escaping @Sendable (Double) -> Void) async throws ->
+    @Sendable (AppUpdateFeed, @escaping @Sendable (AppUpdateDownloadProgress) -> Void) async throws ->
       AppUpdateStagedArtifacts
   private let installUpdate:
     @MainActor (AppUpdateFeed, AppUpdateStagedArtifacts) async throws -> AppUpdateInstallOutcome
@@ -214,8 +233,9 @@ public final class AppUpdateStore {
     bundledHistory: [ReleaseHistoryEntry] = ReleaseNotesLedger.loadBundled(),
     fetchFeed: @escaping @Sendable () async throws -> AppUpdateFeed,
     downloadAndVerify:
-      @escaping @Sendable (AppUpdateFeed, @escaping @Sendable (Double) -> Void) async throws ->
-      AppUpdateStagedArtifacts,
+      @escaping @Sendable (
+        AppUpdateFeed, @escaping @Sendable (AppUpdateDownloadProgress) -> Void
+      ) async throws -> AppUpdateStagedArtifacts,
     installUpdate: @escaping @MainActor (AppUpdateFeed, AppUpdateStagedArtifacts) async throws
       -> AppUpdateInstallOutcome,
     openReleasePage: @escaping @MainActor (URL) -> Void = { _ in }
@@ -286,18 +306,30 @@ public final class AppUpdateStore {
   /// 用户手动点击「下载更新」后才开始下载与强校验。
   public func downloadAvailableUpdate() {
     guard activeTask == nil, case .available(let feed) = state else { return }
-    state = .downloading(feed, progress: 0)
+    state = .downloading(
+      feed, progress: 0,
+      telemetry: AppUpdateDownloadProgress(fraction: 0, bytesWritten: 0, totalBytes: feed.size))
     activeTask = Task { [weak self] in
       guard let self else { return }
       defer { self.activeTask = nil }
       do {
-        let staged = try await self.downloadAndVerify(feed) { [weak self] progress in
+        let staged = try await self.downloadAndVerify(feed) { [weak self] update in
           Task { @MainActor [weak self] in
             guard let self else { return }
-            if progress >= 1.0 {
+            guard case .downloading(let active, let prevProgress, let prevTel) = self.state,
+              active.version == feed.version
+            else { return }
+            if update.fraction >= 1.0 {
               self.state = .verifying(feed)
             } else {
-              self.state = .downloading(feed, progress: max(0, min(1, progress)))
+              let clamped = max(prevProgress, min(0.99, update.fraction))
+              let mergedTel = AppUpdateDownloadProgress(
+                fraction: clamped,
+                bytesWritten: max(prevTel.bytesWritten, update.bytesWritten),
+                totalBytes: max(prevTel.totalBytes, update.totalBytes),
+                bytesPerSecond: update.bytesPerSecond > 0
+                  ? update.bytesPerSecond : prevTel.bytesPerSecond)
+              self.state = .downloading(feed, progress: clamped, telemetry: mergedTel)
             }
           }
         }
@@ -348,7 +380,7 @@ public final class AppUpdateStore {
 
   public func activeFeed() -> AppUpdateFeed? {
     switch state {
-    case .available(let f), .downloading(let f, _), .verifying(let f),
+    case .available(let f), .downloading(let f, _, _), .verifying(let f),
       .readyToInstall(let f, _, _), .installing(let f):
       return f
     default:
@@ -393,7 +425,7 @@ public final class AppUpdateStore {
   public func openCurrentReleaseNotes() {
     let urlString: String?
     switch state {
-    case .available(let f), .downloading(let f, _), .verifying(let f),
+    case .available(let f), .downloading(let f, _, _), .verifying(let f),
       .readyToInstall(let f, _, _), .installing(let f):
       urlString = f.releaseNotesURL
     default:

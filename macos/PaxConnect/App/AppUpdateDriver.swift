@@ -42,6 +42,9 @@ final class AppUpdateDriver {
   }
 
   func makeStore() -> AppUpdateStore {
+    if ProcessInfo.processInfo.environment["PAX_UPDATE_DEMO_PROGRESS"] == "1" {
+      return makeProgressDemoStore()
+    }
     let version =
       Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
@@ -60,6 +63,44 @@ final class AppUpdateDriver {
     Task { [weak store] in
       try? await Task.sleep(for: .seconds(10))
       store?.checkIfDue()
+    }
+    return store
+  }
+
+  private func makeProgressDemoStore() -> AppUpdateStore {
+    let total: Int64 = 22_235_823
+    let feed = AppUpdateFeed(
+      version: "1.8.1", build: "1685", singboxVersion: "v1.14.8",
+      downloadURL: "https://github.com/Moore-developers/pax-connect-app/releases/download/v1.8.1/PaxConnect-1.8.1-arm64.dmg",
+      releaseNotesURL: "https://github.com/Moore-developers/pax-connect-app/releases/tag/v1.8.1",
+      sha256: String(repeating: "a", count: 64), size: total,
+      publishedAt: "2026-12-12T23:30:00Z",
+      headline: "下载进度实时可见，流量分析同款 120fps 渐变横条清晰展示速度与剩余大小",
+      headlineEn: "Real-time download progress with a 120fps gradient bar, byte count, and live speed")
+    let store = AppUpdateStore(
+      currentVersion: "1.8.0", currentBuild: "1680",
+      fetchFeed: { feed },
+      downloadAndVerify: { feed, onProgress in
+        let steps = 60
+        for step in 1...steps {
+          try await Task.sleep(for: .milliseconds(90))
+          let frac = min(0.99, Double(step) / Double(steps))
+          let written = Int64(Double(total) * frac)
+          let speed = 3_600_000.0 + sin(Double(step) * 0.35) * 900_000.0
+          onProgress(
+            AppUpdateDownloadProgress(
+              fraction: frac, bytesWritten: written, totalBytes: total, bytesPerSecond: speed))
+        }
+        onProgress(AppUpdateDownloadProgress(fraction: 1.0, bytesWritten: total, totalBytes: total))
+        try await Task.sleep(for: .milliseconds(1200))
+        return AppUpdateStagedArtifacts(
+          stagedApp: nil, verifiedDMG: URL(fileURLWithPath: "/tmp/PaxConnect-1.8.1-arm64.dmg"))
+      },
+      installUpdate: { _, _ in .cancelled },
+      openReleasePage: { url in NSWorkspace.shared.open(url) })
+    Task { @MainActor [weak store] in
+      try? await Task.sleep(for: .milliseconds(400))
+      store?.checkNow()
     }
     return store
   }
@@ -84,7 +125,8 @@ final class AppUpdateDriver {
   }
 
   nonisolated private static func downloadAndVerify(
-    feed: AppUpdateFeed, publicKeyBase64: String, onProgress: @escaping @Sendable (Double) -> Void
+    feed: AppUpdateFeed, publicKeyBase64: String,
+    onProgress: @escaping @Sendable (AppUpdateDownloadProgress) -> Void
   ) async throws -> AppUpdateStagedArtifacts {
     if !publicKeyBase64.isEmpty {
       guard AppUpdateVerifier.verifySignature(feed: feed, publicKeyBase64: publicKeyBase64) else {
@@ -101,8 +143,9 @@ final class AppUpdateDriver {
       at: cacheRoot, withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
     let dmgURL = cacheRoot.appendingPathComponent("PaxConnect-\(feed.version)-arm64.dmg")
-    try await downloadFile(from: url, to: dmgURL, expectedSize: feed.size, onProgress: onProgress)
-    onProgress(1.0)
+    try await AppUpdateDownloader.download(
+      from: url, to: dmgURL, expectedSize: feed.size, onProgress: onProgress)
+    onProgress(AppUpdateDownloadProgress(fraction: 1.0, bytesWritten: feed.size, totalBytes: feed.size))
 
     guard
       try AppUpdateVerifier.verifyFileDigest(
@@ -113,53 +156,6 @@ final class AppUpdateDriver {
     }
     let stagedApp = try stageAndVerifyBundle(fromDMG: dmgURL, into: cacheRoot)
     return AppUpdateStagedArtifacts(stagedApp: stagedApp, verifiedDMG: dmgURL)
-  }
-
-  private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private let expectedSize: Int64
-    private let onProgress: @Sendable (Double) -> Void
-    private var lastReported: Double = -1
-
-    init(expectedSize: Int64, onProgress: @escaping @Sendable (Double) -> Void) {
-      self.expectedSize = expectedSize
-      self.onProgress = onProgress
-    }
-
-    func urlSession(
-      _ session: URLSession, downloadTask: URLSessionDownloadTask,
-      didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
-      totalBytesExpectedToWrite: Int64
-    ) {
-      let total = expectedSize > 0 ? expectedSize : totalBytesExpectedToWrite
-      guard total > 0 else { return }
-      let p = min(0.99, Double(totalBytesWritten) / Double(total))
-      if p - lastReported >= 0.01 {
-        lastReported = p
-        onProgress(p)
-      }
-    }
-
-    func urlSession(
-      _ session: URLSession, downloadTask: URLSessionDownloadTask,
-      didFinishDownloadingTo location: URL
-    ) {}
-  }
-
-  nonisolated private static func downloadFile(
-    from url: URL, to destination: URL, expectedSize: Int64,
-    onProgress: @escaping @Sendable (Double) -> Void
-  ) async throws {
-    let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 120)
-    let delegate = DownloadProgressDelegate(expectedSize: expectedSize, onProgress: onProgress)
-    let (tempURL, response) = try await URLSession.shared.download(for: request, delegate: delegate)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      try? FileManager.default.removeItem(at: tempURL)
-      throw AppUpdateError.invalidFeed
-    }
-    try? FileManager.default.removeItem(at: destination)
-    try FileManager.default.moveItem(at: tempURL, to: destination)
-    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
-    onProgress(0.99)
   }
 
   nonisolated private static func stageAndVerifyBundle(fromDMG dmgURL: URL, into cacheRoot: URL)

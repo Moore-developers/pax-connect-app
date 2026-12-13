@@ -2,6 +2,44 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.1",
+      "date": "2026-12-12",
+      "zh": {
+        "headline": "修复更新下载进度一直显示 0%，升级为 120fps 渐变进度条与实时网速",
+        "highlights": [
+          {
+            "title": "下载进度实时准确刷新",
+            "detail": "修复应用内下载安装包时进度停在 0% 的问题，全程按分片实时更新百分比与已下载大小。"
+          },
+          {
+            "title": "120fps 渐变进度横条与实时网速",
+            "detail": "采用与流量分析一致的蓝色渐变横条，搭配等宽数字显示百分比、已下体积与平滑下载速度，校验阶段平滑切换为绿色。"
+          },
+          {
+            "title": "状态单调递增不回退",
+            "detail": "为下载状态增加并发守卫，杜绝末尾回调乱序覆盖已就绪状态。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Fixed 0% stuck download progress with a 120fps gradient bar and live speed",
+        "highlights": [
+          {
+            "title": "Accurate Real-Time Download Progress",
+            "detail": "Fixed an issue where in-app update progress stayed at 0% until completion; percentage and downloaded bytes now update smoothly in real time."
+          },
+          {
+            "title": "120fps Gradient Progress Bar & Live Speed",
+            "detail": "Displays a smooth blue gradient bar with monospaced percentage, MB progress, and smoothed download speed, transitioning to green while verifying."
+          },
+          {
+            "title": "Monotonic State Protection",
+            "detail": "Guarded progress updates against out-of-order delivery so completed downloads never regress."
+          }
+        ]
+      }
+    },
+    {
       "version": "1.8.0",
       "date": "2026-12-12",
       "zh": {

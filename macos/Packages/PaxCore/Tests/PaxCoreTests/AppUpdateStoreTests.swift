@@ -82,8 +82,8 @@ struct AppUpdateStoreTests {
       fetchFeed: { feed },
       downloadAndVerify: { _, progress in
         await downloaded.set()
-        progress(0.5)
-        progress(1.0)
+        progress(AppUpdateDownloadProgress(fraction: 0.5, bytesWritten: 21, totalBytes: 42))
+        progress(AppUpdateDownloadProgress(fraction: 1.0, bytesWritten: 42, totalBytes: 42))
         return AppUpdateStagedArtifacts(stagedApp: stagedApp, verifiedDMG: dmgURL)
       },
       installUpdate: { _, _ in
@@ -197,5 +197,120 @@ struct AppUpdateStoreTests {
 
     try await waitUntil { store.state == readyState }
     #expect(store.state == readyState)
+  }
+
+  @Test("迟到的下载进度回调不能把已就绪状态倒退回下载中")
+  func outOfOrderProgressCannotOverwriteReadyState() async throws {
+    let suiteName = "dev.moore.PaxConnect.test.update.ooo.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let feed = AppUpdateFeed(
+      version: "1.8.1", build: "1690", singboxVersion: "1.14.8",
+      downloadURL: "https://example.com/PaxConnect-1.8.1-arm64.dmg",
+      sha256: String(repeating: "f", count: 64), size: 1000)
+    let dmgURL = URL(fileURLWithPath: "/tmp/PaxConnect-1.8.1-arm64.dmg")
+    let stagedApp = URL(fileURLWithPath: "/tmp/PaxConnect.app")
+    let readyState = AppUpdateState.readyToInstall(feed, stagedApp: stagedApp, verifiedDMG: dmgURL)
+
+    let store = AppUpdateStore(
+      currentVersion: "1.8.0", currentBuild: "1680", defaults: defaults,
+      fetchFeed: { feed },
+      downloadAndVerify: { _, progress in
+        // Simulate a late progress callback arriving after return.
+        Task {
+          try? await Task.sleep(for: .milliseconds(30))
+          progress(AppUpdateDownloadProgress(fraction: 0.4, bytesWritten: 400, totalBytes: 1000))
+        }
+        return AppUpdateStagedArtifacts(stagedApp: stagedApp, verifiedDMG: dmgURL)
+      },
+      installUpdate: { _, _ in .terminating })
+
+    store.checkNow()
+    try await waitUntil { store.state == .available(feed) }
+    store.downloadAvailableUpdate()
+    try await waitUntil { store.state == readyState }
+    try await Task.sleep(for: .milliseconds(80))
+    #expect(store.state == readyState)
+  }
+
+  @Test("AppUpdateDownloader 通过真实 URLSessionDownloadDelegate 上报递增下载进度")
+  func realStreamingDownloaderEmitsIncreasingProgress() async throws {
+    let chunkSize = 64 * 1024
+    let chunkCount = 6
+    let totalBytes = Int64(chunkSize * chunkCount)
+
+    // Tiny loopback POSIX TCP server streaming 6 chunks with 30ms pauses.
+    let listenFD = socket(AF_INET, SOCK_STREAM, 0)
+    try #require(listenFD >= 0)
+    var one: Int32 = 1
+    setsockopt(listenFD, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
+    var addr = sockaddr_in()
+    addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    addr.sin_family = sa_family_t(AF_INET)
+    addr.sin_port = 0
+    addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+    let bindRes = withUnsafePointer(to: &addr) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        bind(listenFD, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+      }
+    }
+    try #require(bindRes == 0)
+    try #require(listen(listenFD, 4) == 0)
+    var bound = sockaddr_in()
+    var boundLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+    _ = withUnsafeMutablePointer(to: &bound) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        getsockname(listenFD, $0, &boundLen)
+      }
+    }
+    let port = UInt16(bigEndian: bound.sin_port)
+
+    let serverTask = Task.detached {
+      defer { close(listenFD) }
+      let clientFD = accept(listenFD, nil, nil)
+      guard clientFD >= 0 else { return }
+      defer { close(clientFD) }
+      var reqBuf = [UInt8](repeating: 0, count: 1024)
+      _ = read(clientFD, &reqBuf, reqBuf.count)
+      let header =
+        "HTTP/1.1 200 OK\r\nContent-Length: \(totalBytes)\r\nConnection: close\r\n\r\n"
+      _ = header.withCString { write(clientFD, $0, strlen($0)) }
+      let chunk = [UInt8](repeating: 0x41, count: chunkSize)
+      for _ in 0..<chunkCount {
+        chunk.withUnsafeBytes { raw in
+          if let base = raw.baseAddress {
+            _ = write(clientFD, base, chunkSize)
+          }
+        }
+        usleep(30_000)
+      }
+    }
+
+    actor Collector {
+      var items: [AppUpdateDownloadProgress] = []
+      func add(_ item: AppUpdateDownloadProgress) { items.append(item) }
+      func all() -> [AppUpdateDownloadProgress] { items }
+    }
+    let collector = Collector()
+    let dest = FileManager.default.temporaryDirectory
+      .appendingPathComponent("pax-dl-test-\(UUID().uuidString).bin")
+    defer { try? FileManager.default.removeItem(at: dest) }
+
+    let url = try #require(URL(string: "http://127.0.0.1:\(port)/update.dmg"))
+    try await AppUpdateDownloader.download(
+      from: url, to: dest, expectedSize: totalBytes, timeoutInterval: 15
+    ) { progress in
+      Task { await collector.add(progress) }
+    }
+    await serverTask.value
+    try await Task.sleep(for: .milliseconds(30))
+
+    let samples = await collector.all()
+    let uniqueFractions = Set(samples.map { Int(($0.fraction * 100).rounded()) })
+    #expect(uniqueFractions.count >= 3)
+    #expect(samples.contains { $0.fraction > 0 && $0.fraction < 0.99 })
+    let savedSize = try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64
+    #expect(savedSize == totalBytes)
   }
 }

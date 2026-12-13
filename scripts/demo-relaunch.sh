@@ -92,7 +92,11 @@ if [ "$DEMO_SCALE" -gt 0 ] 2>/dev/null; then
   python3 scripts/scale-demo-logs.py "$DEMO_DIR/history/logs.db" "$DEMO_SCALE"
 fi
 
-open --env "PAX_DATA_DIR=${DEMO_DIR}" "$BUNDLE"
+if [ "${PAX_UPDATE_DEMO_PROGRESS:-0}" = "1" ]; then
+  open --env "PAX_DATA_DIR=${DEMO_DIR}" --env "PAX_UPDATE_DEMO_PROGRESS=1" "$BUNDLE"
+else
+  open --env "PAX_DATA_DIR=${DEMO_DIR}" "$BUNDLE"
+fi
 
 # 等待 Debug App 拉起内嵌 pax-connectd 并监听 Demo socket，确保真机确实连上了 Demo 数据
 DEMO_SOCK="${DEMO_DIR}/run/paxd.sock"

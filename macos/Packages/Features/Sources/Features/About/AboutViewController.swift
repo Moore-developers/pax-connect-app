@@ -375,6 +375,12 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
     var badgeText = interfaceCopy.text("about.update.badge_up_to_date")
     var badgeTone: PaxToneBadge.Tone = .success
     var headline = currentHeadline.isEmpty ? interfaceCopy.text("about.update.idle") : currentHeadline
+    var barFraction: Double?
+    var barColor = PaxTheme.Color.accent
+    var barSymbol: String?
+    var barTitle: String?
+    var barPercentText: String?
+    var barReadout: String?
     var buttonKey = "about.update.check_action"
     var enabled = true
     var showNotes = false
@@ -397,19 +403,30 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
         : feedHeadline
       buttonKey = "about.update.download_action"
       showNotes = hasChangelog || !feed.releaseNotesURL.isEmpty
-    case .downloading(let feed, let progress):
-      let pct = String(Int((progress * 100).rounded()))
-      badgeText = interfaceCopy.text("about.update.badge_downloading", ["percent": pct])
+    case .downloading(let feed, let progress, let telemetry):
+      let pct = Int((progress * 100).rounded())
+      badgeText = ""
       badgeTone = .neutral
-      headline =
-        feed.asHistoryEntry()?.localizedNotes(isEnglish: isEnglish).headline
-        ?? interfaceCopy.text("about.update.downloading", ["version": feed.version, "percent": pct])
+      barFraction = progress
+      barColor = PaxTheme.Color.accent
+      barSymbol = "arrow.down.circle.fill"
+      barTitle = isEnglish ? "Downloading" : "正在下载"
+      barPercentText = "\(pct)%"
+      barReadout = AboutUpdateHeadlineRow.formatDownloadReadout(
+        telemetry: telemetry, fallbackSize: feed.size)
+      headline = ""
       buttonKey = "about.update.download_action"
       enabled = false
     case .verifying:
-      badgeText = interfaceCopy.text("about.update.badge_verifying")
-      badgeTone = .neutral
-      headline = interfaceCopy.text("about.update.verifying")
+      badgeText = ""
+      badgeTone = .success
+      barFraction = 1.0
+      barColor = PaxTheme.Color.healthy
+      barSymbol = "checkmark.shield.fill"
+      barTitle = isEnglish ? "Verifying" : "正在校验"
+      barPercentText = "100%"
+      barReadout = interfaceCopy.text("about.update.verifying")
+      headline = ""
       buttonKey = "about.update.download_action"
       enabled = false
     case .readyToInstall(let feed, _, _):
@@ -437,7 +454,10 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
     updateHeadlineRow.apply(
       badge: badgeText, tone: badgeTone, headline: headline,
       hint: interfaceCopy.text("about.update.changelog_hint"),
-      interactive: hasChangelog)
+      interactive: hasChangelog && barFraction == nil,
+      barFraction: barFraction, barColor: barColor,
+      barSymbol: barSymbol, barTitle: barTitle,
+      barPercentText: barPercentText, barReadout: barReadout)
     action.title = interfaceCopy.text(buttonKey)
     action.isEnabled = enabled
     updateNotesButton?.title = interfaceCopy.text("about.update.notes_action")
