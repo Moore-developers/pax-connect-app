@@ -18,7 +18,7 @@ func (r *Runtime) DiagnoseRoute(ctx context.Context, p config.RouteConfig) confi
 	result := config.ConnectionProbe{}
 	nodeResult := make(chan config.ConnectionProbe, 1)
 	err := r.withMeasurementOutbound(ctx, p, func(ctx context.Context, out adapter.Outbound) error {
-		transport := &http.Transport{Proxy: nil, TLSHandshakeTimeout: 3 * time.Second, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		transport := &http.Transport{Proxy: nil, TLSHandshakeTimeout: 6 * time.Second, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			started := time.Now()
 			conn, err := out.DialContext(ctx, network, M.ParseSocksaddr(address))
 			sample := config.ConnectionProbe{NodeDuration: time.Since(started)}
@@ -35,7 +35,7 @@ func (r *Runtime) DiagnoseRoute(ctx context.Context, p config.RouteConfig) confi
 			return conn, nil
 		}}
 		defer transport.CloseIdleConnections()
-		client := &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		client := &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		started := time.Now()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, latencyTargets[0], nil)
 		if err != nil {

@@ -107,6 +107,7 @@ extension RouteWorkbenchViewController {
       presentRouteModal(
         RouteChainController(store: store, finalID: id) { [weak self] id in
           guard let self else { return }
+          self.autoProbeNewRoute(id)
           self.presentRouteModal(
             RouteDetailController(store: self.store, id: id, tooltip: self.tooltip))
         })
@@ -245,15 +246,42 @@ extension RouteWorkbenchViewController {
     guard let connection = store.connectionStore else { return }
     Task { await connection.reconnectProxy() }
   }
+  @objc func openAddRoute() {
+    if store.canImport {
+      importRoutes()
+    } else {
+      createProxy()
+    }
+  }
   @objc func createProxy() {
     presentRouteModal(
-      RouteProxyController(store: store) { [weak self] id in
+      RouteProxyController(
+        store: store,
+        onSwitchToImport: store.canImport ? { [weak self] in self?.importRoutes() } : nil
+      ) { [weak self] id in
         guard let self else { return }
         self.search.stringValue = ""
         self.readingList = false
         self.revealRouteID = id
         self.render()
+        self.autoProbeNewRoute(id)
       })
+  }
+  private func autoProbeNewRoute(_ id: String) {
+    guard let routes = store.routes else {
+      store.perform(.test(id, .latency))
+      store.perform(.test(id, .exit))
+      return
+    }
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      if self.store.canTest(id), let route = self.store.node(id) {
+        await routes.perform(.test(route))
+      }
+      if self.store.canQueryExit(id), let latest = self.store.node(id) {
+        await routes.perform(.queryExit(latest))
+      }
+    }
   }
   @objc func searchChanged() { store.perform(.search(search.stringValue)) }
   @objc func resetSorting() { store.perform(.sort(.source)) }
@@ -327,7 +355,12 @@ extension RouteWorkbenchViewController {
     presentRouteModal(RouteTLSBatchController(store: store))
   }
   func showImport() { importRoutes() }
-  @objc func importRoutes() { presentRouteModal(RouteImportController(store: store)) }
+  @objc func importRoutes() {
+    presentRouteModal(
+      RouteImportController(
+        store: store,
+        onSwitchToManual: store.canCreateProxy ? { [weak self] in self?.createProxy() } : nil))
+  }
   @objc func manageGroups() {
     guard store.canManageGroups else { return }
     presentRouteModal(RouteGroupsController(store: store))

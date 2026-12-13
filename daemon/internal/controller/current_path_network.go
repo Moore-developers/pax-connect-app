@@ -9,7 +9,7 @@ import (
 )
 
 const pathNetworkWait = 10 * time.Second
-const pathExecution = 2500 * time.Millisecond
+const pathExecution = 9 * time.Second
 const pathStableInterval = 150 * time.Millisecond
 const pathSampleFreshness = 3 * time.Second
 

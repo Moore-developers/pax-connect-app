@@ -367,7 +367,12 @@ private final class PaxRouteValueCell: NSView {
   private let caption = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   override var isFlipped: Bool { true }
   override var intrinsicContentSize: NSSize {
-    NSSize(width: NSView.noIntrinsicMetric, height: caption.isHidden ? 20 : 34)
+    let vh = ceil(value.fittingSize.height)
+    if caption.isHidden {
+      return NSSize(width: NSView.noIntrinsicMetric, height: max(20, vh))
+    }
+    let ch = ceil(caption.fittingSize.height)
+    return NSSize(width: NSView.noIntrinsicMetric, height: max(34, vh + PaxTheme.Spacing.xs + ch))
   }
   init() {
     super.init(frame: .zero)
@@ -382,12 +387,12 @@ private final class PaxRouteValueCell: NSView {
   override func layout() {
     super.layout()
     let w = bounds.width
-    let vh: CGFloat = 17
-    let ch: CGFloat = 13
-    let gap = PaxTheme.Spacing.xs
+    let vh = max(16, ceil(value.fittingSize.height))
     if caption.isHidden {
       value.frame = NSRect(x: 0, y: max(0, floor((bounds.height - vh) / 2)), width: w, height: vh)
     } else {
+      let ch = max(13, ceil(caption.fittingSize.height))
+      let gap = PaxTheme.Spacing.xs
       let total = vh + gap + ch
       let top = max(0, floor((bounds.height - total) / 2))
       value.frame = NSRect(x: 0, y: top, width: w, height: vh)
@@ -395,13 +400,27 @@ private final class PaxRouteValueCell: NSView {
     }
   }
   func apply(text: String, caption: String, font: NSFont, color: NSColor, toolTip: String?) {
-    if value.stringValue != text { value.stringValue = text }
-    if value.font != font { value.font = font }
+    var metricsChanged = false
+    if value.stringValue != text {
+      value.stringValue = text
+      metricsChanged = true
+    }
+    if value.font != font {
+      value.font = font
+      metricsChanged = true
+    }
     if value.textColor != color { value.textColor = color }
-    if self.caption.stringValue != caption { self.caption.stringValue = caption }
+    if self.caption.stringValue != caption {
+      self.caption.stringValue = caption
+      metricsChanged = true
+    }
     let hideCaption = caption.isEmpty
     if self.caption.isHidden != hideCaption {
       self.caption.isHidden = hideCaption
+      metricsChanged = true
+    }
+    if metricsChanged {
+      invalidateIntrinsicContentSize()
       needsLayout = true
     }
     self.toolTip = toolTip

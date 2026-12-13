@@ -2,6 +2,52 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.10.0",
+      "date": "2026-12-13",
+      "zh": {
+        "headline": "统一新增线路双 Tab 入口、修复链式配置与慢冷启超时误判，新建代理自动测速查出口",
+        "highlights": [
+          {
+            "title": "慢冷启与链式代理不再误判超时",
+            "detail": "放宽通道验证、延迟测速、出口查询及海外加密 DNS 超时预算并改用 HTTP 204 探测；测速保留已成功的冷启动样本，不再因热采样到期误报不可用，同时修复链式落地 DNS 的 CF 自回环问题。"
+          },
+          {
+            "title": "链式代理配置页与路径图全面完善",
+            "detail": "修复 SOCKS5/HTTP 落地链式代理配置页被拦截的问题，支持直接更换带延迟标注的前置线路；连接路径图正确展示 CF 前置源站出口 IP，不再无故显示「未获取」。"
+          },
+          {
+            "title": "统一添加线路入口、动态预设命名与自动探测",
+            "detail": "合并「导入线路」与「新增线路」为同一 macOS 原生次级风格入口并支持弹窗双 Tab 切换；裸粘贴代理可直接按默认 SOCKS5 保存，留空名称自动生成简洁动态名，创建或添加后自动并发测速并查询出口地址。"
+          },
+          {
+            "title": "线路列表出口地址列像素级垂直居中",
+            "detail": "按真实字体高度（含国旗 Emoji）动态布局出口地址单元格，消除双行内容下沉错位。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Unified add-route modal, fixed chain configuration & slow-start timeouts, and automatic post-create probing",
+        "highlights": [
+          {
+            "title": "Eliminated False Timeouts on CDN & Chain Routes",
+            "detail": "Widened availability timeout budgets with proper outer/inner nesting, switched current-path probes to HTTP 204, preserved cold-start samples on warm deadline, separated overseas DoH budgets, and moved chain endpoint DNS to Google DoH to avoid Cloudflare self-loops."
+          },
+          {
+            "title": "Complete Chain Route Configuration & Path Readout",
+            "detail": "Fixed chain configuration view being intercepted for SOCKS5/HTTP landings, added live latency hints to front-hop selectors, and displayed front-hop exit IPs instead of 'Unavailable' in the connection path."
+          },
+          {
+            "title": "Unified Add-Route Modal, Dynamic Default Names & Auto-Probing",
+            "detail": "Consolidated Import and Add Proxy into a single macOS secondary-style entry with dual tabs, allowed saving bare pasted proxies with the default SOCKS5 type, generated concise dynamic names when left blank, and automatically ran latency and exit probes after creation."
+          },
+          {
+            "title": "Pixel-Aligned Exit Address Cells",
+            "detail": "Dynamically measured single- and two-line heights (including flag emoji) so exit address cells stay vertically centered in the route table."
+          }
+        ]
+      }
+    },
+    {
       "version": "1.9.0",
       "date": "2026-12-13",
       "zh": {

@@ -16,7 +16,7 @@ import (
 
 const (
 	testLabel        = "线路测试"
-	testTimeout      = measurement.LatencyTimeout
+	testTimeout      = measurement.LatencyTimeout + time.Second
 	maxParallelTests = measurement.DefaultParallel
 )
 
@@ -355,7 +355,7 @@ func (c *Controller) runRouteTest(testCtx context.Context, cancel context.Cancel
 	} else {
 		duration, err = tester.TestRoute(testCtx, profile)
 	}
-	if testCtx.Err() != nil {
+	if errors.Is(testCtx.Err(), context.Canceled) || (testCtx.Err() != nil && (err != nil || measured.Cold <= 0)) {
 		err = testCtx.Err()
 		duration = 0
 		measured.Duration = 0

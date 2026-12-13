@@ -107,9 +107,9 @@ func (c *Controller) beginPathCheck(operation, trigger string, waitNetwork bool,
 	if err != nil {
 		return
 	}
-	timeout := 7 * time.Second
+	timeout := 11 * time.Second
 	if waitNetwork {
-		timeout = 16 * time.Second
+		timeout = 21 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(c.proxy.lifetime, timeout)
 	iface := ""

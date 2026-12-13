@@ -22,7 +22,7 @@ func measureExit(ctx context.Context, outbound adapter.Outbound, lookup *measure
 		telemetry.RecordDiagnostic(telemetry.Diagnostic{Stage: "exit_provider", Phase: v.Provider, Code: v.Code, Reason: strconv.Itoa(v.HTTPStatus), DurationMS: v.Duration.Milliseconds(), Success: v.Code == ""})
 	})
 	started := time.Now()
-	result, code, reason := lookup.QueryDetail(ctx, &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, measurement.ExitQuery{Scope: scope, Purpose: "route_exit"})
+	result, code, reason := lookup.QueryDetail(ctx, &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, measurement.ExitQuery{Scope: scope, Purpose: "route_exit"})
 	telemetry.RecordDiagnostic(telemetry.Diagnostic{Stage: "exit_stage", Route: telemetry.RouteToken(scope), Code: code, DurationMS: time.Since(started).Milliseconds(), Success: code == ""})
 	if code != "" {
 		return nil, code, reason

@@ -35,9 +35,11 @@ final class RouteImportController: RouteModalController, NSTextViewDelegate {
   private var lastObservedCount = 0
   private var lastRenderedMode: Bool?
   private var lastResultHeaderKey = ""
+  private let onSwitchToManual: (() -> Void)?
 
-  init(store: RouteWorkbenchStore) {
+  init(store: RouteWorkbenchStore, onSwitchToManual: (() -> Void)? = nil) {
     self.store = store
+    self.onSwitchToManual = onSwitchToManual
     self.session = store.makeImportSession()
     self.targetGroup = RouteGroupPicker.defaultTarget(for: store)
     super.init(
@@ -48,6 +50,19 @@ final class RouteImportController: RouteModalController, NSTextViewDelegate {
 
   override func loadView() {
     super.loadView()
+    if let onSwitchToManual {
+      RouteAddModeTabs.install(
+        in: pane.header,
+        selected: "import",
+        canImport: store.canImport,
+        canManual: store.canCreateProxy,
+        context: interfaceCopy.context
+      ) { [weak self] in
+        guard let self else { return }
+        self.presentingViewController?.dismiss(self)
+        DispatchQueue.main.async { onSwitchToManual() }
+      }
+    }
     input.isRichText = false
     input.font = PaxTheme.Typography.label()
     input.setAccessibilityLabel(self.interfaceCopy.text("action.routes.import_input_ax"))

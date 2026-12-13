@@ -7,7 +7,6 @@ import PaxUI
 @MainActor
 final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageConsumer {
   let interfaceCopy = InterfaceCopyBindings()
-  private var importButton: PaxRouteButton?
   private var createButton: PaxRouteButton?
   var revealRouteID: String?
   private let certificateButton = PaxRouteButton(
@@ -90,39 +89,29 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     }
     mode.setAccessibilityIdentifier("routes-power")
     let manage = PaxRouteButton(
-      self.interfaceCopy.text("routes.groups"), symbol: "slider.horizontal.3", style: .quiet,
+      self.interfaceCopy.text("routes.groups"), symbol: "slider.horizontal.3", style: .secondary,
       target: self,
       action: #selector(manageGroups))
-    let add = PaxRouteButton(
-      self.interfaceCopy.text("routes.import"), style: .secondary, target: self,
-      action: #selector(importRoutes))
-    add.image = PaxRouteIcon.image("square.and.arrow.down")
-    add.imagePosition = .imageLeading
-    add.setAccessibilityIdentifier("route-import")
     interfaceCopy.button(manage, key: "routes.groups")
-    interfaceCopy.button(add, key: "routes.import")
     interfaceCopy.button(resetSort, key: "routes.reset_sort")
     interfaceCopy.button(pathButton, key: "routes.diagnostics")
     interfaceCopy.button(reconnectButton, key: "routes.reconnect")
     manage.setAccessibilityIdentifier("route-groups")
     manage.isEnabled = store.canManageGroups
     groupButton = manage
-    importButton = add
-    add.isEnabled = store.canImport
     if !store.canManageGroups {
       manage.toolTip = interfaceCopy.text("routes.group_unavailable")
-      if !store.canImport { add.toolTip = interfaceCopy.text("routes.import_not_connected") }
     }
     certificateButton.target = self
     certificateButton.action = #selector(confirmCertificates)
     certificateButton.setAccessibilityIdentifier("tls-batch")
     let create = PaxRouteButton(
-      self.interfaceCopy.text("routes.create"), symbol: "plus", style: .primary, target: self,
-      action: #selector(createProxy))
+      self.interfaceCopy.text("routes.create"), symbol: "plus", style: .secondary, target: self,
+      action: #selector(openAddRoute))
     interfaceCopy.button(create, key: "routes.create")
     create.setAccessibilityIdentifier("route-create")
     createButton = create
-    let groupRow = NSStackView(views: [tabs, certificateButton, manage, add, create])
+    let groupRow = NSStackView(views: [tabs, certificateButton, manage, create])
     groupRow.spacing = PaxTheme.Spacing.tight
     tabs.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     tabs.onSelect = { [weak self] id in self?.store.perform(.group(id)) }
@@ -282,10 +271,10 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       selected: store.selectedGroup)
     mode.selectedIndex = store.isRunning || store.isStarting ? 0 : 1
     mode.isEnabled = store.canToggleProxy
-    importButton?.isEnabled = store.canImport
-    createButton?.isEnabled = store.canCreateProxy
+    let canAdd = store.canImport || store.canCreateProxy
+    createButton?.isEnabled = canAdd
     createButton?.toolTip =
-      store.canCreateProxy ? nil : interfaceCopy.text("routes.create_unavailable")
+      canAdd ? nil : interfaceCopy.text("routes.create_unavailable")
     certificateButton.isHidden = store.certificateFailures.isEmpty
     certificateButton.title = interfaceCopy.text(
       "routes.certificate_count", count: store.certificateFailures.count)
@@ -293,7 +282,6 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     groupButton?.isEnabled = store.canManageGroups
     groupButton?.toolTip =
       store.canManageGroups ? nil : interfaceCopy.text("routes.group_unavailable")
-    importButton?.toolTip = store.canImport ? nil : interfaceCopy.text("routes.import_unavailable")
     let recentBatch = store.routes?.recentImport
     let recentIDs = Set(recentBatch?.routeIDs ?? [])
     let key = "\(store.selectedGroup)|\(store.sort.rawValue)|\(search.stringValue)"

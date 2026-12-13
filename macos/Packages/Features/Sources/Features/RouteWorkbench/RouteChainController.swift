@@ -29,7 +29,14 @@ final class RouteChainController: RouteModalController {
     fronts.addItem(withTitle: self.interfaceCopy.text("interface_detail.6b8d3face3"))
     choices = store.eligibleFronts(final: finalID)
     frozenFinal = store.node(finalID)
-    fronts.addItems(withTitles: choices.map(\.name))
+    fronts.addItems(
+      withTitles: choices.map { front in
+        let metric = store.info(front.id, context: self.interfaceCopy.context).latency
+        if let value = metric.value, !metric.historical {
+          return "\(front.name) · \(Int(value.rounded()))ms"
+        }
+        return front.name
+      })
     fronts.target = self
     fronts.action = #selector(changed)
     fronts.font = PaxTheme.Typography.label(size: PaxTheme.Routes.bodyFont)
@@ -69,16 +76,45 @@ final class RouteChainController: RouteModalController {
       button(self.interfaceCopy.text("common.cancel"), #selector(close)),
       button(self.interfaceCopy.text("action.common.create"), #selector(create), primary: true),
     ])
+    if let defaultIndex = preferredFrontIndex() {
+      fronts.selectItem(at: defaultIndex + 1)
+      changed()
+    }
+  }
+  private func preferredFrontIndex() -> Int? {
+    guard !choices.isEmpty else { return nil }
+    if let currentID = store.currentRouteID,
+      let index = choices.firstIndex(where: { $0.id == currentID })
+    {
+      return index
+    }
+    var bestIndex: Int?
+    var bestLatency = Double.greatestFiniteMagnitude
+    for (idx, choice) in choices.enumerated() {
+      let metric = store.info(choice.id, context: self.interfaceCopy.context).latency
+      if let value = metric.value, !metric.historical, value < bestLatency {
+        bestLatency = value
+        bestIndex = idx
+      }
+    }
+    return bestIndex ?? 0
   }
   @objc private func changed() {
     let routes = choices
     let index = fronts.indexOfSelectedItem - 1
     guard routes.indices.contains(index), let final = store.node(finalID) else { return }
     let front = routes[index]
+    let finalInfo = store.info(finalID, context: self.interfaceCopy.context)
+    let suggested = RouteDefaultName.chain(
+      frontName: front.name,
+      finalName: final.name,
+      finalCountry: finalInfo.exitLocation?.country,
+      finalISP: finalInfo.exitLocation?.isp)
     if name.stringValue.isEmpty || name.stringValue == proposedName {
-      name.stringValue = front.name + " → " + final.name
+      name.stringValue = suggested
     }
-    proposedName = front.name + " → " + final.name
+    name.placeholderString = suggested
+    proposedName = suggested
     for child in preview.arrangedSubviews {
       preview.removeArrangedSubview(child)
       child.removeFromSuperview()
@@ -98,6 +134,10 @@ final class RouteChainController: RouteModalController {
         RouteWorkbenchStore.EditError(self.interfaceCopy.text("interface_detail.be52e9d5f1")))
       return
     }
+    let resolvedName =
+      name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? proposedName
+      : name.stringValue
     if store.isLive {
       saving = true
       pane.status.stringValue = self.interfaceCopy.text("interface_detail.7c0305bc0c")
@@ -105,7 +145,7 @@ final class RouteChainController: RouteModalController {
         guard let self else { return }
         do {
           let id = try await self.store.createChainLive(
-            front: routes[index].id, final: self.finalID, name: self.name.stringValue,
+            front: routes[index].id, final: self.finalID, name: resolvedName,
             frozenFront: routes[index], frozenFinal: self.frozenFinal)
           self.close()
           self.completed(id)
@@ -118,7 +158,7 @@ final class RouteChainController: RouteModalController {
     }
     do {
       let id = try store.createChain(
-        front: routes[index].id, final: finalID, name: name.stringValue)
+        front: routes[index].id, final: finalID, name: resolvedName)
       let completed = self.completed
       close()
       completed(id)

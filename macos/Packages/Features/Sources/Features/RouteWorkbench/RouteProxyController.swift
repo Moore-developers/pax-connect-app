@@ -10,6 +10,7 @@ final class RouteProxyController: RouteModalController {
   private let store: RouteWorkbenchStore
   private lazy var form = RouteProxyForm(ProxyRouteDraft(), context: interfaceCopy.context)
   private let onSaved: (String) -> Void
+  private let onSwitchToImport: (() -> Void)?
   private var submitting = false
   private var attempted: ProxyRouteDraft?
   private var requestID = ""
@@ -17,14 +18,32 @@ final class RouteProxyController: RouteModalController {
     interfaceCopy.text("dashboard_value.add_route_action"), #selector(save), primary: true)
   private lazy var paste = button(
     interfaceCopy.text("proxy_validation.paste"), #selector(pasteProxy))
-  init(store: RouteWorkbenchStore, onSaved: @escaping (String) -> Void) {
+  init(
+    store: RouteWorkbenchStore,
+    onSwitchToImport: (() -> Void)? = nil,
+    onSaved: @escaping (String) -> Void
+  ) {
     self.store = store
+    self.onSwitchToImport = onSwitchToImport
     self.onSaved = onSaved
     super.init(title: "新增线路", symbol: "plus")
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
   override func loadView() {
     super.loadView()
+    if let onSwitchToImport {
+      RouteAddModeTabs.install(
+        in: pane.header,
+        selected: "manual",
+        canImport: store.canImport,
+        canManual: store.canCreateProxy,
+        context: interfaceCopy.context
+      ) { [weak self] in
+        guard let self, !self.submitting else { return }
+        self.dismissDraft()
+        DispatchQueue.main.async { onSwitchToImport() }
+      }
+    }
     pane.add(paste)
     pane.add(form)
     form.onResize = { [weak self] in self?.pane.invalidateContentSize() }

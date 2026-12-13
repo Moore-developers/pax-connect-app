@@ -6,7 +6,8 @@ extension RouteDetailController {
   func configuration() {
     guard let draft, let node = store.node(id) else { return }
     let connection = store.connection(draft)
-    if let node = store.node(id), ["socks", "http"].contains(node.protocolName) {
+    let routeInfo = store.info(id, context: self.interfaceCopy.context)
+    if routeInfo.chain == nil, ["socks", "http"].contains(node.protocolName) {
       do {
         let form = RouteProxyForm(
           try ProxyRouteDraft(document: draft.json, name: draft.name), editing: true,
@@ -25,9 +26,16 @@ extension RouteDetailController {
         configurationField(
           self.interfaceCopy.text("interface_detail.2035432e8a"), "name", draft.name)
       ])
-    if let chain = store.info(id, context: self.interfaceCopy.context).chain {
+    if let chain = routeInfo.chain {
       let popup = PaxRoutePicker()
-      popup.addItems(withTitles: frontChoices.map(\.name))
+      popup.addItems(
+        withTitles: frontChoices.map { front in
+          let metric = store.info(front.id, context: self.interfaceCopy.context).latency
+          if let value = metric.value, !metric.historical {
+            return "\(front.name) · \(Int(value.rounded()))ms"
+          }
+          return front.name
+        })
       popup.identifier = NSUserInterfaceItemIdentifier("chain-front")
       let routes = frontChoices
       if let index = routes.firstIndex(where: { $0.id == draft.frontID }) {

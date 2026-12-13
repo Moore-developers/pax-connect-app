@@ -39,9 +39,13 @@ public struct ProxyRouteDraft: Equatable, Sendable {
     if serverName == server { serverName = "" }
   }
 
+  public var suggestedName: String {
+    RouteDefaultName.proxy(kind: kind, host: host)
+  }
+
   public var displayName: String {
     let entered = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    return entered.isEmpty ? "\(kind.rawValue) · \(host):\(port)" : entered
+    return entered.isEmpty ? suggestedName : entered
   }
   private var host: String {
     let value = server.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,7 +53,6 @@ public struct ProxyRouteDraft: Equatable, Sendable {
       ? String(value.dropFirst().dropLast()) : value
   }
   public func document() throws -> String {
-    guard !needsProtocolConfirmation else { throw Validation(key: "proxy_validation.protocol") }
     guard Self.validHost(host) else { throw Validation(key: "proxy_validation.host") }
     guard let number = UInt16(port), number > 0 else {
       throw Validation(key: "proxy_validation.port")
@@ -139,11 +142,9 @@ public struct ProxyRouteDraft: Equatable, Sendable {
       value.password = parts.count == 3 ? String(parts[2]) : ""
       value.authenticated = parts.count == 3
       value.serverName = ""
-      value.needsProtocolConfirmation = false
-      _ = try value.document()
       value.needsProtocolConfirmation = true
     }
-    if !value.needsProtocolConfirmation { _ = try value.document() }
+    _ = try value.document()
     return value
   }
 

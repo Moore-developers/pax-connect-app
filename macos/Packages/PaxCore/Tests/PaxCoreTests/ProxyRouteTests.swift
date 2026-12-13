@@ -18,8 +18,12 @@ struct ProxyRouteTests {
       "[2001:db8::1]:1080:user:pass:with:colon", keeping: .init())
     #expect(bare.server == "2001:db8::1")
     #expect(bare.password == "pass:with:colon")
+    #expect(bare.kind == .socks5)
     #expect(bare.needsProtocolConfirmation)
-    #expect(throws: (any Error).self) { try bare.document() }
+    let bareObject = try #require(
+      JSONSerialization.jsonObject(with: Data(bare.document().utf8)) as? [String: Any])
+    #expect(bareObject["type"] as? String == "socks")
+    #expect(bareObject["version"] as? String == "5")
   }
   @Test func noAuthenticationAndPreservedSettings() throws {
     var value = try ProxyRouteDraft(
@@ -54,5 +58,24 @@ struct ProxyRouteTests {
       JSONSerialization.jsonObject(with: Data(value.document().utf8)) as? [String: Any])
     #expect(object["username"] == nil && object["password"] == nil)
     #expect(object["version"] as? String == "5")
+  }
+  @Test func dynamicDefaultNamesForProxyAndChain() throws {
+    #expect(RouteDefaultName.proxy(kind: .socks5, host: "u14-s5.vimovox.com") == "u14-s5 · SOCKS5")
+    #expect(RouteDefaultName.proxy(kind: .http, host: "www.example.com") == "example · HTTP")
+    #expect(RouteDefaultName.proxy(kind: .socks5, host: "198.51.100.10") == "SOCKS5 · 198.51.100.10")
+    #expect(RouteDefaultName.proxy(kind: .socks5, host: "[2001:db8::1]") == "SOCKS5 · 2001:db8::1")
+    #expect(
+      RouteDefaultName.chain(
+        frontName: "洛杉矶-日常快线",
+        finalName: "SOCKS5 · u14-s5.vimovox.com:35065") == "洛杉矶-日常快线 → u14-s5")
+    #expect(
+      RouteDefaultName.chain(
+        frontName: "洛杉矶-日常快线",
+        finalName: "SOCKS5 · u14-s5.vimovox.com:35065",
+        finalCountry: "美国",
+        finalISP: "AT&T Enterprises, LLC") == "洛杉矶-日常快线 → 美国 AT&T")
+
+    let domainBare = try ProxyRouteDraft.pasted("u14-s5.vimovox.com:35065:u:p", keeping: .init())
+    #expect(domainBare.displayName == "u14-s5 · SOCKS5")
   }
 }

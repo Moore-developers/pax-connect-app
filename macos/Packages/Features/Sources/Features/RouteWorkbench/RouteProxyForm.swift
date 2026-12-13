@@ -4,7 +4,7 @@ import PaxUI
 
 /// Shared fields for creating and editing purchased proxies; no I/O or persistence.
 @MainActor
-final class RouteProxyForm: NSStackView {
+final class RouteProxyForm: NSStackView, NSTextFieldDelegate {
   let context: PresentationContext
 
   var onResize: (() -> Void)?
@@ -97,6 +97,7 @@ final class RouteProxyForm: NSStackView {
     }
     password.heightAnchor.constraint(equalToConstant: PaxTheme.Routes.fieldHeight).isActive = true
     password.backgroundColor = PaxTheme.Routes.canvas
+    server.delegate = self
     server.placeholderString = context.text("network_controls.c0325588e5")
     port.placeholderString = context.text("network_controls.2546bd3979")
     name.placeholderString = context.text("network_controls.47d9506855")
@@ -172,6 +173,10 @@ final class RouteProxyForm: NSStackView {
   }
   private func updateVisibility() {
     let value = value()
+    name.placeholderString =
+      value.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? context.text("network_controls.47d9506855")
+      : value.suggestedName
     credentials.isHidden = !value.authenticated
     password.isHidden = reveal.state == .on
     visiblePassword.isHidden = reveal.state != .on
@@ -188,5 +193,12 @@ final class RouteProxyForm: NSStackView {
     if !value.authenticated { help.stringValue += context.text("network_controls.f9b28d52de") }
     needsLayout = true
     onResize?()
+  }
+  func controlTextDidChange(_ obj: Notification) {
+    let value = value()
+    name.placeholderString =
+      value.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? context.text("network_controls.47d9506855")
+      : value.suggestedName
   }
 }

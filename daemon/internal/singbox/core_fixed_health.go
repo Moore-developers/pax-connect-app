@@ -16,7 +16,7 @@ import (
 )
 
 const fixedHealthInterval = 15 * time.Second
-const fixedHealthTimeout = 5 * time.Second
+const fixedHealthTimeout = 8 * time.Second
 const fixedHealthConfirmations = 2
 
 type fixedHealthVerdict uint8
@@ -254,7 +254,7 @@ func probeFixedTarget(ctx context.Context, out adapter.Outbound, target string, 
 		return dial(dialContext, network, address)
 	}
 	transport.TLSClientConfig = tlsOptions
-	transport.TLSHandshakeTimeout = 3 * time.Second
+	transport.TLSHandshakeTimeout = 6 * time.Second
 	transport.DisableKeepAlives = true
 	transport.ForceAttemptHTTP2 = false
 	transport.MaxConnsPerHost = 1

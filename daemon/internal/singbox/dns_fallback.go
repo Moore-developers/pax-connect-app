@@ -21,6 +21,8 @@ import (
 
 const dnsPrimaryBudget = 1500 * time.Millisecond
 const dnsTotalBudget = 3 * time.Second
+const dnsOverseasPrimaryBudget = 4 * time.Second
+const dnsOverseasTotalBudget = 8 * time.Second
 
 // Only product-owned encrypted pools get a backup; arbitrary transports retain upstream behavior.
 func newEncryptedPool(ctx context.Context, logger log.ContextLogger, tag string, o option.RemoteHTTPSDNSServerOptions) (adapter.DNSTransport, error) {
@@ -95,6 +97,13 @@ func (p *encryptedPool) Reset() {
 	p.primary.Reset()
 	p.backup.Reset()
 }
+func (p *encryptedPool) budgets() (time.Duration, time.Duration) {
+	if p.pool == "overseas" {
+		return dnsOverseasPrimaryBudget, dnsOverseasTotalBudget
+	}
+	return dnsPrimaryBudget, dnsTotalBudget
+}
+
 func (p *encryptedPool) Exchange(ctx context.Context, q *dns.Msg) (*dns.Msg, error) {
 	if p.gate != nil {
 		leased, release, err := p.gate.acquire(ctx, p.outbound, nil)
@@ -104,7 +113,8 @@ func (p *encryptedPool) Exchange(ctx context.Context, q *dns.Msg) (*dns.Msg, err
 		defer release()
 		ctx = leased
 	}
-	ctx, cancel := context.WithTimeout(ctx, dnsTotalBudget)
+	primaryBudget, totalBudget := p.budgets()
+	ctx, cancel := context.WithTimeout(ctx, totalBudget)
 	defer cancel()
 	p.mu.Lock()
 	retry := p.primaryRetry
@@ -113,7 +123,7 @@ func (p *encryptedPool) Exchange(ctx context.Context, q *dns.Msg) (*dns.Msg, err
 		answer, err := p.exchange(ctx, q, true)
 		return answer, p.failure("cooldown", err)
 	}
-	first, done := context.WithTimeout(ctx, dnsPrimaryBudget)
+	first, done := context.WithTimeout(ctx, primaryBudget)
 	answer, e := p.exchange(first, q, false)
 	done()
 	if e == nil {

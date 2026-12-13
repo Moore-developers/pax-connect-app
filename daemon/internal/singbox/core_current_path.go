@@ -20,11 +20,12 @@ import (
 
 const currentPathTarget = "https://www.google.com/generate_204"
 
-// currentPathRaceTargets races two distinct global CDN 204 endpoints (Cloudflare + Google)
-// so a single provider hiccup never delays or false-fails sub-second recovery.
+// currentPathRaceTargets races two HTTP 204 endpoints inside the encrypted proxy
+// tunnel (0 inner TLS handshakes) and avoids Cloudflare-hosted targets that can
+// self-loop on CF CDN proxy nodes.
 var currentPathRaceTargets = []string{
-	"https://cp.cloudflare.com/generate_204",
-	"https://www.gstatic.com/generate_204",
+	"http://www.gstatic.com/generate_204",
+	"http://www.google.com/generate_204",
 }
 
 type currentPathLease struct {
@@ -50,7 +51,7 @@ func (r *CoreRuntime) PrepareCurrentPath(ctx context.Context, q config.CurrentPa
 		return nil, errors.New("current_path_stale")
 	}
 	r.cancelCurrentPath(false)
-	leaseCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
+	leaseCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	lease := &currentPathLease{ctx: leaseCtx, cancel: cancel, request: q, version: r.pathVersion.Load(), session: o.session, mixed: r.mixedAddress}
 	if lease.mixed == "" {
 		cancel()

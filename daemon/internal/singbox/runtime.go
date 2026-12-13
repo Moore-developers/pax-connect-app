@@ -92,7 +92,7 @@ func (r *Runtime) measureRoute(ctx context.Context, p config.DebugProfile, repor
 			report(value)
 		}
 
-		if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.Canceled) || (ctx.Err() != nil && value.Cold <= 0) {
 			return ctx.Err()
 		}
 		return nil
