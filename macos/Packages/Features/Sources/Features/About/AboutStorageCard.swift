@@ -24,6 +24,10 @@ final class AboutStorageCardView: NSView {
   private lazy var clearLogsButton = PaxRouteButton(
     "", style: .quiet, target: self, action: #selector(handleClearLogs))
 
+  private let trafficTitle = PaxText.label("", font: PaxTheme.Typography.label(size: 12, weight: .medium))
+  private let trafficDetail = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
+  private let trafficBytes = PaxText.label("—", font: PaxTheme.Typography.time)
+
   private let aiTitle = PaxText.label("", font: PaxTheme.Typography.label(size: 12, weight: .medium))
   private let aiDetail = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let aiBytes = PaxText.label("—", font: PaxTheme.Typography.time)
@@ -77,6 +81,9 @@ final class AboutStorageCardView: NSView {
     let netRow = makeRow(
       color: PaxTheme.Color.accent, title: netTitle, detail: netDetail, bytes: netBytes,
       action: clearLogsButton)
+    let trafficRow = makeRow(
+      color: PaxTheme.Color.accent.withAlphaComponent(0.55), title: trafficTitle,
+      detail: trafficDetail, bytes: trafficBytes, action: nil)
     let aiRow = makeRow(
       color: PaxTheme.DashboardColor.green, title: aiTitle, detail: aiDetail, bytes: aiBytes,
       action: nil)
@@ -98,15 +105,21 @@ final class AboutStorageCardView: NSView {
     footer.alignment = .centerY
 
     let allRows: [NSView] = [
-      header, shareBar, netRow, aiRow, sep1, iconRow, langRow, urlRow, sep2, footer,
+      header, shareBar, netRow, trafficRow, aiRow, sep1, iconRow, langRow, urlRow, sep2, footer,
     ]
     let body = NSStackView(views: allRows)
     body.orientation = .vertical
     body.alignment = .leading
-    body.spacing = PaxTheme.Spacing.tight
+    body.spacing = 10
+    body.setCustomSpacing(12, after: header)
+    body.setCustomSpacing(14, after: shareBar)
+    body.setCustomSpacing(12, after: aiRow)
+    body.setCustomSpacing(12, after: sep1)
+    body.setCustomSpacing(12, after: urlRow)
+    body.setCustomSpacing(10, after: sep2)
     for v in allRows { v.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true }
 
-    let card = PaxCard(insets: NSEdgeInsets(top: 14, left: 16, bottom: 12, right: 16))
+    let card = PaxCard(insets: NSEdgeInsets(top: 16, left: 18, bottom: 14, right: 18))
     card.contentView = body
     card.translatesAutoresizingMaskIntoConstraints = false
     addSubview(card)
@@ -131,7 +144,8 @@ final class AboutStorageCardView: NSView {
     context: PresentationContext
   ) {
     titleLabel.stringValue = context.text("about.disk.title")
-    netTitle.stringValue = context.text("settings.logs.storage_network")
+    netTitle.stringValue = context.text("about.disk.logs_title")
+    trafficTitle.stringValue = context.text("about.disk.traffic_title")
     aiTitle.stringValue = context.text("settings.logs.storage_ai")
     iconTitle.stringValue = context.text("about.disk.icon_cache")
     iconDetail.stringValue = context.text("about.disk.icon_cache_detail")
@@ -140,25 +154,27 @@ final class AboutStorageCardView: NSView {
     urlTitle.stringValue = context.text("about.disk.url_cache")
     urlDetail.stringValue = context.text("about.disk.url_cache_detail")
 
-    let netTotal =
-      (storage?.logsBytes ?? 0) &+ (storage?.trafficBytes ?? 0) &+ (storage?.journalBytes ?? 0)
+    let logsTotal = storage?.logsBytes ?? 0
+    let trafficTotal = (storage?.trafficBytes ?? 0) &+ (storage?.journalBytes ?? 0)
+    let netTotal = logsTotal &+ trafficTotal
     let aiTotal = (storage?.aiUsageBytes ?? 0) &+ (storage?.profileEventsBytes ?? 0)
     let cacheTotal = iconCacheBytes &+ langCacheBytes &+ urlCacheBytes
     let grandTotal = netTotal &+ aiTotal &+ cacheTotal
 
     totalLabel.stringValue =
       storage == nil && cacheTotal == 0 ? "—" : TrafficFormatting.bytes(grandTotal)
-    netBytes.stringValue = storage == nil ? "—" : TrafficFormatting.bytes(netTotal)
+    netBytes.stringValue = storage == nil ? "—" : TrafficFormatting.bytes(logsTotal)
+    trafficBytes.stringValue = storage == nil ? "—" : TrafficFormatting.bytes(trafficTotal)
     aiBytes.stringValue = storage == nil ? "—" : TrafficFormatting.bytes(aiTotal)
     iconBytes.stringValue = TrafficFormatting.bytes(iconCacheBytes)
     langBytes.stringValue = TrafficFormatting.bytes(langCacheBytes)
     urlBytes.stringValue = TrafficFormatting.bytes(urlCacheBytes)
 
     if let s = storage {
-      netDetail.stringValue = context.text(
-        "about.disk.network_detail",
+      netDetail.stringValue = context.text("about.disk.logs_detail")
+      trafficDetail.stringValue = context.text(
+        "about.disk.traffic_detail",
         [
-          "logs": TrafficFormatting.bytes(s.logsBytes),
           "traffic": TrafficFormatting.bytes(s.trafficBytes),
           "journal": TrafficFormatting.bytes(s.journalBytes),
         ])
@@ -170,12 +186,13 @@ final class AboutStorageCardView: NSView {
         ])
     } else {
       netDetail.stringValue = context.text("about.disconnected")
+      trafficDetail.stringValue = context.text("about.disconnected")
       aiDetail.stringValue = context.text("about.disconnected")
     }
 
     shareBar.update(
       segments: [
-        .init(netTitle.stringValue, value: Double(netTotal)),
+        .init(context.text("settings.logs.storage_network"), value: Double(netTotal)),
         .init(aiTitle.stringValue, value: Double(aiTotal)),
         .init(context.text("about.disk.temp_cache"), value: Double(cacheTotal)),
       ],
@@ -189,7 +206,7 @@ final class AboutStorageCardView: NSView {
     let cleaningText = context.text("about.disk.cleaning")
     clearLogsButton.title =
       cleaningKind == .historyLogs ? cleaningText : context.text("about.disk.clear_logs_short")
-    clearLogsButton.isEnabled = canClearLogs && cleaningKind == nil && netTotal > 0
+    clearLogsButton.isEnabled = canClearLogs && cleaningKind == nil && logsTotal > 0
 
     cleanIconButton.title = cleaningKind == .iconCache ? cleaningText : cleanText
     cleanIconButton.isEnabled = cleaningKind == nil && iconCacheBytes > 0
@@ -217,21 +234,34 @@ final class AboutStorageCardView: NSView {
     action: PaxRouteButton?
   ) -> NSView {
     let dot = PaxLegendDot(color: color)
+    bytes.alignment = .right
     bytes.setContentCompressionResistancePriority(.required, for: .horizontal)
     detail.lineBreakMode = .byTruncatingTail
     let textCol = NSStackView(views: [title, detail])
     textCol.orientation = .vertical
     textCol.alignment = .leading
-    textCol.spacing = 1
-    var views: [NSView] = [dot, textCol, NSView(), bytes]
+    textCol.spacing = 3
+
+    let actionSlot = NSView()
+    actionSlot.translatesAutoresizingMaskIntoConstraints = false
+    actionSlot.widthAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
     if let action {
       action.setContentCompressionResistancePriority(.required, for: .horizontal)
-      views.append(action)
+      action.translatesAutoresizingMaskIntoConstraints = false
+      actionSlot.addSubview(action)
+      NSLayoutConstraint.activate([
+        action.trailingAnchor.constraint(equalTo: actionSlot.trailingAnchor),
+        action.leadingAnchor.constraint(greaterThanOrEqualTo: actionSlot.leadingAnchor),
+        action.topAnchor.constraint(equalTo: actionSlot.topAnchor),
+        action.bottomAnchor.constraint(equalTo: actionSlot.bottomAnchor),
+      ])
     }
-    let row = NSStackView(views: views)
+
+    let row = NSStackView(views: [dot, textCol, NSView(), bytes, actionSlot])
     row.orientation = .horizontal
     row.alignment = .centerY
-    row.spacing = 8
+    row.spacing = 12
+    row.edgeInsets = NSEdgeInsets(top: 3, left: 0, bottom: 3, right: 0)
     return row
   }
 

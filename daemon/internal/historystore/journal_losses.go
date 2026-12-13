@@ -176,7 +176,7 @@ func (j *Journal) AppendLoss(ctx context.Context, at time.Time, id string, row O
 	}
 	found := false
 	for _, file := range files {
-		_, exact, _, err := j.findRow(ctx, file.Hour, Cursor{Session: row.Session, Seq: row.Seq})
+		_, exact, _, _, err := j.findRow(ctx, file.Hour, Cursor{Session: row.Session, Seq: row.Seq})
 		if isCorrupt(err) || errors.Is(err, ErrSchemaVersion) {
 			return &JournalDamage{Hour: file.Hour, Cause: err}
 		}

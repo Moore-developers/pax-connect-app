@@ -21,9 +21,16 @@ const (
 	trafficWarmFile           = "traffic_warm.bin"
 )
 
+type trafficWarmStamp struct {
+	trafficRev uint64
+	deleteGen  uint64
+	day        string
+}
+
 var (
 	trafficWarmMu        sync.Mutex
 	trafficWarmLastWrite time.Time
+	trafficWarmLastStamp trafficWarmStamp
 )
 
 func (c *Controller) trafficWarmPath() (string, uint32, bool) {
@@ -72,6 +79,9 @@ func (c *Controller) maybeRefreshTrafficWarmAsync(q *pb.TrafficQuery) {
 }
 
 func (c *Controller) removeTrafficWarmSnapshot() {
+	trafficWarmMu.Lock()
+	trafficWarmLastStamp = trafficWarmStamp{}
+	trafficWarmMu.Unlock()
 	path, _, ok := c.trafficWarmPath()
 	if !ok {
 		return
@@ -84,13 +94,30 @@ func (c *Controller) writeTrafficWarmSnapshot(ctx context.Context) {
 	if !ok || c.history == nil {
 		return
 	}
+	c.mu.Lock()
+	h := c.current.GetHistory()
+	gen := h.GetLogDeletionGeneration()
+	tRev := h.GetTrafficRevision()
+	c.mu.Unlock()
+
+	stamp := trafficWarmStamp{
+		trafficRev: tRev,
+		deleteGen:  gen,
+		day:        time.Now().Format("2006-01-02"),
+	}
+	trafficWarmMu.Lock()
+	unchanged := stamp == trafficWarmLastStamp && stamp.day != ""
+	trafficWarmMu.Unlock()
+	if unchanged {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+	}
+
 	dir := filepath.Dir(path)
 	if err := storage.PreparePrivateDirectory(dir, owner); err != nil {
 		return
 	}
-	c.mu.Lock()
-	gen := c.current.GetHistory().GetLogDeletionGeneration()
-	c.mu.Unlock()
 
 	dims := []struct {
 		name  string
@@ -157,8 +184,10 @@ func (c *Controller) writeTrafficWarmSnapshot(ctx context.Context) {
 		buf.Write(e.data)
 	}
 
-	_ = storage.NewPrivateFile(path, owner, 2<<20).Write(context.Background(), buf.Bytes())
-	trafficWarmMu.Lock()
-	trafficWarmLastWrite = time.Now()
-	trafficWarmMu.Unlock()
+	if err := storage.NewPrivateFile(path, owner, 2<<20).Write(context.Background(), buf.Bytes()); err == nil {
+		trafficWarmMu.Lock()
+		trafficWarmLastWrite = time.Now()
+		trafficWarmLastStamp = stamp
+		trafficWarmMu.Unlock()
+	}
 }

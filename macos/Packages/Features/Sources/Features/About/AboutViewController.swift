@@ -55,7 +55,7 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
     scroll.documentView = document
     content.orientation = .vertical
     content.alignment = .leading
-    content.spacing = PaxTheme.Spacing.regular
+    content.spacing = 16
     content.translatesAutoresizingMaskIntoConstraints = false
     document.addSubview(content)
     scroll.translatesAutoresizingMaskIntoConstraints = false

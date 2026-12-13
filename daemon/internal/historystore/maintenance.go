@@ -122,6 +122,16 @@ func (s *store) IncrementalVacuum(ctx context.Context, pages int) error {
 	return nil
 }
 
+// ReclaimAll returns all freelist pages to the file system and truncates the WAL.
+// Call it outside a transaction after bulk deletions such as ClearLogTables.
+func (s *store) ReclaimAll(ctx context.Context) error {
+	if _, err := s.w.ExecContext(ctx, "PRAGMA incremental_vacuum"); err != nil {
+		return fmt.Errorf("historystore: incremental_vacuum all: %w", err)
+	}
+	_, _ = s.Checkpoint(ctx)
+	return nil
+}
+
 // Checkpoint runs wal_checkpoint(TRUNCATE) and reports whether the WAL was fully truncated;
 // false means readers held it back and the call can simply be retried later.
 func (s *store) Checkpoint(ctx context.Context) (bool, error) {

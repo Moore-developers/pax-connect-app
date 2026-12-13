@@ -60,6 +60,8 @@ type Journal struct {
 	writer     *walWriter
 	writerHour time.Time
 	dropped    []Dropped
+
+	cache *journalCache
 }
 
 // OpenJournal prepares historyDir/journal (0700, owner-checked). Hour files open lazily.
@@ -71,7 +73,7 @@ func OpenJournal(historyDir string, owner uint32) (*Journal, error) {
 	if err := prepareDirectory(dir, owner); err != nil {
 		return nil, err
 	}
-	j := &Journal{dir: dir, owner: owner}
+	j := &Journal{dir: dir, owner: owner, cache: sharedJournalCache(dir)}
 	state, err := j.losses()
 	if err != nil {
 		return nil, err
@@ -116,11 +118,17 @@ func (j *Journal) Append(ctx context.Context, at time.Time, batch []Observation,
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	w, err := j.writerFor(ctx, at.UTC().Truncate(time.Hour))
+	hour := at.UTC().Truncate(time.Hour)
+	w, err := j.writerFor(ctx, hour)
 	if err != nil {
 		return err
 	}
-	return w.appendBatch(batch, cursor)
+	committed, err := w.appendBatch(batch, cursor)
+	if err != nil {
+		return err
+	}
+	j.cache.recordAppend(j.writerHour, j.path(j.writerHour), committed)
+	return nil
 }
 
 // writerFor returns the writer for hour, rotating to a new file when the hour advanced.
@@ -144,6 +152,7 @@ func (j *Journal) writerFor(ctx context.Context, hour time.Time) (*walWriter, er
 			return nil, e
 		}
 		j.dropped = append(j.dropped, dropped)
+		j.cache.invalidate()
 		w, err = openWALWriter(path, j.owner)
 	}
 	if err != nil {
@@ -223,6 +232,7 @@ func (j *Journal) DeleteHour(hour time.Time) error {
 }
 
 func (j *Journal) removeLocked(hour time.Time) error {
+	j.cache.invalidate()
 	if j.writer != nil && j.writerHour.Equal(hour) {
 		if err := j.closeWriter(); err != nil {
 			return err
@@ -244,5 +254,8 @@ func (j *Journal) removeLocked(hour time.Time) error {
 func (j *Journal) Close() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if j.writer != nil {
+		j.cache.invalidate()
+	}
 	return j.closeWriter()
 }

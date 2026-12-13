@@ -172,19 +172,18 @@ final class AboutStore {
     lastCleanupKind = .urlCache
   }
 
-  /// Reuses daemon ClearLogs RPC (clears network logs/traffic only, never touches AI ledger).
+  /// Reuses daemon ClearLogs RPC (clears network logs & reclaims SQLite disk space; keeps traffic stats & AI ledger).
   func clearHistoryLogs() {
     guard cleaningKind == nil, let telemetry else { return }
     cleaningKind = .historyLogs
-    let beforeBytes =
-      (sqliteStorage?.logsBytes ?? 0) &+ (sqliteStorage?.trafficBytes ?? 0)
-      &+ (sqliteStorage?.journalBytes ?? 0)
+    let beforeBytes = sqliteStorage?.logsBytes ?? 0
     Task { @MainActor [weak self] in
       let ok = await telemetry.clearLogs()
       guard let self else { return }
       self.cleaningKind = nil
       if ok {
-        self.lastFreedBytes = beforeBytes
+        let afterBytes = self.sqliteStorage?.logsBytes ?? 0
+        self.lastFreedBytes = beforeBytes > afterBytes ? (beforeBytes - afterBytes) : beforeBytes
         self.lastCleanupKind = .historyLogs
       }
     }

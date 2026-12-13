@@ -59,6 +59,9 @@ type limitsCache struct {
 	snap       *limitsSnapshot
 	dirtyFull  bool
 	minDirtyAt int64
+	lastAccess time.Time
+	idleTimer  *time.Timer
+	closed     bool
 }
 
 func newLimitsCache() *limitsCache {
@@ -71,6 +74,11 @@ func (c *limitsCache) close() {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.closed = true
+	if c.idleTimer != nil {
+		c.idleTimer.Stop()
+		c.idleTimer = nil
+	}
 	if c.probe != nil {
 		_ = c.probe.Close()
 		c.probe = nil
@@ -127,6 +135,7 @@ func (c *limitsCache) get(ctx context.Context, db *sql.DB, retainedFrom int64) (
 	}
 
 	if s := c.snap; s != nil && s.dataVersion == dv && s.revision == rev && s.generation == gen && s.catalogRevision == catRev && s.catalogReady == catReady && s.floor <= retainedFrom {
+		c.touchLocked()
 		return s, nil
 	}
 
@@ -151,6 +160,7 @@ func (c *limitsCache) get(ctx context.Context, db *sql.DB, retainedFrom int64) (
 			c.snap = next
 			c.dirtyFull = false
 			c.minDirtyAt = 0
+			c.touchLocked()
 			return next, nil
 		}
 	}
@@ -166,6 +176,7 @@ func (c *limitsCache) get(ctx context.Context, db *sql.DB, retainedFrom int64) (
 	c.snap = next
 	c.dirtyFull = false
 	c.minDirtyAt = 0
+	c.touchLocked()
 	return next, nil
 }
 

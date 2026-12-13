@@ -10,11 +10,11 @@ import (
 )
 
 const (
-	defaultDaemonGCPercent     = 50
-	defaultDaemonMemoryLimit   = 96 << 20 // 96 MiB soft ceiling (~1.8x steady live heap)
+	defaultDaemonGCPercent     = 60
+	defaultDaemonMemoryLimit   = 256 << 20 // 256 MiB OOM safety ceiling; safely above steady live heap to avoid GC thrashing
 	startupScavengeDelay       = 15 * time.Second
-	periodicScavengeInterval   = 5 * time.Minute
-	periodicScavengeMinReclaim = 16 << 20 // 16 MiB of unreleased idle heap
+	periodicScavengeInterval   = 60 * time.Second
+	periodicScavengeMinReclaim = 8 << 20 // 8 MiB of unreleased idle heap
 )
 
 // configureDaemonMemory applies conservative, behavior-preserving Go runtime

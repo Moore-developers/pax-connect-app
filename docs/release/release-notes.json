@@ -2,6 +2,52 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.12.0",
+      "date": "2026-12-13",
+      "zh": {
+        "headline": "关于页升级 3 张极简实时监控卡（含 macOS 全机 CPU Top 3），根治后台 CPU 飙升与高内存并支持清空日志立即缩容",
+        "highlights": [
+          {
+            "title": "关于页 7 卡合并为 3 张极简监控卡，新增全机 CPU 与 Top 3 应用",
+            "detail": "将原先 7 张分散监控卡收拢为等高「CPU / 内存 / 网络」三张结构化卡片，去掉冗余常态胶囊并升级实时多序列曲线；CPU 卡直接展示 macOS 整机 0–100% 占用、右上角芯片温度与全机实时 Top 3 耗 CPU 应用。"
+          },
+          {
+            "title": "根治后台 CPU 飙升并大幅压降物理内存",
+            "detail": "为历史日志 WAL 引入共享内存尾环与游标字节偏移缓存，消除重复全量扫描；修复 GOMEMLIMIT 过紧触发的 Go GC 抖动，同时为 AI 用量缓存加入 60 秒空闲释放、日志汇总改为懒加载，并在窗口关闭退菜单栏时回收离屏页面内存。"
+          },
+          {
+            "title": "清空网络日志立即回收磁盘空间，精修留白与对齐",
+            "detail": "清空网络日志后立即执行 SQLite 全量 incremental_vacuum 与 WAL 截断，真正秒级释放 GB 级空间；拆分「网络日志」与「流量统计与暂存」行并放宽关于页留白。"
+          },
+          {
+            "title": "流量页「实际去向」列去药丸化，扫视更清爽",
+            "detail": "移除满屏彩色药丸与深灰 +N 胶囊，改为 6pt 语义色点 + 正文 + 轻量等宽溢出计数，阻断次数行自动缩进对齐主文字并增加上下呼吸感。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Consolidated About telemetry into 3 calm live cards with macOS Top 3 CPU apps, fixed daemon CPU spikes & memory bloat, and added instant log disk reclaim",
+        "highlights": [
+          {
+            "title": "3-Card Calm Live Telemetry with Full-System macOS Top 3 CPU Apps",
+            "detail": "Merged 7 scattered health cards into 3 equal-height CPU, Memory, and Network cards with pill-free headers and multi-series live curves; the CPU card now reports normalized 0-100% macOS load, chip temperature, and real-time Top 3 CPU-consuming apps."
+          },
+          {
+            "title": "Eliminated Daemon CPU Spikes and Cut Idle Physical Memory",
+            "detail": "Added a shared in-memory WAL tail ring and cursor byte-offset cache to remove repeated full-file WAL scans, fixed GOMEMLIMIT GC thrashing, added 60s idle eviction for AI usage limitsCache, deferred log rollup prewarm, and released offscreen heavy tabs when hiding to the menu bar."
+          },
+          {
+            "title": "Instant Disk Space Reclamation on Log Clear & Refined Spacing",
+            "detail": "Clearing network logs now immediately runs full SQLite incremental_vacuum and WAL truncation to shrink disk usage on the spot; separated Network Logs from auto-rotated Traffic Stats & Journal and increased breathing room across About cards."
+          },
+          {
+            "title": "De-Pilled Traffic 'Actual Destination' Column",
+            "detail": "Replaced stacked colored pills and heavy +N badges with crisp 6pt semantic dots, primary labels, quiet tabular overflow counts, and text-aligned blocked counters with balanced row padding."
+          }
+        ]
+      }
+    },
+    {
       "version": "1.11.0",
       "date": "2026-12-13",
       "zh": {

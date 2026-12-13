@@ -216,6 +216,9 @@ func (l *historyLogs) executeClear(ctx context.Context, cmd logsCommand) logsCom
 			// Tokens die at the commit, not at the next publishState.
 			l.reads.observeLogGenerations(deletion, summary, l.committed.JournalGeneration)
 		}
+		if reclaimer, ok := l.logs.(interface{ ReclaimAll(context.Context) error }); ok {
+			_ = reclaimer.ReclaimAll(ctx)
+		}
 	}
 	return logsCommandResult{deletionGeneration: deletion, err: err}
 }

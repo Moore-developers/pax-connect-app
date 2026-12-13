@@ -329,6 +329,17 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   }
   public func trimTransientMemory() {
     objectIcons.trimMemory()
+    let windowHidden = !(view.window?.isVisible ?? false)
+    let activeIndex = pages.selectedTabViewItemIndex
+    // Release heavy offscreen tab view trees (Logs, AI Usage, About) to reclaim
+    // NSTableView, chart layers, and IOSurface backing stores without affecting active UX.
+    for idx in [3, 4, 6] {
+      if !windowHidden && idx == activeIndex { continue }
+      guard let host = lazyTabs[idx], host.content != nil else { continue }
+      host.releaseContent()
+      if idx == 3 { _logs = nil }
+      if idx == 4 { _onboardingUsage = nil }
+    }
   }
 
   public func showRoutes() {
@@ -450,7 +461,7 @@ private final class WorkbenchNavigation: NSViewController {
 /// Defers constructing non-initial tab controllers until first selection.
 @MainActor
 private final class LazyTabHostViewController: NSViewController {
-  private var factory: (() -> NSViewController)?
+  private let factory: () -> NSViewController
   private(set) var content: NSViewController?
   private var pendingLanguage: PresentationContext?
 
@@ -468,8 +479,7 @@ private final class LazyTabHostViewController: NSViewController {
   @discardableResult
   func materialize() -> NSViewController {
     if let content { return content }
-    let vc = factory?() ?? NSViewController()
-    factory = nil
+    let vc = factory()
     content = vc
     loadViewIfNeeded()
     addChild(vc)
@@ -478,6 +488,13 @@ private final class LazyTabHostViewController: NSViewController {
     view.addSubview(vc.view)
     if let pendingLanguage { vc.applyInterfaceLanguage(pendingLanguage) }
     return vc
+  }
+
+  func releaseContent() {
+    guard let vc = content else { return }
+    vc.view.removeFromSuperview()
+    vc.removeFromParent()
+    content = nil
   }
 
   func setPendingLanguage(_ context: PresentationContext) {

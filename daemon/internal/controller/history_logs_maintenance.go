@@ -35,6 +35,11 @@ func (l *historyLogs) maintain(ctx context.Context) time.Duration {
 		}
 	}
 	if pruned.More {
+		// Prevent logs.db-wal from growing unbounded during long prune backlogs.
+		if l.lastVacuum.IsZero() || now.Sub(l.lastVacuum) >= logsIdleVacuumGap {
+			l.lastVacuum = now
+			_, _ = l.logs.Checkpoint(ctx)
+		}
 		return 0
 	}
 	state, _, err := l.logs.Meta(ctx, "column_upgrade_state")

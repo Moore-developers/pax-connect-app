@@ -24,22 +24,26 @@ import PaxUI
 ) -> NSView {
   var lines: [NSView] = []
   let font = PaxTheme.Typography.label(size: PaxTheme.Dashboard.bodyFont)
+  let dotIndent: CGFloat = badges ? (PaxTheme.Chart.proportionDot + 6) : 0
   if let primary = summary.primary {
     let line = NSStackView()
     line.orientation = .horizontal
-    line.alignment = badges ? .centerY : .firstBaseline
-    line.spacing = badges ? 4 : 0
+    line.alignment = .centerY
+    line.spacing = badges ? 6 : 0
     if badges {
-      let badge = overviewExitBadge(
-        primary.name, direction: primary.direction, fillsCell: false)
-      if summary.overflow != nil {
-        let minWidth = badge.widthAnchor.constraint(greaterThanOrEqualToConstant: 72)
-        minWidth.priority = .defaultHigh
-        minWidth.isActive = true
-      }
-      line.addArrangedSubview(badge)
+      let dot = PaxLegendDot(color: exitDirectionColor(primary.direction))
+      dot.setContentHuggingPriority(.required, for: .horizontal)
+      dot.setContentCompressionResistancePriority(.required, for: .horizontal)
+      line.addArrangedSubview(dot)
+
+      let label = PaxText.label(primary.name, font: font)
+      label.lineBreakMode = .byTruncatingTail
+      label.setContentCompressionResistancePriority(
+        primary.direction == "direct" ? .required : .defaultLow, for: .horizontal)
+      line.addArrangedSubview(label)
+
       if let overflow = summary.overflow {
-        line.addArrangedSubview(exitOverflowBadge(overflow))
+        line.addArrangedSubview(exitOverflowLabel(overflow))
       }
     } else {
       let label = PaxText.label(primary.name, font: font)
@@ -69,31 +73,52 @@ import PaxUI
     let count = String(summary.blockedCount.formatted())
     let text = context.text("traffic_details.application_blocked_count", ["count": count])
     let captionFont = PaxTheme.Typography.caption()
+    let metricFont = PaxTheme.Typography.metric(size: captionFont.pointSize, weight: .medium)
     let formatted = NSMutableAttributedString(
       string: text,
       attributes: [.font: captionFont, .foregroundColor: PaxTheme.Color.textSecondary])
     let range = (text as NSString).range(of: count)
     if range.location != NSNotFound {
-      formatted.addAttribute(.foregroundColor, value: PaxTheme.Color.error, range: range)
+      formatted.addAttributes(
+        [.foregroundColor: PaxTheme.Color.error, .font: metricFont], range: range)
     }
     let label = NSTextField(labelWithAttributedString: formatted)
     label.lineBreakMode = .byTruncatingTail
-    lines.append(label)
+    if dotIndent > 0 {
+      let row = NSStackView(views: [label])
+      row.orientation = .horizontal
+      row.alignment = .centerY
+      row.edgeInsets = NSEdgeInsets(top: 0, left: dotIndent, bottom: 0, right: 0)
+      lines.append(row)
+    } else {
+      lines.append(label)
+    }
   }
   return trafficSummaryCell(lines, tooltip: summary.tooltipLines.joined(separator: "\n"))
 }
 
-@MainActor private func exitOverflowBadge(_ overflow: TrafficExitSummary.Overflow) -> NSView {
-  let badge: PaxToneBadge
+@MainActor private func exitDirectionColor(_ direction: String) -> NSColor {
+  switch direction {
+  case "proxy": return PaxTheme.DashboardColor.green
+  case "direct": return PaxTheme.DashboardColor.amber
+  case "blocked": return PaxTheme.DashboardColor.red
+  default: return .tertiaryLabelColor
+  }
+}
+
+@MainActor private func exitOverflowLabel(_ overflow: TrafficExitSummary.Overflow) -> NSView {
+  let label: NSTextField
   switch overflow {
   case .direct(let text):
-    badge = PaxToneBadge(text, tone: .warning)
+    label = PaxText.label("· " + text, font: PaxTheme.Typography.caption(), secondary: true)
+    label.textColor = PaxTheme.DashboardColor.amber
   case .count(let n):
-    badge = PaxToneBadge("+\(n)", tone: .neutral)
+    label = PaxText.label(
+      "+\(n)", font: PaxTheme.Typography.metric(size: 11, weight: .medium), secondary: true)
   }
-  badge.setContentHuggingPriority(.required, for: .horizontal)
-  badge.setContentCompressionResistancePriority(.required, for: .horizontal)
-  return badge
+  label.setContentHuggingPriority(.required, for: .horizontal)
+  label.setContentCompressionResistancePriority(.required, for: .horizontal)
+  return label
 }
 
 @MainActor func recordedApplicationRules(_ row: PaxCore.TrafficRow) -> [RoutingTrafficCellKey.Rule]
@@ -142,7 +167,7 @@ import PaxUI
   let stack = NSStackView(views: lines)
   stack.orientation = .vertical
   stack.alignment = .leading
-  stack.spacing = 2
+  stack.spacing = 3
   stack.toolTip = tooltip
   for line in lines {
     stack.setVisibilityPriority(.mustHold, for: line)
@@ -150,9 +175,11 @@ import PaxUI
     line.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor).isActive = true
     for child in line.subviews { child.toolTip = tooltip }
   }
+  let verticalPad: CGFloat = lines.count > 1 ? 4 : 0
   let height =
     CGFloat(lines.count) * PaxTheme.RTT.textLine
     + CGFloat(max(0, lines.count - 1)) * stack.spacing
+    + verticalPad * 2
   let view = ApplicationTrafficSummaryView(height: height)
   view.toolTip = tooltip
   stack.translatesAutoresizingMaskIntoConstraints = false
@@ -161,8 +188,8 @@ import PaxUI
     stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
     stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
     stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-    stack.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor),
-    stack.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor),
+    stack.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor, constant: verticalPad),
+    stack.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -verticalPad),
   ])
   return view
 }
@@ -187,22 +214,20 @@ import PaxUI
 )
   -> NSView
 {
-  let tone: PaxToneBadge.Tone
-  switch direction {
-  case "proxy": tone = .success
-  case "direct": tone = .warning
-  case "blocked": tone = .error
-  default: return PaxText.label(name, secondary: true)
-  }
-  let badge = PaxToneBadge("● " + name, tone: tone)
-  badge.leadingDotScale = 0.5
-  badge.setContentHuggingPriority(.required, for: .horizontal)
-  badge.setContentCompressionResistancePriority(
+  let known = ["proxy", "direct", "blocked"].contains(direction)
+  guard known else { return PaxText.label(name, secondary: true) }
+  let dot = PaxLegendDot(color: exitDirectionColor(direction))
+  dot.setContentHuggingPriority(.required, for: .horizontal)
+  dot.setContentCompressionResistancePriority(.required, for: .horizontal)
+  let label = PaxText.label(name, font: PaxTheme.Typography.label(size: PaxTheme.Dashboard.bodyFont))
+  label.lineBreakMode = .byTruncatingTail
+  label.setContentCompressionResistancePriority(
     direction == "direct" ? .required : .defaultLow, for: .horizontal)
-  if !fillsCell { return badge }
-  let holder = NSStackView(views: [badge, NSView()])
-  holder.spacing = 0
-  holder.alignment = .centerY
-  holder.toolTip = name
-  return holder
+  let views: [NSView] = fillsCell ? [dot, label, NSView()] : [dot, label]
+  let row = NSStackView(views: views)
+  row.orientation = .horizontal
+  row.alignment = .centerY
+  row.spacing = 6
+  row.toolTip = name
+  return row
 }

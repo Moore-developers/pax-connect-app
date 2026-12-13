@@ -40,6 +40,24 @@ func newSeqSet() seqSet {
 	return seqSet{contiguous: map[string]uint64{}}
 }
 
+func (s *seqSet) clone() seqSet {
+	out := seqSet{contiguous: make(map[string]uint64, len(s.contiguous))}
+	for k, v := range s.contiguous {
+		out.contiguous[k] = v
+	}
+	if len(s.sparse) > 0 {
+		out.sparse = make(map[string]map[uint64]struct{}, len(s.sparse))
+		for sess, m := range s.sparse {
+			cp := make(map[uint64]struct{}, len(m))
+			for seq := range m {
+				cp[seq] = struct{}{}
+			}
+			out.sparse[sess] = cp
+		}
+	}
+	return out
+}
+
 func (s *seqSet) has(session string, seq uint64) bool {
 	if seq == 0 {
 		if m := s.sparse[session]; m != nil {
@@ -167,17 +185,17 @@ func appendWALStr16(b []byte, s string) []byte {
 	return append(b, s...)
 }
 
-func (w *walWriter) appendBatch(batch []Observation, cursor Cursor) error {
+func (w *walWriter) appendBatch(batch []Observation, cursor Cursor) ([]Observation, error) {
 	// Validate entire batch before writing a single byte (atomic rollback contract).
 	if len(cursor.Session) > math.MaxUint16 {
-		return fmt.Errorf("historystore: journal cursor session too long")
+		return nil, fmt.Errorf("historystore: journal cursor session too long")
 	}
 	for _, o := range batch {
 		if o.Seq > math.MaxInt64 {
-			return ErrCursorRange
+			return nil, ErrCursorRange
 		}
 		if len(o.Session) > math.MaxUint16 || len(o.Kind) > math.MaxUint16 || len(o.FlowKey) > math.MaxUint16 {
-			return fmt.Errorf("historystore: journal record field too long")
+			return nil, fmt.Errorf("historystore: journal record field too long")
 		}
 	}
 
@@ -191,6 +209,10 @@ func (w *walWriter) appendBatch(batch []Observation, cursor Cursor) error {
 
 	// Track duplicates both against prior frames and within this batch.
 	var written uint32
+	var committed []Observation
+	if len(batch) > 0 {
+		committed = make([]Observation, 0, len(batch))
+	}
 	var batchSeen map[Cursor]struct{}
 	if len(batch) > 1 {
 		batchSeen = make(map[Cursor]struct{}, len(batch))
@@ -213,13 +235,14 @@ func (w *walWriter) appendBatch(batch []Observation, cursor Cursor) error {
 		b = appendWALStr16(b, o.FlowKey)
 		b = binary.LittleEndian.AppendUint32(b, uint32(len(o.Body)))
 		b = append(b, o.Body...)
+		committed = append(committed, o)
 		written++
 	}
 	binary.LittleEndian.PutUint32(b[countOff:countOff+4], written)
 
 	payload := b[walFrameHdrSize:]
 	if len(payload) > walMaxPayload {
-		return fmt.Errorf("historystore: journal batch exceeds frame limit")
+		return nil, fmt.Errorf("historystore: journal batch exceeds frame limit")
 	}
 	binary.LittleEndian.PutUint32(b[0:4], walFrameMagic)
 	binary.LittleEndian.PutUint32(b[4:8], uint32(len(payload)))
@@ -231,15 +254,15 @@ func (w *walWriter) appendBatch(batch []Observation, cursor Cursor) error {
 		_ = w.f.Truncate(w.offset)
 		_, _ = w.f.Seek(w.offset, io.SeekStart)
 		if err != nil {
-			return fmt.Errorf("historystore: journal wal append: %w", err)
+			return nil, fmt.Errorf("historystore: journal wal append: %w", err)
 		}
-		return fmt.Errorf("historystore: journal wal short write")
+		return nil, fmt.Errorf("historystore: journal wal short write")
 	}
 	w.offset += int64(n)
-	for _, o := range batch {
+	for _, o := range committed {
 		w.seen.add(o.Session, o.Seq)
 	}
-	return nil
+	return committed, nil
 }
 
 func (w *walWriter) Close() error {
@@ -252,6 +275,23 @@ func (w *walWriter) Close() error {
 }
 
 func scanWALFile(path string, owner uint32, onFrame func(Cursor, []Observation) bool) (bool, Cursor, error) {
+	return scanWALFileFrom(path, owner, 0, func(_ int64, _ int64, cur Cursor, recs []Observation) bool {
+		if onFrame == nil {
+			return true
+		}
+		return onFrame(cur, recs)
+	})
+}
+
+// scanWALFileFrom scans a binary WAL file starting at startOffset (0 validates the 16-byte header
+// and starts at walHeaderSize; >= walHeaderSize seeks directly to startOffset).
+// onFrame receives (frameStartOffset, frameEndOffset, cursor, records).
+func scanWALFileFrom(
+	path string,
+	owner uint32,
+	startOffset int64,
+	onFrame func(frameStart, frameEnd int64, cur Cursor, recs []Observation) bool,
+) (bool, Cursor, error) {
 	exists, err := guardExisting(path, owner)
 	if err != nil || !exists {
 		return false, Cursor{}, err
@@ -275,10 +315,28 @@ func scanWALFile(path string, owner uint32, onFrame func(Cursor, []Observation) 
 	if err := checkInfo(fInfo, owner); err != nil {
 		return false, Cursor{}, err
 	}
-	return scanWALReader(f, onFrame)
+	if startOffset >= walHeaderSize {
+		if _, err := f.Seek(startOffset, io.SeekStart); err != nil {
+			return false, Cursor{}, err
+		}
+		return scanWALFrames(f, startOffset, onFrame)
+	}
+	return scanWALReaderWithOffsets(f, onFrame)
 }
 
 func scanWALReader(r io.Reader, onFrame func(Cursor, []Observation) bool) (bool, Cursor, error) {
+	return scanWALReaderWithOffsets(r, func(_ int64, _ int64, cur Cursor, recs []Observation) bool {
+		if onFrame == nil {
+			return true
+		}
+		return onFrame(cur, recs)
+	})
+}
+
+func scanWALReaderWithOffsets(
+	r io.Reader,
+	onFrame func(frameStart, frameEnd int64, cur Cursor, recs []Observation) bool,
+) (bool, Cursor, error) {
 	br := bufio.NewReaderSize(r, 64<<10)
 	var hdr [walHeaderSize]byte
 	if _, err := io.ReadFull(br, hdr[:]); err != nil {
@@ -290,13 +348,29 @@ func scanWALReader(r io.Reader, onFrame func(Cursor, []Observation) bool) (bool,
 	if ver := binary.LittleEndian.Uint32(hdr[8:12]); ver != walVersion {
 		return false, Cursor{}, ErrSchemaVersion
 	}
+	return scanWALBufferedFrames(br, walHeaderSize, onFrame)
+}
 
+func scanWALFrames(
+	r io.Reader,
+	startOffset int64,
+	onFrame func(frameStart, frameEnd int64, cur Cursor, recs []Observation) bool,
+) (bool, Cursor, error) {
+	return scanWALBufferedFrames(bufio.NewReaderSize(r, 64<<10), startOffset, onFrame)
+}
+
+func scanWALBufferedFrames(
+	br *bufio.Reader,
+	offset int64,
+	onFrame func(frameStart, frameEnd int64, cur Cursor, recs []Observation) bool,
+) (bool, Cursor, error) {
 	var frameHdr [walFrameHdrSize]byte
 	var payloadBuf []byte
 	var hasCursor bool
 	var lastCursor Cursor
 
 	for {
+		frameStart := offset
 		_, err := io.ReadFull(br, frameHdr[:])
 		if errors.Is(err, io.EOF) {
 			return hasCursor, lastCursor, nil
@@ -331,9 +405,10 @@ func scanWALReader(r io.Reader, onFrame func(Cursor, []Observation) bool) (bool,
 		if err != nil {
 			return false, Cursor{}, err
 		}
+		offset = frameStart + walFrameHdrSize + int64(pLen)
 		hasCursor = true
 		lastCursor = cur
-		if onFrame != nil && !onFrame(cur, recs) {
+		if onFrame != nil && !onFrame(frameStart, offset, cur, recs) {
 			return hasCursor, lastCursor, nil
 		}
 	}

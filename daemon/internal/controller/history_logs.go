@@ -464,7 +464,6 @@ func (c *Controller) ConfigureHistoryLogs(ctx context.Context, directory string,
 	c.logs = l
 	c.logsMu.Unlock()
 	c.syncLogSnapshot()
-	go c.prewarmLogRollup(context.Background())
 	return nil
 }
 

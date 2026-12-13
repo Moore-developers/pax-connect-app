@@ -34,14 +34,20 @@ public struct FixedSampleRing: Equatable, Sendable {
 public struct SystemPerformanceSnapshot: Equatable, Sendable {
   public let appCPUPercent: Double
   public let daemonCPUPercent: Double
+  public let systemCPUPercent: Double
+  public let topCPUProcesses: [TopCPUProcess]
   public let appMemoryBytes: UInt64
   public let daemonMemoryBytes: UInt64
+  public let totalPhysicalMemoryBytes: UInt64
   public let daemonFound: Bool
   public let cpuTempCelsius: Double?
   public let thermalState: ProcessInfo.ThermalState
   public let rxBytesPerSec: Double
   public let txBytesPerSec: Double
   public let cpuHistory: [Double]
+  public let systemCPUHistory: [Double]
+  public let appCPUHistory: [Double]
+  public let daemonCPUHistory: [Double]
   public let memoryMBHistory: [Double]
   public let appMemoryMBHistory: [Double]
   public let daemonMemoryMBHistory: [Double]
@@ -51,12 +57,16 @@ public struct SystemPerformanceSnapshot: Equatable, Sendable {
 
   public var totalCPUPercent: Double { appCPUPercent + daemonCPUPercent }
   public var totalMemoryBytes: UInt64 { appMemoryBytes &+ daemonMemoryBytes }
+  public var totalThroughputBytesPerSec: Double { rxBytesPerSec + txBytesPerSec }
 
   public static let empty = SystemPerformanceSnapshot(
-    appCPUPercent: 0, daemonCPUPercent: 0, appMemoryBytes: 0, daemonMemoryBytes: 0,
+    appCPUPercent: 0, daemonCPUPercent: 0, systemCPUPercent: 0, topCPUProcesses: [],
+    appMemoryBytes: 0, daemonMemoryBytes: 0,
+    totalPhysicalMemoryBytes: ProcessInfo.processInfo.physicalMemory,
     daemonFound: false, cpuTempCelsius: nil, thermalState: .nominal,
     rxBytesPerSec: 0, txBytesPerSec: 0,
-    cpuHistory: [], memoryMBHistory: [], appMemoryMBHistory: [], daemonMemoryMBHistory: [],
+    cpuHistory: [], systemCPUHistory: [], appCPUHistory: [], daemonCPUHistory: [],
+    memoryMBHistory: [], appMemoryMBHistory: [], daemonMemoryMBHistory: [],
     tempHistory: [], rxKBpsHistory: [], txKBpsHistory: [])
 }
 
@@ -72,6 +82,9 @@ public final class SystemPerformanceSampler {
   private var hasNetBaseline = false
 
   private var cpuRing = FixedSampleRing()
+  private var systemCPURing = FixedSampleRing()
+  private var appCPURing = FixedSampleRing()
+  private var daemonCPURing = FixedSampleRing()
   private var memRing = FixedSampleRing()
   private var appMemRing = FixedSampleRing()
   private var daemonMemRing = FixedSampleRing()
@@ -81,13 +94,18 @@ public final class SystemPerformanceSampler {
 
   private let timebaseNumer: UInt64
   private let timebaseDenom: UInt64
+  private let physicalMemoryBytes = ProcessInfo.processInfo.physicalMemory
   private let thermalReader = AppleSiliconThermalReader()
+  private let systemCPUCollector: SystemCPUCollector
 
   public init() {
     var info = mach_timebase_info_data_t(numer: 1, denom: 1)
     mach_timebase_info(&info)
-    timebaseNumer = UInt64(max(info.numer, 1))
-    timebaseDenom = UInt64(max(info.denom, 1))
+    let numer = UInt64(max(info.numer, 1))
+    let denom = UInt64(max(info.denom, 1))
+    timebaseNumer = numer
+    timebaseDenom = denom
+    systemCPUCollector = SystemCPUCollector(timebaseNumer: numer, timebaseDenom: denom)
   }
 
   public func sample() -> SystemPerformanceSnapshot {
@@ -135,11 +153,16 @@ public final class SystemPerformanceSampler {
     let temp = thermalReader.readAverageCelsius()
     let thermal = ProcessInfo.processInfo.thermalState
 
+    let (sysCPU, topProcesses) = systemCPUCollector.sample(dtNS: dtNS)
+
     let totalCPU = appCPU + daemonCPU
     let appMemMB = Double(appMem) / (1024.0 * 1024.0)
     let daemonMemMB = Double(daemonMem) / (1024.0 * 1024.0)
     let totalMemMB = appMemMB + daemonMemMB
     cpuRing.push(totalCPU)
+    systemCPURing.push(sysCPU)
+    appCPURing.push(appCPU)
+    daemonCPURing.push(daemonCPU)
     memRing.push(totalMemMB)
     appMemRing.push(appMemMB)
     daemonMemRing.push(daemonMemMB)
@@ -150,14 +173,20 @@ public final class SystemPerformanceSampler {
     return SystemPerformanceSnapshot(
       appCPUPercent: appCPU,
       daemonCPUPercent: daemonCPU,
+      systemCPUPercent: sysCPU,
+      topCPUProcesses: topProcesses,
       appMemoryBytes: appMem,
       daemonMemoryBytes: daemonMem,
+      totalPhysicalMemoryBytes: physicalMemoryBytes,
       daemonFound: daemonFound,
       cpuTempCelsius: temp,
       thermalState: thermal,
       rxBytesPerSec: rxRate,
       txBytesPerSec: txRate,
       cpuHistory: cpuRing.orderedValues(),
+      systemCPUHistory: systemCPURing.orderedValues(),
+      appCPUHistory: appCPURing.orderedValues(),
+      daemonCPUHistory: daemonCPURing.orderedValues(),
       memoryMBHistory: memRing.orderedValues(),
       appMemoryMBHistory: appMemRing.orderedValues(),
       daemonMemoryMBHistory: daemonMemRing.orderedValues(),
