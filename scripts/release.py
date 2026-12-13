@@ -32,8 +32,11 @@ from release_lib import (  # noqa: E402
     ROOT,
     ReleaseError,
     detect_auto_version,
+    load_release_ledger,
     parse_allowlist,
+    render_bilingual_github_notes,
     render_release_ts,
+    render_web_release_history_ts,
     run,
     stream_verify_url,
     sync_public_snapshot,
@@ -240,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         '--download-url', download_url,
         '--release-url', release_url,
         '--notes', 'docs/release/RELEASE-NOTES.zh-CN.md',
+        '--ledger', 'docs/release/release-notes.json',
         '--key', info['signing_key'],
         '--out', str(out_dir / 'stable.json'),
     ])
@@ -258,13 +262,25 @@ def main(argv: list[str] | None = None) -> int:
     web_deployed = False
     if not args.local_only:
         assets = [str(out_dir / name) for name in (*checksum_files, 'SHA256SUMS.txt')]
+        ledger_releases = load_release_ledger()
+        gh_notes_path = Path(info['notes_file'])
+        ledger_entry = next((r for r in ledger_releases if r.get('version') == args.version), None)
+        if ledger_entry is not None:
+            manifest_data = json.loads((out_dir / 'manifest.json').read_text(encoding='utf-8'))
+            bilingual = render_bilingual_github_notes(
+                ledger_entry,
+                public_repo=args.public_repo,
+                kernel_version=str(manifest_data.get('kernelVersion') or 'v1.14.8'),
+            )
+            gh_notes_path = out_dir / 'GITHUB-RELEASE-NOTES.md'
+            gh_notes_path.write_text(bilingual, encoding='utf-8')
 
         def publish_and_verify_github() -> None:
             run([
                 'gh', 'release', 'create', f'v{args.version}',
                 '--repo', args.public_repo,
                 '--title', f'Pax Connect v{args.version} (Beta)',
-                '--notes-file', info['notes_file'],
+                '--notes-file', str(gh_notes_path),
                 *assets,
             ])
             stream_verify_url(download_url, dmg_bytes, dmg_sha256)
@@ -278,6 +294,9 @@ def main(argv: list[str] | None = None) -> int:
                 ),
                 encoding='utf-8',
             )
+            if ledger_releases:
+                hist_ts = args.web_dir / 'src' / 'lib' / 'release-history.ts'
+                hist_ts.write_text(render_web_release_history_ts(ledger_releases), encoding='utf-8')
             run(['npm', 'run', 'check'], cwd=args.web_dir)
             run(['npm', 'run', 'build'], cwd=args.web_dir)
             run(['npm', 'run', 'verify'], cwd=args.web_dir)
@@ -291,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
 
         def deploy_and_push_web() -> bool:
             run(['git', 'add', 'src/lib/release.ts'], cwd=args.web_dir, capture=True)
+            if (args.web_dir / 'src' / 'lib' / 'release-history.ts').is_file():
+                run(['git', 'add', 'src/lib/release-history.ts'], cwd=args.web_dir, capture=True)
             if run(['git', 'status', '--porcelain'], cwd=args.web_dir, capture=True):
                 run(['git', 'commit', '-m', f'chore(release): update download metadata for v{args.version}'],
                     cwd=args.web_dir, capture=True)

@@ -56,6 +56,7 @@ python3 scripts/sign-update-feed.py generate \
   --download-url "https://github.com/${RELEASE_REPO}/releases/download/v${RELEASE_VERSION}/PaxConnect-${RELEASE_VERSION}-arm64.dmg" \
   --release-url "https://github.com/${RELEASE_REPO}/releases/tag/v${RELEASE_VERSION}" \
   --notes docs/release/RELEASE-NOTES.zh-CN.md \
+  --ledger docs/release/release-notes.json \
   --key "$SIGNING_KEY" \
   --out "$OUT/stable.json"
 (cd "$OUT" && shasum -a 256 *.dmg manifest.json stable.json *.html *.md > SHA256SUMS.txt)

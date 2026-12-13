@@ -1,12 +1,12 @@
-# Pax Connect 1.7.1 Beta
+# Pax Connect 1.8.0 Beta
 
 适用于 macOS 15.0 及以上、Apple Silicon。Beta 安装包采用临时签名，尚未通过 Apple 公证；支持应用内自动检查更新与 Ed25519 验签。
 
 ## 本次更新
 
-- **彻底根治应用内更新「正在准备重启并安装…」死锁**：重构自升级停机架构，更新前在正常事件循环内完成带 5 秒硬超时的后台/内核显式停机，再通过 `RunLoop.main` 触发同步 `.terminateNow` 秒退（配合非主队列 3 秒硬退保险丝），物理消除 `DispatchQueue.main` / `@MainActor` 与 AppKit `.terminateLater` 嵌套 RunLoop 的不可重入死锁。
-- **可观测且可自愈的原子替换器**：自升级全过程日志写入 `~/Library/Logs/Pax Connect/updater.log`；异常时自动回滚原应用并打开已校验 DMG 兜底；日常 `Cmd+Q` 退出同步加入 8 秒硬超时保护。
-- **真机隔离自升级 E2E 回归验证**：新增 `scripts/test-self-update-e2e.sh` 真实进程自升级验收测试，实测旧进程 < 200ms 退出、1 秒内完成原子替换并拉起新版。
+- **一句话直看本次更新好处**：关于页更新栏以语义状态胶囊区分「已是最新 / 发现新版本」与核心更新亮点，升级价值一眼看懂。
+- **120fps 全量更新历史浮层**：点击更新栏即可弹出丝滑浮层，按时间倒序浏览全部历史版本，随界面语言自动切换中英文。
+- **中英双语发布说明全端同步**：GitHub Release 同步提供英文与简体中文正式说明，官网首屏与更新日志页随时可查全部历史版本。
 
 ## 更新与数据
 
@@ -18,4 +18,4 @@
 
 Pax Connect 整库采用 GPL-3.0，API 定义（`api/`）为 MIT。许可文本随 DMG 附带。内置 sing-box v1.14.8。最终 build 与源码提交见 manifest。GeoLite 衍生数据的条款核实记录见随附源码。
 
-[对应公开源码 v1.7.1](https://github.com/Moore-developers/pax-connect-app/tree/v1.7.1)
+[对应公开源码 v1.8.0](https://github.com/Moore-developers/pax-connect-app/tree/v1.8.0)

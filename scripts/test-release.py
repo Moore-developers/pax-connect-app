@@ -103,6 +103,18 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((major_body['nextVersion'], major_body['bump'], major_body['requiresConfirmation']),
                          ('2.0.0', 'major', True))
 
+    def test_bilingual_github_notes_and_web_history_render(self):
+        releases = mod.load_release_ledger()
+        self.assertGreaterEqual(len(releases), 2)
+        md = mod.render_bilingual_github_notes(releases[0], public_repo='Moore-developers/pax-connect-app')
+        self.assertIn("## What's New in Pax Connect v", md)
+        self.assertIn('## 本次更新（简体中文）', md)
+        self.assertIn(releases[0]['zh']['headline'], md)
+        self.assertIn(releases[0]['en']['headline'], md)
+        ts = mod.render_web_release_history_ts(releases)
+        self.assertIn('export const releaseHistory', ts)
+        self.assertIn(releases[0]['version'], ts)
+
     def test_stream_verify_url_passes_on_exact_match_and_fails_on_corruption(self):
         payload = b'pax-connect-dmg-payload-' * 1024
         digest = hashlib.sha256(payload).hexdigest()

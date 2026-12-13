@@ -137,6 +137,22 @@ def cmd_generate(args: argparse.Namespace) -> int:
         'publishedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'ed25519Signature': sig,
     }
+    if args.ledger and Path(args.ledger).is_file():
+        ledger = json.loads(Path(args.ledger).read_text(encoding='utf-8'))
+        releases = ledger.get('releases') or []
+        if releases:
+            current = next((r for r in releases if r.get('version') == version), releases[0])
+            zh = current.get('zh') or {}
+            en = current.get('en') or {}
+            if zh.get('headline'):
+                feed['headline'] = zh['headline']
+            if en.get('headline'):
+                feed['headlineEn'] = en['headline']
+            if zh.get('highlights'):
+                feed['highlights'] = zh['highlights']
+            if en.get('highlights'):
+                feed['highlightsEn'] = en['highlights']
+            feed['history'] = releases[:10]
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -172,6 +188,7 @@ def main() -> int:
     p_gen.add_argument('--download-url', required=True)
     p_gen.add_argument('--release-url', required=True)
     p_gen.add_argument('--notes', default='')
+    p_gen.add_argument('--ledger', default='')
     p_gen.add_argument('--key', default='')
     p_gen.add_argument('--out', required=True)
 

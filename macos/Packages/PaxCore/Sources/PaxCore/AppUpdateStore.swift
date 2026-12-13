@@ -16,12 +16,19 @@ public struct AppUpdateFeed: Codable, Equatable, Sendable {
   public let size: Int64
   public let publishedAt: String
   public let ed25519Signature: String
+  public let headline: String?
+  public let headlineEn: String?
+  public let highlights: [ReleaseHighlightItem]?
+  public let highlightsEn: [ReleaseHighlightItem]?
+  public let history: [ReleaseHistoryEntry]?
 
   public init(
     schemaVersion: Int = 1, version: String, build: String, minMacOS: String = "15.0",
     singboxVersion: String = "", downloadURL: String, releaseNotesURL: String = "",
     releaseNotes: String = "", sha256: String, size: Int64, publishedAt: String = "",
-    ed25519Signature: String = ""
+    ed25519Signature: String = "", headline: String? = nil, headlineEn: String? = nil,
+    highlights: [ReleaseHighlightItem]? = nil, highlightsEn: [ReleaseHighlightItem]? = nil,
+    history: [ReleaseHistoryEntry]? = nil
   ) {
     self.schemaVersion = schemaVersion
     self.version = version
@@ -35,6 +42,25 @@ public struct AppUpdateFeed: Codable, Equatable, Sendable {
     self.size = size
     self.publishedAt = publishedAt
     self.ed25519Signature = ed25519Signature
+    self.headline = headline
+    self.headlineEn = headlineEn
+    self.highlights = highlights
+    self.highlightsEn = highlightsEn
+    self.history = history
+  }
+
+  public func asHistoryEntry() -> ReleaseHistoryEntry? {
+    let zhHeadline = headline ?? ""
+    let enHeadline = headlineEn ?? ""
+    let zhHighlights = highlights ?? []
+    let enHighlights = highlightsEn ?? []
+    guard !zhHeadline.isEmpty || !enHeadline.isEmpty || !zhHighlights.isEmpty || !enHighlights.isEmpty
+    else { return nil }
+    let datePrefix = String(publishedAt.prefix(10))
+    return ReleaseHistoryEntry(
+      version: version, date: datePrefix,
+      zh: ReleaseLocaleNotes(headline: zhHeadline, highlights: zhHighlights),
+      en: ReleaseLocaleNotes(headline: enHeadline, highlights: enHighlights))
   }
 }
 
@@ -167,6 +193,7 @@ public final class AppUpdateStore {
 
   public let currentVersion: String
   public let currentBuild: String
+  public let bundledHistory: [ReleaseHistoryEntry]
   private let defaults: UserDefaults
   private let now: () -> Date
   private let fetchFeed: @Sendable () async throws -> AppUpdateFeed
@@ -184,6 +211,7 @@ public final class AppUpdateStore {
     currentVersion: String, currentBuild: String, defaults: UserDefaults = .standard,
     now: @escaping () -> Date = Date.init,
     installTimeout: Duration = .seconds(35),
+    bundledHistory: [ReleaseHistoryEntry] = ReleaseNotesLedger.loadBundled(),
     fetchFeed: @escaping @Sendable () async throws -> AppUpdateFeed,
     downloadAndVerify:
       @escaping @Sendable (AppUpdateFeed, @escaping @Sendable (Double) -> Void) async throws ->
@@ -194,6 +222,7 @@ public final class AppUpdateStore {
   ) {
     self.currentVersion = currentVersion
     self.currentBuild = currentBuild
+    self.bundledHistory = bundledHistory
     self.defaults = defaults
     self.now = now
     self.installTimeout = installTimeout
@@ -314,6 +343,50 @@ public final class AppUpdateStore {
       try? await Task.sleep(for: timeout)
       guard !Task.isCancelled, let self, self.state == .installing(feed) else { return }
       self.state = .readyToInstall(feed, stagedApp: stagedApp, verifiedDMG: verifiedDMG)
+    }
+  }
+
+  public func activeFeed() -> AppUpdateFeed? {
+    switch state {
+    case .available(let f), .downloading(let f, _), .verifying(let f),
+      .readyToInstall(let f, _, _), .installing(let f):
+      return f
+    default:
+      return nil
+    }
+  }
+
+  /// Merged release history (remote feed newest first + bundled offline ledger).
+  public func mergedHistory() -> [ReleaseHistoryEntry] {
+    var remote: [ReleaseHistoryEntry] = []
+    if let feed = activeFeed() {
+      if let entry = feed.asHistoryEntry() {
+        remote.append(entry)
+      }
+      if let hist = feed.history {
+        remote.append(contentsOf: hist)
+      }
+    }
+    return ReleaseNotesLedger.merge(remote: remote, local: bundledHistory)
+  }
+
+  /// Versions strictly newer than `currentVersion` when an upgrade spans multiple releases.
+  public func pendingUpgradeEntries() -> [ReleaseHistoryEntry] {
+    guard activeFeed() != nil else { return [] }
+    return mergedHistory().filter {
+      AppUpdateVerifier.isNewer(
+        remoteVersion: $0.version, remoteBuild: "",
+        currentVersion: currentVersion, currentBuild: "")
+    }
+  }
+
+  public func openAllReleasesPage() {
+    if let feed = activeFeed(), let url = URL(string: feed.releaseNotesURL), url.scheme == "https" {
+      openReleasePage(url)
+      return
+    }
+    if let fallback = URL(string: "https://github.com/Moore-developers/pax-connect-app/releases") {
+      openReleasePage(fallback)
     }
   }
 

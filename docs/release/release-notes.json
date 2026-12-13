@@ -1,0 +1,255 @@
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "version": "1.8.0",
+      "date": "2026-12-12",
+      "zh": {
+        "headline": "关于页直接看懂每次更新好处，支持 120fps 全量版本历史浮层",
+        "highlights": [
+          {
+            "title": "一句话直看本次更新好处",
+            "detail": "关于页更新栏以语义状态胶囊区分「已是最新 / 发现新版本」与核心更新亮点，升级价值一眼看懂。"
+          },
+          {
+            "title": "120fps 全量更新历史浮层",
+            "detail": "点击更新栏即可弹出丝滑浮层，按时间倒序浏览全部历史版本，随界面语言自动切换中英文。"
+          },
+          {
+            "title": "中英双语发布说明全端同步",
+            "detail": "GitHub Release 同步提供英文与简体中文正式说明，官网首屏与更新日志页随时可查全部历史版本。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "See every update's benefit at a glance with a 120fps release history popover",
+        "highlights": [
+          {
+            "title": "Clear One-Line Update Summary",
+            "detail": "The About page now pairs a color-coded status badge with a plain-language benefit summary so you always know what changed."
+          },
+          {
+            "title": "120fps Full Version History Popover",
+            "detail": "Click the update row to browse the complete release timeline in a smooth native popover that adapts to your app language."
+          },
+          {
+            "title": "Bilingual Release Notes Everywhere",
+            "detail": "GitHub Releases now publish both English and Simplified Chinese notes, mirrored on the website hero and changelog page."
+          }
+        ]
+      }
+    },
+    {
+      "version": "1.7.1",
+      "date": "2026-12-12",
+      "zh": {
+        "headline": "应用内一键更新不再卡死，重启安装约 1 秒自动完成",
+        "highlights": [
+          {
+            "title": "应用内更新秒级完成",
+            "detail": "点击「重启并安装」后先安全收尾后台服务，再约 1 秒完成替换并重新打开，不再卡在准备界面。"
+          },
+          {
+            "title": "更新异常自动回滚兜底",
+            "detail": "若升级过程出现意外，自动恢复旧版并打开安装包，同时保留完整更新日志，不影响正常上网。"
+          },
+          {
+            "title": "日常退出更稳更快",
+            "detail": "为应用退出增加超时保护，避免后台偶发未响应导致界面僵死。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Freeze-free in-app updates that restart and install in about a second",
+        "highlights": [
+          {
+            "title": "1-Second In-App Updates",
+            "detail": "Clicking Restart & Install now cleanly stops background services first and relaunches the new version in about a second without hanging."
+          },
+          {
+            "title": "Automatic Safe Rollback",
+            "detail": "If an update ever fails, Pax Connect automatically restores your previous version and opens the verified installer so your network stays intact."
+          },
+          {
+            "title": "Faster, Safer Quit",
+            "detail": "Added a bounded shutdown guard so quitting the app never leaves the window frozen."
+          }
+        ]
+      }
+    },
+    {
+      "version": "1.7.0",
+      "date": "2026-12-12",
+      "zh": {
+        "headline": "全协议极速批量导入与秒级切线，网络切换更稳更顺手",
+        "highlights": [
+          {
+            "title": "全协议批量导入与分组管理",
+            "detail": "支持主流 sing-box 全协议高速批量导入，新增 120fps 导入面板、线路分组、出口地区标识与一键批量删除。"
+          },
+          {
+            "title": "连点秒切与断网自动恢复",
+            "detail": "快速切换多条线路即时响应不排队，切换 Wi-Fi 或网络抖动时自动探测并快速恢复可用连接。"
+          },
+          {
+            "title": "更轻更流畅的日常体验",
+            "detail": "优化测速、流量列表与弹窗动效，减少后台无谓开销，界面交互全程顺滑。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Full-protocol batch import, instant route switching, and faster recovery",
+        "highlights": [
+          {
+            "title": "Batch Import & Route Groups",
+            "detail": "Import full sing-box protocol links at high speed with a 120fps import sheet, groups, exit region flags, and bulk delete."
+          },
+          {
+            "title": "Instant Switching & Auto-Recovery",
+            "detail": "Rapid route clicks take effect immediately without queuing, and Wi-Fi changes or drops recover automatically."
+          },
+          {
+            "title": "Smoother Everyday Performance",
+            "detail": "Faster probing, smoother 120fps popovers, and lower background overhead across traffic and route views."
+          }
+        ]
+      }
+    },
+    {
+      "version": "1.6.2",
+      "date": "2026-12-09",
+      "zh": {
+        "headline": "更新后自动清理临时安装包，释放本机磁盘空间",
+        "highlights": [
+          {
+            "title": "更新后自动清理缓存",
+            "detail": "成功安装新版本后自动删除约 21 MB 临时安装包缓存，不再占用磁盘。"
+          },
+          {
+            "title": "更新状态异常自动恢复",
+            "detail": "取消重启确认或回退手动安装时，更新按钮自动恢复可用，不再永久灰置。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Automatic installer cache cleanup after updates and safer state recovery",
+        "highlights": [
+          {
+            "title": "Automatic Post-Update Cleanup",
+            "detail": "Removes ~21 MB of temporary update files automatically after a successful upgrade."
+          },
+          {
+            "title": "Reliable Button Recovery",
+            "detail": "Canceling a restart prompt or falling back to manual install cleanly restores the update button."
+          }
+        ]
+      }
+    },
+    {
+      "version": "1.6.1",
+      "date": "2026-12-09",
+      "zh": {
+        "headline": "内存占用直降七成，原生开关代理与更轻快的本地 MCP",
+        "highlights": [
+          {
+            "title": "更省内存、更低 CPU",
+            "detail": "后台存储与通信全面切至 macOS 原生能力，后台内存直降 67%–76%，静默运行时几乎零占用。"
+          },
+          {
+            "title": "代理开关即点即生效",
+            "detail": "原生系统接口切换代理与读取路由，响应极快，并新增后台自动恢复能力。"
+          },
+          {
+            "title": "更简洁的本地 MCP 与性能监测",
+            "detail": "本地 MCP 精简为 10 个核心工具并附内置使用指南；关于页新增实时 CPU/内存趋势图与磁盘清理。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Up to 76% lower background memory, instant proxy toggles, and faster MCP",
+        "highlights": [
+          {
+            "title": "Dramatically Lower Footprint",
+            "detail": "Switched storage and transport to native macOS frameworks, cutting background RAM by 67%–76% with near-zero idle CPU."
+          },
+          {
+            "title": "Instant Native Proxy Switching",
+            "detail": "Direct system APIs make proxy toggling instantaneous and add automatic background self-healing."
+          },
+          {
+            "title": "Streamlined 10-Tool MCP & Live Metrics",
+            "detail": "Focused local MCP into 10 core tools with an in-app guide, plus live CPU/memory charts and disk cleanup in About."
+          }
+        ]
+      }
+    },
+    {
+      "version": "1.5.0",
+      "date": "2026-12-08",
+      "zh": {
+        "headline": "新增应用内自动更新与 sing-box v1.14.8，中英文体验更完整",
+        "highlights": [
+          {
+            "title": "支持应用内一键检查与更新",
+            "detail": "内置签名校验与安全替换机制，无需每次手动下载安装包。"
+          },
+          {
+            "title": "内置内核升级至 sing-box v1.14.8",
+            "detail": "同步最新稳定版核心与路由保护，兼顾兼容性与稳定性。"
+          },
+          {
+            "title": "完整英文界面与一键 MCP 接入",
+            "detail": "补齐英文模式文案，统一各 AI 客户端的本地 MCP 接入入口。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Built-in auto-updates, sing-box v1.14.8, and complete English UI",
+        "highlights": [
+          {
+            "title": "In-App Auto-Updates",
+            "detail": "Check, verify with Ed25519 signatures, and install new releases directly from the About page."
+          },
+          {
+            "title": "sing-box v1.14.8 Core",
+            "detail": "Upgraded the embedded engine for improved protocol support and connection stability."
+          },
+          {
+            "title": "Complete English Localization & Unified MCP",
+            "detail": "Polished English copy across the app and streamlined MCP setup for AI coding tools."
+          }
+        ]
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-05",
+      "zh": {
+        "headline": "全新 AI 会话费用与缓存分析工作台，一眼看清每一笔开销",
+        "highlights": [
+          {
+            "title": "直击缓存浪费与超限会话",
+            "detail": "按正常缓存、缓存重写与超限三档清晰呈现，自动置顶高开销问题会话。"
+          },
+          {
+            "title": "一目了然的 KPI 与趋势诊断",
+            "detail": "顶部三张关键指标卡配单会话一句诊断与上下文水位图，快速定位费用异常。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "All-new AI session cost & cache analyzer to spot token waste at a glance",
+        "highlights": [
+          {
+            "title": "Clear Cache & Limit Breakdown",
+            "detail": "Highlights healthy cache hits, cache rewrites, and limit-exceeding sessions automatically."
+          },
+          {
+            "title": "Actionable KPIs & Session Diagnostics",
+            "detail": "Top KPI cards, plain-language session diagnostics, and context trend charts help control AI spend."
+          }
+        ]
+      }
+    }
+  ]
+}

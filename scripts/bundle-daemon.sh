@@ -38,6 +38,7 @@ files = [
     Path("macos/PaxConnect/Resources/LaunchDaemons/dev.moore.pax-connect.daemon.plist"),
     Path("scripts/bundle-daemon.sh"), Path("scripts/mcp-notices.py"),
     Path("daemon/go.mod"), Path("daemon/go.sum"),
+    Path("docs/release/release-notes.json"),
 ]
 for directory in (Path("rulesets"), Path("third_party/licenses")):
     if directory.is_dir():
@@ -83,6 +84,9 @@ done
 for f in third_party/licenses/*.txt; do
   clone_file "$f" "${RESOURCES}/licenses/$(basename "$f")"
 done
+if [ -f docs/release/release-notes.json ]; then
+  clone_file docs/release/release-notes.json "${RESOURCES}/release-highlights.json"
+fi
 
 # 3. 单次 Python 计算全部指纹并校验嵌入版本，同时刷新 MCP 依赖许可（带缓存）。
 python3 - "$DESTINATION" "$RESOURCES" <<'PY'

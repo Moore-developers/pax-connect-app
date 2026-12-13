@@ -14,7 +14,10 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
   private let versionBadge = PaxToneBadge("", tone: .neutral)
   private let envLine = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let daemonStatus = PaxText.label("", font: PaxTheme.Typography.time)
-  private var updateDetail = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
+  private lazy var updateHeadlineRow = AboutUpdateHeadlineRow { [weak self] in
+    self?.toggleChangelogPopover()
+  }
+  private let changelogPopover = AboutChangelogPopover()
   private var updateActionButton: PaxRouteButton?
   private var updateNotesButton: PaxRouteButton?
   private var autoCheckSwitch: NSSwitch?
@@ -192,8 +195,7 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
     if let toggle = autoCheckSwitch, let autoLabel = autoCheckLabel {
       let sep = NSBox()
       sep.boxType = .separator
-      updateDetail.lineBreakMode = .byTruncatingTail
-      let bottomRow = NSStackView(views: [updateDetail, NSView(), autoLabel, toggle])
+      let bottomRow = NSStackView(views: [updateHeadlineRow, NSView(), autoLabel, toggle])
       bottomRow.orientation = .horizontal
       bottomRow.alignment = .centerY
       bottomRow.spacing = 8
@@ -344,7 +346,16 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
   }
 
   @objc private func openUpdateNotes() {
-    store.update?.openCurrentReleaseNotes()
+    toggleChangelogPopover()
+  }
+
+  private func toggleChangelogPopover() {
+    guard let update = store.update else { return }
+    changelogPopover.toggle(
+      relativeTo: updateHeadlineRow, store: update, context: interfaceCopy.context
+    ) { [weak self] in
+      self?.performUpdateAction()
+    }
   }
 
   @objc private func toggleAutoCheck(_ sender: NSSwitch) {
@@ -355,49 +366,78 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
     guard let update = store.update, let action = updateActionButton else { return }
     autoCheckSwitch?.state = update.autoCheckEnabled ? .on : .off
     autoCheckLabel?.stringValue = interfaceCopy.text("about.update.auto_check")
-    var detail = interfaceCopy.text("about.update.idle")
+    let isEnglish = interfaceCopy.context.language == .english
+    let history = update.mergedHistory()
+    let hasChangelog = !history.isEmpty
+    let currentHeadline =
+      (history.first(where: { $0.version == update.currentVersion }) ?? history.first)?
+      .localizedNotes(isEnglish: isEnglish).headline ?? ""
+    var badgeText = interfaceCopy.text("about.update.badge_up_to_date")
+    var badgeTone: PaxToneBadge.Tone = .success
+    var headline = currentHeadline.isEmpty ? interfaceCopy.text("about.update.idle") : currentHeadline
     var buttonKey = "about.update.check_action"
     var enabled = true
     var showNotes = false
     switch update.state {
-    case .idle: break
+    case .idle, .upToDate:
+      break
     case .checking:
-      detail = interfaceCopy.text("about.update.checking")
+      badgeText = interfaceCopy.text("about.update.badge_checking")
+      badgeTone = .neutral
+      headline = interfaceCopy.text("about.update.checking")
       enabled = false
-    case .upToDate:
-      detail = interfaceCopy.text("about.update.up_to_date")
     case .available(let feed):
-      detail =
-        feed.singboxVersion.isEmpty
-        ? interfaceCopy.text(
-          "about.update.available", ["version": feed.version, "build": feed.build])
-        : interfaceCopy.text(
-          "about.update.available_kernel",
-          ["version": feed.version, "build": feed.build, "kernel": feed.singboxVersion])
+      badgeText = interfaceCopy.text("about.update.badge_available", ["version": feed.version])
+      badgeTone = .warning
+      let feedHeadline =
+        feed.asHistoryEntry()?.localizedNotes(isEnglish: isEnglish).headline ?? ""
+      headline =
+        feedHeadline.isEmpty
+        ? interfaceCopy.text("about.update.available", ["version": feed.version, "build": feed.build])
+        : feedHeadline
       buttonKey = "about.update.download_action"
-      showNotes = !feed.releaseNotesURL.isEmpty
+      showNotes = hasChangelog || !feed.releaseNotesURL.isEmpty
     case .downloading(let feed, let progress):
       let pct = String(Int((progress * 100).rounded()))
-      detail = interfaceCopy.text(
-        "about.update.downloading", ["version": feed.version, "percent": pct])
+      badgeText = interfaceCopy.text("about.update.badge_downloading", ["percent": pct])
+      badgeTone = .neutral
+      headline =
+        feed.asHistoryEntry()?.localizedNotes(isEnglish: isEnglish).headline
+        ?? interfaceCopy.text("about.update.downloading", ["version": feed.version, "percent": pct])
       buttonKey = "about.update.download_action"
       enabled = false
     case .verifying:
-      detail = interfaceCopy.text("about.update.verifying")
+      badgeText = interfaceCopy.text("about.update.badge_verifying")
+      badgeTone = .neutral
+      headline = interfaceCopy.text("about.update.verifying")
       buttonKey = "about.update.download_action"
       enabled = false
     case .readyToInstall(let feed, _, _):
-      detail = interfaceCopy.text("about.update.ready", ["version": feed.version])
+      badgeText = interfaceCopy.text("about.update.badge_ready", ["version": feed.version])
+      badgeTone = .success
+      let feedHeadline =
+        feed.asHistoryEntry()?.localizedNotes(isEnglish: isEnglish).headline ?? ""
+      headline =
+        feedHeadline.isEmpty
+        ? interfaceCopy.text("about.update.ready", ["version": feed.version])
+        : feedHeadline
       buttonKey = "about.update.install_action"
-      showNotes = !feed.releaseNotesURL.isEmpty
+      showNotes = hasChangelog || !feed.releaseNotesURL.isEmpty
     case .installing:
-      detail = interfaceCopy.text("about.update.installing")
+      badgeText = interfaceCopy.text("about.update.badge_installing")
+      badgeTone = .neutral
+      headline = interfaceCopy.text("about.update.installing")
       buttonKey = "about.update.install_action"
       enabled = false
     case .failed(let key):
-      detail = interfaceCopy.text(key)
+      badgeText = interfaceCopy.text("about.update.badge_failed")
+      badgeTone = .error
+      headline = interfaceCopy.text(key)
     }
-    updateDetail.stringValue = detail
+    updateHeadlineRow.apply(
+      badge: badgeText, tone: badgeTone, headline: headline,
+      hint: interfaceCopy.text("about.update.changelog_hint"),
+      interactive: hasChangelog)
     action.title = interfaceCopy.text(buttonKey)
     action.isEnabled = enabled
     updateNotesButton?.title = interfaceCopy.text("about.update.notes_action")

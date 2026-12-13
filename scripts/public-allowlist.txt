@@ -24,4 +24,5 @@ docs/release/geolite-redistribution.md
 docs/release/INSTALL.zh-CN.html
 docs/release/INSTALL.zh-CN.md
 docs/release/RELEASE-NOTES.zh-CN.md
+docs/release/release-notes.json
 docs/release/github-release-*.md

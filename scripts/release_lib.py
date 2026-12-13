@@ -83,6 +83,72 @@ def git_archive_bytes(repo: Path, ref: str, paths: list[str] | None = None) -> b
     return res.stdout
 
 
+def load_release_ledger(path: Path = ROOT / 'docs/release/release-notes.json') -> list[dict]:
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding='utf-8'))
+    return list(data.get('releases') or [])
+
+
+def render_bilingual_github_notes(entry: dict, *, public_repo: str, kernel_version: str = 'v1.14.8') -> str:
+    """Render formal + plain-language bilingual (English + 简体中文) GitHub Release notes."""
+    version = entry['version']
+    en = entry.get('en') or {}
+    zh = entry.get('zh') or {}
+    lines = [f"## What's New in Pax Connect v{version} (Beta)", '']
+    if en.get('headline'):
+        lines.extend([f"> {en['headline']}", ''])
+    for item in en.get('highlights') or []:
+        lines.append(f"- **{item['title']}**: {item['detail']}")
+    lines.extend([
+        '',
+        '---',
+        '',
+        '## 本次更新（简体中文）',
+        '',
+    ])
+    if zh.get('headline'):
+        lines.extend([f"> {zh['headline']}", ''])
+    for item in zh.get('highlights') or []:
+        lines.append(f"- **{item['title']}**：{item['detail']}")
+    lines.extend([
+        '',
+        '---',
+        '',
+        f'macOS 15.0+ · Apple Silicon · Built-in sing-box {kernel_version} · '
+        f'[Source Code](https://github.com/{public_repo}/tree/v{version}) · '
+        f'[Report Issue](https://github.com/{public_repo}/issues)',
+        '',
+        'Upgrade via in-app auto-update, `brew upgrade --cask moore-developers/tap/pax-connect`, '
+        'or drag the new app into `/Applications`. Existing routes, rules, and local data are preserved.',
+        '',
+    ])
+    return '\n'.join(lines)
+
+
+def render_web_release_history_ts(releases: list[dict]) -> str:
+    """Generate ../web/pax-connect/src/lib/release-history.ts from release-notes.json."""
+    payload = json.dumps(releases, ensure_ascii=False, indent=2)
+    return (
+        '/** Auto-synced from pax-connect/docs/release/release-notes.json during release. */\n'
+        'export interface ReleaseHighlight {\n'
+        '  readonly title: string;\n'
+        '  readonly detail: string;\n'
+        '}\n\n'
+        'export interface ReleaseLocaleNotes {\n'
+        '  readonly headline: string;\n'
+        '  readonly highlights: readonly ReleaseHighlight[];\n'
+        '}\n\n'
+        'export interface ReleaseHistoryEntry {\n'
+        '  readonly version: string;\n'
+        '  readonly date: string;\n'
+        '  readonly zh: ReleaseLocaleNotes;\n'
+        '  readonly en: ReleaseLocaleNotes;\n'
+        '}\n\n'
+        f'export const releaseHistory: readonly ReleaseHistoryEntry[] = {payload} as const;\n'
+    )
+
+
 def render_release_ts(content: str, *, version: str, build: int, size_bytes: int, sha256: str) -> str:
     """Update publishedRelease fields in ../web/pax-connect/src/lib/release.ts."""
     replacements = [
