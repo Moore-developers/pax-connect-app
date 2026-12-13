@@ -230,10 +230,14 @@ private final class PaxPopoverHostController: NSViewController {
     clearContainer()
 
     pinContentDirectly(content: content, innerWidth: nil, insets: insets, cardStyle: cardStyle)
-    container.layoutSubtreeIfNeeded()
-    let fitting = container.fittingSize
-    let finalWidth = ceil(fitting.width)
-    let contentHeight = ceil(fitting.height)
+    // Reset any stale frame size left by a previously shown taller popover before measuring.
+    if container.superview == nil {
+      container.setFrameSize(.zero)
+    }
+    content.layoutSubtreeIfNeeded()
+    let contentFit = content.fittingSize
+    let finalWidth = ceil(contentFit.width + insets.left + insets.right)
+    let contentHeight = ceil(contentFit.height + insets.top + insets.bottom)
     let visibleHeight = maxHeight.map { min(contentHeight, $0) } ?? contentHeight
 
     let size = NSSize(width: finalWidth, height: visibleHeight)

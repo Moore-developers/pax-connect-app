@@ -11,6 +11,8 @@ final class DashboardTransferCell: NSView {
     font: PaxTheme.Typography.metric(size: 13), color: PaxTheme.DashboardColor.greenLabel,
     alignment: .left, format: { "↓ " + TrafficFormatting.bytes(UInt64(max(0, $0.rounded()))) })
 
+  var usesNativeToolTip = true
+
   init(_ transfer: RoutingTrafficCellKey.Transfer, context: PresentationContext) {
     super.init(frame: .zero)
     up.lineBreakMode = .byClipping
@@ -32,8 +34,12 @@ final class DashboardTransferCell: NSView {
     let dChanged = down.setNumericValue(
       transfer.known ? Double(transfer.download) : nil, fallback: "↓ —", animated: animated)
     if uChanged || dChanged { needsLayout = true }
-    let tip = transfer.note(presentation: context) ?? transfer.readout(presentation: context)
-    if toolTip != tip { toolTip = tip }
+    if usesNativeToolTip {
+      let tip = transfer.note(presentation: context) ?? transfer.readout(presentation: context)
+      if toolTip != tip { toolTip = tip }
+    } else if toolTip != nil {
+      toolTip = nil
+    }
   }
   override func layout() {
     super.layout()
@@ -51,6 +57,8 @@ final class RoutingTrafficCountCell: NSView {
   private let count = PaxAnimatedMetricLabel(
     font: PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont), alignment: .center)
   private let failures = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
+
+  var usesNativeToolTip = true
 
   init(_ value: RoutingTrafficCellKey.Count, context: PresentationContext = .chinese) {
     super.init(frame: .zero)
@@ -85,11 +93,17 @@ final class RoutingTrafficCountCell: NSView {
     if failures.stringValue != failureText { failures.stringValue = failureText }
     if failures.isHidden != failureText.isEmpty { failures.isHidden = failureText.isEmpty }
     let evidence = value.evidence(presentation: context)
-    if toolTip != evidence {
-      count.toolTip = evidence
-      failures.toolTip = evidence
-      toolTip = evidence
-      setAccessibilityLabel(evidence)
+    setAccessibilityLabel(evidence)
+    if usesNativeToolTip {
+      if toolTip != evidence {
+        count.toolTip = evidence
+        failures.toolTip = evidence
+        toolTip = evidence
+      }
+    } else if toolTip != nil || count.toolTip != nil || failures.toolTip != nil {
+      count.toolTip = nil
+      failures.toolTip = nil
+      toolTip = nil
     }
   }
 }

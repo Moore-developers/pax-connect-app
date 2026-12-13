@@ -2,6 +2,44 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.11.0",
+      "date": "2026-12-13",
+      "zh": {
+        "headline": "重构流量分析「实际去向」多线路展示，全表悬停升级为自适应 Liquid Glass 结构化浮层",
+        "highlights": [
+          {
+            "title": "多代理线路不再互相挤压，按真实流量主次排序",
+            "detail": "「实际去向」列改为单一主去向胶囊加不可压缩溢出角标（代理+直连显示「+ 直连」，其余多线路显示「+N」），严格沿用后台流量与连接数主次排序，并过滤已有明确去向时的「去向未记录」干扰项。"
+          },
+          {
+            "title": "流量分析升级自适应 Liquid Glass 结构化浮层",
+            "detail": "将概览「今日流量分析」与流量页的悬停提示统一升级为内容自适应宽度的原生 Liquid Glass 浮层，结构化展示去向分布、流量/连接与阻断汇总，以及去重后的规则匹配证据，并取消连接数与传输列的冗余悬停提示。"
+          },
+          {
+            "title": "120fps 悬停防抖与紧致自适应排版",
+            "detail": "为表格共享浮层引入 160ms 首次驻留 / 50ms 相邻切换双阶段防抖与 ProMotion 淡入，修复不同高度浮层切换时的留白残留，保持滚动与实时刷新流畅。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Redesigned multi-exit traffic cells and upgraded traffic analysis hovers to adaptive Liquid Glass popovers",
+        "highlights": [
+          {
+            "title": "Readable Multi-Proxy Exits Ranked by Actual Traffic",
+            "detail": "Replaced squished side-by-side proxy badges with a single dominant exit pill plus a non-compressible overflow badge ('+ Direct' or '+N'), ranked by backend traffic volume and connections while filtering out contradictory unknown exits."
+          },
+          {
+            "title": "Content-Adaptive Structured Liquid Glass Popovers",
+            "detail": "Upgraded Traffic Analysis hover tooltips in Dashboard and Routing to native Liquid Glass popovers with structured exit breakdowns, deduplicated rule-match evidence, and cleaner noise-free count/transfer columns."
+          },
+          {
+            "title": "120fps Hover Intent & Tight Popover Sizing",
+            "detail": "Added two-stage hover intent (160ms initial / 50ms warm switch) with ProMotion fade-in and eliminated stale popover heights when switching between tall and compact cards."
+          }
+        ]
+      }
+    },
+    {
       "version": "1.10.0",
       "date": "2026-12-13",
       "zh": {

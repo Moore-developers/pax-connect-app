@@ -15,12 +15,27 @@ import AppKit
 
   private let cardStyle: PaxCard.Style
   private let interactive: Bool
+  private let hoverDelay: TimeInterval
+  private let warmSwitchDelay: TimeInterval
+  private let animatePresentation: Bool
   private var keyboardPinned = false
   private var dismissal: Task<Void, Never>?
+  private var pendingShow: Task<Void, Never>?
+  private weak var pendingHost: NSView?
+  private var lastClosedAt: TimeInterval = 0
 
-  public init(interactive: Bool = false, cardStyle: PaxCard.Style = .standard) {
+  public init(
+    interactive: Bool = false,
+    cardStyle: PaxCard.Style = .standard,
+    hoverDelay: TimeInterval = 0,
+    warmSwitchDelay: TimeInterval = 0,
+    animatePresentation: Bool = false
+  ) {
     self.cardStyle = cardStyle
     self.interactive = interactive
+    self.hoverDelay = max(0, hoverDelay)
+    self.warmSwitchDelay = max(0, warmSwitchDelay)
+    self.animatePresentation = animatePresentation
     panel.animates = false
     monitor = NSEvent.addLocalMonitorForEvents(
       matching: [.scrollWheel, .mouseMoved, .leftMouseDown, .rightMouseDown, .keyDown]
@@ -33,9 +48,20 @@ import AppKit
     if let monitor { NSEvent.removeMonitor(monitor) }
   }
   public func close(from host: NSView? = nil) {
+    if let host, pendingHost === host {
+      pendingShow?.cancel()
+      pendingShow = nil
+      pendingHost = nil
+    }
     if let host, owner !== host { return }
+    pendingShow?.cancel()
+    pendingShow = nil
+    pendingHost = nil
     dismissal?.cancel()
     dismissal = nil
+    if panel.isShown {
+      lastClosedAt = ProcessInfo.processInfo.systemUptime
+    }
     panel.close()
     keyboardPinned = false
     owner = nil
@@ -44,6 +70,35 @@ import AppKit
   func canShow(in window: NSWindow?) -> Bool {
     guard let window else { return false }
     return window !== scrollingWindow
+  }
+  func enter(from targetHost: NSView, content: @escaping () -> NSView?) {
+    guard canShow(in: targetHost.window), !isShowing(from: targetHost) else { return }
+    if pendingHost === targetHost && pendingShow != nil { return }
+    pendingShow?.cancel()
+    pendingShow = nil
+    pendingHost = nil
+    let isWarm =
+      panel.isShown || (ProcessInfo.processInfo.systemUptime - lastClosedAt) < 0.35
+    let delay = isWarm ? warmSwitchDelay : hoverDelay
+    if delay <= 0 {
+      if let view = content() { show(view, from: targetHost) }
+      return
+    }
+    pendingHost = targetHost
+    pendingShow = Task { @MainActor [weak self, weak targetHost] in
+      do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+      guard let self, let targetHost, self.pendingHost === targetHost else { return }
+      self.pendingShow = nil
+      self.pendingHost = nil
+      guard self.canShow(in: targetHost.window), !self.isShowing(from: targetHost),
+        let window = targetHost.window
+      else { return }
+      let hostScreen = window.convertToScreen(targetHost.convert(targetHost.bounds, to: nil))
+      guard hostScreen.contains(NSEvent.mouseLocation) else { return }
+      if let view = content() {
+        self.show(view, from: targetHost)
+      }
+    }
   }
   func show(_ content: NSView, from targetHost: NSView) {
     guard let window = targetHost.window, window !== scrollingWindow else { return }
@@ -70,7 +125,7 @@ import AppKit
     }
     host.show(
       relativeTo: anchor, of: targetHost, preferredEdge: edge,
-      appearance: targetHost.effectiveAppearance, animated: false)
+      appearance: targetHost.effectiveAppearance, animated: animatePresentation ? nil : false)
   }
 
   /// Place the popover so it stays clear of the pointer and hovered row whenever screen space allows.
@@ -115,6 +170,11 @@ import AppKit
   }
 
   func leave(from host: NSView) {
+    if pendingHost === host {
+      pendingShow?.cancel()
+      pendingShow = nil
+      pendingHost = nil
+    }
     guard owner === host else { return }
     if !interactive {
       close(from: host)
@@ -193,12 +253,14 @@ import AppKit
 
 /// Hover opens a styled readout; scroll/detach closes it. Mouse movement resumes after scrolling.
 @MainActor public final class PaxHoverReadoutHost: NSView {
+  public let child: NSView
   private let readout: PaxHoverReadout
-  private let content: () -> NSView?
+  public var content: () -> NSView?
   public init(
     _ child: NSView, readout: PaxHoverReadout,
     content: @escaping () -> NSView?
   ) {
+    self.child = child
     self.readout = readout
     self.content = content
     super.init(frame: .zero)
@@ -217,18 +279,12 @@ import AppKit
         owner: self))
   }
   @available(*, unavailable) public required init?(coder: NSCoder) { fatalError("代码构建") }
+  public override var intrinsicContentSize: NSSize { child.intrinsicContentSize }
   public override func mouseEntered(with event: NSEvent) {
-    guard readout.canShow(in: window), !readout.isShowing(from: self), let content = content() else {
-      return
-    }
-    readout.show(content, from: self)
+    readout.enter(from: self, content: content)
   }
   public override func mouseMoved(with event: NSEvent) {
-    // The coordinator keeps one panel; don't rebuild it for every pixel of movement.
-    guard readout.canShow(in: window), !readout.isShowing(from: self), let content = content() else {
-      return
-    }
-    readout.show(content, from: self)
+    readout.enter(from: self, content: content)
   }
   public override func mouseExited(with event: NSEvent) { readout.leave(from: self) }
   public override func viewDidMoveToWindow() {

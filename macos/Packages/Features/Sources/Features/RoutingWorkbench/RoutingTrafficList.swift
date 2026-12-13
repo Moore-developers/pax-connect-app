@@ -69,6 +69,9 @@ final class RoutingTrafficList: NSObject {
   let style: Style
   let icons: WorkbenchObjectIcons
   let tooltip: PaxChartTooltipCoordinator
+  private let hoverReadout = PaxHoverReadout(
+    interactive: false, cardStyle: .standard,
+    hoverDelay: 0.16, warmSwitchDelay: 0.05, animatePresentation: true)
   private var renderedRows: [PaxCore.TrafficRow] = []
   private var renderedScope: String?
   private var renderedHasMore = false
@@ -371,7 +374,8 @@ final class RoutingTrafficList: NSObject {
     if id.hasPrefix("placeholder-") { return NSView() }
     return makeRoutingTrafficCell(
       id, column: column, key: key ?? cellKey(id, column: column), store: store,
-      icons: icons, tooltip: tooltip, context: context, rowActivationOnly: style.scrollMode == .page
+      icons: icons, tooltip: tooltip, hoverReadout: hoverReadout,
+      context: context, rowActivationOnly: style.scrollMode == .page
     ) {
       [weak self] in self?.onOpen?(id)
     }

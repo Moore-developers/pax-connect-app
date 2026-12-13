@@ -129,22 +129,39 @@ func routingTrafficCellKey(
 }
 
 @MainActor
+private func clearNativeToolTips(_ view: NSView) {
+  view.toolTip = nil
+  for child in view.subviews { clearNativeToolTips(child) }
+}
+
+@MainActor
+private func wrapTrafficPopover(
+  _ view: NSView, readout: PaxHoverReadout?, content: @escaping () -> NSView?
+) -> NSView {
+  guard let readout else { return view }
+  clearNativeToolTips(view)
+  return PaxHoverReadoutHost(view, readout: readout, content: content)
+}
+
+@MainActor
 func updateRoutingTrafficCell(
   _ cell: NSView, key: RoutingTrafficCellKey, store: RoutingWorkbenchStore,
   icons: WorkbenchObjectIcons, tooltip: PaxChartTooltipCoordinator,
   context: PresentationContext = .chinese, rowActivationOnly: Bool = false
 ) -> Bool {
+  let hasHoverHost = cell is PaxHoverReadoutHost
+  let target = (cell as? PaxHoverReadoutHost)?.child ?? cell
   switch key {
   case .identity(_, let dimRaw, let objectID, let name, let sourceLabel):
     guard rowActivationOnly, dimRaw != RoutingWorkbenchStore.Dimension.domain.rawValue,
-      sourceLabel.isEmpty, let view = cell as? PaxObjectIdentityView
+      sourceLabel.isEmpty, let view = target as? PaxObjectIdentityView
     else { return false }
     let image = icons.image(
       kind: .application, id: objectID.isEmpty ? name : objectID, name: name)
     view.update(image: image, iconSize: PaxTheme.Dashboard.nodeTitle, tint: nil, title: name)
     return true
   case .rule(let match, let rules):
-    guard rules.isEmpty, let label = cell as? NSTextField else { return false }
+    guard rules.isEmpty, let label = target as? NSTextField else { return false }
     let title = TrafficRuleFormatting.latestTitle(match, context: context)
     if label.stringValue != title {
       let paragraph = NSMutableParagraphStyle()
@@ -153,11 +170,13 @@ func updateRoutingTrafficCell(
       label.attributedStringValue = NSAttributedString(
         string: title, attributes: [.paragraphStyle: paragraph])
     }
-    let tip = TrafficRuleFormatting.latestEvidence(match, context: context)
-    if label.toolTip != tip { label.toolTip = tip }
+    if !hasHoverHost {
+      let tip = TrafficRuleFormatting.latestEvidence(match, context: context)
+      if label.toolTip != tip { label.toolTip = tip }
+    }
     return true
   case .latency(let latency):
-    guard let view = cell as? PaxTimeLatencyView else { return false }
+    guard let view = target as? PaxTimeLatencyView else { return false }
     let sameObject = view.chart.pinKey == latency.pinKey
     if !sameObject { view.chart.pinKey = latency.pinKey }
     if view.chart.style.title != latency.title(presentation: context) {
@@ -170,18 +189,19 @@ func updateRoutingTrafficCell(
       context: latency.context(presentation: context),
       animate: sameObject)
   case .count(let count):
-    guard let view = cell as? RoutingTrafficCountCell else { return false }
+    guard let view = target as? RoutingTrafficCountCell else { return false }
     view.apply(count, context: context, animated: true)
   case .transfer(let transfer):
     if PaxTrafficCells.updateTransfer(
-      cell, uploadText: transfer.uploadText, downloadText: transfer.downloadText,
+      target, uploadText: transfer.uploadText, downloadText: transfer.downloadText,
       upload: Double(transfer.upload), download: Double(transfer.download),
-      tooltip: transfer.known ? tooltip : nil, note: transfer.note(presentation: context),
+      tooltip: nil,
+      note: transfer.note(presentation: context),
       accessibilityReadout: transfer.readout(presentation: context))
     {
       return true
     }
-    guard let dashboardTransfer = cell as? DashboardTransferCell else { return false }
+    guard let dashboardTransfer = target as? DashboardTransferCell else { return false }
     dashboardTransfer.apply(transfer, context: context, animated: true)
     return true
   default: return false
@@ -193,13 +213,19 @@ func updateRoutingTrafficCell(
 func makeRoutingTrafficCell(
   _ id: String, column: Int, key: RoutingTrafficCellKey?,
   store: RoutingWorkbenchStore, icons: WorkbenchObjectIcons,
-  tooltip: PaxChartTooltipCoordinator, context: PresentationContext = .chinese,
+  tooltip: PaxChartTooltipCoordinator, hoverReadout: PaxHoverReadout? = nil,
+  context: PresentationContext = .chinese,
   rowActivationOnly: Bool = false, onActivate: @escaping () -> Void
 ) -> NSView? {
   if id == RoutingTrafficList.loadMoreRowID || id == RoutingTrafficList.endOfListRowID {
     return NSView()
   }
-  if case .count(let count) = key { return RoutingTrafficCountCell(count, context: context) }
+  if case .count(let count) = key {
+    let cell = RoutingTrafficCountCell(count, context: context)
+    cell.usesNativeToolTip = false
+    clearNativeToolTips(cell)
+    return cell
+  }
   guard
     let row = store.telemetry == nil
       ? store.visibleRows.first(where: { $0.id == id }) : store.liveRow(id: id)
@@ -211,14 +237,20 @@ func makeRoutingTrafficCell(
     } else {
       transfer = .init(upload: row.upload, download: row.download, known: true)
     }
-    return DashboardTransferCell(transfer, context: context)
+    let cell = DashboardTransferCell(transfer, context: context)
+    cell.usesNativeToolTip = false
+    clearNativeToolTips(cell)
+    return cell
   }
   if case .transfer(let transfer) = key {
-    return PaxTrafficCells.transfer(
+    let cell = PaxTrafficCells.transfer(
       uploadText: transfer.uploadText, downloadText: transfer.downloadText,
       upload: Double(transfer.upload), download: Double(transfer.download),
-      tooltip: transfer.known ? tooltip : nil, note: transfer.note(presentation: context),
+      tooltip: nil,
+      note: transfer.note(presentation: context),
       accessibilityReadout: transfer.readout(presentation: context))
+    clearNativeToolTips(cell)
+    return cell
   }
   let fact = store.liveFact(id: id)
   let dimension = store.dimension
@@ -226,38 +258,66 @@ func makeRoutingTrafficCell(
     let label = PaxText.label(
       row.name, font: PaxTheme.Typography.label(size: PaxTheme.Dashboard.bodyFont))
     label.toolTip = row.name
-    return icons.identityView(
+    let view = icons.identityView(
       kind: dimension == .domain ? .domain : .application, id: fact?.objectID ?? row.name,
       name: row.name, content: label,
       size: PaxTheme.Dashboard.nodeTitle)
+    return wrapTrafficPopover(view, readout: hoverReadout) { [weak store] in
+      let live = store?.liveFact(id: id)
+      return RoutingTrafficPopovers.object(
+        name: live?.name ?? row.name,
+        subtitle: dimension == .system ? (live?.sourceLabel ?? "") : "")
+    }
   }
   if column == 0, dimension == .system {
     let name = PaxTrafficCells.objectButton(
       row.name, accessibilityTitle: context.text("traffic.open_connections_ax", ["name": row.name]),
       onActivate: onActivate)
-    return icons.identityView(
+    let view = icons.identityView(
       kind: .application, id: fact?.objectID ?? row.id, name: row.name,
       content: routingSourceContent(name, title: row.name, subtitle: fact?.sourceLabel ?? ""),
       size: PaxTheme.Logs.directoryCompactIconSize)
+    return wrapTrafficPopover(view, readout: hoverReadout) { [weak store] in
+      let live = store?.liveFact(id: id)
+      return RoutingTrafficPopovers.object(
+        name: live?.name ?? row.name, subtitle: live?.sourceLabel ?? "")
+    }
   }
   if dimension == .application {
     if column == 1 {
-      if let fact { return applicationExitCell(fact, context: context, badges: true) }
-      return applicationExitCell(row, context: context, badges: true)
+      let view =
+        fact.map { applicationExitCell($0, context: context, badges: true) }
+        ?? applicationExitCell(row, context: context, badges: true)
+      return wrapTrafficPopover(view, readout: hoverReadout) { [weak store] in
+        if let live = store?.liveFact(id: id) {
+          return RoutingTrafficPopovers.exit(for: live, context: context)
+        }
+        return RoutingTrafficPopovers.exit(for: row, context: context)
+      }
     }
     if column == 2, let fact {
-      return applicationRuleCell(fact, context: context, leading: rowActivationOnly)
+      let view = applicationRuleCell(fact, context: context, leading: rowActivationOnly)
+      return wrapTrafficPopover(view, readout: hoverReadout) { [weak store] in
+        guard let live = store?.liveFact(id: id) else { return nil }
+        return RoutingTrafficPopovers.rule(for: live, context: context)
+      }
     }
   }
   if column == 1 {
-    if let fact, !fact.exits.isEmpty {
-      return applicationExitCell(fact, context: context, badges: true)
+    let view: NSView
+    if let fact {
+      view = applicationExitCell(fact, context: context, badges: true)
+    } else {
+      let direction =
+        row.direction == .direct ? "direct" : row.direction == .proxy ? "proxy" : "unknown"
+      view = overviewExitBadge(row.route, direction: direction)
     }
-    let direction =
-      fact?.direction
-      ?? (row.direction == .direct ? "direct" : row.direction == .proxy ? "proxy" : "unknown")
-    let title = fact.map { TrafficFormatting.actualConnections($0, context: context) } ?? row.route
-    return overviewExitBadge(title, direction: direction)
+    return wrapTrafficPopover(view, readout: hoverReadout) { [weak store] in
+      if let live = store?.liveFact(id: id) {
+        return RoutingTrafficPopovers.exit(for: live, context: context)
+      }
+      return RoutingTrafficPopovers.exit(for: row, context: context)
+    }
   }
   if column == 2 {
     let title =
@@ -274,7 +334,10 @@ func makeRoutingTrafficCell(
     label.lineBreakMode = .byTruncatingTail
     label.toolTip =
       fact.map { TrafficRuleFormatting.latestEvidence($0.latestMatch, context: context) } ?? title
-    return label
+    return wrapTrafficPopover(label, readout: hoverReadout) { [weak store] in
+      guard let live = store?.liveFact(id: id) else { return nil }
+      return RoutingTrafficPopovers.rule(for: live, context: context)
+    }
   }
   let baseDisplay = PaxTrafficAnalysisRow(
     id: row.id, name: row.name, symbol: row.symbol,
@@ -332,20 +395,11 @@ func makeRoutingTrafficCell(
     transferReadout: column == 5
       ? context.text("traffic.transfer_readout", ["up": display.upload, "down": display.download])
       : nil)
-  if column == 1, let fact {
-    let exits =
-      fact.exits.isEmpty
-      ? [
-        context.text("traffic_details.57319236e5") + fact.routeName
-          + context.text("traffic_details.218ed6d7ac") + fact.routeID
-      ]
-      : fact.exits.map {
-        context.text("traffic_details.57319236e5") + $0.routeName
-          + context.text("traffic_details.218ed6d7ac") + $0.routeID
-      }
-    let evidence = exits.joined(separator: "\n")
-    cell.toolTip = evidence
-    for child in cell.subviews { child.toolTip = evidence }
+  if column == 0 {
+    return wrapTrafficPopover(cell, readout: hoverReadout) { [weak store] in
+      let live = store?.liveFact(id: id)
+      return RoutingTrafficPopovers.object(name: live?.name ?? row.name)
+    }
   }
   return cell
 }

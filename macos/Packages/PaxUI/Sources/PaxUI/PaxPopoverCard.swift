@@ -17,8 +17,8 @@ public enum PaxPopoverCard {
 
   public static func header(
     title: String,
-    subtitle: String,
-    width: CGFloat
+    subtitle: String = "",
+    width: CGFloat? = nil
   ) -> NSView {
     let stack = NSStackView()
     stack.orientation = .vertical
@@ -30,21 +30,28 @@ public enum PaxPopoverCard {
     titleLabel.textColor = .labelColor
     titleLabel.lineBreakMode = .byTruncatingTail
     titleLabel.maximumNumberOfLines = 1
-    titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: width).isActive = true
-
-    let subLabel = NSTextField(labelWithString: subtitle)
-    subLabel.font = PaxTheme.Typography.caption()
-    subLabel.textColor = PaxTheme.Color.textSecondary
-    subLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    if let width {
+      titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: width).isActive = true
+    }
 
     stack.addArrangedSubview(titleLabel)
-    stack.addArrangedSubview(subLabel)
+    if !subtitle.isEmpty {
+      let subLabel = NSTextField(labelWithString: subtitle)
+      subLabel.font = PaxTheme.Typography.caption()
+      subLabel.textColor = PaxTheme.Color.textSecondary
+      subLabel.lineBreakMode = .byTruncatingTail
+      subLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      stack.addArrangedSubview(subLabel)
+    }
     return stack
   }
 
-  public static func metricStrip(_ items: [MetricItem], width: CGFloat) -> NSView {
+  public static func metricStrip(_ items: [MetricItem], width: CGFloat? = nil) -> NSView {
     let strip = PaxPopoverTintedSurface(radius: 10, tint: .labelColor, alphaLight: 0.035, alphaDark: 0.065)
-    strip.widthAnchor.constraint(equalToConstant: width).isActive = true
+    if let width {
+      strip.widthAnchor.constraint(equalToConstant: width).isActive = true
+    }
 
     let row = NSStackView()
     row.orientation = .horizontal
@@ -101,22 +108,27 @@ public enum PaxPopoverCard {
     return strip
   }
 
-  public static func sectionHeader(leading: String, trailing: String, width: CGFloat) -> NSView {
+  public static func sectionHeader(leading: String, trailing: String, width: CGFloat? = nil) -> NSView {
     let row = NSStackView()
     row.orientation = .horizontal
     row.alignment = .centerY
-    row.widthAnchor.constraint(equalToConstant: width).isActive = true
+    if let width {
+      row.widthAnchor.constraint(equalToConstant: width).isActive = true
+    }
 
     let left = NSTextField(labelWithString: leading)
     left.font = PaxTheme.Typography.label(size: 11, weight: .regular)
     left.textColor = PaxTheme.Color.textSecondary
+    left.setContentCompressionResistancePriority(.required, for: .horizontal)
 
     let spacer = NSView()
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
 
     let right = NSTextField(labelWithString: trailing)
     right.font = PaxTheme.Typography.label(size: 11, weight: .regular)
     right.textColor = PaxTheme.Color.textSecondary
+    right.setContentCompressionResistancePriority(.required, for: .horizontal)
 
     row.addArrangedSubview(left)
     row.addArrangedSubview(spacer)
@@ -130,13 +142,15 @@ public enum PaxPopoverCard {
     value: String,
     share: String,
     highlighted: Bool,
-    width: CGFloat
+    width: CGFloat? = nil
   ) -> NSView {
     let container: NSView =
       highlighted
       ? PaxPopoverTintedSurface(radius: 8, tint: dotColor, alphaLight: 0.11, alphaDark: 0.16)
       : NSView()
-    container.widthAnchor.constraint(equalToConstant: width).isActive = true
+    if let width {
+      container.widthAnchor.constraint(equalToConstant: width).isActive = true
+    }
 
     let row = NSStackView()
     row.orientation = .horizontal
@@ -170,16 +184,19 @@ public enum PaxPopoverCard {
 
     let spacer = NSView()
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
 
     let valueLabel = NSTextField(labelWithString: value)
     valueLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
     valueLabel.textColor = .labelColor
     valueLabel.setContentHuggingPriority(.required, for: .horizontal)
+    valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
     let shareLabel = NSTextField(labelWithString: share)
     shareLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     shareLabel.textColor = PaxTheme.Color.textSecondary
     shareLabel.setContentHuggingPriority(.required, for: .horizontal)
+    shareLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
     row.addArrangedSubview(dot)
     row.addArrangedSubview(name)
@@ -191,11 +208,126 @@ public enum PaxPopoverCard {
     return container
   }
 
-  public static func separator(width: CGFloat) -> NSBox {
+  public static func codeBlock(_ text: String, maxLines: Int = 3) -> NSView {
+    let box = PaxPopoverTintedSurface(
+      radius: 8, tint: .labelColor, alphaLight: 0.04, alphaDark: 0.075)
+    let label = NSTextField(wrappingLabelWithString: text)
+    label.font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+    label.textColor = .labelColor
+    label.maximumNumberOfLines = maxLines
+    label.lineBreakMode = .byTruncatingTail
+    label.translatesAutoresizingMaskIntoConstraints = false
+    box.addSubview(label)
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10),
+      label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -10),
+      label.topAnchor.constraint(equalTo: box.topAnchor, constant: 8),
+      label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -8),
+    ])
+    return box
+  }
+
+  public static func note(_ text: String, color: NSColor? = nil) -> NSView {
+    let label = NSTextField(wrappingLabelWithString: text)
+    label.font = PaxTheme.Typography.caption()
+    label.textColor = color ?? PaxTheme.Color.textSecondary
+    label.maximumNumberOfLines = 3
+    label.lineBreakMode = .byTruncatingTail
+    return label
+  }
+
+  public static func separator(width: CGFloat? = nil) -> NSBox {
     let box = NSBox()
     box.boxType = .separator
-    box.widthAnchor.constraint(equalToConstant: width).isActive = true
+    if let width {
+      box.widthAnchor.constraint(equalToConstant: width).isActive = true
+    }
     return box
+  }
+
+  public static func keyValueBlock(_ rows: [(label: String, value: String, monospaced: Bool)]) -> NSView {
+    let box = PaxPopoverTintedSurface(
+      radius: 8, tint: .labelColor, alphaLight: 0.04, alphaDark: 0.075)
+    let stack = NSStackView()
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 6
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    box.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10),
+      stack.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -10),
+      stack.topAnchor.constraint(equalTo: box.topAnchor, constant: 8),
+      stack.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -8),
+    ])
+    for item in rows {
+      let row = NSStackView()
+      row.orientation = .horizontal
+      row.alignment = .firstBaseline
+      row.spacing = 10
+      row.translatesAutoresizingMaskIntoConstraints = false
+
+      let key = NSTextField(labelWithString: item.label)
+      key.font = PaxTheme.Typography.label(size: 11, weight: .regular)
+      key.textColor = PaxTheme.Color.textSecondary
+      key.setContentHuggingPriority(.required, for: .horizontal)
+      key.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+      let val = NSTextField(wrappingLabelWithString: item.value)
+      val.font =
+        item.monospaced
+        ? NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        : PaxTheme.Typography.label(size: 12, weight: .medium)
+      val.textColor = .labelColor
+      val.maximumNumberOfLines = 2
+      val.lineBreakMode = .byTruncatingTail
+      val.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+      row.addArrangedSubview(key)
+      row.addArrangedSubview(val)
+      stack.addArrangedSubview(row)
+      row.leadingAnchor.constraint(equalTo: stack.leadingAnchor).isActive = true
+      row.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
+    }
+    return box
+  }
+
+  /// Wraps vertical popover sections so the popover naturally shrinks to compact content
+  /// and expands up to `maxWidth` for long route names or rule expressions.
+  public static func adaptiveContainer(
+    views: [NSView],
+    spacing: CGFloat = 10,
+    minWidth: CGFloat = 220,
+    maxWidth: CGFloat = 380
+  ) -> NSView {
+    let host = NSView()
+    host.translatesAutoresizingMaskIntoConstraints = false
+    let stack = NSStackView()
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = spacing
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    host.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+      stack.topAnchor.constraint(equalTo: host.topAnchor),
+      stack.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+    ])
+    for view in views {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      view.setContentHuggingPriority(.required, for: .vertical)
+      view.setContentCompressionResistancePriority(.required, for: .vertical)
+      stack.addArrangedSubview(view)
+      view.leadingAnchor.constraint(equalTo: stack.leadingAnchor).isActive = true
+      view.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
+    }
+    host.layoutSubtreeIfNeeded()
+    let natural = ceil(stack.fittingSize.width)
+    let clamped = min(maxWidth, max(minWidth, natural))
+    host.widthAnchor.constraint(equalToConstant: clamped).isActive = true
+    host.layoutSubtreeIfNeeded()
+    return host
   }
 }
 
