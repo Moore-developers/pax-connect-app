@@ -202,10 +202,13 @@ public enum AppUpdateVerifier {
 public final class AppUpdateStore {
   private static let autoCheckKey = "dev.moore.PaxConnect.update.autoCheck"
   private static let lastCheckKey = "dev.moore.PaxConnect.update.lastCheck"
-  private static let checkInterval: TimeInterval = 24 * 60 * 60
+  private static let dismissedPromptKey = "dev.moore.PaxConnect.update.dismissedPromptVersion"
+  private static let checkInterval: TimeInterval = 5 * 60
+  private static let activityThrottleInterval: TimeInterval = 3 * 60
 
   public private(set) var state: AppUpdateState = .idle
   public private(set) var lastCheckedAt: Date?
+  public private(set) var dismissedPromptVersion: String?
   public var autoCheckEnabled: Bool {
     didSet { defaults.set(autoCheckEnabled, forKey: Self.autoCheckKey) }
   }
@@ -258,6 +261,31 @@ public final class AppUpdateStore {
     if let ts = defaults.object(forKey: Self.lastCheckKey) as? Double, ts > 0 {
       lastCheckedAt = Date(timeIntervalSince1970: ts)
     }
+    if let dismissed = defaults.string(forKey: Self.dismissedPromptKey), !dismissed.isEmpty {
+      dismissedPromptVersion = dismissed
+    }
+  }
+
+  /// 是否应主动弹出菜单栏更新提示（同版本点过「稍后提醒」后不再重复打扰，新版本自动重新触发）。
+  public func shouldPromptForAvailableUpdate() -> AppUpdateFeed? {
+    guard case .available(let feed) = state else { return nil }
+    guard dismissedPromptVersion != feed.version else { return nil }
+    return feed
+  }
+
+  /// 用户点击「稍后提醒」或关闭提示条时记录，本版本不再主动弹出。
+  public func dismissPrompt(for version: String) {
+    dismissedPromptVersion = version
+    defaults.set(version, forKey: Self.dismissedPromptKey)
+  }
+
+  /// 窗口激活或系统唤醒时触发节流检查（>= 3 分钟）。
+  public func checkOnActivityIfDue() {
+    guard autoCheckEnabled, activeTask == nil else { return }
+    if let lastCheckedAt, now().timeIntervalSince(lastCheckedAt) < Self.activityThrottleInterval {
+      return
+    }
+    runCheck(silent: true)
   }
 
   /// 启动后延迟静默检查：仅在开启自动检查且距上次检查超过 24 小时时执行，失败不打扰用户。

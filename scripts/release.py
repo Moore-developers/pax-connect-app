@@ -297,6 +297,9 @@ def main(argv: list[str] | None = None) -> int:
             if ledger_releases:
                 hist_ts = args.web_dir / 'src' / 'lib' / 'release-history.ts'
                 hist_ts.write_text(render_web_release_history_ts(ledger_releases), encoding='utf-8')
+            web_stable = args.web_dir / 'public' / 'releases' / 'stable.json'
+            web_stable.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(out_dir / 'stable.json', web_stable)
             run(['npm', 'run', 'check'], cwd=args.web_dir)
             run(['npm', 'run', 'build'], cwd=args.web_dir)
             run(['npm', 'run', 'verify'], cwd=args.web_dir)
@@ -312,6 +315,8 @@ def main(argv: list[str] | None = None) -> int:
             run(['git', 'add', 'src/lib/release.ts'], cwd=args.web_dir, capture=True)
             if (args.web_dir / 'src' / 'lib' / 'release-history.ts').is_file():
                 run(['git', 'add', 'src/lib/release-history.ts'], cwd=args.web_dir, capture=True)
+            if (args.web_dir / 'public' / 'releases' / 'stable.json').is_file():
+                run(['git', 'add', 'public/releases/stable.json'], cwd=args.web_dir, capture=True)
             if run(['git', 'status', '--porcelain'], cwd=args.web_dir, capture=True):
                 run(['git', 'commit', '-m', f'chore(release): update download metadata for v{args.version}'],
                     cwd=args.web_dir, capture=True)

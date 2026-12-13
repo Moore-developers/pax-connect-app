@@ -19,6 +19,9 @@ final class MenuBarController: NSObject {
 
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   private let loadingMenu: NSMenu
+  private let updateOverlay = MenuBarUpdateOverlay()
+  private var updateObserverActive = false
+  private var updateContextProvider: (@MainActor () -> PresentationContext)?
   private(set) var content: MenuBarMenuController?
   var onToggleContextFloat: (() -> Void)?
 
@@ -53,6 +56,8 @@ final class MenuBarController: NSObject {
   }
 
   func stop() {
+    updateObserverActive = false
+    updateOverlay.closeAll()
     if let ref = hotKeyRef {
       UnregisterEventHotKey(ref)
       hotKeyRef = nil
@@ -70,6 +75,30 @@ final class MenuBarController: NSObject {
     self.content = content
     content.menu.appearance = NSAppearance(named: .aqua)
     content.onStatusChange = { [weak self] image, title in self?.update(image, title) }
+  }
+
+  func bindUpdateStore(
+    _ store: AppUpdateStore, context: @escaping @MainActor () -> PresentationContext
+  ) {
+    guard !updateObserverActive else { return }
+    updateObserverActive = true
+    updateContextProvider = context
+    observeUpdateStore(store)
+  }
+
+  private func observeUpdateStore(_ store: AppUpdateStore) {
+    guard updateObserverActive else { return }
+    withObservationTracking {
+      _ = store.state
+      _ = store.dismissedPromptVersion
+    } onChange: { [weak self, weak store] in
+      Task { @MainActor [weak self, weak store] in
+        guard let self, let store, self.updateObserverActive else { return }
+        self.observeUpdateStore(store)
+      }
+    }
+    let ctx = updateContextProvider?() ?? .chinese
+    updateOverlay.sync(store: store, statusButton: item.button, context: ctx)
   }
 
   func applyContextMonitor(

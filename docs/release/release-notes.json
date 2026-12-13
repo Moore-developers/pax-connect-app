@@ -2,6 +2,44 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.9.0",
+      "date": "2026-12-13",
+      "zh": {
+        "headline": "发版后菜单栏即时提醒更新，点击 120fps 自适应浮层一键直装",
+        "highlights": [
+          {
+            "title": "菜单栏正下方即时更新提醒",
+            "detail": "接入自有静态边缘源与 ETag 轻量检测，发版后不抢焦点即可在菜单栏图标正下方第一时间收到新版本提示。"
+          },
+          {
+            "title": "120fps 自适应更新确认浮层",
+            "detail": "点击提示条原地展开浅色通透浮层，随更新条目自动适配尺寸，支持「稍后提醒」或「立即更新」。"
+          },
+          {
+            "title": "浮层内直看 120fps 进度条并秒级重启",
+            "detail": "点击「立即更新」无需跳转关于页，浮层内直接展示蓝色渐变进度横条与实时网速，校验通过后约 1 秒完成升级。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Instant menu-bar update alerts with a 120fps adaptive install popover",
+        "highlights": [
+          {
+            "title": "Instant Menu-Bar Update Banner",
+            "detail": "Lightweight edge ETag checks notify you right below the menu bar icon shortly after each release without stealing focus."
+          },
+          {
+            "title": "120fps Content-Adaptive Confirmation Popover",
+            "detail": "Click the banner to view formal, plain-language highlights in a crisp light popover sized smoothly to its content."
+          },
+          {
+            "title": "In-Place Live Progress & 1-Second Restart",
+            "detail": "Click Update Now to track live speed on a 120fps gradient bar right inside the popover and restart cleanly in about a second."
+          }
+        ]
+      }
+    },
+    {
       "version": "1.8.1",
       "date": "2026-12-12",
       "zh": {

@@ -8,14 +8,27 @@ import Security
 /// 执行更新清单拉取、DMG 下载与四重校验，以及安全停机后的原子替换/回滚。
 @MainActor
 final class AppUpdateDriver {
+  static let defaultEdgeFeedURL = "https://paxproxy.org/releases/stable.json"
   static let defaultPrimaryFeedURL =
     "https://github.com/Moore-developers/pax-connect-app/releases/latest/download/stable.json"
+
+  private actor FeedETagCache {
+    private var entries: [URL: (etag: String, feed: AppUpdateFeed)] = [:]
+    func etag(for url: URL) -> String? { entries[url]?.etag }
+    func feed(for url: URL) -> AppUpdateFeed? { entries[url]?.feed }
+    func store(url: URL, etag: String?, feed: AppUpdateFeed) {
+      if let etag, !etag.isEmpty {
+        entries[url] = (etag, feed)
+      }
+    }
+  }
 
   private let connection: ConnectionStore
   private let language: () -> PresentationContext
   private let prepareForExit: () async -> Void
   private let feedURLs: [URL]
   private let publicKeyBase64: String
+  private let etagCache = FeedETagCache()
 
   init(
     connection: ConnectionStore,
@@ -31,6 +44,9 @@ final class AppUpdateDriver {
       let url = URL(string: configured), url.scheme == "https"
     {
       urls.append(url)
+    }
+    if let edge = URL(string: Self.defaultEdgeFeedURL), !urls.contains(edge) {
+      urls.append(edge)
     }
     if let fallback = URL(string: Self.defaultPrimaryFeedURL), !urls.contains(fallback) {
       urls.append(fallback)
@@ -50,9 +66,10 @@ final class AppUpdateDriver {
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     let urls = feedURLs
     let pubKey = publicKeyBase64
+    let cache = etagCache
     let store = AppUpdateStore(
       currentVersion: version, currentBuild: build,
-      fetchFeed: { try await Self.fetchFeed(urls: urls) },
+      fetchFeed: { try await Self.fetchFeed(urls: urls, cache: cache) },
       downloadAndVerify: { feed, onProgress in
         try await Self.downloadAndVerify(feed: feed, publicKeyBase64: pubKey, onProgress: onProgress)
       },
@@ -60,9 +77,26 @@ final class AppUpdateDriver {
         try await self.performInstall(feed: feed, artifacts: artifacts)
       },
       openReleasePage: { url in NSWorkspace.shared.open(url) })
+    // 1. Cold-launch check (2s delay), then periodic 5-minute ETag 304 conditional polling.
     Task { [weak store] in
-      try? await Task.sleep(for: .seconds(10))
+      try? await Task.sleep(for: .seconds(2))
       store?.checkIfDue()
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(300))
+        guard let store else { break }
+        store.checkIfDue()
+      }
+    }
+    // 2. Activity triggers: app activation & system wake (throttled >= 3 min).
+    NotificationCenter.default.addObserver(
+      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { [weak store] _ in
+      Task { @MainActor in store?.checkOnActivityIfDue() }
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+    ) { [weak store] _ in
+      Task { @MainActor in store?.checkOnActivityIfDue() }
     }
     return store
   }
@@ -70,15 +104,39 @@ final class AppUpdateDriver {
   private func makeProgressDemoStore() -> AppUpdateStore {
     let total: Int64 = 22_235_823
     let feed = AppUpdateFeed(
-      version: "1.8.1", build: "1685", singboxVersion: "v1.14.8",
-      downloadURL: "https://github.com/Moore-developers/pax-connect-app/releases/download/v1.8.1/PaxConnect-1.8.1-arm64.dmg",
-      releaseNotesURL: "https://github.com/Moore-developers/pax-connect-app/releases/tag/v1.8.1",
+      version: "1.8.2", build: "1690", singboxVersion: "v1.14.8",
+      downloadURL: "https://github.com/Moore-developers/pax-connect-app/releases/download/v1.8.2/PaxConnect-1.8.2-arm64.dmg",
+      releaseNotesURL: "https://github.com/Moore-developers/pax-connect-app/releases/tag/v1.8.2",
       sha256: String(repeating: "a", count: 64), size: total,
-      publishedAt: "2026-12-12T23:30:00Z",
-      headline: "下载进度实时可见，流量分析同款 120fps 渐变横条清晰展示速度与剩余大小",
-      headlineEn: "Real-time download progress with a 120fps gradient bar, byte count, and live speed")
+      publishedAt: "2026-12-12T23:59:00Z",
+      headline: "发版后菜单栏即时提醒更新，点击 120fps 浮层一键直装",
+      headlineEn: "Instant menu-bar update alerts with a 120fps adaptive install popover",
+      highlights: [
+        ReleaseHighlightItem(
+          title: "菜单栏正下方即时更新提醒",
+          detail: "新版本发布后通过边缘轻量检测快速下发，不抢焦点即可第一时间知道有哪些新好处。"),
+        ReleaseHighlightItem(
+          title: "120fps 自适应更新确认浮层",
+          detail: "点击提示条原地展开更新要点，浮层随内容自动适配尺寸，支持「稍后提醒」或「立即更新」。"),
+        ReleaseHighlightItem(
+          title: "浮层内直看实时进度与网速",
+          detail: "点击「立即更新」无需跳转页面，浮层内直接以 120fps 渐变横条展示进度与网速，完成后秒级重启。"),
+      ],
+      highlightsEn: [
+        ReleaseHighlightItem(
+          title: "Instant Menu-Bar Update Banner",
+          detail: "Lightweight edge ETag checks notify you right below the menu bar without stealing focus."),
+        ReleaseHighlightItem(
+          title: "120fps Content-Adaptive Confirmation Popover",
+          detail: "Click the banner to review formal, plain-language highlights in a smoothly sized popover."),
+        ReleaseHighlightItem(
+          title: "In-Place Live Progress & 1-Second Restart",
+          detail: "Update directly inside the popover with a 120fps gradient progress bar and seamless restart."),
+      ])
+    let demoDefaults =
+      UserDefaults(suiteName: "dev.moore.PaxConnect.demo.update.\(UUID().uuidString)") ?? .standard
     let store = AppUpdateStore(
-      currentVersion: "1.8.0", currentBuild: "1680",
+      currentVersion: "1.8.1", currentBuild: "1685", defaults: demoDefaults,
       fetchFeed: { feed },
       downloadAndVerify: { feed, onProgress in
         let steps = 60
@@ -105,18 +163,33 @@ final class AppUpdateDriver {
     return store
   }
 
-  nonisolated private static func fetchFeed(urls: [URL]) async throws -> AppUpdateFeed {
+  nonisolated private static func fetchFeed(
+    urls: [URL], cache: FeedETagCache
+  ) async throws -> AppUpdateFeed {
     var lastError: Error = AppUpdateError.invalidFeed
     for url in urls {
       var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
       request.setValue("PaxConnect-Updater/1", forHTTPHeaderField: "User-Agent")
+      if let etag = await cache.etag(for: url) {
+        request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+      }
       do {
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        guard let http = response as? HTTPURLResponse else {
           lastError = AppUpdateError.invalidFeed
           continue
         }
-        return try JSONDecoder().decode(AppUpdateFeed.self, from: data)
+        if http.statusCode == 304, let cached = await cache.feed(for: url) {
+          return cached
+        }
+        guard (200..<300).contains(http.statusCode) else {
+          lastError = AppUpdateError.invalidFeed
+          continue
+        }
+        let decoded = try JSONDecoder().decode(AppUpdateFeed.self, from: data)
+        let etag = http.value(forHTTPHeaderField: "ETag")
+        await cache.store(url: url, etag: etag, feed: decoded)
+        return decoded
       } catch {
         lastError = error
       }

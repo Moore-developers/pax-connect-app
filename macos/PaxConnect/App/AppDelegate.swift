@@ -299,6 +299,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.windowController?.openMenuDestination(destination)
           }
         }, onQuit: { NSApp.terminate(nil) }))
+    if debugSocket == nil {
+      menuBar?.bindUpdateStore(appUpdateStore) { [weak self] in self?.languageContext ?? .chinese }
+    }
     setupContextMonitor()
   }
 
