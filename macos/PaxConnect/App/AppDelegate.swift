@@ -22,9 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   lazy var trafficNotifications = TrafficAlertNotification(
     context: { [weak self] in self?.languageContext ?? .chinese },
     openRoutes: { [weak self] in self?.windowController?.openMenuDestination(.routes) })
-  lazy var appUpdateStore = AppUpdateDriver(
-    connection: store, language: { [weak self] in self?.languageContext ?? .chinese }
-  ).makeStore()
+  lazy var updateDriver = AppUpdateDriver(
+    connection: store,
+    language: { [weak self] in self?.languageContext ?? .chinese },
+    prepareForExit: { [weak self] in await self?.prepareForUpdateExit() }
+  )
+  lazy var appUpdateStore = updateDriver.makeStore()
   private lazy var routesStore: RoutesStore = makeRoutesStore()
   private let diagnosticBrowser = DiagnosticBrowserOpener()
   private func makeRoutesStore() -> RoutesStore {
@@ -133,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       currentPathCommand: { try await connection.recheckCurrentPath($0) })
     return store
   }
-  private lazy var powerForwarder = makePowerForwarder()
+  lazy var powerForwarder = makePowerForwarder()
   private func makePowerForwarder() -> PowerEventForwarder {
     PowerEventForwarder(
       status: { [weak self] failed in self?.store.setPowerForwardingFailed(failed) },
@@ -150,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
   lazy var launcher = PaxdLauncher(
     bundleURL: Bundle.main.bundleURL, ownerPID: ProcessInfo.processInfo.processIdentifier)
-  private lazy var coreLauncher = CoreLauncher(
+  lazy var coreLauncher = CoreLauncher(
     bundleURL: Bundle.main.bundleURL, ownerPID: ProcessInfo.processInfo.processIdentifier)
   private lazy var coreAuthorization = AppSessionStore(
     start: { [weak self] password in
@@ -164,6 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var paxdSocket = ""
   var startupTask: Task<Void, Never>?
   var terminationTask: Task<Void, Never>?
+  var readyForImmediateTermination = false
   var debugSocket: String? {
     let socket = ProcessInfo.processInfo.environment["PAX_SOCKET"] ?? ""
     return socket.isEmpty ? nil : socket
@@ -172,11 +176,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var contextPanel: AISessionContextPanelController?
   var contextObserveActive = false
   var languageContext: PresentationContext { language?.context ?? .chinese }
-  private var language: InterfaceLanguageStore?
+  var language: InterfaceLanguageStore?
   var windowController: WorkbenchWindowController?
   private var workbenchWindow: WorkbenchWindowController?
   /// Demo and external sockets are explicit development entry points.
-  private var usesWorkbench: Bool { ProcessInfo.processInfo.environment["PAX_MODE"] == "demo" }
+  var usesWorkbench: Bool { ProcessInfo.processInfo.environment["PAX_MODE"] == "demo" }
   let launchStarted = ContinuousClock.now
   var windowRevealed = false
   var revealWindowTask: Task<Void, Never>?
@@ -186,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var automaticBackendRecoveryAvailable = true
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    if maybeRunSelfUpdateE2EHook() { return }
     do {
       let initialLanguage = InterfaceLanguageStore.resolvedInitialLanguage()
       let catalog = try LanguageCatalog.bundledFast(initialLanguage: initialLanguage)
@@ -369,49 +374,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   {
     if !flag { (windowController ?? workbenchWindow)?.showWindow(nil) }
     return true
-  }
-
-  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard !usesWorkbench, debugSocket == nil else { return .terminateNow }
-    guard terminationTask == nil else { return .terminateLater }
-    menuBar?.content?.isTerminating = true
-    terminationTask = Task { [weak self] in
-      guard let self else {
-        sender.reply(toApplicationShouldTerminate: true)
-        return
-      }
-      self.stableBackendTask?.cancel()
-      self.startupTask?.cancel()
-      self.connectionGeneration &+= 1
-      self.connectionTask?.cancel()
-      await self.startupTask?.value
-      await self.connectionTask?.value
-      self.store.cancelCoreAuthorization()
-      self.authorizationTask?.cancel()
-      await self.authorizationTask?.value
-      self.authorizationController?.dismiss(nil)
-      self.authorizationController = nil
-      do {
-        do { try await self.commandConnection.shutdownAppSession() } catch {
-          try await self.coreLauncher.stop()
-        }
-        try await self.launcher.stop()
-        self.powerForwarder.stop()
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
-        sender.reply(toApplicationShouldTerminate: true)
-      } catch {
-        sender.reply(toApplicationShouldTerminate: false)
-        let context = self.language?.context ?? .chinese
-        let alert = NSAlert()
-        alert.messageText = AppSessionFailure.shutdownFailed.message(context: context)
-        alert.addButton(withTitle: context.text("common.ok"))
-        alert.runModal()
-      }
-      self.terminationTask = nil
-      self.menuBar?.content?.isTerminating = false
-    }
-
-    return .terminateLater
   }
 
   /// 关掉主窗口不退出 App：代理与后台服务与窗口无关（§19.1 稳定性要求）。

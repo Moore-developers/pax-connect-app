@@ -143,6 +143,13 @@ final class PaxdLauncher {
     }
   }
 
+  func forceTerminateNow() {
+    stopping = true
+    launchGeneration &+= 1
+    child?.kill()
+    child = nil
+  }
+
   func stop() async throws {
     stopping = true
     launchGeneration &+= 1
