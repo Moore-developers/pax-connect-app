@@ -175,7 +175,8 @@ enum RoutingTrafficPopovers {
   static func rule(for row: PaxCore.TrafficRow, context: PresentationContext) -> NSView? {
     let isEN = context.language == .english
     let bases = row.bases.filter { !$0.rule.isEmpty && $0.rule != "未记录" }
-    guard row.latestMatch != nil || !bases.isEmpty else { return nil }
+    let hasFallbackBasis = !row.basis.isEmpty && row.basis != "未记录"
+    guard row.latestMatch != nil || !bases.isEmpty || hasFallbackBasis else { return nil }
 
     let packageTitle: String
     if let match = row.latestMatch {
@@ -184,6 +185,8 @@ enum RoutingTrafficPopovers {
     } else if let first = bases.first {
       packageTitle = TrafficRuleFormatting.package(
         rule: first.rule, source: first.source, context: context)
+    } else if hasFallbackBasis {
+      packageTitle = TrafficRuleFormatting.package(rule: row.basis, source: "", context: context)
     } else {
       packageTitle = context.text("traffic_details.d17db68e8a")
     }

@@ -1,36 +1,27 @@
 import AppKit
-import Carbon.HIToolbox
 import Features
 import Observation
 import PaxCore
 
 /// Owns the single unified system status item for Pax Connect:
 /// - Cloud icon reflects network proxy status (OFF / ON / problem).
-/// - Optional trailing colored dot + context readout (`● 185k`) appears on demand or when pinned.
-/// - Left and right click open the same native menu; global `⌥⇧W` toggles the session float.
+/// - Left and right click open the same native menu.
 @MainActor
 final class MenuBarController: NSObject {
-  private struct ContextBadge {
-    let dotColor: NSColor
-    let label: String
-    let tooltip: String
-    let accessibility: String
-  }
-
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   private let loadingMenu: NSMenu
   private let updateOverlay = MenuBarUpdateOverlay()
+  private let failoverOverlay = MenuBarFailoverOverlay()
   private var updateObserverActive = false
+  private var failoverObserverActive = false
+  #if DEBUG
+    private var debugFailoverObserver: NSObjectProtocol?
+  #endif
   private var updateContextProvider: (@MainActor () -> PresentationContext)?
   private(set) var content: MenuBarMenuController?
-  var onToggleContextFloat: (() -> Void)?
 
   private var baseImage: NSImage = MenuBarMenuController.loadingImage
   private var baseTitle: String = ""
-  private var contextBadge: ContextBadge?
-  private var hotKeyRef: EventHotKeyRef?
-  private var eventHandlerRef: EventHandlerRef?
-  private static weak var hotKeyReceiver: MenuBarController?
 
   init(context: PresentationContext = .chinese) {
     NSApp.appearance = NSAppearance(named: .aqua)
@@ -52,29 +43,78 @@ final class MenuBarController: NSObject {
       button.setAccessibilityIdentifier("pax-status-item")
     }
     update(MenuBarMenuController.loadingImage, context.text("app.menubar_starting"))
-    registerGlobalHotKey()
   }
 
   func stop() {
     updateObserverActive = false
+    failoverObserverActive = false
+    #if DEBUG
+      if let token = debugFailoverObserver {
+        DistributedNotificationCenter.default().removeObserver(token)
+        debugFailoverObserver = nil
+      }
+    #endif
     updateOverlay.closeAll()
-    if let ref = hotKeyRef {
-      UnregisterEventHotKey(ref)
-      hotKeyRef = nil
-    }
-    if let handler = eventHandlerRef {
-      RemoveEventHandler(handler)
-      eventHandlerRef = nil
-    }
-    if Self.hotKeyReceiver === self {
-      Self.hotKeyReceiver = nil
-    }
+    failoverOverlay.close()
   }
 
   func attach(_ content: MenuBarMenuController) {
     self.content = content
     content.menu.appearance = NSAppearance(named: .aqua)
     content.onStatusChange = { [weak self] image, title in self?.update(image, title) }
+  }
+
+  func bindFailoverConnection(
+    _ connection: ConnectionStore, context: @escaping @MainActor () -> PresentationContext
+  ) {
+    guard !failoverObserverActive else { return }
+    failoverObserverActive = true
+    #if DEBUG
+      debugFailoverObserver = DistributedNotificationCenter.default().addObserver(
+        forName: Notification.Name("dev.moore.PaxConnect.debug.previewFailover"),
+        object: nil, queue: .main
+      ) { [weak self, weak connection] _ in
+        Task { @MainActor [weak self, weak connection] in
+          guard let self, let connection else { return }
+          let visible = (connection.routesStore?.routes ?? []).filter { !$0.hidden }
+          let from = connection.currentRoute ?? visible.first
+          let to = visible.first(where: { $0.id != from?.id }) ?? from
+          let fromID = from?.id ?? "demo-from"
+          let fromName = from?.name ?? "洛杉矶-CF"
+          let toID = to?.id ?? "demo-to"
+          let toName = to?.name ?? "美国 AT&T · 主线"
+          let ms = to?.testSummary.map { $0.stableMS > 0 ? $0.stableMS : $0.durationMS } ?? 156
+          connection.injectDebugFailoverNotice(
+            AutoFailoverNotice(
+              id: "debug-failover-\(UUID().uuidString)",
+              fromRouteID: fromID, fromRouteName: fromName,
+              toRouteID: toID, toRouteName: toName,
+              cause: "timeout", latencyMS: ms > 0 ? ms : 156,
+              exhausted: false, at: Date()))
+          self.failoverOverlay.sync(
+            connection: connection, statusButton: self.item.button, context: context())
+        }
+      }
+    #endif
+    observeFailover(connection, context: context)
+  }
+
+  private func observeFailover(
+    _ connection: ConnectionStore, context: @escaping @MainActor () -> PresentationContext
+  ) {
+    guard failoverObserverActive else { return }
+    withObservationTracking {
+      _ = connection.latestFailoverNotice
+    } onChange: { [weak self, weak connection] in
+      Task { @MainActor [weak self, weak connection] in
+        guard let self, let connection, self.failoverObserverActive else { return }
+        self.failoverOverlay.sync(
+          connection: connection, statusButton: self.item.button, context: context())
+        self.observeFailover(connection, context: context)
+      }
+    }
+    failoverOverlay.sync(
+      connection: connection, statusButton: item.button, context: context())
   }
 
   func bindUpdateStore(
@@ -101,57 +141,6 @@ final class MenuBarController: NSObject {
     updateOverlay.sync(store: store, statusButton: item.button, context: ctx)
   }
 
-  func applyContextMonitor(
-    snapshot: AISessionMonitorSnapshot,
-    recovery: AISessionMonitorRecovery?,
-    mode: AISessionMonitorMenuBarMode,
-    context: PresentationContext
-  ) {
-    let topRisk = snapshot.topRiskItem
-    let shouldShow: Bool
-    switch mode {
-    case .hidden:
-      shouldShow = false
-    case .onDemand:
-      shouldShow = recovery != nil || topRisk != nil
-    case .always:
-      shouldShow = recovery != nil || topRisk != nil || snapshot.latestItem != nil
-    }
-
-    if !shouldShow {
-      contextBadge = nil
-    } else if let rec = recovery {
-      let tip = context.text(
-        "ai_context_status.tooltip_compacted",
-        ["contextK": String(rec.toContextK), "drop": String(rec.dropPercent)])
-      contextBadge = ContextBadge(
-        dotColor: .systemGreen, label: "\(rec.toContextK)k", tooltip: tip, accessibility: tip)
-    } else if let risk = topRisk {
-      let tip = context.text(
-        "ai_context_status.tooltip_risk",
-        [
-          "project": risk.displayProject, "badge": risk.badge,
-          "contextK": String(risk.contextK), "limitK": String(risk.limitK),
-        ])
-      contextBadge = ContextBadge(
-        dotColor: risk.severity == .critical ? .systemRed : .systemOrange,
-        label: "\(risk.contextK)k", tooltip: tip, accessibility: tip)
-    } else if let latest = snapshot.latestItem {
-      let tip = context.text(
-        "ai_context_status.tooltip_healthy",
-        [
-          "project": latest.displayProject,
-          "contextK": String(latest.contextK), "limitK": String(latest.limitK),
-        ])
-      contextBadge = ContextBadge(
-        dotColor: .systemGreen, label: "\(latest.contextK)k", tooltip: tip, accessibility: tip)
-    } else {
-      contextBadge = nil
-    }
-
-    renderStatusButton()
-  }
-
   @objc private func openStatusMenu(_ sender: NSStatusBarButton) {
     let activeMenu = content?.menu ?? loadingMenu
     activeMenu.appearance = NSAppearance(named: .aqua)
@@ -174,133 +163,11 @@ final class MenuBarController: NSObject {
   private func renderStatusButton() {
     guard let button = item.button else { return }
     button.image = baseImage
-    if let badge = contextBadge {
-      item.length = NSStatusItem.variableLength
-      button.imagePosition = .imageLeading
-      let attr = NSMutableAttributedString(
-        string: " ",
-        attributes: [.font: NSFont.systemFont(ofSize: 4)])
-      attr.append(
-        NSAttributedString(
-          string: "● ",
-          attributes: [
-            .font: NSFont.systemFont(ofSize: 8.5, weight: .bold),
-            .foregroundColor: badge.dotColor,
-            .baselineOffset: 1.0,
-          ]))
-      attr.append(
-        NSAttributedString(
-          string: badge.label,
-          attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor.labelColor,
-          ]))
-      button.attributedTitle = attr
-      button.toolTip = "\(baseTitle)\n\(badge.tooltip)"
-      button.setAccessibilityLabel("\(baseTitle)，\(badge.accessibility)")
-    } else {
-      item.length = NSStatusItem.squareLength
-      button.imagePosition = .imageOnly
-      button.attributedTitle = NSAttributedString(string: "")
-      button.title = ""
-      button.toolTip = baseTitle
-      button.setAccessibilityLabel(baseTitle)
-    }
-  }
-
-  /// Registers Option+Shift+W globally without requiring Accessibility permissions.
-  private func registerGlobalHotKey() {
-    Self.hotKeyReceiver = self
-    var spec = EventTypeSpec(
-      eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    let status = InstallEventHandler(
-      GetApplicationEventTarget(),
-      { _, _, _ in
-        Task { @MainActor in
-          MenuBarController.hotKeyReceiver?.onToggleContextFloat?()
-        }
-        return noErr
-      },
-      1, &spec, nil, &eventHandlerRef)
-    guard status == noErr else { return }
-
-    let hotKeyID = EventHotKeyID(signature: OSType(0x5041_5857), id: 1)  // 'PAXW'
-    RegisterEventHotKey(
-      UInt32(kVK_ANSI_W), UInt32(optionKey | shiftKey), hotKeyID,
-      GetApplicationEventTarget(), 0, &hotKeyRef)
-  }
-}
-
-extension AppDelegate {
-  func setupContextMonitor() {
-    guard contextPanel == nil else { return }
-    let panel = AISessionContextPanelController(
-      store: aiContextMonitorStore, english: languageContext.language == .english)
-    panel.onOpenSessionAnalysis = { [weak self] key in
-      self?.windowController?.openAISessions(selecting: key)
-    }
-    panel.onVisibilityChange = { [weak self] _ in
-      self?.syncContextMonitorMenus()
-    }
-    contextPanel = panel
-    menuBar?.onToggleContextFloat = { [weak self] in
-      self?.contextPanel?.toggleExpanded()
-    }
-
-    trafficNotifications.openContextFloat = { [weak self] in
-      self?.contextPanel?.showExpanded()
-    }
-    aiContextMonitorStore.onDeliverSystemNotification = { [weak self] trigger in
-      Task { [weak self] in
-        await self?.trafficNotifications.deliverContextAlert(trigger)
-      }
-    }
-    refresh.bind(.aiContextMonitor) { [weak self] in
-      self?.aiContextMonitorStore.refreshNow()
-    }
-    aiContextMonitorStore.onMonitorActiveChanged = { [weak self] active in
-      guard let self else { return }
-      if active {
-        self.refresh.pageDidAppear(.aiContextMonitor)
-      } else {
-        self.refresh.pageDidDisappear(.aiContextMonitor)
-      }
-    }
-    if aiContextMonitorStore.shouldMonitorDaemon {
-      refresh.pageDidAppear(.aiContextMonitor)
-    }
-
-    contextObserveActive = true
-    observeContextMonitorState()
-    if debugSocket != nil {
-      contextPanel?.showExpanded()
-    }
-  }
-
-  private func observeContextMonitorState() {
-    guard contextObserveActive else { return }
-    withObservationTracking {
-      _ = aiContextMonitorStore.snapshot
-      _ = aiContextMonitorStore.recoveryNotice
-      _ = aiContextMonitorStore.menuBarMode
-    } onChange: { [weak self] in
-      Task { @MainActor [weak self] in
-        guard let self, self.contextObserveActive else { return }
-        self.syncContextMonitorMenus()
-        self.observeContextMonitorState()
-      }
-    }
-    syncContextMonitorMenus()
-  }
-
-  func syncContextMonitorMenus() {
-    let snap = aiContextMonitorStore.snapshot
-    let rec = aiContextMonitorStore.recoveryNotice
-    let visible = contextPanel?.isVisible ?? false
-    menuBar?.applyContextMonitor(
-      snapshot: snap, recovery: rec, mode: aiContextMonitorStore.menuBarMode,
-      context: languageContext)
-    menuBar?.content?.updateContextMonitor(
-      snapshot: snap, recovery: rec, isFloatVisible: visible)
+    item.length = NSStatusItem.squareLength
+    button.imagePosition = .imageOnly
+    button.attributedTitle = NSAttributedString(string: "")
+    button.title = ""
+    button.toolTip = baseTitle
+    button.setAccessibilityLabel(baseTitle)
   }
 }

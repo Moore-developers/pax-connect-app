@@ -90,8 +90,9 @@ func TestTrafficAlertReadsExactShortAndSteppedLongAcrossRoutes(t *testing.T) {
 	c := New("test", "test")
 	c.traffic = h.tr
 	c.history = &historyOwner{clock: func() time.Time { return h.clock }}
-	c.ingest = &historyIngest{}
-	c.ingest.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: end.Add(-25 * time.Hour), last: end})
+	in := &historyIngest{}
+	in.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: end.Add(-25 * time.Hour), last: end})
+	c.ingest.Store(in)
 	p := config.DefaultTrafficAlertSettings()
 	p.Enabled = true
 	cache := &alertWindowCache{}
@@ -153,7 +154,7 @@ func TestTrafficAlertReadsExactShortAndSteppedLongAcrossRoutes(t *testing.T) {
 	}
 	// A prior interruption leaves older windows incomplete. The short window
 	// still has continuous coverage, and all already recorded bytes remain visible.
-	c.ingest.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: end.Add(-10 * time.Minute), last: end})
+	in.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: end.Add(-10 * time.Minute), last: end})
 	page, err := c.QueryRouteUsage(context.Background(), &pb.RouteHistoryRequest{Window: "today", RouteId: "b"})
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +165,7 @@ func TestTrafficAlertReadsExactShortAndSteppedLongAcrossRoutes(t *testing.T) {
 		progress.Windows[1].Upload != 140 || progress.Windows[1].Download != 160 {
 		t.Fatalf("mixed coverage: %v", progress)
 	}
-	c.ingest.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: end.Add(-25 * time.Hour), last: end})
+	in.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: end.Add(-25 * time.Hour), last: end})
 	again, err := c.readAlertWindows(context.Background(), p, cache)
 	if err != nil {
 		t.Fatal(err)
@@ -186,8 +187,9 @@ func TestTrafficAlertCacheSeesLateCommittedData(t *testing.T) {
 	c := New("test", "test")
 	c.traffic = h.tr
 	c.history = &historyOwner{clock: func() time.Time { return h.clock }}
-	c.ingest = &historyIngest{}
-	c.ingest.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: h.clock.Add(-25 * time.Hour), last: h.clock})
+	in := &historyIngest{}
+	in.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: h.clock.Add(-25 * time.Hour), last: h.clock})
+	c.ingest.Store(in)
 	p := config.DefaultTrafficAlertSettings()
 	p.Short.Enabled = false
 	p.Day.Enabled = false
@@ -315,8 +317,9 @@ func TestTrafficAlertUncommittedTailAndUnknownSources(t *testing.T) {
 	c := New("test", "test")
 	c.traffic = h.tr
 	c.history = &historyOwner{clock: func() time.Time { return h.clock }}
-	c.ingest = &historyIngest{}
-	c.ingest.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: h.clock.Add(-25 * time.Hour), last: h.clock})
+	in := &historyIngest{}
+	in.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: h.clock.Add(-25 * time.Hour), last: h.clock})
+	c.ingest.Store(in)
 	live := newLiveState()
 	live.seeded = true
 	c.liveView.Store(live)

@@ -47,7 +47,7 @@ func (c *Controller) StartTrafficWarmWriter(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 		return
-	case <-time.After(400 * time.Millisecond):
+	case <-time.After(1500 * time.Millisecond):
 	}
 	c.writeTrafficWarmSnapshot(ctx)
 

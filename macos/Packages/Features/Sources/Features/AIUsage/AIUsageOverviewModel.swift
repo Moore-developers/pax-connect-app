@@ -354,14 +354,18 @@ extension AIUsageStore {
     let scale = cost ? 1 : peak >= 1_000_000 ? 1_000_000.0 : peak >= 1_000 ? 1_000.0 : 1
     let unit = cost ? "USD" : scale == 1_000_000 ? "M Token" : scale == 1_000 ? "K Token" : "Token"
     let ranges = trendIntervals
+    let showAmounts = trendComponent == .day && rows.count <= 12
     let samples = rows.enumerated().map { index, row in
       let (date, sum) = row
+      let isToday = trendComponent == .day && calendar.isDate(date, inSameDayAs: now)
       let dateLabel =
-        trendFillsWidth
-        ? String(
-          format: "%02d/%02d", calendar.component(.month, from: date),
-          calendar.component(.day, from: date))
-        : AIUsageFormatting.date(date)
+        isToday && period == .sevenDays
+        ? context.text("dashboard_value.today")
+        : trendFillsWidth
+          ? String(
+            format: "%02d/%02d", calendar.component(.month, from: date),
+            calendar.component(.day, from: date))
+          : AIUsageFormatting.date(date)
       var sample = PaxChartSample(
         period == .year
           ? context.text(
@@ -371,6 +375,19 @@ extension AIUsageStore {
             ? String(format: "%02d:00", calendar.component(.hour, from: date))
             : dateLabel,
         values: layers(sum).map { $0 / scale }, at: date)
+      if showAmounts, sum.count > 0 {
+        if cost {
+          sample.amountLabel =
+            isToday
+            ? AIUsageFormatting.cost(sum.originalCost, precision: 2)
+            : DashboardUsageProjection.wholeMoney(sum.originalCost)
+        } else {
+          sample.amountLabel =
+            isToday
+            ? AIUsageFormatting.tokens(sum.tokens)
+            : DashboardUsageProjection.wholeTokens(Double(sum.tokens))
+        }
+      }
       let range = ranges[index]
       if period == .year {
         let last = min(range.upperBound, interval.upperBound).addingTimeInterval(-1)

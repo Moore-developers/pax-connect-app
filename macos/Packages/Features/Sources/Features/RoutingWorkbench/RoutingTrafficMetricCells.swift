@@ -4,36 +4,47 @@ import PaxUI
 
 @MainActor
 final class DashboardTransferCell: NSView {
-  private let up = PaxAnimatedMetricLabel(
-    font: PaxTheme.Typography.metric(size: 13), color: PaxTheme.DashboardColor.uploadLabel,
-    alignment: .right, format: { "↑ " + TrafficFormatting.bytes(UInt64(max(0, $0.rounded()))) })
-  private let down = PaxAnimatedMetricLabel(
-    font: PaxTheme.Typography.metric(size: 13), color: PaxTheme.DashboardColor.greenLabel,
-    alignment: .left, format: { "↓ " + TrafficFormatting.bytes(UInt64(max(0, $0.rounded()))) })
+  private let label = PaxText.label("", font: PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont))
 
   var usesNativeToolTip = true
 
-  init(_ transfer: RoutingTrafficCellKey.Transfer, context: PresentationContext) {
+  init(_ transfer: RoutingTrafficCellKey.Transfer, share: Double = 0, context: PresentationContext) {
     super.init(frame: .zero)
-    up.lineBreakMode = .byClipping
-    down.lineBreakMode = .byClipping
-    addSubview(up)
-    addSubview(down)
-    apply(transfer, context: context, animated: false)
+    label.alignment = .left
+    label.lineBreakMode = .byClipping
+    addSubview(label)
+    apply(transfer, share: share, context: context, animated: false)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
   override var isFlipped: Bool { true }
   override var intrinsicContentSize: NSSize {
-    let gap: CGFloat = 8
-    let side = max(ceil(up.intrinsicContentSize.width), ceil(down.intrinsicContentSize.width)) + 2
-    return NSSize(width: side * 2 + gap, height: PaxTheme.Table.memberRow)
+    NSSize(width: max(120, ceil(label.intrinsicContentSize.width) + 4), height: PaxTheme.Table.memberRow)
   }
-  func apply(_ transfer: RoutingTrafficCellKey.Transfer, context: PresentationContext, animated: Bool) {
-    let uChanged = up.setNumericValue(
-      transfer.known ? Double(transfer.upload) : nil, fallback: "↑ —", animated: animated)
-    let dChanged = down.setNumericValue(
-      transfer.known ? Double(transfer.download) : nil, fallback: "↓ —", animated: animated)
-    if uChanged || dChanged { needsLayout = true }
+  func apply(
+    _ transfer: RoutingTrafficCellKey.Transfer, share: Double = 0,
+    context: PresentationContext, animated: Bool
+  ) {
+    let font = NSFont.monospacedDigitSystemFont(ofSize: PaxTheme.Dashboard.bodyFont, weight: .regular)
+    let attr = NSMutableAttributedString()
+    if transfer.known {
+      attr.append(NSAttributedString(
+        string: "↑ " + TrafficFormatting.bytes(transfer.upload),
+        attributes: [.font: font, .foregroundColor: PaxTheme.DashboardColor.uploadLabel]))
+      attr.append(NSAttributedString(
+        string: "   ",
+        attributes: [.font: font, .foregroundColor: PaxTheme.Color.textSecondary]))
+      attr.append(NSAttributedString(
+        string: "↓ " + TrafficFormatting.bytes(transfer.download),
+        attributes: [.font: font, .foregroundColor: PaxTheme.DashboardColor.greenLabel]))
+    } else {
+      attr.append(NSAttributedString(
+        string: "↑ —   ↓ —",
+        attributes: [.font: font, .foregroundColor: PaxTheme.Color.textSecondary]))
+    }
+    if label.attributedStringValue != attr {
+      label.attributedStringValue = attr
+      needsLayout = true
+    }
     if usesNativeToolTip {
       let tip = transfer.note(presentation: context) ?? transfer.readout(presentation: context)
       if toolTip != tip { toolTip = tip }
@@ -44,11 +55,7 @@ final class DashboardTransferCell: NSView {
   override func layout() {
     super.layout()
     let line = PaxTheme.RTT.textLine
-    let y = (bounds.height - line) / 2
-    let gap: CGFloat = 8
-    let half = max(1, floor((bounds.width - gap) / 2))
-    up.frame = NSRect(x: 0, y: y, width: half, height: line)
-    down.frame = NSRect(x: half + gap, y: y, width: max(1, bounds.width - half - gap), height: line)
+    label.frame = NSRect(x: 0, y: (bounds.height - line) / 2, width: bounds.width, height: line)
   }
 }
 

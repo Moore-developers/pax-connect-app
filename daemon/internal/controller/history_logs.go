@@ -84,7 +84,9 @@ type historyLogs struct {
 	reads    *readTokenCache
 	onMeta   func(historystore.LogsMeta)
 
-	overflow atomic.Bool
+	overflow          atomic.Bool
+	nonActivitySerial atomic.Uint64
+	nonActivityDirty  bool
 
 	// done exists from construction so concurrent submit calls never race with start.
 	cancel context.CancelFunc
@@ -97,6 +99,7 @@ type historyLogs struct {
 	down             bool
 	executingCommand bool
 	failure          error // set by fail during the current pass; see stepOnce
+	lastPrune        time.Time
 	lastVacuum       time.Time
 }
 
@@ -315,12 +318,14 @@ func (l *historyLogs) pass(ctx context.Context) time.Duration {
 	}
 	previous := l.state
 	state := l.state
+	l.nonActivityDirty = false
 	err = l.logs.Update(ctx, func(tx *historystore.LogsTx) error {
 		var applyErr error
 		state, applyErr = l.apply(ctx, tx, state, rows, events, overflow)
 		return applyErr
 	})
 	if err != nil {
+		l.nonActivityDirty = false
 		l.requeue(events, overflow)
 		if errors.Is(err, historystore.ErrColumnProjection) {
 			if columns, ok := l.logs.(interface {
@@ -335,6 +340,10 @@ func (l *historyLogs) pass(ctx context.Context) time.Duration {
 		return l.fail(ctx, "history_logs_write_failed")
 	}
 	l.state = state
+	if l.nonActivityDirty {
+		l.nonActivityDirty = false
+		l.nonActivitySerial.Add(1)
+	}
 	l.consumers.Advance(HistoryConsumerLogs, state.cursor)
 	l.recovered()
 	if len(rows) == logsBatchRecords {
@@ -408,10 +417,6 @@ func (c *Controller) ConfigureHistoryLogs(ctx context.Context, directory string,
 		return err
 	}
 	logs.ConfigureColumnProjector(projectColumnBatch)
-	if err = logs.Columns().EnsureProjections(ctx); err != nil {
-		_ = logs.Close()
-		return err
-	}
 	if err = ensureLogGenerations(ctx, logs); err != nil {
 		_ = logs.Close()
 		return err
@@ -478,6 +483,22 @@ func (c *Controller) acceptLogMeta(m historystore.LogsMeta) {
 	}
 	if c.logRing != nil {
 		c.logRing.syncMeta(m)
+	}
+	if c.dashModel != nil && c.dashModel.OnLogMetaSync(m) {
+		if d, changed := c.dashModel.FlushDirty(); changed && d != nil {
+			c.publishDashboardDigest(d, true)
+			go c.persistDashboardSnap(d)
+		}
+	}
+	if c.logsModel != nil {
+		invalidated, shouldRefresh := c.logsModel.onLogMetaSync(c.now(), m)
+		if invalidated != nil {
+			c.publishLogsDigest(invalidated, true)
+			go c.removeLogsSnap()
+		}
+		if shouldRefresh {
+			c.logsModel.poke()
+		}
 	}
 	select {
 	case c.logsChanged <- struct{}{}:

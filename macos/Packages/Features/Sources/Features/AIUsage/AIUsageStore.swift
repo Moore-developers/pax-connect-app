@@ -54,7 +54,7 @@ final class AIUsageStore {
   }
   var bindings: [AIClient: AIBinding] { configuration.workspace.bindings }
   private(set) var page: Page = .overview
-  private(set) var period: AIUsagePeriod = .today
+  private(set) var period: AIUsagePeriod = .sevenDays
   private(set) var start: Date
   private(set) var end: Date
   private(set) var measureCost = true
@@ -159,13 +159,26 @@ final class AIUsageStore {
       return (model, sum)
     }
     let ordered = groups.sorted { left, right in
-      if left.1.originalCost == right.1.originalCost {
+      if measureCost {
+        if left.1.originalCost != right.1.originalCost {
+          return left.1.originalCost > right.1.originalCost
+        }
         if left.1.tokens != right.1.tokens { return left.1.tokens > right.1.tokens }
-        return left.0.id < right.0.id
+      } else {
+        if left.1.tokens != right.1.tokens { return left.1.tokens > right.1.tokens }
+        if left.1.originalCost != right.1.originalCost {
+          return left.1.originalCost > right.1.originalCost
+        }
       }
-      return left.1.originalCost > right.1.originalCost
+      return left.0.id < right.0.id
     }
     return Array(ordered.prefix(10))
+  }
+  var activeModelCount: Int {
+    models.reduce(0) { count, model in
+      let sum = usageSummary(model: model.id)
+      return count + (sum.count > 0 && sum.tokens > 0 ? 1 : 0)
+    }
   }
   var buckets: [(Date, AIUsageSummary)] { trendBuckets() }
   /// A Profile that any CLI is bound to cannot be deleted.
@@ -207,9 +220,13 @@ final class AIUsageStore {
       start = from
       end = to
       period = .custom
-    case .measureCost(let value): measureCost = value
+    case .measureCost(let value):
+      measureCost = value
+      profileMeasureCost = value
     case .trendFilter(let value): trendFilter = value
-    case .profileMeasureCost(let value): profileMeasureCost = value
+    case .profileMeasureCost(let value):
+      measureCost = value
+      profileMeasureCost = value
     case .logCostRange(let minimum, let maximum):
       minimumCost = minimum
       maximumCost = maximum

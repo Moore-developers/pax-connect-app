@@ -244,11 +244,12 @@ public enum PaxTheme {
   }
   /// 已确认工作台的尺寸；所有值按 AppKit point 表达，不按 Retina 像素放大。
   public enum Dashboard {
-    public static let leftFraction: CGFloat = 1.15 / 2.15
+    public static let leftFraction: CGFloat = 1.12 / 2.12
     public static let pageHeader: CGFloat = 38
-    public static let pageHeaderGap: CGFloat = 20
-    /// 概览第 1 行（当前线路 | 今日流量）与第 2 行（模型用量趋势 | 模型排行）的统一行高。
-    public static let primaryRowHeight: CGFloat = 330
+    public static let pageHeaderGap: CGFloat = 16
+    /// 概览第 1 行（当前线路 | 右列 Bento 速率与总流量）统一行高。
+    public static let primaryRowHeight: CGFloat = 248
+    public static let speedRowHeight: CGFloat = 108
     public static let modelRowHeight: CGFloat = 410
     public static let routeListHeight: CGFloat = 487
     public static let insightHeader: CGFloat = 44

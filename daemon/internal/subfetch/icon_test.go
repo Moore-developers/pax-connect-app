@@ -2,6 +2,7 @@ package subfetch
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -70,5 +71,20 @@ func TestIconRequestReleasesPrivateTransport(t *testing.T) {
 	}
 	if !transport.closed {
 		t.Fatal("private transport leaked idle resources")
+	}
+}
+
+func TestIconTransportFailureShortCircuitsWithoutApexFallback(t *testing.T) {
+	calls := 0
+	transport := roundTrip(func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, errors.New("dial tcp: i/o timeout")
+	})
+	f := NewWithOptions(Options{Lookup: lookupAll(publicAddress), Transport: transport})
+	if _, err := f.FetchIcon(context.Background(), "sub.example.com"); !errors.Is(err, ErrFailed) {
+		t.Fatalf("expected ErrFailed, got %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("expected single probe on transport failure, got %d", calls)
 	}
 }

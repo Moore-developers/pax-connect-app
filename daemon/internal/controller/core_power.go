@@ -46,6 +46,7 @@ func (c *Controller) NotifyPowerEvent(ctx context.Context, req *pb.PowerEventReq
 			c.proxy.sleeping = sleeping
 			if !sleeping && c.proxy.desired.Load() && c.proxy.running.valid() {
 				c.resetReconcileBackoff()
+				c.autoFailoverMarkWake(received)
 				c.beginPathCheck("", "wake", true, received)
 			}
 		}

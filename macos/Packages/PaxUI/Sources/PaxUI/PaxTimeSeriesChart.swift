@@ -1,7 +1,6 @@
 import AppKit
 
-/// Shared time-series chart for the traffic latency list/detail and route usage (SCT).
-/// Hover, click pin, arrow keys and Escape live here once; drawing is in the +Draw file.
+/// Shared time-series chart with hover, pin, keyboard navigation and GPU sparkline.
 @MainActor
 public final class PaxTimeSeriesChart: NSView {
   public enum Density { case compact, regular }
@@ -16,8 +15,7 @@ public final class PaxTimeSeriesChart: NSView {
   }
   private var suppressSeriesDidSet = false
 
-  /// Updates series with explicit animation control. For `.samples` charts, geometry and
-  /// animations only trigger when the plotted millisecond values actually change.
+  /// Updates series with explicit animation control.
   public func setSeries(_ next: PaxTimeSeries, animate: Bool) {
     let old = series
     suppressSeriesDidSet = true
@@ -51,6 +49,13 @@ public final class PaxTimeSeriesChart: NSView {
     didSet {
       if fadesAreaFill != oldValue {
         if usesGPUSparkline { updateSparklineLayer(animate: false) } else { needsDisplay = true }
+      }
+    }
+  }
+  public var showsLiveEndpoint = true {
+    didSet {
+      if showsLiveEndpoint != oldValue && usesGPUSparkline {
+        updateSparklineLayer(animate: false)
       }
     }
   }
@@ -164,7 +169,8 @@ public final class PaxTimeSeriesChart: NSView {
     effectiveAppearance.performAsCurrentDrawingAppearance {
       sparklineLayer.update(
         bounds: bounds, plot: plot, points: pts, color: style.colors[0].cgColor,
-        fadesAreaFill: fadesAreaFill, showsEndpoint: indices.last == model.knownIndices.last,
+        fadesAreaFill: fadesAreaFill,
+        showsEndpoint: showsLiveEndpoint && (indices.last == model.knownIndices.last),
         isolatedDotRadius: PaxTheme.TimeSeries.isolatedDotRadius, animate: animate)
     }
   }
@@ -184,7 +190,14 @@ public final class PaxTimeSeriesChart: NSView {
   func updatePlot() {
     switch density {
     case .compact:
-      plot = bounds.insetBy(dx: PaxTheme.Trend.inset, dy: PaxTheme.Trend.inset)
+      if fadesAreaFill {
+        plot = NSRect(
+          x: PaxTheme.Trend.inset, y: 18,
+          width: max(1, bounds.width - PaxTheme.Trend.inset * 2),
+          height: max(1, bounds.height - 34))
+      } else {
+        plot = bounds.insetBy(dx: PaxTheme.Trend.inset, dy: PaxTheme.Trend.inset)
+      }
     case .regular where model.axis == .samples:
       let inset = PaxTheme.Trend.inset
       plot = NSRect(
@@ -216,8 +229,7 @@ public final class PaxTimeSeriesChart: NSView {
     return NSRect(x: x, y: y, width: 1, height: 1)
   }
 
-  /// Where the shared readout attaches: the data point, shifted so a readout of `width`
-  /// stays inside this chart's visible bounds (the rightmost bucket would overhang the sheet).
+  /// Shifts the tooltip anchor inside visible chart bounds.
   func tooltipAnchor(for hit: PaxTimeSeriesLayout.Hit, readoutWidth: CGFloat = 0) -> NSRect {
     var rect = anchor(for: hit)
     let visible = bounds.intersection(visibleRect.isEmpty ? bounds : visibleRect)

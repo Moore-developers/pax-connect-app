@@ -18,6 +18,8 @@ type Report struct {
 	Status                                  int
 	DNS, Connect, TLS, Headers, Body, Total time.Duration
 	Code                                    string
+	UserInfo                                *SubscriptionUserInfo
+	UpdateIntervalHours                     uint32
 }
 
 // FetchSubscriptionRequest reuses checked DNS within this request only. Redirects
@@ -96,6 +98,16 @@ func (f *Fetcher) FetchSubscriptionRequest(ctx context.Context, raw, agent strin
 			report.Status = status
 		}
 		report.Body += duration
+	}, func(h http.Header) {
+		info, interval := extractSubscriptionHeaders(h)
+		mu.Lock()
+		defer mu.Unlock()
+		if info != nil {
+			report.UserInfo = info
+		}
+		if interval > 0 {
+			report.UpdateIntervalHours = interval
+		}
 	})
 	mu.Lock()
 	defer mu.Unlock()

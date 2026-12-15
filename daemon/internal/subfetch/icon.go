@@ -38,8 +38,9 @@ func (f *Fetcher) FetchIcon(ctx context.Context, host string) ([]byte, error) {
 	if err == nil {
 		return body, nil
 	}
-	// Preserve hard safety/size errors immediately without extra probes.
-	if errors.Is(err, ErrTooLarge) || errors.Is(err, ErrInvalidURL) || errors.Is(err, ErrRedirects) || errors.Is(err, ErrTarget) || errors.Is(err, ErrDNSPoisoned) {
+	// Preserve hard safety/size errors and transport/timeout failures immediately without
+	// multiplying probes across apex, www, and homepage HTML.
+	if errors.Is(err, ErrFailed) || errors.Is(err, ErrTooLarge) || errors.Is(err, ErrInvalidURL) || errors.Is(err, ErrRedirects) || errors.Is(err, ErrTarget) || errors.Is(err, ErrDNSPoisoned) {
 		return nil, err
 	}
 	lastErr := err

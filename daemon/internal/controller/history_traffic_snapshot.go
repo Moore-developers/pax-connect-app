@@ -24,6 +24,9 @@ type trafficSnapshot struct {
 }
 
 func (c *Controller) trafficSnapshot(ctx context.Context) (*trafficSnapshot, error) {
+	if err := c.waitTrafficReady(ctx); err != nil {
+		return nil, err
+	}
 	t := c.trafficJob()
 	if t == nil {
 		return nil, errors.New("history_unavailable")

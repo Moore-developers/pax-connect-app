@@ -5,6 +5,7 @@ import PaxUI
 extension WorkbenchDashboardViewController {
   func applyDashboardLanguage() {
     let c = interfaceCopy.context
+    let isEN = c.language == .english
     analysisList.applyLanguage(c)
     analysis.applyCopy(
       title: c.text("dashboard.analysis_today"),
@@ -14,10 +15,10 @@ extension WorkbenchDashboardViewController {
         c.text("dashboard.system"),
       ],
       directions: [c.text("dashboard.all_exits"), c.text("common.proxy"), c.text("common.direct")],
-      hint: c.text("dashboard.hint"))
+      hint: "")
     renderAnalysis()
-    let chartSummary = stackedChartSummary(c)
     mode.apply(labels: [c.text("common.proxy"), c.text("common.direct")])
+
     var routeCopy = PaxCurrentRouteCard.Copy()
     routeCopy.latencyTitle = c.text("traffic_details.abe05d4485")
     routeCopy.latencyCopy = timeSeriesCopy(c)
@@ -28,54 +29,36 @@ extension WorkbenchDashboardViewController {
     routeCopy.measuredPrefix = c.text("dashboard.route.measured_prefix")
     routeCopy.region = c.text("dashboard.region")
     routeCopy.switchRoute = c.text("dashboard.switch")
+    routeCopy.avgJitterLabel = isEN ? "Avg / Jitter" : "均值 / 抖动"
+    routeCopy.activeConnLabel = isEN ? "Active Conns" : "活跃连接"
+    routeCopy.connUnit = isEN ? "active" : "条并发"
+    routeCopy.standbyMeasuredPrefix = isEN ? "Last tested " : "上次测速 "
+    routeCopy.standbyConnLabel = isEN ? "Inactive" : "未接管"
     routeCard.applyCopy(routeCopy)
-    trafficCard.applyCopy(
-      title: c.text("dashboard.today_traffic"), upload: c.text("dashboard.upload"),
-      download: c.text("dashboard.download"), shareTitle: c.text("dashboard.traffic_direction"),
-      directions: [
-        c.text("common.proxy"), c.text("common.direct"), c.text("dashboard.unclassified"),
-      ], chartSummary: chartSummary)
-    var trendCopy = PaxModelTrendCard.Copy()
-    trendCopy.all = c.text("ai_usage.all_profiles")
-    trendCopy.filter = c.text("ai_usage.trend_filters")
-    trendCopy.chartSummary = chartSummary
-    trendCopy.title = c.text("dashboard.trend")
-    trendCopy.metrics = [c.text("ai_usage.cost"), "Token"]
-    trendCopy.today = [c.text("dashboard.today_cost"), c.text("dashboard.today_tokens")]
-    trendCopy.chart = [c.text("dashboard.chart_cost"), c.text("dashboard.chart_tokens")]
-    trendCopy.yesterday = Array(repeating: c.text("ai_period.yesterday"), count: 2)
-    trendCopy.average = c.text("dashboard.average")
-    trendCopy.series = [
-      c.text("ai_usage.input"), c.text("ai_usage.output"), c.text("ai_usage.cache"),
-    ]
 
-    var rankCopy = PaxModelRankCard.Copy()
-    rankCopy.empty = c.text("dashboard.no_models")
-    rankCopy.title = c.text("dashboard.rank")
-    rankCopy.open = c.text("dashboard.open_all")
-    rankCopy.today = c.text("dashboard.today_model_cost")
-    rankCopy.metrics = trendCopy.metrics
-    rankCopy.metricAccessibility = [
-      c.text("dashboard.rank_cost_ax"), c.text("dashboard.rank_tokens_ax"),
-    ]
-    rankCopy.model = c.text("ai_usage.model")
-    rankCopy.cost = c.text("ai_usage.cost")
-    rankCopy.shares = Array(repeating: c.text("session_limits.cc87b27b64"), count: 2)
-    usageCard.applyCopy(
-      trendCopy, rankCopy, period: c.text("dashboard.last_ten_days"),
-      leader: c.text("dashboard.leader"))
+    var totalCopy = PaxTotalTrafficCard.Copy()
+    totalCopy.title = isEN ? "Total Traffic" : "总流量"
+    totalCopy.today = isEN ? "Today" : "今日"
+    totalCopy.month = isEN ? "Month" : "本月"
+    totalCopy.proxy = c.text("common.proxy")
+    totalCopy.direct = c.text("common.direct")
+    totalCopy.blocked = isEN ? "Blocked" : "阻断"
+    totalCopy.clearProxy = isEN ? "× Proxy" : "× 仅看代理"
+    totalCopy.clearDirect = isEN ? "× Direct" : "× 仅看直连"
+    totalCopy.clearBlocked = isEN ? "× Blocked" : "× 仅看阻断"
+    totalTrafficCard.applyCopy(totalCopy)
+
     changesCard.applyTitle(
       c.text("dashboard.changes"), failedSuffix: c.text("dashboard.update_failed"))
     modeForConnection()
     if let routes = liveRoutes, let connection = liveConnection {
       applyRoute(routes: routes, connection: connection, running: connection.proxyEnabled)
       applyTraffic()
-      applyUsage()
+      applyLiveSpeedCards()
       applyActivity()
     }
     if let action = currentAction {
       actionCard.apply(DashboardInsightProjection.actionModel(action, context: c))
     }
-
   }
 }

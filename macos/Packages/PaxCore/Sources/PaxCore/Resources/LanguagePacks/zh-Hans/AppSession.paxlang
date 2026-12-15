@@ -3,8 +3,8 @@
   "locale": "zh-Hans",
   "catalogVersion": "1",
   "messages": {
-    "app_session.title": "开启代理需要授权",
-    "app_session.detail": "Pax Connect 需要管理员权限才能更改网络设置。请输入当前 Mac 账户的登录密码；该账户需有管理员权限。密码仅用于本次授权，不会保存。",
+    "app_session.title": "开启代理需要管理员授权",
+    "app_session.detail": "输入 Mac 登录密码以接管系统网络（仅本次生效，不保存）。",
     "app_session.password": "当前账户登录密码",
     "app_session.submit": "授权并开启",
     "app_session.starting": "正在启动后台…",

@@ -421,10 +421,11 @@ public final class PaxTrafficAnalysisCard: PaxCard {
     let d = PaxTheme.Dashboard.self
     let fw = filter.intrinsicContentSize.width
     let dw = dimension.intrinsicContentSize.width
-    let hw = hint.intrinsicContentSize.width
+    let hw = hint.stringValue.isEmpty ? 0 : hint.intrinsicContentSize.width
+    hint.isHidden = hw == 0
     hint.frame = NSRect(x: bounds.width - d.inset - hw, y: d.inset + 4, width: hw, height: 22)
-    filter.frame = NSRect(
-      x: hint.frame.minX - 10 - fw, y: d.inset, width: fw, height: d.tabHeight)
+    let filterX = hw > 0 ? (hint.frame.minX - 10 - fw) : (bounds.width - d.inset - fw)
+    filter.frame = NSRect(x: filterX, y: d.inset, width: fw, height: d.tabHeight)
     dimension.frame = NSRect(
       x: d.inset + d.icon + d.titleGap
         + ceil((heading.text as NSString).size(withAttributes: [.font: heading.titleFont]).width)

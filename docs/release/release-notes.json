@@ -2,6 +2,60 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.13.0",
+      "date": "2026-12-15",
+      "zh": {
+        "headline": "全新 Bento 概览仪表盘与毫秒级冷启，新增订阅额度管理、静默故障转移、剪贴板自动识别与右键快捷分流",
+        "highlights": [
+          {
+            "title": "全新 Bento 概览仪表盘与毫秒级冷启",
+            "detail": "概览页重构为 Bento 卡片布局与 6 列精简流量表，新增 120fps 保护状态浮层与就地授权；后台引入 CQRS 读模型与 mmap 快照缓存，并行拆分冷启控制面与数据面，首屏与日志加载更迅捷。"
+          },
+          {
+            "title": "订阅额度、静默故障转移与剪贴板自动识别",
+            "detail": "线路页新增订阅分组卡片、剩余额度与自动刷新，切回应用自动识别剪贴板代理链接并弹窗预填导入；新增静默自动故障转移守护与菜单栏浮层，主线路异常时自动切至备份。"
+          },
+          {
+            "title": "流量表右键快捷分流规则",
+            "detail": "支持在流量列表直接右键为域名或应用快速创建直连、代理或拦截规则，并统一单例规则弹窗，调整分流更直接。"
+          },
+          {
+            "title": "AI 用量概览升级 7 日趋势与统一口径切换",
+            "detail": "默认展示滚动 7 天用量趋势与柱顶直接数值，顶栏单一「费用 / Token」切换同步驱动趋势图、客户端分布与 TOP 10，同时移除菜单栏冗余会话提醒浮窗。"
+          },
+          {
+            "title": "消除后台图标扫描风暴与菜单栏浮层优化",
+            "detail": "移除定时全库图标扫描改为按需加载并加入失败冷却，降低后台开销；更新浮层改为固定顶底栏与独立滚动内容，保持深色桌面下的通透浅色玻璃观感。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "New Bento overview dashboard and fast-path cold launch, plus subscription quotas, silent auto-failover, clipboard proxy detection, and right-click quick rules",
+        "highlights": [
+          {
+            "title": "Redesigned Bento Overview & Fast-Path Cold Launch",
+            "detail": "Rebuilt the overview with Bento cards, a streamlined 6-column traffic table, 120fps protection popover, and in-place auth; added CQRS mmap read models and parallel daemon boot for near-instant cold launch and zero-RPC log reads."
+          },
+          {
+            "title": "Subscription Quotas, Silent Failover & Clipboard Auto-Detect",
+            "detail": "Added grouped subscription cards with quota usage and auto-refresh, automatic clipboard proxy link detection on app activation, and a silent auto-failover guard with a menu bar status popover."
+          },
+          {
+            "title": "Right-Click Quick Routing Rules",
+            "detail": "Create direct, proxy, or block rules directly from the traffic table context menu with a unified singleton rule dialog."
+          },
+          {
+            "title": "Unified AI Usage Overview with 7-Day Trend & Single Toggle",
+            "detail": "Promoted a rolling 7-day trend chart with bar-top values and unified Cost/Token switching across trend, client cards, and TOP 10, while removing redundant menu bar session alert floats."
+          },
+          {
+            "title": "Stopped Background Icon Storm & Polished Update Popover",
+            "detail": "Switched domain icons to on-demand loading with failure cooldowns to eliminate background polling spikes; pinned update popover header/footer actions with crisp light Liquid Glass contrast over dark desktops."
+          }
+        ]
+      }
+    },
+    {
       "version": "1.12.0",
       "date": "2026-12-13",
       "zh": {

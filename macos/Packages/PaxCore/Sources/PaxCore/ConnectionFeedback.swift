@@ -90,7 +90,7 @@ extension ConnectionStore {
   public var unresolvedFeedback: [ConnectionFeedback] { unresolvedFeedback(context: .chinese) }
   public func unresolvedFeedback(context: PresentationContext) -> [ConnectionFeedback] {
     var items: [ConnectionFeedback] = []
-    if connection != .connected {
+    if connection != .connected && !initialBackendLaunchInProgress {
       items.append(
         ConnectionFeedback(
           id: "connection", title: context.text("network_controls.d2d1752a0b"),
@@ -98,7 +98,7 @@ extension ConnectionStore {
             ?? "")
             + context.text("network_controls.72fae1defb"),
           action: requestBackendRecovery == nil ? .details : .recoverBackend))
-    } else if needsServiceAuthorization {
+    } else if connection == .connected && needsServiceAuthorization {
       items.append(
         ConnectionFeedback(
           id: "authorization", title: context.text("network_controls.a881831d4e"),

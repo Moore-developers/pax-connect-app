@@ -9,12 +9,13 @@ final class AIUsageTrendHeader: NSView {
   private let meta: NSTextField
   private let legend: NSView
   private let picker: PaxRoutePicker
-  private let measure: PaxTabs
+  private let measure: PaxTabs?
   private var height: NSLayoutConstraint?
   override var isFlipped: Bool { true }
 
   init(
-    title: NSTextField, meta: NSTextField, legend: NSView, picker: PaxRoutePicker, measure: PaxTabs
+    title: NSTextField, meta: NSTextField, legend: NSView, picker: PaxRoutePicker,
+    measure: PaxTabs? = nil
   ) {
     self.title = title
     self.meta = meta
@@ -22,7 +23,8 @@ final class AIUsageTrendHeader: NSView {
     self.picker = picker
     self.measure = measure
     super.init(frame: .zero)
-    for view in [tile, title, meta, legend, picker, measure] { addSubview(view) }
+    for view in [tile, title, meta, legend, picker] as [NSView] { addSubview(view) }
+    if let measure { addSubview(measure) }
     height = heightAnchor.constraint(equalToConstant: singleHeight)
     height?.isActive = true
   }
@@ -42,15 +44,16 @@ final class AIUsageTrendHeader: NSView {
       title.intrinsicContentSize.height + PaxTheme.Spacing.xs + cardSubHeight)
   }
   var singleRowWidth: CGFloat {
-    PaxTheme.Dashboard.icon + textWidth + legend.fittingSize.width + pickerWidth
-      + measure.intrinsicContentSize.width + gap * 4
+    let measureWidth = measure.map { $0.intrinsicContentSize.width + gap } ?? 0
+    return PaxTheme.Dashboard.icon + textWidth + legend.fittingSize.width + pickerWidth
+      + measureWidth + gap * 3
   }
   var usesTwoRows: Bool { bounds.width < singleRowWidth }
 
   override func layout() {
     super.layout()
     let icon = PaxTheme.Dashboard.icon
-    let tabs = measure.intrinsicContentSize
+    let tabs = measure?.intrinsicContentSize ?? .zero
     let pick = NSSize(width: pickerWidth, height: picker.intrinsicContentSize.height)
     let key = legend.fittingSize
     let first = max(singleHeight, tabs.height)
@@ -62,7 +65,9 @@ final class AIUsageTrendHeader: NSView {
         x: x, y: y + (row - size.height) / 2, width: size.width, height: size.height)
     }
     place(tile, x: 0, y: 0, size: NSSize(width: icon, height: icon), row: first)
-    place(measure, x: bounds.width - tabs.width, y: 0, size: tabs, row: first)
+    if let measure {
+      place(measure, x: bounds.width - tabs.width, y: 0, size: tabs, row: first)
+    }
     if usesTwoRows {
       place(title, x: icon + gap, y: 0, size: title.intrinsicContentSize, row: first)
       let y = first + PaxTheme.Spacing.tight
@@ -79,7 +84,8 @@ final class AIUsageTrendHeader: NSView {
       meta.frame = NSRect(
         x: icon + gap, y: title.frame.maxY + PaxTheme.Spacing.xs,
         width: textWidth, height: meta.intrinsicContentSize.height)
-      place(picker, x: measure.frame.minX - gap - pick.width, y: 0, size: pick, row: first)
+      let trailingX = measure.map { $0.frame.minX - gap } ?? bounds.width
+      place(picker, x: trailingX - pick.width, y: 0, size: pick, row: first)
       place(legend, x: picker.frame.minX - gap - key.width, y: 0, size: key, row: first)
     }
   }

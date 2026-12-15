@@ -12,10 +12,13 @@ import (
 )
 
 func (c *Controller) trafficRouteUsage(ctx context.Context, q *pb.RouteHistoryRequest) (*pb.RouteUsageResponse, error) {
+	if err := c.waitTrafficReady(ctx); err != nil {
+		return nil, historyError(err)
+	}
 	var proof *coverageSpan
-	if q.Window == "today" && c.ingest != nil {
+	if in := c.ingest.Load(); q.Window == "today" && in != nil {
 		// A successful poll publishes its live rows before publishing the proof.
-		proof = c.ingest.coverage.Load()
+		proof = in.coverage.Load()
 	}
 	snap, err := c.trafficSnapshot(ctx)
 	if err != nil {
@@ -194,6 +197,9 @@ func (c *Controller) computeTrafficToday(ctx context.Context, now time.Time) (*p
 	for _, v := range buckets {
 		out.UploadBytes += v.Upload
 		out.DownloadBytes += v.Download
+		if v.Identity.Direction == "blocked" {
+			out.BlockedCount += v.Failed
+		}
 		if v.Identity.Kind == "legacy" {
 			out.UnclassifiedBytes += v.Upload + v.Download
 			continue
@@ -212,10 +218,35 @@ func (c *Controller) computeTrafficToday(ctx context.Context, now time.Time) (*p
 	out.DirectBytes += snap.compact.Direct
 	out.ProxiedBytes += snap.compact.Proxied
 	out.UnclassifiedBytes += snap.compact.Unclassified
-	if live := c.liveView.Load(); live != nil {
-		v := live.Snapshot(now)
-		out.ActiveConnectionsKnown = v.Known
-		out.ActiveConnections = uint64(v.Active)
-	}
+	applyLiveTrafficSnapshot(out, c.liveView.Load(), now)
 	return out, nil
+}
+
+func applyLiveTrafficSnapshot(out *pb.TrafficSnapshot, live *liveState, now time.Time) {
+	if out == nil || live == nil {
+		return
+	}
+	v := live.Snapshot(now)
+	out.ActiveConnectionsKnown = v.Known
+	out.ActiveConnections = uint64(v.Active)
+	if !v.Known {
+		return
+	}
+	prev := v.Window[liveWindowPoints-1]
+	bucketSec := liveBucket.Seconds()
+	if bucketSec <= 0 {
+		return
+	}
+	elapsed := v.CurrentElapsed.Seconds()
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	if elapsed > bucketSec {
+		elapsed = bucketSec
+	}
+	weightPrev := (bucketSec - elapsed) / bucketSec
+	upBytes := float64(v.Current.Upload) + float64(prev.Upload)*weightPrev
+	dnBytes := float64(v.Current.Download) + float64(prev.Download)*weightPrev
+	out.UploadBps = uint64(upBytes / bucketSec)
+	out.DownloadBps = uint64(dnBytes / bucketSec)
 }

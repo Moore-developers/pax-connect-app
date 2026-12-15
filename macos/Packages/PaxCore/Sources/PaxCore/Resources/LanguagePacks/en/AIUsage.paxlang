@@ -164,6 +164,7 @@
     "ai_page.profiles": "Profiles",
     "ai_page.logs": "Logs",
     "ai_period.today": "Today",
+    "ai_period.seven_days": "7 Days",
     "ai_period.yesterday": "Yesterday",
     "ai_period.week": "Week",
     "ai_period.month": "Month",

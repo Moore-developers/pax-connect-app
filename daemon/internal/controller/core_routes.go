@@ -240,6 +240,9 @@ func (c *Controller) selectCoreRouteWithID(ctx context.Context, operation string
 	c.commitLocked()
 	c.mu.Unlock()
 	if err == nil || err.Error() == "route_connections_pending" {
+		if c.ViewVisible("dashboard") {
+			c.triggerAutoLatencySample("switch")
+		}
 		c.beginPathCheck(operation, "switch", false, time.Time{})
 	}
 	return err

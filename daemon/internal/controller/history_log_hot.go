@@ -26,6 +26,8 @@ type logHotVersion struct {
 	clearGen       uint64
 	collection     string
 	retentionHours int
+	partial        bool
+	errorCode      string
 }
 
 func makeLogHotVersion(m historystore.LogsMeta, collection string, commitSerial uint64) logHotVersion {
@@ -38,6 +40,28 @@ func makeLogHotVersion(m historystore.LogsMeta, collection string, commitSerial 
 		clearGen:       m.ClearGeneration,
 		collection:     collection,
 		retentionHours: m.RetentionHours,
+		partial:        m.Partial,
+		errorCode:      m.ErrorCode,
+	}
+}
+
+// makeOpLogHotVersion decouples operations/problems caching from high-frequency activity traffic
+// writes and unrelated rolling retention prunes strictly before the query start.
+func makeOpLogHotVersion(m historystore.LogsMeta, collection string, nonActivitySerial uint64, scopedSafe bool) logHotVersion {
+	delGen := m.LogDeletionGeneration
+	if scopedSafe {
+		delGen = 0
+	}
+	return logHotVersion{
+		commitSerial:   nonActivitySerial,
+		deletionGen:    delGen,
+		summaryGen:     m.SummaryGeneration,
+		journalGen:     m.JournalGeneration,
+		clearGen:       m.ClearGeneration,
+		collection:     collection,
+		retentionHours: m.RetentionHours,
+		partial:        m.Partial,
+		errorCode:      m.ErrorCode,
 	}
 }
 
@@ -48,6 +72,8 @@ type logHotCache struct {
 	version   logHotVersion
 	pages     map[string]*pb.LogPage
 	objects   map[string]*pb.LogObjectPage
+	opVersion logHotVersion
+	opPages   map[string]*pb.LogPage
 	rollup    *historystore.ColumnRollup
 	buildDone chan struct{}
 }
@@ -56,6 +82,7 @@ func newLogHotCache() *logHotCache {
 	return &logHotCache{
 		pages:   make(map[string]*pb.LogPage, 16),
 		objects: make(map[string]*pb.LogObjectPage, 16),
+		opPages: make(map[string]*pb.LogPage, 8),
 	}
 }
 
@@ -171,6 +198,40 @@ func (h *logHotCache) putPage(ver logHotVersion, key string, page *pb.LogPage) {
 	h.mu.Unlock()
 }
 
+func (h *logHotCache) getOpPage(ver logHotVersion, key string) (*pb.LogPage, bool) {
+	if h == nil || key == "" {
+		return nil, false
+	}
+	h.mu.RLock()
+	if h.opVersion != ver {
+		h.mu.RUnlock()
+		return nil, false
+	}
+	p, ok := h.opPages[key]
+	h.mu.RUnlock()
+	if !ok || p == nil {
+		return nil, false
+	}
+	return proto.Clone(p).(*pb.LogPage), true
+}
+
+func (h *logHotCache) putOpPage(ver logHotVersion, key string, page *pb.LogPage) {
+	if h == nil || key == "" || page == nil {
+		return
+	}
+	cloned := proto.Clone(page).(*pb.LogPage)
+	h.mu.Lock()
+	if h.opVersion != ver {
+		h.opVersion = ver
+		clear(h.opPages)
+	}
+	if len(h.opPages) >= logHotMaxPages {
+		clear(h.opPages)
+	}
+	h.opPages[key] = cloned
+	h.mu.Unlock()
+}
+
 func (h *logHotCache) getObjects(ver logHotVersion, key string) (*pb.LogObjectPage, bool) {
 	if h == nil || key == "" {
 		return nil, false
@@ -227,9 +288,13 @@ func logHotQueryKey(q *pb.LogQuery, now time.Time) string {
 		until = q.Until.AsTime()
 	}
 	// If the caller asks for an exact historical cutoff far in the past, use 1s granularity;
-	// for rolling live windows (within 3s of now), bucket at 5s so repeated live refreshes hit.
+	// for rolling live windows (within 3s of now), bucket at 5s; for fixed-start operations/problems
+	// windows (e.g. dashboard "from=today 00:00, until=now"), key by exact start + "now" so hits
+	// stay 100% in-memory until an actual operation/problem write or clear advances the version.
+	liveFixedSummary := (q.View == "operations" || q.View == "problems") &&
+		q.From != nil && now.Sub(until).Abs() <= 3*time.Second && until.Sub(from) >= 5*time.Minute
 	bucket := int64(1)
-	if now.Sub(until).Abs() <= 3*time.Second {
+	if !liveFixedSummary && now.Sub(until).Abs() <= 3*time.Second {
 		bucket = 5
 	}
 	var b strings.Builder
@@ -267,8 +332,13 @@ func logHotQueryKey(q *pb.LogQuery, now time.Time) string {
 		b.WriteByte('0')
 	}
 	b.WriteByte('|')
-	b.WriteString(strconv.FormatInt(bucketTime(from, bucket), 10))
-	b.WriteByte(':')
-	b.WriteString(strconv.FormatInt(bucketTime(until, bucket), 10))
+	if liveFixedSummary {
+		b.WriteString(strconv.FormatInt(from.Unix(), 10))
+		b.WriteString(":now")
+	} else {
+		b.WriteString(strconv.FormatInt(bucketTime(from, bucket), 10))
+		b.WriteByte(':')
+		b.WriteString(strconv.FormatInt(bucketTime(until, bucket), 10))
+	}
 	return b.String()
 }

@@ -18,6 +18,7 @@ func (c *Controller) SelectRoute(ctx context.Context, req *paxv1.SelectRouteRequ
 }
 
 func (c *Controller) selectRoute(ctx context.Context, req *paxv1.SelectRouteRequest) (*paxv1.OperationAck, error) {
+	c.autoFailoverUserSelected(req.RouteId)
 	var op *routeOperation
 	op = &routeOperation{
 		label:           "切换线路",

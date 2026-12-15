@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import PaxCore
 import Security
@@ -7,8 +8,23 @@ import Security
 @MainActor
 final class DaemonInstaller {
   nonisolated static let plistName = "dev.moore.pax-connect.daemon.plist"
+  private static let stampDefaultsKey = "dev.moore.pax-connect.verifiedDaemonLaunchStamp.v1"
   private static var cachedDaemonValidation: ClientError??
   private static var cachedFullValidation: ClientError??
+  private static var deferredVerificationStarted = false
+
+  private struct LaunchStamp: Codable, Equatable, Sendable {
+    let bundlePath: String
+    let fingerprint: String
+    let daemonInode: UInt64
+    let daemonSize: Int64
+    let daemonMtimeSec: Int
+    let daemonMtimeNsec: Int
+    let plistInode: UInt64
+    let plistSize: Int64
+    let plistMtimeSec: Int
+    let plistMtimeNsec: Int
+  }
 
   static var expectedVersion: String? {
     guard let url = Bundle.main.url(forResource: "daemon-version", withExtension: "txt") else {
@@ -27,6 +43,39 @@ final class DaemonInstaller {
     return value
   }
 
+  /// Synchronously checks whether the current bundle matches a previously verified
+  /// `(bundlePath, fingerprint, daemon stat, plist stat)` stamp (~0.2ms). On hit, allows
+  /// immediate daemon spawn while scheduling full background cryptographic + code-signature
+  /// re-verification; any deferred failure trips `onBackgroundFailure`.
+  static func canFastPassDaemonLaunch(
+    onBackgroundFailure: @escaping @MainActor (ClientError) -> Void
+  ) -> Bool {
+    if let cached = cachedDaemonValidation {
+      return cached == nil
+    }
+    let bundleURL = Bundle.main.bundleURL
+    guard let expected = fingerprint,
+      let current = computeLaunchStamp(bundleURL: bundleURL, fingerprint: expected),
+      let saved = loadVerifiedStamp(),
+      current == saved
+    else { return false }
+
+    if !deferredVerificationStarted {
+      deferredVerificationStarted = true
+      Task.detached(priority: .utility) {
+        let error = Self.performDaemonValidation(bundleURL: bundleURL, expectedFingerprint: expected)
+        await MainActor.run {
+          Self.cachedDaemonValidation = .some(error)
+          if let error {
+            Self.clearVerifiedStamp()
+            onBackgroundFailure(error)
+          }
+        }
+      }
+    }
+    return true
+  }
+
   /// Fast off-MainActor validation for launching pax-connectd: checks only pax-connectd + plist
   /// and its own code signature, avoiding blocking startup on pax-core/pax-mcp and deep bundle scan.
   static func validateForDaemonLaunch() async -> ClientError? {
@@ -37,6 +86,13 @@ final class DaemonInstaller {
       Self.performDaemonValidation(bundleURL: bundleURL, expectedFingerprint: expected)
     }.value
     cachedDaemonValidation = .some(result)
+    if result == nil, let expected,
+      let stamp = computeLaunchStamp(bundleURL: bundleURL, fingerprint: expected)
+    {
+      saveVerifiedStamp(stamp)
+    } else if result != nil {
+      clearVerifiedStamp()
+    }
     return result
   }
 
@@ -49,7 +105,14 @@ final class DaemonInstaller {
       Self.performFullValidation(bundleURL: bundleURL, expectedFingerprint: expected)
     }.value
     cachedFullValidation = .some(result)
-    if result == nil { cachedDaemonValidation = .some(nil) }
+    if result == nil {
+      cachedDaemonValidation = .some(nil)
+      if let expected,
+        let stamp = computeLaunchStamp(bundleURL: bundleURL, fingerprint: expected)
+      {
+        saveVerifiedStamp(stamp)
+      }
+    }
     return result
   }
 
@@ -59,6 +122,44 @@ final class DaemonInstaller {
       bundleURL: Bundle.main.bundleURL, expectedFingerprint: fingerprint)
     cachedFullValidation = .some(result)
     return result
+  }
+
+  private static func loadVerifiedStamp() -> LaunchStamp? {
+    guard let data = UserDefaults.standard.data(forKey: stampDefaultsKey) else { return nil }
+    return try? JSONDecoder().decode(LaunchStamp.self, from: data)
+  }
+
+  private static func saveVerifiedStamp(_ stamp: LaunchStamp) {
+    if let data = try? JSONEncoder().encode(stamp) {
+      UserDefaults.standard.set(data, forKey: stampDefaultsKey)
+    }
+  }
+
+  private static func clearVerifiedStamp() {
+    UserDefaults.standard.removeObject(forKey: stampDefaultsKey)
+  }
+
+  nonisolated private static func computeLaunchStamp(
+    bundleURL: URL, fingerprint: String
+  ) -> LaunchStamp? {
+    let contents = bundleURL.appendingPathComponent("Contents")
+    let daemonPath = contents.appendingPathComponent("MacOS/pax-connectd").path
+    let plistPath = contents.appendingPathComponent("Library/LaunchDaemons/\(plistName)").path
+    guard FileManager.default.isExecutableFile(atPath: daemonPath) else { return nil }
+    var dStat = stat()
+    var pStat = stat()
+    guard stat(daemonPath, &dStat) == 0, stat(plistPath, &pStat) == 0 else { return nil }
+    return LaunchStamp(
+      bundlePath: bundleURL.standardizedFileURL.path,
+      fingerprint: fingerprint,
+      daemonInode: dStat.st_ino,
+      daemonSize: Int64(dStat.st_size),
+      daemonMtimeSec: dStat.st_mtimespec.tv_sec,
+      daemonMtimeNsec: dStat.st_mtimespec.tv_nsec,
+      plistInode: pStat.st_ino,
+      plistSize: Int64(pStat.st_size),
+      plistMtimeSec: pStat.st_mtimespec.tv_sec,
+      plistMtimeNsec: pStat.st_mtimespec.tv_nsec)
   }
 
   nonisolated private static func performDaemonValidation(

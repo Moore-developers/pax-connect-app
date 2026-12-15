@@ -132,8 +132,9 @@ func TestRouteUsageFocusAlignsWindowAppDomainsAndOverviewPeak(t *testing.T) {
 	c := New("test", "test")
 	c.traffic = h.tr
 	c.history = &historyOwner{clock: func() time.Time { return h.clock }}
-	c.ingest = &historyIngest{}
-	c.ingest.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: end.Add(-25 * time.Hour), last: end})
+	in := &historyIngest{}
+	in.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: end.Add(-25 * time.Hour), last: end})
+	c.ingest.Store(in)
 	c.current.Status = pb.ProtectionStatus_PROTECTION_STATUS_PROTECTED
 
 	// 1. Disabled alerts still expose reference baselines and aligned focus drivers.

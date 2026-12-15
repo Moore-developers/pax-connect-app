@@ -160,7 +160,21 @@ func (r *historyRead) columnPeriodDetail(ctx context.Context, token string, q *p
 		}
 	}
 	if row == nil {
+		objID := extractRowObjectID(q.RowId)
+		for _, v := range rows {
+			if objID != "" && (strings.EqualFold(v.ObjectId, objID) || strings.EqualFold(v.Name, objID)) {
+				row = v
+				break
+			}
+		}
+	}
+	if row == nil {
 		return nil, errors.New("history_expired")
+	}
+	if row.Id != q.RowId {
+		cloned := proto.Clone(q).(*pb.TrafficDetailRequest)
+		cloned.RowId = row.Id
+		q = cloned
 	}
 	summary, err := r.columnTrafficOutputRow(ctx, row)
 	if err != nil {

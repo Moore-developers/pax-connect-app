@@ -11,6 +11,7 @@
     "usage.legend.cache": "缓存",
     "ai_period.custom": "自定义",
     "ai_comparison.yesterday": "昨日",
+    "ai_comparison.previous_seven_days": "前 7 日",
     "ai_comparison.day_before": "前日",
     "ai_comparison.last_week": "上周",
     "ai_comparison.last_month": "上月",

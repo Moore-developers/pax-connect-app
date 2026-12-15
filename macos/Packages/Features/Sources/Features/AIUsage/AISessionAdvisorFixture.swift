@@ -13,6 +13,7 @@ enum AISessionAdvisorFixture {
     let cfg: (String, Bool, Bool, Double, Double, Int, Int) =
       switch period {
       case .today: (english ? "Today" : "今日", true, true, 1.0, 5.40, 3, items.count)
+      case .sevenDays: (english ? "7 Days" : "近 7 日", false, true, 4.2, 24.80, 12, 46)
       case .yesterday: (english ? "Yesterday" : "昨日", false, false, 1.45, 7.10, 5, 15)
       case .week: (english ? "This Week" : "本周", false, true, 4.2, 24.80, 12, 46)
       case .month: (english ? "This Month" : "本月", false, true, 16.3, 86.20, 39, 144)

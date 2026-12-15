@@ -11,10 +11,10 @@ extension RoutingTrafficList {
     guard let telemetry = store.telemetry else { return nil }
     let capturedDimension = store.dimension
     var fallback = TrafficFilter()
-    fallback.limit = UInt32(store.livePageLimit)
+    fallback.limit = UInt32(max(store.livePageLimit, 200))
     fallback.dimension = ["application", "domain", "system"][capturedDimension.rawValue]
     fallback.direction = ["all", "proxy", "direct"][store.direction.rawValue]
-    fallback.window = store.period.window
+    fallback.window = store.period == .day ? "today" : store.period.window
     fallback.search = store.search
     fallback.groupApplications = capturedDimension == .application
     var query = TrafficDetailQuery()

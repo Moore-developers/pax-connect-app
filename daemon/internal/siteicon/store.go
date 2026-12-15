@@ -42,9 +42,11 @@ type Store struct {
 	initialized   bool
 	closed        bool
 	mem           map[string]Result
+	failCounts    map[string]int
 	active        map[string]*flight
 	slots         chan struct{}
 	atlas         *atlas
+	now           func() time.Time
 }
 
 // New creates a Store with the default concurrency limit (2) for bounded origin fetching.
@@ -90,10 +92,30 @@ func NewWithMaxConcurrent(dir string, owner uint32, maxConcurrent int, fetch fun
 		fetch:         fetch,
 		maxConcurrent: maxConcurrent,
 		mem:           make(map[string]Result, 256),
+		failCounts:    make(map[string]int, 64),
 		active:        make(map[string]*flight, maxConcurrent),
 		slots:         make(chan struct{}, maxConcurrent),
 		atlas:         atl,
+		now:           time.Now,
 	}, nil
+}
+
+// SetClockForTest overrides the clock used for cache TTL and retry cooldown evaluation.
+func (s *Store) SetClockForTest(fn func() time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if fn == nil {
+		s.now = time.Now
+		return
+	}
+	s.now = fn
+}
+
+func (s *Store) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 func removeLegacyIconFiles(dir string) {
@@ -152,7 +174,7 @@ func (s *Store) readWithAtlasLocked(host string, now time.Time) (Result, bool) {
 func (s *Store) putMemLocked(host string, value Result) {
 	if len(s.mem) >= 1024 {
 		// Evict expired entries first; if still full, drop a quarter.
-		now := time.Now()
+		now := s.currentTime()
 		for k, v := range s.mem {
 			if !now.Before(v.Expires) {
 				delete(s.mem, k)
@@ -196,8 +218,12 @@ const (
 	// iconSoftTTL is the age after which a cached icon is still served immediately (SWR)
 	// while a background revalidation refreshes the atlas in case the brand updated its icon.
 	iconSoftTTL = 7 * 24 * time.Hour
-	// iconNegativeTTL is the cache duration for deterministic missing/404 origins.
-	iconNegativeTTL = 24 * time.Hour
+	// iconRetryCooldown bounds transient network/timeout failures to at most once every 6 hours.
+	iconRetryCooldown = 6 * time.Hour
+	// iconMaxTransientRetries stops retrying a host after 3 consecutive transient failures.
+	iconMaxTransientRetries = 3
+	// iconPermanentNegativeTTL seals deterministic misses and exhausted retries for the current generation.
+	iconPermanentNegativeTTL = 365 * 24 * time.Hour
 )
 
 // isStale reports whether a ready entry has passed its soft TTL (age >= 7d) and should be
@@ -218,7 +244,7 @@ func (s *Store) Get(ctx context.Context, raw string, fetch bool, generation uint
 		return Result{}, err
 	}
 
-	now := time.Now()
+	now := s.currentTime()
 	// Ultra-fast L1 read path under RLock (zero disk I/O, zero JSON, zero PNG decode).
 	s.mu.RLock()
 	if val, ok := s.fastReadLocked(host, generation, now); ok {
@@ -264,9 +290,6 @@ func (s *Store) Get(ctx context.Context, raw string, fetch bool, generation uint
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		run.waiters--
-		if run.waiters == 0 {
-			run.cancel()
-		}
 	}()
 	select {
 	case <-ctx.Done():
@@ -298,7 +321,7 @@ func (s *Store) GetBatch(ctx context.Context, rawHosts []string, fetch bool, gen
 	items := make([]BatchItem, 0, len(rawHosts))
 	var misses []pendingHost
 	seen := make(map[string]struct{}, len(rawHosts))
-	now := time.Now()
+	now := s.currentTime()
 
 	s.mu.Lock()
 	if err := s.syncGenerationLocked(generation); err != nil {
@@ -353,7 +376,7 @@ func (s *Store) IsCached(raw string, generation uint64) bool {
 	if err != nil {
 		return true
 	}
-	now := time.Now()
+	now := s.currentTime()
 	s.mu.RLock()
 	if _, ok := s.fastReadLocked(host, generation, now); ok {
 		s.mu.RUnlock()
@@ -391,7 +414,7 @@ func (s *Store) Prefetch(hosts []string, generation uint64) {
 	if len(hosts) == 0 {
 		return
 	}
-	now := time.Now()
+	now := s.currentTime()
 	s.mu.Lock()
 	if err := s.syncGenerationLocked(generation); err != nil {
 		s.mu.Unlock()
@@ -426,7 +449,7 @@ func (s *Store) run(ctx context.Context, host string, generation uint64, run *fl
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
 	case <-ctx.Done():
-		s.finish(host, generation, run, Result{}, nil, ctx.Err(), false)
+		s.finish(host, generation, run, Result{}, nil, ctx.Err(), false, false)
 		return
 	}
 	raw, err := s.fetch(ctx, host)
@@ -442,24 +465,22 @@ func (s *Store) run(ctx context.Context, host string, generation uint64, run *fl
 		}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
-		s.finish(host, generation, run, Result{}, nil, ctx.Err(), false)
+		s.finish(host, generation, run, Result{}, nil, ctx.Err(), false, false)
 		return
 	}
-	persist := true
+	transient := false
 	if err != nil {
 		if isTransientFetchError(err) {
-			// Transient timeout / unreachable network: short 60s memory backoff only, never poison 24h atlas cache.
-			value = Result{State: "missing", Reason: "icon_retry_later", Expires: time.Now().Add(60 * time.Second)}
-			persist = false
+			transient = true
+			value = Result{State: "unavailable", Reason: "icon_retry_later"}
 		} else {
-			value = Result{State: "unavailable", Reason: "icon_unavailable", Expires: time.Now().Add(iconNegativeTTL)}
+			value = Result{State: "unavailable", Reason: "icon_unavailable"}
 		}
 		bgra = nil
 	} else {
 		value.State = "ready"
-		value.Expires = time.Now().Add(iconHardTTL)
 	}
-	s.finish(host, generation, run, value, bgra, nil, persist)
+	s.finish(host, generation, run, value, bgra, nil, true, transient)
 }
 
 func isTransientFetchError(err error) bool {
@@ -473,13 +494,31 @@ func isTransientFetchError(err error) bool {
 		strings.Contains(msg, "timeout")
 }
 
-func (s *Store) finish(host string, generation uint64, run *flight, value Result, bgra []byte, err error, persist bool) {
+func (s *Store) finish(host string, generation uint64, run *flight, value Result, bgra []byte, err error, persist bool, transient bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.generation != generation || s.closed || errors.Is(run.ctx.Err(), context.Canceled) {
 		err = ErrExpired
 	}
 	if err == nil {
+		now := s.currentTime()
+		if transient {
+			count := s.failCounts[host] + 1
+			if count >= iconMaxTransientRetries {
+				delete(s.failCounts, host)
+				value = Result{State: "unavailable", Reason: "icon_unavailable", Expires: now.Add(iconPermanentNegativeTTL)}
+			} else {
+				s.failCounts[host] = count
+				value = Result{State: "unavailable", Reason: "icon_retry_later", Expires: now.Add(iconRetryCooldown)}
+			}
+		} else {
+			delete(s.failCounts, host)
+			if value.State == "ready" {
+				value.Expires = now.Add(iconHardTTL)
+			} else if value.State == "unavailable" {
+				value.Expires = now.Add(iconPermanentNegativeTTL)
+			}
+		}
 		s.putMemLocked(host, value)
 		if persist && s.atlas != nil {
 			if value.State == "ready" && len(bgra) == atlasPixelBytes {
@@ -503,6 +542,7 @@ func (s *Store) clearLocked(generation uint64) error {
 	s.generation = generation
 	s.initialized = true
 	s.mem = make(map[string]Result, 256)
+	s.failCounts = make(map[string]int, 64)
 	for _, run := range s.active {
 		run.cancel()
 	}

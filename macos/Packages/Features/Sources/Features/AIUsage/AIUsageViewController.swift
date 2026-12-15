@@ -27,6 +27,7 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   private let session: WorkbenchDemoStore?
   private let connection: ConnectionStore?
   private let periods = PaxTabs(AIUsageViewController.selectablePeriods.map(\.rawValue))
+  private let overviewMeasure = PaxTabs(["费用", "Token"])
   private lazy var dateButton = PaxCompactButton("", target: self, action: #selector(openDates))
   private var filterGroup: NSView?
   var selectedProfileClient: AIClient = AIClient.allCases.first { !$0.isUsageOnly } ?? .antigravity
@@ -36,7 +37,7 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   var profileToastTask: Task<Void, Never>?
   var switchingProfileID: String?
   /// Shared by the overview and logs pages.
-  static let selectablePeriods: [AIUsagePeriod] = [.today, .yesterday, .week, .month, .year]
+  static let selectablePeriods: [AIUsagePeriod] = [.today, .sevenDays, .month, .year]
   let tooltip: PaxChartTooltipCoordinator
   private var bindingPopoverOpen = false
   private var wasConnected = false
@@ -104,9 +105,8 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
       accessibilityLabel: interfaceCopy.text("common.more"))
     mode.apply(labels: [interfaceCopy.text("common.proxy"), interfaceCopy.text("common.direct")])
     periods.apply(
-      labels: ["today", "yesterday", "week", "month", "year"].map {
-        interfaceCopy.text("ai_period." + $0)
-      })
+      labels: Self.selectablePeriods.map { $0.label(context: interfaceCopy.context) })
+    overviewMeasure.apply(labels: [interfaceCopy.text("ai_usage.cost"), "Token"])
     logContent?.invalidateLanguage()
     sessionContent?.invalidateLanguage()
     demoSessionContent?.invalidateLanguage()
@@ -132,7 +132,16 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
     }
     let filterGroup = PaxMaterialFilterGroup(views: [periods, dateButton])
     self.filterGroup = filterGroup
-    let navigation = AIUsageLayout.stack([tabs, filterGroup], vertical: false)
+    overviewMeasure.selectedIndex = store.measureCost ? 0 : 1
+    overviewMeasure.onSelect = { [weak self] index in
+      guard let self else { return }
+      let cost = index == 0
+      guard self.store.measureCost != cost else { return }
+      self.refreshMeasuresOnly = true
+      self.store.perform(.measureCost(cost))
+    }
+    let trailingControls = AIUsageLayout.stack([overviewMeasure, filterGroup], vertical: false)
+    let navigation = AIUsageLayout.stack([tabs, trailingControls], vertical: false)
     periods.onSelect = { [weak self] index in
       self?.store.perform(.period(Self.selectablePeriods[index]))
     }
@@ -259,9 +268,10 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   private func render() {
     mode.apply(labels: [interfaceCopy.text("common.proxy"), interfaceCopy.text("common.direct")])
     periods.apply(
-      labels: ["today", "yesterday", "week", "month", "year"].map {
-        interfaceCopy.text("ai_period." + $0)
-      })
+      labels: Self.selectablePeriods.map { $0.label(context: interfaceCopy.context) })
+    overviewMeasure.apply(labels: [interfaceCopy.text("ai_usage.cost"), "Token"])
+    overviewMeasure.selectedIndex = store.measureCost ? 0 : 1
+    overviewMeasure.isHidden = store.page != .overview
 
     tabs.apply(
       zip(

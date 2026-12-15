@@ -89,10 +89,12 @@ type historyTraffic struct {
 	live    func() *liveState
 	changed func()
 
-	commands chan trafficCommand
-	wake     chan struct{}
-	cancel   context.CancelFunc
-	done     chan struct{}
+	commands     chan trafficCommand
+	wake         chan struct{}
+	lastPoke     atomic.Int64
+	deferredPoke atomic.Bool
+	cancel       context.CancelFunc
+	done         chan struct{}
 
 	state      trafficState
 	observedAt time.Time // newest observation time consumed: flow mark retention runs on it
@@ -157,6 +159,35 @@ func (t *historyTraffic) poke() {
 	select {
 	case t.wake <- struct{}{}:
 	default:
+	}
+}
+
+// pokeThrottled wakes the traffic writer immediately when idle past minInterval, or schedules
+// a single trailing wake for bursty batches so foreground views stay sub-second with zero idle wakeups.
+func (t *historyTraffic) pokeThrottled(minInterval time.Duration) {
+	if minInterval <= 0 {
+		t.poke()
+		return
+	}
+	now := time.Now().UnixNano()
+	for {
+		prev := t.lastPoke.Load()
+		elapsed := time.Duration(now - prev)
+		if prev > 0 && elapsed < minInterval {
+			if t.deferredPoke.CompareAndSwap(false, true) {
+				remaining := minInterval - elapsed
+				time.AfterFunc(remaining, func() {
+					t.deferredPoke.Store(false)
+					t.lastPoke.Store(time.Now().UnixNano())
+					t.poke()
+				})
+			}
+			return
+		}
+		if t.lastPoke.CompareAndSwap(prev, now) {
+			t.poke()
+			return
+		}
 	}
 }
 

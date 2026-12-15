@@ -238,9 +238,7 @@ final class RoutingWorkbenchStore {
           liveFrozen = false
           livePaginated = false
           pendingLivePage = nil
-          if autoScheduleLive && !tabCacheState.lastSwitchFreshHit {
-            scheduleLive(force: true)
-          }
+          applyDigestOrScheduleLive()
         case .search:
           if autoScheduleLive { scheduleLive(delay: true, force: true) }
         default: break
@@ -548,9 +546,6 @@ extension RoutingWorkbenchStore {
     guard [.priority, .local].contains(result.kind) else {
       throw EditError(code: "model_copy.975d33587a")
     }
-    if result.kind == .priority && draft.destination == .global {
-      throw EditError(code: "model_copy.71cae91f40")
-    }
     let imported = draft.method == .application && draft.importDomains
     let targets: [String]
     let method: Method
@@ -610,7 +605,8 @@ extension RoutingWorkbenchStore {
     let text = target.trimmingCharacters(in: .whitespacesAndNewlines)
     switch method {
     case .application:
-      guard applications.contains(where: { $0.id == text }) else {
+      let validObservedBundleID = !text.isEmpty && !text.contains(where: \.isWhitespace) && text.contains(".")
+      guard applications.contains(where: { $0.id == text }) || validObservedBundleID else {
         throw EditError(code: "model_copy.eb623e8670")
       }
       return text

@@ -11,6 +11,7 @@ final class TrafficTabCacheState {
   var lastSwitchFreshHit = false
   var warmDiskActive = false
   var warmDiskDeletionGeneration: UInt64 = 0
+  var digestBacked = false
 
   func syncFromShared(telemetry: TelemetryStore?) {
     guard let telemetry else { return }
@@ -72,15 +73,27 @@ extension RoutingWorkbenchStore {
     get { tabCacheState.warmDiskDeletionGeneration }
     set { tabCacheState.warmDiskDeletionGeneration = newValue }
   }
+  var digestBackedActive: Bool {
+    get { tabCacheState.digestBacked }
+    set { tabCacheState.digestBacked = newValue }
+  }
 
   func computeLiveDataInvalid(
     dayChanged: Bool, dataGen: UInt64, session: UInt64
   ) -> Bool {
     if dayChanged { return true }
+    if digestBackedActive { return false }
     if warmDiskSnapshotActive {
       guard let t = telemetry else { return false }
-      if t.connected && t.history.logDeletionGeneration != warmDiskDeletionGeneration { return true }
-      return t.trafficDataInvalidationGeneration != dataGen
+      if t.connected && t.history.logDeletionGeneration != warmDiskDeletionGeneration {
+        let todayStartMs = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
+        let safePrefixPrune =
+          t.history.logRemovalBeforeMs > 0 && t.history.logRemovalBeforeMs <= todayStartMs
+        if !safePrefixPrune { return true }
+      }
+      // 冷启动 Watch 尚未连接时 dataGen 初值为 0；Watch 首帧同步基准代数不应误杀 80μs 预烘焙热快照，
+      // 仅当热快照建于已知非零代数且后续真正发生清理/删除失效时才作废。
+      return dataGen > 0 && t.trafficDataInvalidationGeneration != dataGen
     }
     return telemetry.map {
       $0.trafficDataInvalidationGeneration != dataGen || ($0.connected && $0.sessionGeneration != session)
@@ -108,7 +121,7 @@ extension RoutingWorkbenchStore {
     for (name, dim) in mapping {
       guard let page = warm.pages[name], !page.items.isEmpty else { continue }
       let key = currentTrafficTabCacheKey(dimension: dim, direction: .all, period: .day, search: "")
-      tabCacheState.cache[key] = TrafficTabSnapshot(
+      let snap = TrafficTabSnapshot(
         key: key,
         page: page,
         trafficRevision: 0,
@@ -118,6 +131,8 @@ extension RoutingWorkbenchStore {
         day: today,
         isDiskWarm: true,
         diskDeletionGeneration: warm.logDeletionGeneration)
+      tabCacheState.cache[key] = snap
+      tabCacheState.publishToShared(telemetry: telemetry, key: key, snapshot: snap)
     }
     let initialKey = currentTrafficTabCacheKey()
     if let initial = tabCacheState.cache[initialKey] {
@@ -164,8 +179,13 @@ extension RoutingWorkbenchStore {
     guard let telemetry, let snap = tabCacheState.cache[key] else { return (false, false) }
     let today = Calendar.current.startOfDay(for: Date())
     if snap.isDiskWarm {
+      let todayStartMs = Int64(today.timeIntervalSince1970 * 1000)
+      let safePrefixPrune =
+        telemetry.history.logRemovalBeforeMs > 0
+        && telemetry.history.logRemovalBeforeMs <= todayStartMs
       guard snap.day == today,
         !telemetry.connected || telemetry.history.logDeletionGeneration == snap.diskDeletionGeneration
+          || safePrefixPrune
       else {
         tabCacheState.cache.removeValue(forKey: key)
         return (false, false)
@@ -209,6 +229,7 @@ extension RoutingWorkbenchStore {
     tabCacheState.cache.removeAll()
     tabCacheState.clearShared(telemetry: telemetry)
     warmDiskSnapshotActive = false
+    digestBackedActive = false
   }
 
   /// Quietly prefetches the sibling dimensions (.application / .domain / .system) in the
@@ -255,7 +276,7 @@ extension RoutingWorkbenchStore {
         else { return }
         let key = self.currentTrafficTabCacheKey(
           dimension: dim, direction: dir, period: per, search: "")
-        self.tabCacheState.cache[key] = TrafficTabSnapshot(
+        let snap = TrafficTabSnapshot(
           key: key,
           page: page,
           trafficRevision: telemetry.history.trafficRevision,
@@ -265,6 +286,8 @@ extension RoutingWorkbenchStore {
           day: day,
           isDiskWarm: false,
           diskDeletionGeneration: telemetry.history.logDeletionGeneration)
+        self.tabCacheState.cache[key] = snap
+        self.tabCacheState.publishToShared(telemetry: telemetry, key: key, snapshot: snap)
       }
     }
   }

@@ -126,19 +126,24 @@ func OpenTraffic(ctx context.Context, historyDir string, owner uint32) (*Traffic
 	if err != nil {
 		return nil, recovered, err
 	}
-	if _, err = s.w.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS recent_cuts(`+trafficColumns+`); CREATE INDEX IF NOT EXISTS recent_cuts_time ON recent_cuts(bucket_ms);
+	var auxVersion string
+	_ = s.w.QueryRowContext(ctx, "SELECT value FROM meta WHERE key='traffic_aux_version'").Scan(&auxVersion)
+	if auxVersion != "2" {
+		if _, err = s.w.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS recent_cuts(`+trafficColumns+`); CREATE INDEX IF NOT EXISTS recent_cuts_time ON recent_cuts(bucket_ms);
 CREATE TABLE IF NOT EXISTS traffic_1h(`+trafficRollupColumns+`); CREATE INDEX IF NOT EXISTS traffic_1h_object ON traffic_1h(dimension, object, bucket_ms);
 CREATE TABLE IF NOT EXISTS traffic_1d(`+trafficRollupColumns+`); CREATE INDEX IF NOT EXISTS traffic_1d_object ON traffic_1d(dimension, object, bucket_ms);
 CREATE TABLE IF NOT EXISTS app_domain_5m(bucket_ms INTEGER NOT NULL, route TEXT NOT NULL, source_key TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL DEFAULT '', up_bytes INTEGER NOT NULL DEFAULT 0, down_bytes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket_ms, route, source_key, target_id));
 CREATE TABLE IF NOT EXISTS app_domain_cuts(bucket_ms INTEGER NOT NULL, route TEXT NOT NULL, source_key TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL DEFAULT '', up_bytes INTEGER NOT NULL DEFAULT 0, down_bytes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket_ms, route, source_key, target_id));
 CREATE INDEX IF NOT EXISTS app_domain_cuts_time ON app_domain_cuts(bucket_ms);`+trafficSearchDDL); err != nil {
-		_ = s.Close()
-		return nil, recovered, err
-	}
-	// Fresh databases (no pre-existing traffic_5m rows) are eligible for 1h rollups once written via the batch path.
-	var has5m int
-	if err = s.w.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM traffic_5m LIMIT 1)").Scan(&has5m); err == nil && has5m == 0 {
-		_, _ = s.w.ExecContext(ctx, "INSERT OR IGNORE INTO meta(key, value) VALUES('rollup_eligible', '1')")
+			_ = s.Close()
+			return nil, recovered, err
+		}
+		// Fresh databases (no pre-existing traffic_5m rows) are eligible for 1h rollups once written via the batch path.
+		var has5m int
+		if err = s.w.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM traffic_5m LIMIT 1)").Scan(&has5m); err == nil && has5m == 0 {
+			_, _ = s.w.ExecContext(ctx, "INSERT OR IGNORE INTO meta(key, value) VALUES('rollup_eligible', '1')")
+		}
+		_, _ = s.w.ExecContext(ctx, "INSERT OR REPLACE INTO meta(key, value) VALUES('traffic_aux_version', '2')")
 	}
 	pruneQuarantine(historyDir, regexp.MustCompile(`^traffic\.db$`))
 	return &Traffic{s}, recovered, nil

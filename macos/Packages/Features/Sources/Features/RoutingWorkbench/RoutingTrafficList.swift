@@ -32,7 +32,7 @@ final class RoutingTrafficList: NSObject {
       context.text("traffic_details.3669d1a3f0"), context.text("traffic_details.ebab9eed49"),
     ]
   }
-  private static let overviewGrowth: [CGFloat] = [0.22, 0.18, 0.21, 0.16, 0, 0.23]
+  private static let overviewGrowth: [CGFloat] = [0.21, 0.16, 0.15, 0.13, 0.12, 0.23]
   private static let symbols = [
     "app", "point.3.connected.trianglepath.dotted", "line.3.horizontal.decrease.circle",
     "timer", "number", "arrow.up.arrow.down",
@@ -66,6 +66,8 @@ final class RoutingTrafficList: NSObject {
   let table: PaxDataTable
   let systemTable: PaxDataTable
   var onOpen: ((String) -> Void)?
+  var availableRoutes: (() -> [NodeProfile])?
+  var onQuickRouteFeedback: ((String) -> Void)?
   let style: Style
   let icons: WorkbenchObjectIcons
   let tooltip: PaxChartTooltipCoordinator
@@ -82,8 +84,10 @@ final class RoutingTrafficList: NSObject {
   weak var endOfListLabel: NSTextField?
   private var atTop = true
   private var selectedID: String?
+  var quickRouteTask: Task<Void, Never>?
+  var quickRouteToken: UInt64 = 0
   var activeTable: PaxDataTable { store.dimension == .system ? systemTable : table }
-  private var activeColumns: [Int] {
+  var activeColumns: [Int] {
     store.dimension == .system ? systemLogical : applicationLogical
   }
   private var scope: String {
@@ -126,14 +130,14 @@ final class RoutingTrafficList: NSObject {
           growth: style.scrollMode == .page
             ? overviewGrowth[index] : PaxTheme.Routing.columns[index],
           alignment: style.scrollMode == .page
-            ? (index == 3 || index == 5 ? .center : .left)
+            ? .left
             : (2...5).contains(index) ? .center : .left,
           symbol: style.scrollMode == .page ? nil : symbols[index],
           inset: style.scrollMode == .page
             ? PaxTheme.Dashboard.cellInset
             : index == 0 || index == 5 ? PaxTheme.Dashboard.inset : PaxTheme.Dashboard.cellInset,
           sortable: false,
-          contentLayout: (index == 2 || index == 4) ? .centered : .fill
+          contentLayout: style.scrollMode == .page ? .fill : ((index == 2 || index == 4) ? .centered : .fill)
         )
       },
       metrics: .workbench(),
@@ -152,12 +156,12 @@ final class RoutingTrafficList: NSObject {
           title, width: columnWidth(index, style: style, context: context, system: true),
           growth: style.scrollMode == .page ? overviewGrowth[index] : widths[index],
           alignment: style.scrollMode == .page
-            ? (index == 3 || index == 5 ? .center : .left)
+            ? .left
             : (2...5).contains(index) ? .center : .left,
           symbol: style.scrollMode == .page ? nil : systemSymbols[index],
           inset: style.scrollMode == .page ? PaxTheme.Dashboard.cellInset : PaxTheme.Table.inset,
           sortable: false,
-          contentLayout: (index == 2 || index == 4) ? .centered : .fill
+          contentLayout: style.scrollMode == .page ? .fill : ((index == 2 || index == 4) ? .centered : .fill)
         )
       },
       metrics: .workbench(rounded: true),
@@ -216,18 +220,7 @@ final class RoutingTrafficList: NSObject {
   }
   func syncHeaders() {
     if style.scrollMode == .page {
-      let first =
-        store.dimension == .application
-        ? context.text("dashboard.object") : store.dimension.title(context: context)
-      activeTable.setColumnTitle(first, at: 0)
-      if let exit = activeColumns.firstIndex(of: 1) {
-        activeTable.setColumnTitle(context.text("connection_groups.exit"), at: exit)
-      }
-      for (index, logical) in activeColumns.enumerated() where logical == 2 || logical == 3 {
-        activeTable.setColumnTitle(
-          context.text(logical == 2 ? "traffic_details.d17db68e8a" : "traffic_details.abe05d4485"),
-          at: index)
-      }
+      syncDashboardHeaders()
       return
     }
     table.setColumnTitle(
@@ -350,8 +343,10 @@ final class RoutingTrafficList: NSObject {
       let changed = IndexSet(
         columns.indices.filter { index in
           let column = columns[index]
-          return routingTrafficCellKey(row, column: column, dimension: dimension, pinKey: pinKey)
-            != routingTrafficCellKey(previous, column: column, dimension: dimension, pinKey: pinKey)
+          return routingTrafficCellKey(
+            row, column: column, dimension: dimension, pinKey: pinKey, store: store)
+            != routingTrafficCellKey(
+              previous, column: column, dimension: dimension, pinKey: pinKey, store: store)
         })
       if !changed.isEmpty { changes[row.id] = changed }
     }
@@ -367,7 +362,7 @@ final class RoutingTrafficList: NSObject {
     return routingTrafficCellKey(
       fact, column: column,
       dimension: store.dimension,
-      pinKey: trafficPinKey(id: id, scope: scope))
+      pinKey: trafficPinKey(id: id, scope: scope), store: store)
   }
 
   func cell(_ id: String, column: Int, key: RoutingTrafficCellKey? = nil) -> NSView? {
@@ -400,7 +395,7 @@ final class RoutingTrafficList: NSObject {
         existing, reusing: DisplayKey(revision: self.context.revision, fact: key),
         updating: {
           updateRoutingTrafficCell(
-            $0, key: key, store: self.store, icons: self.icons, tooltip: self.tooltip,
+            $0, id: id, key: key, store: self.store, icons: self.icons, tooltip: self.tooltip,
             context: self.context, rowActivationOnly: self.style.scrollMode == .page)
         },
         makeContent: { self.cell(id, column: column, key: key) ?? NSView() })
@@ -422,14 +417,17 @@ final class RoutingTrafficList: NSObject {
       guard let self, !self.isSpecialRow(id) else {
         return nil
       }
+      let detailTitle = context.text("traffic_details.a748cc074f")
       let item = NSMenuItem(
-        title: context.text("traffic_details.a748cc074f"),
+        title: detailTitle,
         action: #selector(RoutingTrafficList.openContextDetail(_:)),
         keyEquivalent: "")
+      item.attributedTitle = Self.menuTitleWithIcon(detailTitle, symbol: "info.circle")
       item.target = self
       item.representedObject = id
       let menu = NSMenu()
       menu.addItem(item)
+      self.appendQuickRouteItems(to: menu, rowID: id)
       return menu
     }
     table.heightForRow = { _ in PaxTheme.Table.memberRow }

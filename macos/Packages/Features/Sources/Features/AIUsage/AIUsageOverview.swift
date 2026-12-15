@@ -33,12 +33,9 @@ extension AIUsageViewController {
     config.onAction = { [weak self] in self?.refreshConfiguration() }
     let update: () -> Void = { [weak self, weak note, weak failure, weak config] in
       guard let self else { return }
-      note?.isHidden = self.store.preview || self.store.page == .profiles
-      note?.apply(
-        .idle,
-        text: self.store.data?.state.backfilling == true
-          ? self.interfaceCopy.text("ai_usage.backfilling")
-          : self.interfaceCopy.text("ai_usage.local_estimate"))
+      let backfilling = self.store.data?.state.backfilling == true
+      note?.isHidden = self.store.preview || self.store.page == .profiles || !backfilling
+      note?.apply(.idle, text: self.interfaceCopy.text("ai_usage.backfilling"))
       let code = self.store.data?.state.errorCode ?? ""
       let error =
         self.store.data?.error ?? (code.isEmpty ? nil : AIUsageFormatting.collectionError(code))
@@ -84,14 +81,14 @@ extension AIUsageViewController {
     func accessibilityLabels(_ costLabel: String) -> [String] {
       guard let group else { return [] }
       let name = interfaceCopy.text(group)
-      return [name + " · Token", name + " · " + costLabel]
+      return [name + " · " + costLabel, name + " · Token"]
     }
     let costLabel = interfaceCopy.text("ai_usage.cost")
-    let tabs = PaxTabs(["Token", costLabel], accessibilityLabels: accessibilityLabels(costLabel))
-    tabs.selectedIndex = cost ? 1 : 0
-    tabs.onSelect = { onSelect($0 == 1) }
+    let tabs = PaxTabs([costLabel, "Token"], accessibilityLabels: accessibilityLabels(costLabel))
+    tabs.selectedIndex = cost ? 0 : 1
+    tabs.onSelect = { onSelect($0 == 0) }
     interfaceCopy.bind(tabs, key: "ai_usage.cost") { tabs, cost in
-      tabs.apply(labels: ["Token", cost], accessibilityLabels: accessibilityLabels(cost))
+      tabs.apply(labels: [cost, "Token"], accessibilityLabels: accessibilityLabels(cost))
     }
     return tabs
   }
@@ -122,14 +119,6 @@ extension AIUsageViewController {
   }
 
   private func trendContent() -> NSStackView {
-    let measure = measureTabs(cost: store.measureCost) { [weak self] cost in
-      guard let self, self.store.measureCost != cost else { return }
-      self.refreshMeasuresOnly = true
-      self.store.perform(.measureCost(cost))
-    }
-    contentRefreshers.append { [weak self, weak measure] in
-      measure?.selectedIndex = self?.store.measureCost == true ? 1 : 0
-    }
     let meta = AIUsageLayout.label(
       store.trendMeta(context: self.interfaceCopy.context), secondary: true)
     let picker = PaxRoutePicker(style: .filter)
@@ -146,7 +135,7 @@ extension AIUsageViewController {
     let title = AIUsageLayout.heading(interfaceCopy.text("ai_usage.trend"))
     interfaceCopy.bind(title, key: "ai_usage.trend") { $0.stringValue = $1 }
     let header = AIUsageTrendHeader(
-      title: title, meta: meta, legend: legend(), picker: picker, measure: measure)
+      title: title, meta: meta, legend: legend(), picker: picker, measure: nil)
     let content = AIUsageLayout.stack([header, trendBody()])
     content.distribution = .fill
     content.spacing = PaxTheme.Spacing.regular
@@ -158,19 +147,40 @@ extension AIUsageViewController {
     let empty = PaxEmptyState(
       symbol: "chart.bar", title: self.interfaceCopy.text("ai_usage.trend_empty"), caption: "",
       identifier: "ai-trend-empty")
+    let footerLine = NSBox()
+    footerLine.boxType = .separator
+    let footerFields = (0..<3).map { index -> NSTextField in
+      let field = PaxText.label("")
+      field.alignment = index == 2 ? .right : index == 1 ? .center : .left
+      field.lineBreakMode = .byTruncatingTail
+      return field
+    }
+    let footerRow = AIUsageLayout.stack(footerFields, vertical: false, equal: true)
+    let footerBox = AIUsageLayout.stack([footerLine, footerRow])
+    footerBox.spacing = PaxTheme.Spacing.tight
+    footerLine.widthAnchor.constraint(equalTo: footerBox.widthAnchor).isActive = true
+    footerRow.widthAnchor.constraint(equalTo: footerBox.widthAnchor).isActive = true
     chart.heightAnchor.constraint(greaterThanOrEqualToConstant: trendChartFloor).isActive = true
     empty.heightAnchor.constraint(greaterThanOrEqualToConstant: trendChartFloor).isActive = true
-    let holder = AIUsageLayout.stack([chart, empty])
+    let holder = AIUsageLayout.stack([chart, footerBox, empty])
     holder.distribution = .fill
     chart.setContentHuggingPriority(.init(1), for: .vertical)
     empty.setContentHuggingPriority(.init(1), for: .vertical)
     holder.setContentHuggingPriority(.init(1), for: .vertical)
     holder.heightAnchor.constraint(greaterThanOrEqualToConstant: trendChartFloor).isActive = true
-    let update: () -> Void = { [weak self, weak chart, weak empty] in
+    let update: () -> Void = { [weak self, weak chart, weak empty, weak footerBox] in
       guard let self else { return }
       self.refreshTrendHeader()
       let (samples, unit) = self.store.trendSeries(
         cost: self.store.measureCost, context: self.interfaceCopy.context)
+      let showAmounts = self.store.trendComponent == .day && samples.count <= 12
+      chart?.showsCategoricalAmounts = showAmounts
+      chart?.currentIndex =
+        showAmounts
+        ? samples.firstIndex {
+          $0.at.map { self.store.calendar.isDate($0, inSameDayAs: self.store.now) } ?? false
+        }
+        : nil
       chart?.valueLine = self.trendUnitCostLine()
       chart?.samples = samples
       chart?.minimumColumnCount =
@@ -182,6 +192,39 @@ extension AIUsageViewController {
       chart?.isHidden = reason != nil
       empty?.isHidden = reason == nil
       empty?.update(caption: reason ?? "")
+      let facts =
+        reason == nil
+        ? self.store.trendBaselineFacts(
+          cost: self.store.measureCost, context: self.interfaceCopy.context)
+        : []
+      footerBox?.isHidden = facts.isEmpty
+      for (index, field) in footerFields.enumerated() {
+        guard index < facts.count else {
+          field.stringValue = ""
+          continue
+        }
+        let fact = facts[index]
+        let text = NSMutableAttributedString(
+          string: fact.label + " ",
+          attributes: [
+            .foregroundColor: PaxTheme.Color.textSecondary,
+            .font: PaxTheme.Typography.caption(),
+          ])
+        text.append(
+          NSAttributedString(
+            string: fact.value,
+            attributes: [
+              .foregroundColor: PaxTheme.Color.text,
+              .font: PaxTheme.Typography.label(size: 12, weight: .semibold),
+            ]))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = index == 2 ? .right : index == 1 ? .center : .left
+        paragraph.lineBreakMode = .byTruncatingTail
+        text.addAttribute(
+          .paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
+        field.attributedStringValue = text
+        field.toolTip = text.string
+      }
     }
     contentRefreshers.append(update)
     update()

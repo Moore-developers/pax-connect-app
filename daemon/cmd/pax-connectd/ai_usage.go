@@ -13,6 +13,15 @@ import (
 )
 
 func userAIUsage(ctx context.Context, directory string, profiles *aiprofile.Manager, server *grpc.Server) (*aiusage.Store, error) {
+	s, e := openUserAIUsage(ctx, directory, profiles)
+	if e != nil {
+		return nil, e
+	}
+	pb.RegisterAIUsageServiceServer(server, controller.NewAIUsageServer(s, profiles))
+	return s, nil
+}
+
+func openUserAIUsage(ctx context.Context, directory string, profiles *aiprofile.Manager) (*aiusage.Store, error) {
 	home, e := os.UserHomeDir()
 	if e != nil {
 		return nil, e
@@ -41,6 +50,5 @@ func userAIUsage(ctx context.Context, directory string, profiles *aiprofile.Mana
 		_ = s.Close(ctx)
 		return nil, e
 	}
-	pb.RegisterAIUsageServiceServer(server, controller.NewAIUsageServer(s, profiles))
 	return s, nil
 }

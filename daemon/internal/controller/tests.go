@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -80,6 +81,8 @@ type testOwner struct {
 	automatic            chan automaticRouteTest
 	autoLatencyWake      chan struct{}
 	lastAutoLatencyWake  time.Time
+	lastAutoLatencyRoute string
+	warmupRemaining      atomic.Int32
 	workers              sync.WaitGroup
 	probes               sync.WaitGroup
 	closed               bool

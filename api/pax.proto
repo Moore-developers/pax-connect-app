@@ -171,6 +171,8 @@ message Snapshot {
   AIUsageState ai_usage = 32;
   ExternalTUN external_tun = 33;
   TrafficAlertState traffic_alerts = 34;
+  DashboardDigest dashboard_digest = 35;
+  LogsDigest logs_digest = 36;
 }
 
 message ViewVisibility {
@@ -199,6 +201,8 @@ message WatchEvent {
     AIUsageState ai_usage = 18;
     TrafficAlertState traffic_alerts = 19;
     LogLiveDelta log_live_delta = 20;
+    DashboardDigest dashboard_digest = 21;
+    LogsDigest logs_digest = 22;
   }
 }
 
@@ -303,6 +307,12 @@ message SubscriptionSummary {
   bool has_refresh_channel = 11;
   string last_route_id = 12;
   string user_agent = 13;
+  uint64 used_upload_bytes = 14;
+  uint64 used_download_bytes = 15;
+  uint64 total_quota_bytes = 16;
+  int64 expire_unix = 17;
+  uint32 update_interval_hours = 18;
+  bool quota_known = 19;
 }
 
 message RefreshReport {
@@ -326,6 +336,10 @@ message TrafficSnapshot {
   bool active_connections_known = 8;
   bool partial = 9;
   string collection_state = 10;
+  // 实时速率（字节/秒，由内存 live window 投影，0 表示无流量或未采集）与今日阻断次数。
+  uint64 upload_bps = 11;
+  uint64 download_bps = 12;
+  uint64 blocked_count = 13;
 }
 
 message ProductLog {
@@ -672,13 +686,26 @@ message HistoryDelta {
  HistoryState history=1; TrafficSnapshot traffic=2;
  repeated ProductLog recent_logs=3; bool replace_recent_logs=4;
 }
-// Real-time incremental log records pushed from the daemon's in-memory hot ring when
-// the logs page is visible. Clients verify generation equality before merging into page 1.
 message LogLiveDelta {
- repeated LogRecord records=1;
- uint64 log_deletion_generation=2;
- string summary_generation=3;
- string journal_generation=4;
+ repeated LogRecord records=1; uint64 log_deletion_generation=2; string summary_generation=3; string journal_generation=4;
+}
+message DashboardDigest {
+ uint64 epoch=1; string day_key=2; google.protobuf.Timestamp as_of=3; bool hydrated=4;
+ repeated TrafficRow top_applications=5; repeated TrafficRow top_domains=6; repeated TrafficRow top_systems=7;
+ repeated ProductLog recent_operations=8; repeated ProductLog recent_problems=9;
+ uint64 month_upload_bytes=10; uint64 month_download_bytes=11; uint64 month_proxied_bytes=12; uint64 month_direct_bytes=13; uint64 month_blocked_count=14; bool month_known=15;
+ uint64 today_upload_bytes=16; uint64 today_download_bytes=17; uint64 today_proxied_bytes=18; uint64 today_direct_bytes=19; uint64 today_blocked_count=20; uint32 active_connections=21; bool today_known=22;
+ TrafficRow unknown_source=23; TrafficRow dns_summary=24;
+ uint64 total_applications=25; uint64 total_domains=26; uint64 total_systems=27;
+ uint64 system_upload=28; uint64 system_download=29; uint64 other_process_upload=30; uint64 other_process_download=31; uint64 other_process_connections=32;
+}
+message LogsDigestSlice {
+ string dimension=1; repeated LogObject objects=2; uint64 total_events=3; repeated LogRecord records=4; uint64 record_total=5; string next_cursor=6; string object_next_cursor=7;
+}
+message LogsDigest {
+ uint64 epoch=1; google.protobuf.Timestamp as_of=2; google.protobuf.Timestamp from=3; bool hydrated=4;
+ uint64 log_deletion_generation=5; string summary_generation=6; string journal_generation=7; uint64 logs_revision=8;
+ repeated LogsDigestSlice slices=9;
 }
 message LogUpdateRequest {
  LogQuery filter=1; uint64 after_sequence=2;

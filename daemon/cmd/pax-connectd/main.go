@@ -4,8 +4,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,10 +16,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	paxv1 "pax-connect/daemon/gen/proto/paxv1"
+	"pax-connect/daemon/internal/aiprofile"
+	"pax-connect/daemon/internal/aiusage"
 	"pax-connect/daemon/internal/cfoptimizer"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/controller"
-	"pax-connect/daemon/internal/coreclient"
 	"pax-connect/daemon/internal/entrypoints"
 	"pax-connect/daemon/internal/ipc"
 	"pax-connect/daemon/internal/measurement"
@@ -32,6 +31,8 @@ import (
 	"pax-connect/daemon/internal/subfetch"
 	"pax-connect/daemon/internal/telemetry"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -125,24 +126,16 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 	}
 	resources := filepath.Join(filepath.Dir(filepath.Dir(executable)), "Resources", "rulesets")
 	rules := singbox.Rules{Directory: resources, GoogleHash: "992d7ba91ce9c6e1c248d9ef0d58b2a17281415526b6a560dce6368e4f72e1f2", GeositeHash: "2f4af0be08f2ff494a8fcdef992dc92a2267600ce26c9bba17421d1ce9a6715c", GeoIPHash: "ebee603fdf402314b44b9f653cdcf6d9cc9c41e84e2b3515e3123c5c920a93bc"}
-	// Compute binary hashes concurrently with directory/socket/store setup to keep startup off the serial SHA-256 path.
-	type fpRes struct {
-		val string
+	// Compute both coreHash and serviceFingerprint in one streaming SHA-256 pass concurrently
+	// with Stage-0 control-plane setup and Stage-1 data-plane startup.
+	type idRes struct {
+		val binaryIdentity
 		err error
 	}
-	fpCh := make(chan fpRes, 1)
+	idCh := make(chan idRes, 1)
 	go func() {
-		v, e := serviceFingerprint()
-		fpCh <- fpRes{v, e}
-	}()
-	type coreRes struct {
-		val *coreclient.Session
-		err error
-	}
-	coreCh := make(chan coreRes, 1)
-	go func() {
-		v, e := coreSession(ownerPID, rules, mixed)
-		coreCh <- coreRes{v, e}
+		v, e := computeBinaryIdentity()
+		idCh <- idRes{v, e}
 	}()
 	directory, err := userDataDirectory()
 	if err != nil {
@@ -168,15 +161,11 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 		return err
 	}
 	defer func() { _ = listener.Close() }()
-	fp := <-fpCh
-	if fp.err != nil {
-		return fp.err
-	}
-	fingerprint := fp.val
-	logger.Info("pax-connectd starting", "operation_id", "startup", "snapshot_version", 0, "version", version, "sing_box_version", singbox.PinnedModuleVersion, "protocol_version", controller.ProtocolVersion, "socket_owner", socketOwner(listener), "euid", os.Geteuid())
 	ctx, stop := signal.NotifyContext(lifetime, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	state := controller.New(version, fingerprint)
+
+	// Stage 0: fast control-plane assembly (KB-scale configs, rulesets, proxy & routing control).
+	state := controller.New(version, "")
 	state.ConfigureInitialInstall(initialInstall)
 	state.ConfigureUserMode(func() { finish(); stop() }, uint32(ownerPID))
 	owner := uint32(os.Geteuid())
@@ -194,16 +183,13 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 	if err := state.ConfigureClaudeRules(ctx); err != nil {
 		return fmt.Errorf("claude_baseline_invalid: %w", err)
 	}
-	cr := <-coreCh
-	if cr.err != nil {
-		return errors.New("core_bundle_invalid")
-	}
-	core := cr.val
-	state.ConfigureCoreSession(core)
 	state.ConfigureRouteData(directory, owner)
 	storageStarted := time.Now()
 	if err := state.ConfigureHistory(context.WithoutCancel(ctx), directory, owner); err != nil {
 		logger.Warn("history unavailable", "operation_id", "startup", "snapshot_version", 0, "reason", "history_store_failed", "library", "history", "elapsed_ms", time.Since(storageStarted).Milliseconds())
+	} else {
+		state.LoadDashboardSnap()
+		state.LoadLogsSnap()
 	}
 	defer func() {
 		closeCtx, done := context.WithTimeout(context.Background(), 3*time.Second)
@@ -215,10 +201,6 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 	if err := state.ConfigureHistoryConsumers(controller.HistoryConsumerLogs, controller.HistoryConsumerTraffic); err != nil {
 		return err
 	}
-	storageStarted = time.Now()
-	if err := state.ConfigureHistoryLogs(context.WithoutCancel(ctx), directory, owner); err != nil {
-		logger.Warn("history logs unavailable", "operation_id", "startup", "snapshot_version", 0, "reason", "history_logs_unavailable", "library", "logs", "elapsed_ms", time.Since(storageStarted).Milliseconds())
-	}
 	defer func() {
 		closeCtx, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
@@ -226,10 +208,6 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 			result = err
 		}
 	}()
-	storageStarted = time.Now()
-	if err := state.ConfigureHistoryTraffic(context.WithoutCancel(ctx), directory, owner); err != nil {
-		logger.Warn("history traffic unavailable", "operation_id", "startup", "snapshot_version", 0, "reason", "history_traffic_unavailable", "library", "traffic", "elapsed_ms", time.Since(storageStarted).Milliseconds())
-	}
 	defer func() {
 		closeCtx, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
@@ -237,10 +215,6 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 			result = err
 		}
 	}()
-	storageStarted = time.Now()
-	if err := state.ConfigureHistoryIngest(context.WithoutCancel(ctx), directory, owner); err != nil {
-		logger.Warn("history ingest unavailable", "operation_id", "startup", "snapshot_version", 0, "reason", "history_journal_unavailable", "library", "journal", "elapsed_ms", time.Since(storageStarted).Milliseconds())
-	}
 	defer func() {
 		closeCtx, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
@@ -298,7 +272,86 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 	})
 
 	cacheRoot, cacheErr := os.UserCacheDir()
-	if cacheErr == nil {
+	var (
+		profiles      *aiprofile.Manager
+		profileServer *controller.AIProfilesServer
+		deferredUsage *deferredAIUsageServer
+		iconStorePtr  atomic.Pointer[siteicon.Store]
+		usageStorePtr atomic.Pointer[aiusage.Store]
+	)
+	if p, err := userAIProfiles(directory); err == nil {
+		profiles = p
+		defer func() { _ = profiles.Close() }()
+		state.ConfigureAIProfiles()
+		profileServer = controller.NewAIProfilesServer(profiles, state)
+		defer profileServer.Close()
+		deferredUsage = newDeferredAIUsageServer()
+	} else {
+		logger.Warn("AI Profile storage unavailable", "operation_id", "ai-profiles-startup", "snapshot_version", 0, "reason", "ai_store_invalid")
+	}
+	defer func() {
+		if s := iconStorePtr.Swap(nil); s != nil {
+			s.Close()
+		}
+	}()
+	defer func() {
+		if u := usageStorePtr.Swap(nil); u != nil {
+			drain, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			_ = u.Close(drain)
+		}
+	}()
+
+	state.PrepareAsyncDataPlane(true, true, cacheErr == nil, profiles != nil)
+
+	// Stage 1: launch all heavy data-plane DBs concurrently without blocking READY / gRPC Serve.
+	var stage1WG sync.WaitGroup
+	coreReady := make(chan struct{})
+	logsDone := make(chan struct{})
+	trafficDone := make(chan struct{})
+
+	// Registered AFTER Close* defers so LIFO ensures Stage-1 goroutines join before any DB closes.
+	defer func() {
+		done := make(chan struct{})
+		go func() {
+			stage1WG.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+	}()
+
+	stage1WG.Add(1)
+	go func() {
+		defer stage1WG.Done()
+		defer close(logsDone)
+		defer state.CompleteAsyncLogs()
+		started := time.Now()
+		if err := state.ConfigureHistoryLogs(context.WithoutCancel(ctx), directory, owner); err != nil {
+			logger.Warn("history logs unavailable", "operation_id", "startup", "snapshot_version", 0, "reason", "history_logs_unavailable", "library", "logs", "elapsed_ms", time.Since(started).Milliseconds())
+		}
+	}()
+
+	stage1WG.Add(1)
+	go func() {
+		defer stage1WG.Done()
+		defer close(trafficDone)
+		defer state.CompleteAsyncTraffic()
+		started := time.Now()
+		if err := state.ConfigureHistoryTraffic(context.WithoutCancel(ctx), directory, owner); err != nil {
+			logger.Warn("history traffic unavailable", "operation_id", "startup", "snapshot_version", 0, "reason", "history_traffic_unavailable", "library", "traffic", "elapsed_ms", time.Since(started).Milliseconds())
+		}
+	}()
+
+	stage1WG.Add(1)
+	go func() {
+		defer stage1WG.Done()
+		defer state.CompleteAsyncIcons()
+		if cacheErr != nil {
+			return
+		}
 		proxyIconFetcher := subfetch.NewWithOptions(subfetch.Options{LoopbackProxy: "http://127.0.0.1:17890"})
 		iconStore, iconErr := siteicon.NewWithMaxConcurrent(filepath.Join(cacheRoot, "Pax Connect", "ObjectIcons", "v1"), owner, 12, func(iconCtx context.Context, host string) ([]byte, error) {
 			if state.IconProxyAddress() != "" {
@@ -307,32 +360,69 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 			return subfetch.New().FetchIcon(iconCtx, host)
 		})
 		if iconErr == nil {
+			iconStorePtr.Store(iconStore)
 			state.ConfigureObjectIcons(iconStore)
-			go state.StartHistoryIconWarmer(ctx)
-			defer iconStore.Close()
 		}
+	}()
+
+	if profiles != nil && deferredUsage != nil {
+		stage1WG.Add(1)
+		go func() {
+			defer stage1WG.Done()
+			defer state.CompleteAsyncAIUsage()
+			usage, e := openUserAIUsage(ctx, directory, profiles)
+			if e != nil {
+				deferredUsage.resolve(nil)
+				logger.Warn("AI usage unavailable", "library", "ai_usage", "code", "ai_usage_unavailable")
+				return
+			}
+			usageStorePtr.Store(usage)
+			state.ConfigureAIUsage(ctx, usage)
+			deferredUsage.resolve(controller.NewAIUsageServer(usage, profiles))
+		}()
 	}
-	go state.StartTrafficWarmWriter(ctx)
+
+	stage1WG.Add(1)
+	go func() {
+		defer stage1WG.Done()
+		select {
+		case <-coreReady:
+		case <-ctx.Done():
+			return
+		}
+		<-logsDone
+		<-trafficDone
+		if ctx.Err() != nil {
+			return
+		}
+		started := time.Now()
+		if err := state.ConfigureHistoryIngest(context.WithoutCancel(ctx), directory, owner); err != nil {
+			logger.Warn("history ingest unavailable", "operation_id", "startup", "snapshot_version", 0, "reason", "history_journal_unavailable", "library", "journal", "elapsed_ms", time.Since(started).Milliseconds())
+		}
+		go state.StartDashboardReadModel(ctx)
+		go state.StartLogsReadModel(ctx)
+		go state.StartTrafficWarmWriter(ctx)
+		go state.StartSubscriptionAutoRefresh(ctx)
+	}()
+
+	id := <-idCh
+	if id.err != nil {
+		stop()
+		return errors.New("core_bundle_invalid")
+	}
+	state.ConfigureFingerprint(id.val.fingerprint)
+	core := coreSessionWithHash(id.val.coreHash, ownerPID, rules, mixed)
+	state.ConfigureCoreSession(core)
+	close(coreReady)
+	logger.Info("pax-connectd starting", "operation_id", "startup", "snapshot_version", 0, "version", version, "sing_box_version", singbox.PinnedModuleVersion, "protocol_version", controller.ProtocolVersion, "socket_owner", socketOwner(listener), "euid", os.Geteuid())
+
 	server := grpc.NewServer()
 	paxv1.RegisterPaxServiceServer(server, state)
-	if profiles, err := userAIProfiles(directory); err == nil {
-		defer func() { _ = profiles.Close() }()
-		state.ConfigureAIProfiles()
-		profileServer := controller.NewAIProfilesServer(profiles, state)
-		defer profileServer.Close()
+	if profileServer != nil {
 		paxv1.RegisterAIProfilesServiceServer(server, profileServer)
-		if usage, e := userAIUsage(ctx, directory, profiles, server); e == nil {
-			state.ConfigureAIUsage(ctx, usage)
-			defer func() {
-				drain, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-				defer cancel()
-				_ = usage.Close(drain)
-			}()
-		} else {
-			logger.Warn("AI usage unavailable", "library", "ai_usage", "code", "ai_usage_unavailable")
-		}
-	} else {
-		logger.Warn("AI Profile storage unavailable", "operation_id", "ai-profiles-startup", "snapshot_version", 0, "reason", "ai_store_invalid")
+	}
+	if deferredUsage != nil {
+		paxv1.RegisterAIUsageServiceServer(server, deferredUsage)
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
@@ -406,21 +496,9 @@ func stopServer(server *grpc.Server, timeout time.Duration) {
 
 // serviceFingerprint proves the actually running executable, not its marketing version.
 func serviceFingerprint() (string, error) {
-	executable, err := os.Executable()
+	id, err := computeBinaryIdentity()
 	if err != nil {
 		return "", err
 	}
-	binary, err := os.ReadFile(executable)
-	if err != nil {
-		return "", err
-	}
-	plist := filepath.Join(filepath.Dir(filepath.Dir(executable)), "Library", "LaunchDaemons", "dev.moore.pax-connect.daemon.plist")
-	data, err := os.ReadFile(plist)
-	if err != nil {
-		return "", err
-	}
-	hash := sha256.New()
-	_, _ = hash.Write(binary)
-	_, _ = hash.Write(data)
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	return id.fingerprint, nil
 }

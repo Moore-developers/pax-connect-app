@@ -105,6 +105,7 @@ extension AISessionAdvisorMapper {
   static func label(for period: AIUsagePeriod, context: PresentationContext) -> String {
     switch period {
     case .today: context.text("adv_map.period_today")
+    case .sevenDays: context.text("ai_period.seven_days")
     case .yesterday: context.text("adv_map.period_yesterday")
     case .week: context.text("adv_map.period_week")
     case .month: context.text("adv_map.period_month")

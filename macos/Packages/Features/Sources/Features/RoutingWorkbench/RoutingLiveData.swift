@@ -127,12 +127,19 @@ extension RoutingWorkbenchStore {
       do {
         page = try await telemetry.traffic(filter, force: force)
       } catch {
-        if more, usedCursor, !Task.isCancelled,
+        if !Task.isCancelled,
           let product = error as? ProductError,
           ["history_cursor_expired", "history_expired"].contains(product.code)
         {
-          usedCursor = false
-          page = try await fetchExpandedSnapshot()
+          if more, usedCursor {
+            usedCursor = false
+            page = try await fetchExpandedSnapshot()
+          } else if !more {
+            // Fresh page-1 query without cursor: retry once transparently instead of showing expired banner.
+            page = try await telemetry.traffic(filter, force: true)
+          } else {
+            throw error
+          }
         } else {
           throw error
         }

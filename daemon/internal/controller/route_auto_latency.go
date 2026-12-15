@@ -42,10 +42,24 @@ type autoLatencyTarget struct {
 func (c *Controller) autoLatencyLoop(owner *testOwner, ticks <-chan time.Time, tester RouteTester) {
 	defer owner.workers.Done()
 	loop := cadence.Loop{
-		Name:     "route_auto_latency",
-		Interval: func() time.Duration { return cadence.RouteAutoLatency },
+		Name: "route_auto_latency",
+		Interval: func() time.Duration {
+			visible := c.ViewVisible("dashboard")
+			if visible && owner.warmupRemaining.Load() > 0 {
+				return cadence.RouteAutoLatencyWarmup
+			}
+			return cadence.RouteAutoLatencyFor(visible)
+		},
 		Run: func(context.Context) (bool, error) {
 			verdict := c.autoLatencyRound(owner, tester)
+			if verdict == autoRecorded {
+				for {
+					cur := owner.warmupRemaining.Load()
+					if cur <= 0 || owner.warmupRemaining.CompareAndSwap(cur, cur-1) {
+						break
+					}
+				}
+			}
 			if c.autoLatencyObserve != nil {
 				c.autoLatencyObserve(verdict)
 			}
@@ -54,6 +68,12 @@ func (c *Controller) autoLatencyLoop(owner *testOwner, ticks <-chan time.Time, t
 	}
 	if owner.autoLatencyWake != nil {
 		loop.Wake = []<-chan struct{}{owner.autoLatencyWake}
+		if c.ViewVisible("dashboard") {
+			select {
+			case owner.autoLatencyWake <- struct{}{}:
+			default:
+			}
+		}
 	}
 	if ticks != nil {
 		loop.After = func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }
@@ -125,6 +145,13 @@ func (c *Controller) autoLatencyRound(owner *testOwner, tester RouteTester) stri
 		committed = autoRecorded
 	}); err != nil {
 		return autoStopped
+	}
+	if committed == autoRecorded {
+		if result.success {
+			c.autoFailoverPassed(target.binding.route)
+		} else {
+			c.autoFailoverObserveFailure(target.binding.route, target.record.Config.Name, result.code, "auto_latency")
+		}
 	}
 	return committed
 }
@@ -201,25 +228,41 @@ func (c *Controller) tryAcquireLatency(owner *testOwner, limit int) bool {
 }
 
 // triggerAutoLatencySample wakes the background latency sampler once a newly connected or
-// switched route passes current-path verification, subject to a short cooldown so rapid
-// switching cannot cause probe bursts.
+// switched route activates or passes current-path verification. Cooldown is scoped per routeID
+// so switching to a DIFFERENT route wakes immediately (0ms) and arms a 2-point 1.5s warmup burst,
+// while duplicate wakes on the SAME route within 5s remain suppressed.
 func (c *Controller) triggerAutoLatencySample(trigger string) {
 	if (trigger != "on" && trigger != "switch") || c.data == nil {
 		return
 	}
 	c.mu.Lock()
 	owner := c.tests
+	var routeID string
+	if c.current.CurrentRoute != nil {
+		routeID = c.current.CurrentRoute.Id
+	}
 	c.mu.Unlock()
+	if routeID == "" && c.proxy.running.valid() {
+		routeID = c.proxy.running.route
+	}
 	if owner == nil || owner.autoLatencyWake == nil {
 		return
 	}
 	now := time.Now()
 	owner.mu.Lock()
-	if owner.closed || (!owner.lastAutoLatencyWake.IsZero() && now.Sub(owner.lastAutoLatencyWake) < autoLatencyWakeCooldown) {
+	sameRoute := routeID == "" || owner.lastAutoLatencyRoute == "" || owner.lastAutoLatencyRoute == routeID
+	if owner.closed || (sameRoute && !owner.lastAutoLatencyWake.IsZero() && now.Sub(owner.lastAutoLatencyWake) < autoLatencyWakeCooldown) {
 		owner.mu.Unlock()
 		return
 	}
+	routeChanged := routeID != "" && owner.lastAutoLatencyRoute != routeID
 	owner.lastAutoLatencyWake = now
+	if routeID != "" {
+		owner.lastAutoLatencyRoute = routeID
+	}
+	if routeChanged || trigger == "on" {
+		owner.warmupRemaining.Store(2)
+	}
 	owner.mu.Unlock()
 	select {
 	case owner.autoLatencyWake <- struct{}{}:

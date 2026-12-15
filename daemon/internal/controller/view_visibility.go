@@ -11,7 +11,7 @@ import (
 )
 
 // viewIDs are the App pages a Watch subscriber may report as visible (protocol.md §4.2 R7).
-var viewIDs = map[string]bool{"dashboard": true, "traffic": true, "logs": true, "ai_sessions": true, "ai_overview": true, "ai_logs": true, "ai_profiles": true, "ai_context_monitor": true}
+var viewIDs = map[string]bool{"dashboard": true, "traffic": true, "logs": true, "ai_sessions": true, "ai_overview": true, "ai_logs": true, "ai_profiles": true}
 
 // SetViewVisibility replaces the reported visible page set. With no Watch subscriber the set
 // is treated as empty; the last subscriber leaving clears it. The AI usage cadence reads it
@@ -25,12 +25,44 @@ func (c *Controller) SetViewVisibility(_ context.Context, req *paxv1.ViewVisibil
 		next[id] = true
 	}
 	c.mu.Lock()
-	prevTraffic := c.views["dashboard"] || c.views["traffic"]
+	hasSubscribers := len(c.subscribers) > 0
+	prevDashboard := c.views["dashboard"]
+	prevTraffic := prevDashboard || c.views["traffic"]
+	prevTrafficPage := c.views["traffic"]
+	prevLogs := c.views["logs"]
 	c.views = next
-	nextTraffic := next["dashboard"] || next["traffic"]
+	nextDashboard := next["dashboard"]
+	nextTraffic := nextDashboard || next["traffic"]
+	nextTrafficPage := next["traffic"]
+	nextLogs := next["logs"]
 	c.mu.Unlock()
 	c.aiUsageViewsChanged()
+	if hasSubscribers && nextDashboard && !prevDashboard {
+		c.triggerAutoLatencySample("switch")
+	}
+	if hasSubscribers && ((nextDashboard && !prevDashboard) || (nextTrafficPage && !prevTrafficPage)) {
+		if c.dashModel != nil {
+			if d, changed := c.dashModel.FlushDirty(); changed && d != nil {
+				c.publishDashboardDigest(d, true)
+			} else if cur := c.dashModel.current(); cur != nil {
+				c.publishDashboardDigest(cur, true)
+			}
+		}
+	}
+	if hasSubscribers && nextLogs && !prevLogs {
+		if c.logsModel != nil {
+			if cur := c.logsModel.current(); cur != nil {
+				c.publishLogsDigest(cur, true)
+			}
+			if c.logsModel.isDirty() {
+				c.logsModel.poke()
+			}
+		}
+	}
 	if nextTraffic && !prevTraffic {
+		if t := c.trafficJob(); t != nil {
+			t.poke()
+		}
 		select {
 		case c.logsChanged <- struct{}{}:
 		default:

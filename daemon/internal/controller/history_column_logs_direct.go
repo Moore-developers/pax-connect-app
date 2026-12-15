@@ -36,6 +36,12 @@ func (c *Controller) logsReaderDB() *sql.DB {
 	return nil
 }
 
+// PrewarmLogRollup builds the compact in-memory 10-min rollup asynchronously on startup
+// so 1M-row directory switches and domain/app clicks hit <5ms from the very first click.
+func (c *Controller) PrewarmLogRollup(ctx context.Context) {
+	c.prewarmLogRollup(ctx)
+}
+
 // prewarmLogRollup builds the compact in-memory 10-min rollup asynchronously on startup
 // so 1M-row directory switches and domain/app clicks hit <5ms from the very first click.
 func (c *Controller) prewarmLogRollup(ctx context.Context) {
@@ -123,8 +129,8 @@ func (c *Controller) currentLogRollup(ctx context.Context, meta historystore.Log
 	return nil
 }
 
-func directActivityEligible(q *pb.LogQuery, r *historyRead, rollup *historystore.ColumnRollup) bool {
-	if rollup == nil || q == nil || r == nil || r.columnLogRead == nil {
+func directActivityQueryEligible(q *pb.LogQuery, r *historyRead) bool {
+	if q == nil || r == nil || r.columnLogRead == nil {
 		return false
 	}
 	if q.View != "activity" || (q.Scope != "access" && q.Scope != "system") || q.RouteId != "" || q.ConnectionKey != "" || q.ProblemId != "" {
@@ -136,6 +142,10 @@ func directActivityEligible(q *pb.LogQuery, r *historyRead, rollup *historystore
 	return true
 }
 
+func directActivityEligible(q *pb.LogQuery, r *historyRead, rollup *historystore.ColumnRollup) bool {
+	return rollup != nil && directActivityQueryEligible(q, r)
+}
+
 func directActivityUseRollup(q *pb.LogQuery, r *historyRead, rollup *historystore.ColumnRollup) bool {
 	if hasLogCriteria(q.GetCriteria()) || (q.Quick != "" && q.Quick != "all") || q.Dimension == "ip" {
 		return false
@@ -144,9 +154,12 @@ func directActivityUseRollup(q *pb.LogQuery, r *historyRead, rollup *historystor
 }
 
 func (c *Controller) tryDirectColumnLogObjects(ctx context.Context, q *pb.LogQuery, r *historyRead, token string) (*pb.LogObjectPage, bool, error) {
+	if !directActivityQueryEligible(q, r) {
+		return nil, false, nil
+	}
 	meta := r.columnSnapshot.Meta()
 	rollup := c.currentLogRollup(ctx, meta)
-	if !directActivityEligible(q, r, rollup) {
+	if rollup == nil {
 		return nil, false, nil
 	}
 	f := columnLogFilter(q)
@@ -202,9 +215,12 @@ func (c *Controller) tryDirectColumnLogObjects(ctx context.Context, q *pb.LogQue
 }
 
 func (c *Controller) tryDirectColumnLogPage(ctx context.Context, q *pb.LogQuery, r *historyRead, token string) (*pb.LogPage, bool, error) {
+	if !directActivityQueryEligible(q, r) {
+		return nil, false, nil
+	}
 	meta := r.columnSnapshot.Meta()
 	rollup := c.currentLogRollup(ctx, meta)
-	if !directActivityEligible(q, r, rollup) {
+	if rollup == nil {
 		return nil, false, nil
 	}
 	db := c.logsReaderDB()

@@ -144,7 +144,7 @@ func (f *Fetcher) FetchSubscription(ctx context.Context, raw string) ([]byte, er
 	return body, err
 }
 
-func (f *Fetcher) fetch(ctx context.Context, raw, agent string, observe func(string, int, time.Duration)) ([]byte, error) {
+func (f *Fetcher) fetch(ctx context.Context, raw, agent string, observe func(string, int, time.Duration), onHeaders func(http.Header)) ([]byte, error) {
 	if len(agent) > 256 || strings.ContainsAny(agent, "\r\n") {
 		return nil, ErrInvalidURL
 	}
@@ -170,7 +170,7 @@ func (f *Fetcher) fetch(ctx context.Context, raw, agent string, observe func(str
 		probeReq, reqErr := http.NewRequestWithContext(bounded, http.MethodGet, parsed.String(), nil)
 		if reqErr == nil {
 			if proxyURL, proxyErr := f.options.SystemProxy(probeReq); proxyErr == nil && proxyURL != nil {
-				body, fallback, pErr := f.fetchViaSystemProxy(ctx, bounded, parsed, agent, proxyURL, observe)
+				body, fallback, pErr := f.fetchViaSystemProxy(ctx, bounded, parsed, agent, proxyURL, observe, onHeaders)
 				if pErr == nil || !fallback {
 					return body, pErr
 				}
@@ -191,7 +191,7 @@ func (f *Fetcher) fetch(ctx context.Context, raw, agent string, observe func(str
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	return f.doClientGet(ctx, bounded, f.client, parsed, agent, observe)
+	return f.doClientGet(ctx, bounded, f.client, parsed, agent, observe, onHeaders)
 }
 
 func tlsConfig(roots *x509.CertPool) *tls.Config {
@@ -208,7 +208,7 @@ func (f *Fetcher) canTrySystemProxy() bool {
 		f.options.LoopbackProxy == ""
 }
 
-func (f *Fetcher) fetchViaSystemProxy(ctx, bounded context.Context, parsed *url.URL, agent string, proxyURL *url.URL, observe func(string, int, time.Duration)) ([]byte, bool, error) {
+func (f *Fetcher) fetchViaSystemProxy(ctx, bounded context.Context, parsed *url.URL, agent string, proxyURL *url.URL, observe func(string, int, time.Duration), onHeaders func(http.Header)) ([]byte, bool, error) {
 	proxyTransport := &http.Transport{
 		Proxy:                 http.ProxyURL(proxyURL),
 		DialContext:           (&net.Dialer{Timeout: 4 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
@@ -254,11 +254,11 @@ func (f *Fetcher) fetchViaSystemProxy(ctx, bounded context.Context, parsed *url.
 		}
 		return nil, true, failure
 	}
-	body, readErr := readBoundedSubscriptionBody(ctx, bounded, response, observe)
+	body, readErr := readBoundedSubscriptionBody(ctx, bounded, response, observe, onHeaders)
 	return body, false, readErr
 }
 
-func (f *Fetcher) doClientGet(ctx, bounded context.Context, client *http.Client, parsed *url.URL, agent string, observe func(string, int, time.Duration)) ([]byte, error) {
+func (f *Fetcher) doClientGet(ctx, bounded context.Context, client *http.Client, parsed *url.URL, agent string, observe func(string, int, time.Duration), onHeaders func(http.Header)) ([]byte, error) {
 	request, err := http.NewRequestWithContext(bounded, http.MethodGet, parsed.String(), nil)
 	if err != nil {
 		return nil, ErrInvalidURL
@@ -270,12 +270,15 @@ func (f *Fetcher) doClientGet(ctx, bounded context.Context, client *http.Client,
 		slog.Info("subscription fetch failed", "reason", failure.Error())
 		return nil, failure
 	}
-	return readBoundedSubscriptionBody(ctx, bounded, response, observe)
+	return readBoundedSubscriptionBody(ctx, bounded, response, observe, onHeaders)
 }
 
-func readBoundedSubscriptionBody(ctx, bounded context.Context, response *http.Response, observe func(string, int, time.Duration)) ([]byte, error) {
+func readBoundedSubscriptionBody(ctx, bounded context.Context, response *http.Response, observe func(string, int, time.Duration), onHeaders func(http.Header)) ([]byte, error) {
 	defer func() { _ = response.Body.Close() }()
 	observe("response", response.StatusCode, 0)
+	if response.StatusCode >= 200 && response.StatusCode <= 299 && onHeaders != nil {
+		onHeaders(response.Header)
+	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		slog.Info("subscription fetch rejected", "reason", "http_status", "status", response.StatusCode)
 		if response.StatusCode == http.StatusForbidden {

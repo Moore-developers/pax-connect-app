@@ -219,7 +219,15 @@ func (c *Controller) publishCatalog(ctx context.Context) {
 			Id: source.ID, Name: source.Name, Host: redactedHost(source.URL), Revision: source.Revision,
 			RouteCount: visible[source.ID], HiddenCount: hidden[source.ID],
 			UserAgent: source.UserAgent, HasRefreshChannel: source.HasRefreshChannel, LastRouteId: source.LastRouteID, LastAttempt: subscriptionAttemptProto(source.LastAttempt),
-			LastRefresh: &paxv1.RefreshReport{Partial: source.LastRefresh.Partial, Added: uint32(source.LastRefresh.Added), Updated: uint32(source.LastRefresh.Updated), Hidden: uint32(source.LastRefresh.Hidden), Kept: uint32(source.LastRefresh.Kept), Removed: uint32(source.LastRefresh.Removed)},
+			LastRefresh:         &paxv1.RefreshReport{Partial: source.LastRefresh.Partial, Added: uint32(source.LastRefresh.Added), Updated: uint32(source.LastRefresh.Updated), Hidden: uint32(source.LastRefresh.Hidden), Kept: uint32(source.LastRefresh.Kept), Removed: uint32(source.LastRefresh.Removed)},
+			UpdateIntervalHours: source.UpdateIntervalHours,
+		}
+		if source.Quota != nil && source.Quota.Known {
+			summary.UsedUploadBytes = source.Quota.UploadBytes
+			summary.UsedDownloadBytes = source.Quota.DownloadBytes
+			summary.TotalQuotaBytes = source.Quota.TotalBytes
+			summary.ExpireUnix = source.Quota.ExpireUnix
+			summary.QuotaKnown = true
 		}
 		if source.LastError != "" {
 			summary.LastError = &paxv1.ProductError{Code: source.LastError}

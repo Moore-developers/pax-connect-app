@@ -1,24 +1,26 @@
 import AppKit
 import PaxUI
 
-/// 概览纵向版式：页头、可选行动卡、双列线路与流量、通栏模型用量与流量分析、最近变化。
-/// 净内容宽不足 700pt 时全部纵向堆叠。
+/// 概览 v6 纵向版式：页头、可选行动卡、首行 Bento（左当前线路 | 右上双速率 + 右下总流量）、流量分析、最近变化。
+/// 净内容宽不足 700pt 时自动切换紧凑堆叠。
 final class WorkbenchGrid: NSView {
   var notice = NSView()
-  var header = NSView(), action = NSView(), route = NSView(), traffic = NSView(),
-    usage = NSView(), analysis = NSView(),
-    changes = NSView()
+  var header = NSView(), action = NSView(), route = NSView()
+  var uploadSpeed = NSView(), downloadSpeed = NSView(), totalTraffic = NSView()
+  var analysis = NSView(), changes = NSView()
   /// 行动卡是否占位；正常时不占位。
   var showsAction = false
   override var isFlipped: Bool { true }
+
   func install() {
     for v in [
-      header, notice, action, route, traffic, usage, analysis, changes,
+      header, notice, action, route, uploadSpeed, downloadSpeed, totalTraffic, analysis, changes,
     ] {
       addSubview(v)
     }
     needsLayout = true
   }
+
   override func layout() {
     super.layout()
     guard let scroll = enclosingScrollView else { return }
@@ -41,22 +43,32 @@ final class WorkbenchGrid: NSView {
       y += d.actionCardHeight + gap
     }
     let wide = inner >= PaxTheme.Layout.wideContent
-    let left = (inner - gap) * d.leftFraction
-    let right = inner - left - gap
     let firstHeight = d.primaryRowHeight
+    let speedHeight = d.speedRowHeight
+    let totalHeight = max(116, firstHeight - speedHeight - gap)
     if wide {
+      let left = (inner - gap) * d.leftFraction
+      let right = inner - left - gap
+      let rightX = margin + left + gap
+      let halfRight = (right - gap) * 0.5
       route.frame = NSRect(x: margin, y: y, width: left, height: firstHeight)
-      traffic.frame = NSRect(x: margin + left + gap, y: y, width: right, height: firstHeight)
+      uploadSpeed.frame = NSRect(x: rightX, y: y, width: halfRight, height: speedHeight)
+      downloadSpeed.frame = NSRect(
+        x: rightX + halfRight + gap, y: y, width: right - halfRight - gap, height: speedHeight)
+      totalTraffic.frame = NSRect(
+        x: rightX, y: y + speedHeight + gap, width: right, height: totalHeight)
       y += firstHeight + gap
     } else {
       route.frame = NSRect(x: margin, y: y, width: inner, height: firstHeight)
       y += firstHeight + gap
-      traffic.frame = NSRect(x: margin, y: y, width: inner, height: firstHeight)
-      y += firstHeight + gap
+      let half = (inner - gap) * 0.5
+      uploadSpeed.frame = NSRect(x: margin, y: y, width: half, height: speedHeight)
+      downloadSpeed.frame = NSRect(
+        x: margin + half + gap, y: y, width: inner - half - gap, height: speedHeight)
+      y += speedHeight + gap
+      totalTraffic.frame = NSRect(x: margin, y: y, width: inner, height: totalHeight)
+      y += totalHeight + gap
     }
-    let usageHeight: CGFloat = wide ? min(350, max(284, inner * 0.295)) : 510
-    usage.frame = NSRect(x: margin, y: y, width: inner, height: usageHeight)
-    y += usageHeight + gap
     let analysisHeight = (analysis as? PaxTrafficAnalysisCard)?.preferredHeight ?? d.headerHeight
     analysis.frame = NSRect(x: margin, y: y, width: inner, height: analysisHeight)
     y += analysisHeight + gap
@@ -95,8 +107,6 @@ final class WorkbenchScrollView: NSScrollView {
   }
   override func tile() {
     super.tile()
-    // Scrolling changes the clip origin, not the card geometry. Content changes
-    // already request layout at their owning dashboard update sites.
     guard documentWidth != contentSize.width else { return }
     documentWidth = contentSize.width
     documentView?.needsLayout = true
@@ -106,5 +116,4 @@ final class WorkbenchScrollView: NSScrollView {
 /// AppKit 滚动文档使用从上到下的坐标，首屏不会默认落在长内容底部。
 final class WorkbenchDocument: NSView {
   override var isFlipped: Bool { true }
-
 }

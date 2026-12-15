@@ -60,12 +60,15 @@ final class LogsWorkbenchStore {
     requestGeneration &+= 1
     let request = requestGeneration
     pageLoading = true
+    let statelessPage2 = readToken.isEmpty && target > 0
+    let effectiveCursor = cursor == "digest-more" ? "" : cursor
     queryTask = Task { [weak self] in
       guard let self else { return }
       defer { if request == self.requestGeneration { self.pageLoading = false } }
       await self.reload(
-        eventsOnly: true, pageCursor: cursor, pageTarget: target, request: request,
-        recoverPage: self.usesApplicationPages && target > 0 && cursor.isEmpty)
+        eventsOnly: true, pageCursor: effectiveCursor, pageTarget: target, request: request,
+        recoverPage: self.usesApplicationPages && target > 0
+          && (effectiveCursor.isEmpty || statelessPage2))
     }
   }
   var recordTotal: UInt64 = 0

@@ -27,11 +27,15 @@ func coreSession(ownerPID int, rules singbox.Rules, mixed string) (*coreclient.S
 	if _, err = io.Copy(h, f); err != nil {
 		return nil, err
 	}
-	session := coreclient.New(hex.EncodeToString(h.Sum(nil)), ownerPID, func(ctx context.Context, p config.RouteConfig) (string, error) {
+	return coreSessionWithHash(hex.EncodeToString(h.Sum(nil)), ownerPID, rules, mixed), nil
+}
+
+func coreSessionWithHash(coreHash string, ownerPID int, rules singbox.Rules, mixed string) *coreclient.Session {
+	session := coreclient.New(coreHash, ownerPID, func(ctx context.Context, p config.RouteConfig) (string, error) {
 		return singbox.CoreProfile(ctx, p, rules, mixed)
 	})
 	session.ConfigureCatalogBuilder(func(ctx context.Context, profiles []config.RouteConfig, selected config.RouteConfig) (string, error) {
 		return singbox.CoreCatalogProfile(ctx, profiles, selected, rules, mixed)
 	})
-	return session, nil
+	return session
 }

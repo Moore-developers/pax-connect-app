@@ -69,8 +69,8 @@ func alertWindows(p config.TrafficAlertSettings, at time.Time) []alertWindow {
 func (c *Controller) readAlertWindows(ctx context.Context, p config.TrafficAlertSettings, cache *alertWindowCache) ([]alertWindow, error) {
 	at := c.now()
 	var proof *coverageSpan
-	if c.ingest != nil {
-		proof = c.ingest.coverage.Load()
+	if in := c.ingest.Load(); in != nil {
+		proof = in.coverage.Load()
 	}
 	if proof == nil || !proof.collecting || at.Sub(proof.last) > trafficPollSpacing {
 		return nil, errors.New("collection_interrupted")

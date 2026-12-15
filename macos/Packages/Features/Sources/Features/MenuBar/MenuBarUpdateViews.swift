@@ -4,6 +4,55 @@ import PaxUI
 
 @MainActor
 enum MenuBarUpdateViews {
+  /// High-contrast opaque secondary ink for light frosted popovers over arbitrary wallpapers.
+  static let crispSecondaryTextColor = NSColor(srgbRed: 0.29, green: 0.31, blue: 0.35, alpha: 1.0)
+
+  static func makeScrollableNotes(_ content: NSView, width: CGFloat, maxHeight: CGFloat) -> NSView {
+    content.translatesAutoresizingMaskIntoConstraints = false
+    let measureHost = FlippedDocView()
+    measureHost.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: measureHost.leadingAnchor),
+      content.trailingAnchor.constraint(equalTo: measureHost.trailingAnchor),
+      content.topAnchor.constraint(equalTo: measureHost.topAnchor),
+      content.bottomAnchor.constraint(equalTo: measureHost.bottomAnchor),
+      content.widthAnchor.constraint(equalToConstant: width),
+    ])
+    measureHost.layoutSubtreeIfNeeded()
+    let naturalHeight = ceil(content.fittingSize.height)
+    if naturalHeight <= maxHeight + 1 {
+      return measureHost
+    }
+
+    // Re-host inside a compact inner NSScrollView with right gutter for scroller so header & footer stay pinned.
+    let scrollWidth = width
+    let contentWidth = scrollWidth - 10
+    content.removeFromSuperview()
+    let doc = FlippedDocView()
+    doc.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+      content.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -10),
+      content.topAnchor.constraint(equalTo: doc.topAnchor),
+      content.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+      content.widthAnchor.constraint(equalToConstant: contentWidth),
+    ])
+    doc.layoutSubtreeIfNeeded()
+    let docHeight = ceil(content.fittingSize.height)
+    doc.frame = NSRect(x: 0, y: 0, width: scrollWidth, height: docHeight)
+
+    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: scrollWidth, height: maxHeight))
+    scroll.translatesAutoresizingMaskIntoConstraints = false
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    scroll.scrollerStyle = .overlay
+    scroll.documentView = doc
+    doc.scroll(.zero)
+    scroll.heightAnchor.constraint(equalToConstant: maxHeight).isActive = true
+    return scroll
+  }
+
   static func makeBanner(
     version: String, headline: String, viewHint: String,
     onOpen: @escaping () -> Void, onDismiss: @escaping () -> Void
@@ -64,7 +113,9 @@ enum MenuBarUpdateViews {
 
   static func makeHeadlineStrip(_ text: String) -> NSView {
     let strip = TintedRoundedView(
-      radius: 10, color: NSColor.controlAccentColor.withAlphaComponent(0.08))
+      radius: 10,
+      color: NSColor.controlAccentColor.withAlphaComponent(0.07),
+      borderColor: NSColor.controlAccentColor.withAlphaComponent(0.14))
     let icon = NSImageView()
     let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
     icon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)?
@@ -75,7 +126,7 @@ enum MenuBarUpdateViews {
     let label = PaxText.label(
       text, font: .systemFont(ofSize: 12.5, weight: .semibold), wrapping: true)
     label.textColor = .labelColor
-    label.preferredMaxLayoutWidth = 316
+    label.preferredMaxLayoutWidth = 296
 
     let row = NSStackView(views: [icon, label])
     row.orientation = .horizontal
@@ -114,11 +165,12 @@ enum MenuBarUpdateViews {
     let titleLabel = PaxText.label(
       title, font: .systemFont(ofSize: 12.5, weight: .semibold), wrapping: true)
     titleLabel.textColor = .labelColor
-    titleLabel.preferredMaxLayoutWidth = 320
+    titleLabel.preferredMaxLayoutWidth = 300
 
     let detailLabel = PaxText.label(
-      detail, font: .systemFont(ofSize: 11.5, weight: .regular), secondary: true, wrapping: true)
-    detailLabel.preferredMaxLayoutWidth = 320
+      detail, font: .systemFont(ofSize: 11.5, weight: .regular), wrapping: true)
+    detailLabel.textColor = crispSecondaryTextColor
+    detailLabel.preferredMaxLayoutWidth = 300
 
     let textCol = NSStackView(views: [titleLabel, detailLabel])
     textCol.orientation = .vertical
@@ -143,16 +195,24 @@ enum MenuBarUpdateViews {
 private final class TintedRoundedView: NSView {
   private let radius: CGFloat
   private let fillColor: NSColor
-  init(radius: CGFloat, color: NSColor) {
+  private let borderColor: NSColor?
+  init(radius: CGFloat, color: NSColor, borderColor: NSColor? = nil) {
     self.radius = radius
     self.fillColor = color
+    self.borderColor = borderColor
     super.init(frame: .zero)
     wantsLayer = true
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
   override func draw(_ dirtyRect: NSRect) {
+    let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: radius, yRadius: radius)
     fillColor.setFill()
-    NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    path.fill()
+    if let borderColor {
+      borderColor.setStroke()
+      path.lineWidth = 0.5
+      path.stroke()
+    }
   }
 }
 
@@ -175,4 +235,8 @@ private final class ActionRelay: NSObject {
   private let block: () -> Void
   init(_ block: @escaping () -> Void) { self.block = block }
   @objc func invoke() { block() }
+}
+
+private final class FlippedDocView: NSView {
+  override var isFlipped: Bool { true }
 }

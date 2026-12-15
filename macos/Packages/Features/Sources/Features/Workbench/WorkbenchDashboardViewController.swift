@@ -50,6 +50,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
   var onShowLogs: (() -> Void)?
   var onShowAIUsage: (() -> Void)?
   var onShowRoutes: (() -> Void)?
+  var onShowSettings: (() -> Void)?
   private let objectIcons: WorkbenchObjectIcons
   /// 「流量分析」与流量页共用同一列表定义和行模型，窗口固定为今日。
   let analysisList: RoutingTrafficList
@@ -61,9 +62,14 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
   let document = WorkbenchGrid()
   let tooltip: PaxChartTooltipCoordinator
   let routeCard: PaxCurrentRouteCard
-  let trafficCard: PaxTodayTrafficCard
-  let usageCard: PaxOverviewUsageCard
+  let uploadSpeedCard = PaxLiveSpeedCard(direction: .upload, identifier: "dashboard-upload-speed")
+  let downloadSpeedCard = PaxLiveSpeedCard(
+    direction: .download, identifier: "dashboard-download-speed")
+  let totalTrafficCard = PaxTotalTrafficCard()
   let analysis: PaxTrafficAnalysisCard
+  var speedTimer: Timer?
+  var monthTask: Task<Void, Never>?
+  let speedSampler = SystemPerformanceSampler()
   let changesCard = PaxActivityStrip(title: "最近变化", identifier: "dashboard-changes")
   let actionCard = PaxActionCard()
   /// 刷新策略的唯一入口（ticket 107）；nil 时只在进页读取一次（演示 / 无 daemon）。
@@ -77,7 +83,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
   var onPresentRegion: ((String) -> Void)?
   var live = DashboardLiveState()
   var warmSnapshot: DashboardWarmSnapshot?
-  public var hasWarmData: Bool { warmSnapshot != nil }
+  public var hasWarmData: Bool { warmSnapshot != nil || telemetry?.dashboardDigest != nil }
   public func flushWarmCache() { DashboardWarmCache.shared.flushSync() }
   var onboardingActive = false
   var currentAction: DashboardInsightProjection.Action?
@@ -96,9 +102,6 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     self.tooltip = tooltip
     self.objectIcons = objectIcons
     routeCard = PaxCurrentRouteCard(tooltip: tooltip)
-    trafficCard = PaxTodayTrafficCard(
-      tooltip: tooltip, axisLabel: DashboardTrafficProjection.axisByteLabel)
-    usageCard = PaxOverviewUsageCard(tooltip: tooltip)
     analysisList = RoutingTrafficList(
       store: RoutingWorkbenchStore(session: store, initialPeriod: .day), icons: objectIcons,
       tooltip: tooltip, style: .dashboard)
@@ -120,9 +123,6 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     self.tooltip = tooltip
     self.objectIcons = objectIcons
     routeCard = PaxCurrentRouteCard(tooltip: tooltip)
-    trafficCard = PaxTodayTrafficCard(
-      tooltip: tooltip, axisLabel: DashboardTrafficProjection.axisByteLabel)
-    usageCard = PaxOverviewUsageCard(tooltip: tooltip)
     analysisList = RoutingTrafficList(
       store: telemetry.map { RoutingWorkbenchStore(telemetry: $0) }
         ?? RoutingWorkbenchStore(
@@ -137,14 +137,18 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     if let snapshot = DashboardWarmCache.shared.loadIfToday(context: interfaceCopy.context) {
       warmSnapshot = snapshot
       if let route = snapshot.route { routeCard.apply(route) }
-      if let traffic = snapshot.traffic { trafficCard.apply(traffic) }
-      if let trend = snapshot.usageTrend, let rank = snapshot.usageRank {
-        usageCard.apply(trend, rank)
+      if let activity = snapshot.activity {
+        live.lastPresentedActivity = activity
+        changesCard.apply(activity)
       }
-      if let activity = snapshot.activity { changesCard.apply(activity) }
+    }
+    if let digest = telemetry?.dashboardDigest {
+      applyDashboardDigest(digest)
     }
   }
   isolated deinit {
+    speedTimer?.invalidate()
+    monthTask?.cancel()
     for observer in calendarObservers { NotificationCenter.default.removeObserver(observer) }
     if let workspaceObserver {
       NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
@@ -179,8 +183,9 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     notice.isHidden = liveConnection == nil
     document.action = actionCard
     document.route = routeCard
-    document.traffic = trafficCard
-    document.usage = usageCard
+    document.uploadSpeed = uploadSpeedCard
+    document.downloadSpeed = downloadSpeedCard
+    document.totalTraffic = totalTrafficCard
     document.analysis = analysis
     document.changes = changesCard
     document.install()
@@ -242,9 +247,9 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     mode.toolTip = connection.proxyMessage(context: interfaceCopy.context)
   }
   public override func viewWillDisappear() {
-    // The shell changes the selected telemetry page before switching its tab.
-    // AppKit also sends appearance callbacks for miniaturization, which leaves it selected.
     if telemetry?.visiblePage != .dashboard { refreshOnNextEntry = true }
+    stopLiveSpeedTimer()
+    monthTask?.cancel()
     for task in fallbackTasks.values { task.cancel() }
     fallbackTasks.removeAll()
     analysisStore.stopLive()
@@ -263,6 +268,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     pageRefresh?.pageDidAppear(.dashboard, refreshOnEntry: refreshOnNextEntry)
     refreshOnNextEntry = false
     syncTelemetry()
+    startLiveSpeedTimer()
   }
   /// 筛选变化后立即重读，不等下一个推送。
   func restartTelemetry() {

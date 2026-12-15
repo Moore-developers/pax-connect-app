@@ -30,6 +30,13 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   private let tooltip = PaxChartTooltipCoordinator()
   private let objectIcons: WorkbenchObjectIcons
   private let navigation: WorkbenchNavigation
+  private lazy var clipboardMonitor = WorkbenchClipboardMonitor(
+    canImport: { [weak self] in self?.onboardingRoutes != nil || self?.demoStore != nil },
+    onImport: { [weak self] match in
+      guard let self else { return }
+      self.navigation.select(1)
+      self.routes.showImport(initialInput: match.rawText)
+    })
   private var _routes: RouteWorkbenchViewController?
   private var routes: RouteWorkbenchViewController {
     if let r = _routes { return r }
@@ -255,6 +262,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   private func installDashboardLinks() {
     dashboard.onShowRoutes = { [weak self] in self?.navigation.select(1) }
     dashboard.onShowAIUsage = { [weak self] in self?.navigation.select(4) }
+    dashboard.onShowSettings = { [weak self] in self?.navigation.select(5) }
   }
   private func showHistoryMessage(_ message: String, context: PresentationContext) {
     guard let window = view.window else { return }
@@ -316,7 +324,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   public override func viewDidAppear() {
     super.viewDidAppear()
     splitView.setPosition(PaxTheme.Navigation.width, ofDividerAt: 0)
-
+    clipboardMonitor.attach(to: view.window)
   }
   public func showComponents() {
     guard pages.tabViewItems.count > 7 else { return }

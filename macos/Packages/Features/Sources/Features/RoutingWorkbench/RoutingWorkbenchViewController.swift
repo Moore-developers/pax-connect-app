@@ -29,6 +29,9 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
   private let content = NSView()
   private let traffic = NSView()
   private let rules = NSView()
+  private var rulesBuilt = false
+  private var lastAppliedDigestEpoch: UInt64 = 0
+  private var lastAppliedDigestHydrated = false
   private lazy var packagesController = RoutingPackagesController(
     store: store, objectIcons: objectIcons)
   private let dnsSummary = RoutingDNSSummary(frame: .zero)
@@ -106,6 +109,12 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
         store.liveFrozen = false
         store.livePaginated = false
       }
+      if let digest = telemetry.dashboardDigest, digest.hydrated,
+        store.search.isEmpty, store.period == .day, !store.livePaginated
+      {
+        store.applyDashboardDigest(digest)
+        return
+      }
       store.scheduleLive(force: true, automatic: !entry)
     } else if entry {
       store.reloadLibrary()
@@ -128,6 +137,12 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     if pageRefresh != nil && !wasVisible { return }
     if store.tab == .traffic {
       store.liveFrozen = false
+      if let digest = telemetry.dashboardDigest, digest.hydrated,
+        store.search.isEmpty, store.period == .day, !store.livePaginated
+      {
+        store.applyDashboardDigest(digest)
+        return
+      }
       store.scheduleLive(force: true)
     } else {
       store.reloadLibrary()
@@ -163,7 +178,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
       self?.store.perform(.tab(id == "traffic" ? .traffic : .rules))
     }
     buildTraffic()
-    buildRules()
+    if store.tab == .rules { buildRulesIfNeeded() }
     for page in [traffic, rules] {
       page.translatesAutoresizingMaskIntoConstraints = false
       content.addSubview(page)
@@ -249,7 +264,9 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     let stack = NSStackView(views: [tools, card])
     mount(stack, in: traffic)
   }
-  private func buildRules() {
+  private func buildRulesIfNeeded() {
+    guard !rulesBuilt else { return }
+    rulesBuilt = true
     let controller = packagesController
     addChild(controller)
     let page = controller.view
@@ -280,8 +297,18 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
   }
   private func observe() {
     withObservationTracking { [weak self] in
-      self?.syncLiveRefresh()
-      self?.render()
+      guard let self else { return }
+      if let digest = self.store.telemetry?.dashboardDigest,
+        (digest.epoch != self.lastAppliedDigestEpoch || digest.hydrated != self.lastAppliedDigestHydrated),
+        self.store.tab == .traffic, self.store.search.isEmpty,
+        self.store.period == .day, !self.store.livePaginated
+      {
+        self.lastAppliedDigestEpoch = digest.epoch
+        self.lastAppliedDigestHydrated = digest.hydrated
+        self.store.applyDashboardDigest(digest)
+      }
+      self.syncLiveRefresh()
+      self.render()
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in self?.observe() }
     }
@@ -313,6 +340,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
       ],
       selected: store.tab == .traffic ? "traffic" : "rules")
     let showingTraffic = store.tab == .traffic
+    if !showingTraffic { buildRulesIfNeeded() }
     if traffic.isHidden == showingTraffic { traffic.isHidden = !showingTraffic }
     if rules.isHidden != showingTraffic { rules.isHidden = showingTraffic }
     let message = store.stateMessage(context: interfaceCopy.context)
@@ -380,6 +408,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
   func trafficCell(_ id: String, column: Int) -> NSView? { list.cell(id, column: column) }
   func focusSearch() {
     if store.tab == .rules {
+      buildRulesIfNeeded()
       packagesController.focusSearch()
     } else {
       view.window?.makeFirstResponder(search)

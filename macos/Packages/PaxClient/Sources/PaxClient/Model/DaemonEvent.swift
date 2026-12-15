@@ -5,6 +5,8 @@ public enum DaemonEvent: Sendable {
   case trafficAlerts(TrafficAlertState)
   case historyDelta(HistoryDelta)
   case logLiveDelta(LogLiveDelta)
+  case dashboardDigest(DashboardDigest)
+  case logsDigest(LogsDigest)
   case currentPathCheck(CurrentPathCheck)
   case snapshot(DaemonSnapshot)
   case operation(OperationResult)
@@ -21,6 +23,8 @@ public struct DaemonSnapshot: Sendable, Equatable {
   public var aiUsage: AIUsageCollectionState?
   /// 非 Pax 的 utun 承接公网默认路由时非空。
   public var externalTUN: ExternalTUN?
+  public var dashboardDigest: DashboardDigest?
+  public var logsDigest: LogsDigest?
   public let downloadQueue: DownloadQueueState?
   public let exitOperationIDs: [String: String]
   public let testOperationIDs: [String: String]
@@ -133,6 +137,12 @@ public struct SubscriptionSummary: Sendable, Equatable, Identifiable {
   public var hasRefreshChannel = false
   public var lastRouteID = ""
   public var userAgent = ""
+  public var usedUploadBytes: UInt64 = 0
+  public var usedDownloadBytes: UInt64 = 0
+  public var totalQuotaBytes: UInt64 = 0
+  public var expireUnix: Int64 = 0
+  public var updateIntervalHours: UInt32 = 0
+  public var quotaKnown = false
   public let refreshOperationID: String
   public let id: String
   public let name: String

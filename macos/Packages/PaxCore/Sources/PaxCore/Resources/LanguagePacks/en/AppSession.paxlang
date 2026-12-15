@@ -4,7 +4,7 @@
   "catalogVersion": "1",
   "messages": {
     "app_session.title": "Authorize Proxy Access",
-    "app_session.detail": "Pax Connect needs administrator permission to change network settings. Enter the login password for your Mac administrator account. Pax Connect uses it once and does not save it.",
+    "app_session.detail": "Enter your Mac password to enable system proxy (used once, never saved).",
     "app_session.password": "Mac account login password",
     "app_session.submit": "Authorize and Enable",
     "app_session.starting": "Starting background service…",

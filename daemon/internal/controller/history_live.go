@@ -44,9 +44,11 @@ func (f *liveFlow) addBytes(id int64, up, down uint64) {
 type liveSnapshot struct {
 	// Known mirrors the old rule: the count only means something while the core is collecting
 	// and the active set has been seeded from a baseline.
-	Known  bool
-	Active int
-	Window [liveWindowPoints]livePoint
+	Known          bool
+	Active         int
+	Window         [liveWindowPoints]livePoint
+	Current        livePoint
+	CurrentElapsed time.Duration
 }
 
 // liveState is the in-memory real-time view fed by the ingest goroutine (single writer).
@@ -224,7 +226,8 @@ func (l *liveState) disconnect() {
 	l.mu.Unlock()
 }
 
-// Snapshot returns the current view; the window ends at the last full bucket before now.
+// Snapshot returns the current view; the window ends at the last full bucket before now,
+// while Current carries the active in-progress 5 s bucket for zero-lag sliding throughput.
 func (l *liveState) Snapshot(now time.Time) liveSnapshot {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -232,6 +235,11 @@ func (l *liveState) Snapshot(now time.Time) liveSnapshot {
 	last := now.UnixNano() / int64(liveBucket)
 	for i := range s.Window {
 		s.Window[i] = l.buckets[last-int64(liveWindowPoints-1-i)]
+	}
+	curID := bucketID(now)
+	if curID > last {
+		s.Current = l.buckets[curID]
+		s.CurrentElapsed = time.Duration(now.UnixNano() - last*int64(liveBucket))
 	}
 	return s
 }

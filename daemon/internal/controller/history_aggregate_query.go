@@ -378,16 +378,35 @@ func aggregateDetail(ctx context.Context, r *historyRead, token string, q *pb.Tr
 	if r.dns != nil {
 		rows = append(rows, r.dns)
 	}
+	var matched *pb.TrafficRow
 	for _, row := range rows {
 		if row.Id == q.RowId {
-			summary, err := r.columnTrafficOutputRow(ctx, row)
-			if err != nil {
-				return nil, err
-			}
-			out := &pb.TrafficDetail{Summary: summary, Basis: row.Bases, ReadToken: token, AsOf: timestamppb.New(r.at), From: timestamppb.New(r.from), History: aggregateHistoryState(r), AggregateOnly: true, Window: r.window, Trend: r.aggregateTrend[row.Id], Successful: row.ValidLatencyCount, Failed: row.FailedCount, Unmeasurable: row.MissingLatencyCount}
-			r.setRecentDetail(out)
-			return out, aggregateConnectionPage(ctx, r, q, out)
+			matched = row
+			break
 		}
+	}
+	if matched == nil {
+		objID := extractRowObjectID(q.RowId)
+		for _, row := range rows {
+			if objID != "" && (strings.EqualFold(row.ObjectId, objID) || strings.EqualFold(row.Name, objID)) {
+				matched = row
+				break
+			}
+		}
+	}
+	if matched != nil {
+		if matched.Id != q.RowId {
+			cloned := proto.Clone(q).(*pb.TrafficDetailRequest)
+			cloned.RowId = matched.Id
+			q = cloned
+		}
+		summary, err := r.columnTrafficOutputRow(ctx, matched)
+		if err != nil {
+			return nil, err
+		}
+		out := &pb.TrafficDetail{Summary: summary, Basis: matched.Bases, ReadToken: token, AsOf: timestamppb.New(r.at), From: timestamppb.New(r.from), History: aggregateHistoryState(r), AggregateOnly: true, Window: r.window, Trend: r.aggregateTrend[matched.Id], Successful: matched.ValidLatencyCount, Failed: matched.FailedCount, Unmeasurable: matched.MissingLatencyCount}
+		r.setRecentDetail(out)
+		return out, aggregateConnectionPage(ctx, r, q, out)
 	}
 	return nil, errors.New("history_expired")
 }

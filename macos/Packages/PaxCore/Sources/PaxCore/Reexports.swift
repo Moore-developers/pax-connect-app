@@ -84,6 +84,11 @@ public typealias CFIPLocation = PaxClient.CFIPLocation
 
 public typealias HistoryState = PaxClient.HistoryState
 public typealias LogLiveDelta = PaxClient.LogLiveDelta
+public typealias DashboardDigest = PaxClient.DashboardDigest
+public typealias LogsDigest = PaxClient.LogsDigest
+public typealias LogsDigestSlice = PaxClient.LogsDigestSlice
+public typealias LogsSnapReader = PaxClient.LogsSnapReader
+public typealias DashboardSnapReader = PaxClient.DashboardSnapReader
 public typealias SQLiteStorageUsage = PaxClient.SQLiteStorageUsage
 public typealias LogFilter = PaxClient.LogFilter
 public typealias HistoryLogPage = PaxClient.HistoryLogPage

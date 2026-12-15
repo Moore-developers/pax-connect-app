@@ -5,18 +5,9 @@ import PaxUI
 extension AIUsageViewController {
   /// Header, optional configuration notice, then usage, bar and billing metadata per CLI.
   func clientContent() -> NSStackView {
-    let tabs = measureTabs(cost: store.profileMeasureCost, group: "ai_usage.client_usage") {
-      [weak self] cost in
-      guard let self, self.store.profileMeasureCost != cost else { return }
-      self.refreshMeasuresOnly = true
-      self.store.perform(.profileMeasureCost(cost))
-    }
-    contentRefreshers.append { [weak self, weak tabs] in
-      tabs?.selectedIndex = self?.store.profileMeasureCost == true ? 1 : 0
-    }
     let header = self.interfaceCopy.usageHeader(
-      symbol: "terminal", titleKey: "ai_usage.client_usage", trailing: [tabs])
-    let rows = store.clientRows(cost: store.profileMeasureCost, context: self.interfaceCopy.context)
+      symbol: "terminal", titleKey: "ai_usage.client_usage")
+    let rows = store.clientRows(cost: store.measureCost, context: self.interfaceCopy.context)
     let total = rows.reduce(0) { $0 + $1.amount }
     var items: [NSView] = [header]
     let noticeHost = AIUsageLayout.stack([])
@@ -75,7 +66,8 @@ extension AIUsageViewController {
     contentRefreshers.append(updateOrder)
     updateOrder()
     let content = AIUsageLayout.stack(items)
-    content.spacing = PaxTheme.Spacing.regular
+    content.spacing = PaxTheme.Spacing.tight
+    content.setCustomSpacing(0, after: header)
     return content
   }
 

@@ -93,7 +93,7 @@ func (cache *readTokenCache) save(r *historyRead) (string, error) {
 			}
 			cache.dropLogEvidenceLocked()
 		}
-		safePrefix := r.kind == "logs" && cache.logRemovalBeforeMs > 0 && r.from.UnixMilli() >= cache.logRemovalBeforeMs
+		safePrefix := (r.kind == "logs" || r.kind == "traffic") && cache.logRemovalBeforeMs > 0 && r.from.UnixMilli() >= cache.logRemovalBeforeMs
 		if r.deletionGeneration != cache.logDeletionGeneration && !safePrefix || r.summaryGeneration != cache.logSummaryGeneration || r.logEvidence && r.logJournalGeneration != cache.logJournalGeneration {
 			return "", errors.New("history_cursor_expired")
 		}
@@ -107,7 +107,7 @@ func (cache *readTokenCache) save(r *historyRead) (string, error) {
 			total += v.bytes
 		}
 	}
-	for len(cache.reads) >= 8 || total > 32<<20 {
+	for len(cache.reads) >= 32 || total > 32<<20 {
 		var oldest string
 		var at time.Time
 		for k, v := range cache.reads {

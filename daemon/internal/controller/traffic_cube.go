@@ -71,6 +71,7 @@ type trafficTodayCache struct {
 	direct             uint64
 	proxied            uint64
 	unclassified       uint64
+	blocked            uint64
 	partial            bool
 	collectionState    string
 }
@@ -459,6 +460,9 @@ func sameTrafficCounters(a, b *pb.TrafficSnapshot) bool {
 		a.UnclassifiedBytes == b.UnclassifiedBytes &&
 		a.ActiveConnections == b.ActiveConnections &&
 		a.ActiveConnectionsKnown == b.ActiveConnectionsKnown &&
+		a.UploadBps == b.UploadBps &&
+		a.DownloadBps == b.DownloadBps &&
+		a.BlockedCount == b.BlockedCount &&
 		a.Partial == b.Partial &&
 		a.CollectionState == b.CollectionState
 }
@@ -477,14 +481,11 @@ func (c *Controller) trafficTodayCached(ctx context.Context) (*pb.TrafficSnapsho
 				DirectBytes:       cached.direct,
 				ProxiedBytes:      cached.proxied,
 				UnclassifiedBytes: cached.unclassified,
+				BlockedCount:      cached.blocked,
 				Partial:           cached.partial,
 				CollectionState:   cached.collectionState,
 			}
-			if live := c.liveView.Load(); live != nil {
-				v := live.Snapshot(now)
-				out.ActiveConnectionsKnown = v.Known
-				out.ActiveConnections = uint64(v.Active)
-			}
+			applyLiveTrafficSnapshot(out, c.liveView.Load(), now)
 			return out, nil
 		}
 	}
@@ -507,6 +508,7 @@ func (c *Controller) trafficTodayCached(ctx context.Context) (*pb.TrafficSnapsho
 			direct:             out.DirectBytes,
 			proxied:            out.ProxiedBytes,
 			unclassified:       out.UnclassifiedBytes,
+			blocked:            out.BlockedCount,
 			partial:            out.Partial,
 			collectionState:    out.CollectionState,
 		})

@@ -73,6 +73,12 @@ if [ "$DEMO_SOURCE" = "real" ]; then
   for d in AIProfiles LanguagePacks diagnostics; do
     [ -d "$REAL_DIR/$d" ] && cp -Rp "$REAL_DIR/$d" "$DEMO_DIR/"
   done
+  for snap in traffic_warm.bin dashboard.snap logs.snap; do
+    if [ -f "$REAL_DIR/cache/$snap" ]; then
+      mkdir -p -m 700 "$DEMO_DIR/cache"
+      cp -p "$REAL_DIR/cache/$snap" "$DEMO_DIR/cache/$snap"
+    fi
+  done
   if [ -f "$REAL_DIR/ai_usage.db" ]; then
     sqlite3 "$REAL_DIR/ai_usage.db" ".timeout 5000" ".backup '${DEMO_DIR}/ai_usage.db'"
     chmod 600 "$DEMO_DIR/ai_usage.db"

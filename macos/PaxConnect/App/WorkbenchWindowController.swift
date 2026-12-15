@@ -25,6 +25,8 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     mcpAccess: MCPAccessActions? = nil, language: InterfaceLanguageStore? = nil,
     trafficAlerts: TrafficAlertsStore? = nil, appUpdate: AppUpdateStore? = nil
   ) {
+    telemetry?.setWindowVisible(true)
+    telemetry?.setAppActive(NSApp.isActive)
     self.init(
       shell: WorkbenchShellViewController(
         routes: routes, connection: connection, telemetry: telemetry, aiProfiles: aiProfiles,
@@ -35,8 +37,6 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     liveTelemetry = telemetry
     liveRefresh = refresh
     liveAppUpdate = appUpdate
-    telemetry?.setWindowVisible(true)
-    telemetry?.setAppActive(NSApp.isActive)
   }
   private init(shell: WorkbenchShellViewController, store: WorkbenchDemoStore?) {
     self.shell = shell
@@ -113,7 +113,7 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   }
   /// 最小化、App 隐藏、被完全遮挡都会让窗口不可见，停止刷新并记脏。
   func windowDidChangeOcclusionState(_ notification: Notification) {
-    liveRefresh?.setWindowVisible(window?.occlusionState.contains(.visible) ?? false)
+    setVisible(window?.occlusionState.contains(.visible) ?? false)
   }
   func windowDidChangeScreen(_ notification: Notification) { workbenchWindow.scheduleScreenFit() }
   func windowDidMove(_ notification: Notification) { workbenchWindow.scheduleScreenFit() }
@@ -176,7 +176,6 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     case .importRoutes: shell.showRouteImport()
     case .traffic: shell.showTrafficAnalysis()
     case .aiSessions: shell.showAISessions()
-    case .toggleContextFloat: break
     case .logs: shell.showLogs()
     case .settings: shell.showSettings()
     case .diagnostics: shell.showConnectionDiagnostics()

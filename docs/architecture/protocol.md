@@ -2,7 +2,7 @@
 
 ## 4. IPC 与协议
 
-`routes.usage.overview.v1`见[线路用量](../changes/pax-connect-network-control-plane/route-usage-alerts.md)。`traffic.alerts.v1`见[合同](../changes/pax-connect-network-control-plane/traffic-alerts.md)。
+`routes.usage.overview.v1`见[线路用量](../changes/pax-connect-network-control-plane/route-usage-alerts.md)；`traffic.alerts.v1`见[合同](../changes/pax-connect-network-control-plane/traffic-alerts.md)；`TrafficSnapshot`(11–13)按可见性推速率/阻断；`dashboard_digest`(Snap 35/Watch 21,含23–32,落盘`cache/dashboard.snap`)直推概览与流量首屏；`logs_digest`(Snap 36/Watch 22,落盘`cache/logs.snap`)直推日志首屏；`SubscriptionSummary`(14–19)含余量/到期/周期。
 
 明细见[合同](../changes/pax-connect-network-control-plane/connection-target-details-1121.md)。
 
@@ -37,7 +37,7 @@ HistoryState.error_code=history_building：日志建立中，采集状态独立�
 
 `core_profile_start_failed`沿现有`ProductError.message_params`透传一个受控原因（词表见core/start_failure.go），不传上游原文；Darwin安装路由的EEXIST标为route_conflict，端口占用标为address_in_use，未知原因不归咎线路配置。用户paxd沿既有diagnostics.jsonl记录core_prepare/core_apply/core_release/core_rollback及operation ID和耗时；这些是生命周期证据，不是已验证出口。
 
-`ShutdownAppSession` 同时用于用户子进程，排空后退出。用户 socket 为 `<os.UserHomeDir()>/Library/Application Support/Pax Connect/run/paxd.sock`；含 NUL 不得超过104字节，超长时使用已验证属于 euid 且0700的私有 os.TempDir() 下 `paxd/p.sock`，拒绝 `/tmp`、`/private/tmp`。唯一规则为 ipc.UserSocketPath；App 调 bundled daemon 的 `--print-user-socket`（只打印路径，不启动或读数据）后显式传 `--socket`。目录0700、socket0600；每次 accept 复用 LOCAL_PEERCRED、只准入 euid，绝不走 root 用户登记。旧Listen合同保留。
+`ShutdownAppSession` 排空后退出用户子进程。socket 路径由 `ipc.UserSocketPath` 决定（默认 `~/Library/Application Support/Pax Connect/run/paxd.sock`，超104字节时回落私有 `os.TempDir()/paxd/p.sock`，拒绝 `/tmp`）；目录0700、socket0600，accept 核对 `LOCAL_PEERCRED` euid。
 
 `api/pax_core.proto` 定义独立 `pax.core.v1.PaxCore`（内部协议版本由 paxd 与 core 的 Hello 互验），只用于用户 paxd ↔ root pax-core，**不是 App-facing**，只生成 Go。RPC 为 Hello（运行可执行文件 SHA-256、版本、owner PID、上游状态）、ApplyProfile（JSON/revision）、ClearProfile、IdentifyTUNOwner（只识别）、Shutdown。错误 message 使用稳定 snake_case 产品 reason，拒绝配置前不调用内核；白名单与 reason 唯一实现见 `internal/singbox/core_profile.go`。同一UDS暴露 `daemon.StartedService`，unary/stream interceptor 只准入票48列出的11个读取/选路/连接方法，其余 PermissionDenied。socket parent 为 root:wheel 0755，socket 为 owner-uid 0600；accept 核对 LOCAL_PEERCRED uid。owner PID/UID/内核启动时间绑定看门狗，1秒轮询；Clear 保留进程，Shutdown/owner退出/信号先清实例再关RPC和socket。root state 0700，cache 固定 `<state>/cache.db`。root验收见[tests/proxy-core](../../tests/proxy-core/RESULTS.md)。
 
@@ -91,7 +91,7 @@ RPC族、流量查询与能力见[服务索引](rpc-services.md)。
 - **R4**：单调；与数据同事务落库，重启不回退。
 - **R5**：推送只带（域、版本号、代数）和小摘要；明细带已知版本号查询，未变返回 `not_modified`。AI 用量查询只带 `known_revision`，故其代数变化时 revision 必须同时加一。
 - **R6**：每域每秒最多推一次，合并到最新值。
-- **R7**：App 每域声明消费页面。`SetViewVisibility(views)` 替换可见集合，id 为 `dashboard`/`traffic`/`logs`/`ai_sessions`/`ai_overview`/`ai_logs`/`ai_profiles`/`ai_context_monitor`；无 Watch 即视为不可见，重连重报。可见且变更才拉，隐藏仅记脏，每页可设最小间隔。
+- **R7**：App 每域声明消费页面。`SetViewVisibility(views)` 替换可见集合，id 为 `dashboard`/`traffic`/`logs`/`ai_sessions`/`ai_overview`/`ai_logs`/`ai_profiles`；无 Watch 即视为不可见，重连重报。可见且变更才拉，隐藏仅记脏，每页可设最小间隔。
 - **R8**：状态类字段（`collection_state`、`partial`、`backfilling`、`error_code` 等）随值本身送达，不动版本号。
 - **R9**：测试覆盖三条不变式：空轮询不变号、删除动代数、重启单调。
 

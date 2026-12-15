@@ -145,7 +145,7 @@ func tryOpenColumnLogs(ctx context.Context, path string, owner uint32) (*store, 
 			return nil, fmt.Errorf("%w: logs %s", ErrSchemaVersion, version)
 		}
 	}
-	if _, err = w.ExecContext(ctx, "PRAGMA auto_vacuum=INCREMENTAL;PRAGMA journal_mode=WAL;"); err != nil {
+	if err = ensureColumnLogsPragmas(ctx, w); err != nil {
 		return nil, err
 	}
 	if version == "3" {
@@ -160,14 +160,16 @@ func tryOpenColumnLogs(ctx context.Context, path string, owner uint32) (*store, 
 			}
 		}
 	}
-	if _, err = w.ExecContext(ctx, columnAuxDDL); err != nil {
-		return nil, err
-	}
-	if err = initializeColumnFacts(ctx, s); err != nil {
-		return nil, err
-	}
-	if err = (&Columns{store: s}).EnsureProjections(ctx); err != nil {
-		return nil, err
+	if version != "4" || !isColumnLogsSchemaCurrent(ctx, w) {
+		if _, err = w.ExecContext(ctx, columnAuxDDL); err != nil {
+			return nil, err
+		}
+		if err = initializeColumnFacts(ctx, s); err != nil {
+			return nil, err
+		}
+		if err = (&Columns{store: s}).EnsureProjections(ctx); err != nil {
+			return nil, err
+		}
 	}
 	s.r, err = openReader(path, readerConns)
 	if err != nil {
@@ -175,6 +177,52 @@ func tryOpenColumnLogs(ctx context.Context, path string, owner uint32) (*store, 
 	}
 	ok = true
 	return s, nil
+}
+
+func ensureColumnLogsPragmas(ctx context.Context, w *sql.DB) error {
+	var autoVacuum int
+	var mode string
+	if err := w.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&autoVacuum); err != nil {
+		return err
+	}
+	if err := w.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+		return err
+	}
+	if autoVacuum == 2 && strings.EqualFold(mode, "wal") {
+		return nil
+	}
+	_, err := w.ExecContext(ctx, "PRAGMA auto_vacuum=INCREMENTAL;PRAGMA journal_mode=WAL;")
+	return err
+}
+
+// isColumnLogsSchemaCurrent returns true when all v4 fact, projection, and traffic-evidence
+// schema markers are already at their current versions, allowing startup to skip redundant
+// DDL write transactions on large existing logs.db files.
+func isColumnLogsSchemaCurrent(ctx context.Context, w *sql.DB) bool {
+	rows, err := w.QueryContext(ctx, "SELECT key,value FROM col_meta WHERE key IN ('fact_version','projection_version','traffic_version')")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = rows.Close() }()
+	var factVer, projVer, trafficVer string
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return false
+		}
+		switch k {
+		case "fact_version":
+			factVer = v
+		case "projection_version":
+			projVer = v
+		case "traffic_version":
+			trafficVer = v
+		}
+	}
+	if rows.Err() != nil {
+		return false
+	}
+	return factVer == "2" && projVer == "5" && trafficVer == "2"
 }
 
 func markColumnUpgradeFailed(ctx context.Context, s *store) error {

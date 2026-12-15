@@ -59,4 +59,26 @@ struct BackendRecoveryTests {
           settings: .init(autoConnect: false), recentLogs: [])))
     #expect(store.available)
   }
+
+  @Test("首次冷启动期间抑制断连告警，首帧就绪或失败后自动复位")
+  func initialLaunchSuppressesDisconnectAlert() {
+    let store = ConnectionStore()
+    store.setInitialBackendLaunchInProgress(true)
+    store.setBackendRecoveryInProgress(true)
+    #expect(store.unresolvedFeedback.isEmpty)
+    store.consume(.connecting)
+    #expect(store.unresolvedFeedback.isEmpty)
+    store.consume(
+      .ready(
+        .init(daemonVersion: "new", protocolVersion: 54, snapshotSeq: 0),
+        .init(
+          snapshotVersion: 0, status: .off, routes: [], currentRoute: nil, todayTraffic: .zero,
+          settings: .init(autoConnect: false), recentLogs: [])))
+    #expect(!store.initialBackendLaunchInProgress)
+    #expect(store.connection == .connected)
+
+    // Subsequent mid-session disconnect surfaces the connection issue normally.
+    store.consume(.disconnected)
+    #expect(store.unresolvedFeedback.first?.id == "connection")
+  }
 }

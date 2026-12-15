@@ -178,25 +178,21 @@ extension WorkbenchDemoStore {
 extension WorkbenchDashboardViewController {
   func applyDemoOverview(_ store: WorkbenchDemoStore) {
     routeCard.apply(store.dashboardRouteModel)
-    trafficCard.apply(store.dashboardTrafficModel)
-    let now = store.trafficCapturedAt
-    if store.scenario == .empty {
-      var trend = PaxModelTrendModel()
-      trend.empty = self.interfaceCopy.text("dashboard_value.no_week_requests")
-      var rank = PaxModelRankModel()
-      rank.empty = self.interfaceCopy.text("dashboard_value.no_today_requests")
-      usageCard.apply(trend, rank)
-    } else {
-      let buckets = store.dashboardUsageBuckets
-      let context = self.interfaceCopy.context
-      usageCard.apply(
-        DashboardUsageProjection.trend(
-          buckets: buckets, state: nil, updatedAt: now.addingTimeInterval(-1800), now: now,
-          filter: live.selectedUsageFilter, context: context),
-        DashboardUsageProjection.rank(
-          buckets: buckets, state: nil, now: now, filter: live.selectedUsageFilter, context: context
-        ))
-    }
+    let isRunning = store.isRunning
+    let demoSnap =
+      store.scenario == .empty
+      ? nil
+      : TrafficSnapshot(
+        uploadBytes: 337_000_000, downloadBytes: 1_760_000_000,
+        proxiedBytes: 1_170_000_000, directBytes: 927_000_000,
+        unclassifiedBytes: 0, activeConnections: 18,
+        uploadBps: isRunning ? 151_552 : 0, downloadBps: isRunning ? 1_950_351 : 0,
+        blockedCount: 142)
+    totalTrafficCard.apply(
+      DashboardTrafficProjection.totalCard(
+        snapshot: demoSnap, todayPage: nil, monthTotals: nil,
+        range: live.totalRange, activeFilter: live.totalFilter, context: interfaceCopy.context))
+    applyLiveSpeedCards()
     changesCard.apply(
       PaxInsightModel(
         items: store.dashboardAttention.prefix(1) + store.dashboardChanges

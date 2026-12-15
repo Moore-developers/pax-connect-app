@@ -21,6 +21,8 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
   private var cardTrailing: NSLayoutConstraint?
   private var inspectorWidth: NSLayoutConstraint?
   private var detailInvalidation: UInt64 = 0
+  private var lastAppliedLogsDigestEpoch: UInt64 = 0
+  private var lastAppliedLogsDigestHydrated = false
   private var revokedDirectoryOrigin: NSPoint?
   lazy var previousPage = PaxRouteButton(
     "上一页", style: .quiet, target: self, action: #selector(previousRecords))
@@ -290,6 +292,15 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
   private func observe() {
     // 选中行只改变详情按钮，不重建表格，保留双击与滚动位置。
     withObservationTracking {
+      if let digest = store.telemetry?.logsDigest,
+        (digest.epoch != lastAppliedLogsDigestEpoch || digest.hydrated != lastAppliedLogsDigestHydrated)
+      {
+        lastAppliedLogsDigestEpoch = digest.epoch
+        lastAppliedLogsDigestHydrated = digest.hydrated
+        if !store.reading && store.pageIndex == 0 && store.requestedObject == nil {
+          store.applyLogsDigest(digest)
+        }
+      }
       syncRefresh()
       render()
     } onChange: { [weak self] in

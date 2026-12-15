@@ -35,10 +35,15 @@ final class RouteImportController: RouteModalController, NSTextViewDelegate {
   private var lastObservedCount = 0
   private var lastRenderedMode: Bool?
   private var lastResultHeaderKey = ""
+  private let initialInput: String?
   private let onSwitchToManual: (() -> Void)?
 
-  init(store: RouteWorkbenchStore, onSwitchToManual: (() -> Void)? = nil) {
+  init(
+    store: RouteWorkbenchStore, initialInput: String? = nil,
+    onSwitchToManual: (() -> Void)? = nil
+  ) {
     self.store = store
+    self.initialInput = initialInput
     self.onSwitchToManual = onSwitchToManual
     self.session = store.makeImportSession()
     self.targetGroup = RouteGroupPicker.defaultTarget(for: store)
@@ -124,6 +129,14 @@ final class RouteImportController: RouteModalController, NSTextViewDelegate {
     }
     pane.add(bodyStack)
     observe()
+    if let initialInput, !initialInput.isEmpty {
+      input.string = initialInput
+      lastObservedCount = initialInput.utf8.count
+      DispatchQueue.main.async { [weak self] in
+        guard let self, !self.session.committing else { return }
+        self.session.recognize(initialInput, immediate: true)
+      }
+    }
   }
 
   private var isResultMode: Bool {

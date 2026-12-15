@@ -91,4 +91,75 @@ extension AIUsageStore {
   private func price(_ value: Double) -> String {
     AIUsageFormatting.cost(value, precision: value > 0 && value < 0.0005 ? 4 : 3)
   }
+
+  /// Three compact baseline facts shown under the trend chart (yesterday/peak, daily average, top client).
+  func trendBaselineFacts(cost: Bool, context: PresentationContext = .chinese) -> [
+    (label: String, value: String)
+  ] {
+    let rows = trendBuckets(filter: trendFilter)
+    let measured = rows.filter { $0.1.count > 0 }
+    guard !measured.isEmpty else { return [] }
+    let isEN = context.language == .english
+    func metricValue(_ sum: AIUsageSummary) -> Double {
+      cost ? sum.originalCost : Double(sum.tokens)
+    }
+    func formatMetric(_ value: Double) -> String {
+      cost
+        ? AIUsageFormatting.cost(value, precision: 2)
+        : AIUsageFormatting.tokens(Int(value.rounded()))
+    }
+    let clientSummary: String = {
+      let clientTotals = clientRows(cost: cost, context: context).filter(\.hasUsage)
+      let total = clientTotals.reduce(0.0) { $0 + $1.amount }
+      guard total > 0, let top = clientTotals.max(by: { $0.amount < $1.amount }) else { return "—" }
+      let pct = Int((top.amount / total * 100).rounded())
+      return "\(DashboardUsageProjection.clientName(top.client)) \(pct)%"
+    }()
+    let leaderLabel = context.text("dashboard.leader")
+    switch trendComponent {
+    case .day:
+      let yesterdayStart = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now))
+      let first: (String, String) = {
+        if let yStart = yesterdayStart,
+          let yRow = rows.first(where: { calendar.isDate($0.0, inSameDayAs: yStart) })
+        {
+          return (
+            context.text("ai_period.yesterday"),
+            yRow.1.count > 0 ? formatMetric(metricValue(yRow.1)) : "—"
+          )
+        }
+        let peak = measured.max { metricValue($0.1) < metricValue($1.1) }
+        return (isEN ? "Peak Day" : "峰值日", peak.map { formatMetric(metricValue($0.1)) } ?? "—")
+      }()
+      let avg = measured.reduce(0.0) { $0 + metricValue($1.1) } / Double(measured.count)
+      let avgLabel =
+        period == .sevenDays
+        ? (isEN ? "7-Day Avg" : "近 7 日日均") : (isEN ? "Daily Avg" : "日均")
+      return [first, (avgLabel, formatMetric(avg)), (leaderLabel, clientSummary)]
+    case .hour:
+      let peak = measured.max { metricValue($0.1) < metricValue($1.1) }
+      let peakText =
+        peak.map {
+          String(format: "%02d:00", calendar.component(.hour, from: $0.0)) + " "
+            + formatMetric(metricValue($0.1))
+        } ?? "—"
+      let activeHours = isEN ? "\(measured.count)h" : "\(measured.count) 小时"
+      return [
+        (isEN ? "Peak Hour" : "峰值时段", peakText),
+        (isEN ? "Active" : "活跃时段", activeHours),
+        (leaderLabel, clientSummary),
+      ]
+    case .month:
+      let peak = measured.max { metricValue($0.1) < metricValue($1.1) }
+      let peakText = peak.map { formatMetric(metricValue($0.1)) } ?? "—"
+      let avg = measured.reduce(0.0) { $0 + metricValue($1.1) } / Double(measured.count)
+      return [
+        (isEN ? "Peak Month" : "峰值月", peakText),
+        (isEN ? "Monthly Avg" : "月均", formatMetric(avg)),
+        (leaderLabel, clientSummary),
+      ]
+    default:
+      return [(leaderLabel, clientSummary)]
+    }
+  }
 }

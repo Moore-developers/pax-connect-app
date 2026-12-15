@@ -449,6 +449,24 @@ public nonisolated struct Pax_V1_Snapshot: @unchecked Sendable {
   /// Clears the value of `trafficAlerts`. Subsequent reads from it will return its default value.
   public mutating func clearTrafficAlerts() {_uniqueStorage()._trafficAlerts = nil}
 
+  public var dashboardDigest: Pax_V1_DashboardDigest {
+    get {_storage._dashboardDigest ?? Pax_V1_DashboardDigest()}
+    set {_uniqueStorage()._dashboardDigest = newValue}
+  }
+  /// Returns true if `dashboardDigest` has been explicitly set.
+  public var hasDashboardDigest: Bool {_storage._dashboardDigest != nil}
+  /// Clears the value of `dashboardDigest`. Subsequent reads from it will return its default value.
+  public mutating func clearDashboardDigest() {_uniqueStorage()._dashboardDigest = nil}
+
+  public var logsDigest: Pax_V1_LogsDigest {
+    get {_storage._logsDigest ?? Pax_V1_LogsDigest()}
+    set {_uniqueStorage()._logsDigest = newValue}
+  }
+  /// Returns true if `logsDigest` has been explicitly set.
+  public var hasLogsDigest: Bool {_storage._logsDigest != nil}
+  /// Clears the value of `logsDigest`. Subsequent reads from it will return its default value.
+  public mutating func clearLogsDigest() {_uniqueStorage()._logsDigest = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -559,6 +577,22 @@ public nonisolated struct Pax_V1_WatchEvent: @unchecked Sendable {
     set {_uniqueStorage()._payload = .logLiveDelta(newValue)}
   }
 
+  public var dashboardDigest: Pax_V1_DashboardDigest {
+    get {
+      if case .dashboardDigest(let v)? = _storage._payload {return v}
+      return Pax_V1_DashboardDigest()
+    }
+    set {_uniqueStorage()._payload = .dashboardDigest(newValue)}
+  }
+
+  public var logsDigest: Pax_V1_LogsDigest {
+    get {
+      if case .logsDigest(let v)? = _storage._payload {return v}
+      return Pax_V1_LogsDigest()
+    }
+    set {_uniqueStorage()._payload = .logsDigest(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Payload: Equatable, Sendable {
@@ -570,6 +604,8 @@ public nonisolated struct Pax_V1_WatchEvent: @unchecked Sendable {
     case aiUsage(Pax_V1_AIUsageState)
     case trafficAlerts(Pax_V1_TrafficAlertState)
     case logLiveDelta(Pax_V1_LogLiveDelta)
+    case dashboardDigest(Pax_V1_DashboardDigest)
+    case logsDigest(Pax_V1_LogsDigest)
 
   }
 
@@ -947,6 +983,36 @@ public nonisolated struct Pax_V1_SubscriptionSummary: @unchecked Sendable {
     set {_uniqueStorage()._userAgent = newValue}
   }
 
+  public var usedUploadBytes: UInt64 {
+    get {_storage._usedUploadBytes}
+    set {_uniqueStorage()._usedUploadBytes = newValue}
+  }
+
+  public var usedDownloadBytes: UInt64 {
+    get {_storage._usedDownloadBytes}
+    set {_uniqueStorage()._usedDownloadBytes = newValue}
+  }
+
+  public var totalQuotaBytes: UInt64 {
+    get {_storage._totalQuotaBytes}
+    set {_uniqueStorage()._totalQuotaBytes = newValue}
+  }
+
+  public var expireUnix: Int64 {
+    get {_storage._expireUnix}
+    set {_uniqueStorage()._expireUnix = newValue}
+  }
+
+  public var updateIntervalHours: UInt32 {
+    get {_storage._updateIntervalHours}
+    set {_uniqueStorage()._updateIntervalHours = newValue}
+  }
+
+  public var quotaKnown: Bool {
+    get {_storage._quotaKnown}
+    set {_uniqueStorage()._quotaKnown = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1008,6 +1074,13 @@ public nonisolated struct Pax_V1_TrafficSnapshot: Sendable {
   public var partial: Bool = false
 
   public var collectionState: String = String()
+
+  /// 实时速率（字节/秒，由内存 live window 投影，0 表示无流量或未采集）与今日阻断次数。
+  public var uploadBps: UInt64 = 0
+
+  public var downloadBps: UInt64 = 0
+
+  public var blockedCount: UInt64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2710,39 +2783,44 @@ public nonisolated struct Pax_V1_CurrentPathRecheckRequest: Sendable {
   fileprivate var _context: Pax_V1_OperationContext? = nil
 }
 
-public nonisolated struct Pax_V1_HistoryDelta: Sendable {
+public nonisolated struct Pax_V1_HistoryDelta: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var history: Pax_V1_HistoryState {
-    get {_history ?? Pax_V1_HistoryState()}
-    set {_history = newValue}
+    get {_storage._history ?? Pax_V1_HistoryState()}
+    set {_uniqueStorage()._history = newValue}
   }
   /// Returns true if `history` has been explicitly set.
-  public var hasHistory: Bool {self._history != nil}
+  public var hasHistory: Bool {_storage._history != nil}
   /// Clears the value of `history`. Subsequent reads from it will return its default value.
-  public mutating func clearHistory() {self._history = nil}
+  public mutating func clearHistory() {_uniqueStorage()._history = nil}
 
   public var traffic: Pax_V1_TrafficSnapshot {
-    get {_traffic ?? Pax_V1_TrafficSnapshot()}
-    set {_traffic = newValue}
+    get {_storage._traffic ?? Pax_V1_TrafficSnapshot()}
+    set {_uniqueStorage()._traffic = newValue}
   }
   /// Returns true if `traffic` has been explicitly set.
-  public var hasTraffic: Bool {self._traffic != nil}
+  public var hasTraffic: Bool {_storage._traffic != nil}
   /// Clears the value of `traffic`. Subsequent reads from it will return its default value.
-  public mutating func clearTraffic() {self._traffic = nil}
+  public mutating func clearTraffic() {_uniqueStorage()._traffic = nil}
 
-  public var recentLogs: [Pax_V1_ProductLog] = []
+  public var recentLogs: [Pax_V1_ProductLog] {
+    get {_storage._recentLogs}
+    set {_uniqueStorage()._recentLogs = newValue}
+  }
 
-  public var replaceRecentLogs: Bool = false
+  public var replaceRecentLogs: Bool {
+    get {_storage._replaceRecentLogs}
+    set {_uniqueStorage()._replaceRecentLogs = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _history: Pax_V1_HistoryState? = nil
-  fileprivate var _traffic: Pax_V1_TrafficSnapshot? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 /// Real-time incremental log records pushed from the daemon's in-memory hot ring when
@@ -2763,6 +2841,263 @@ public nonisolated struct Pax_V1_LogLiveDelta: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+}
+
+/// Stateless push-first materialized snapshot for Dashboard overview (zero SQLite read path,
+/// zero read-token coupling). Persisted atomically to <PAX_DATA_DIR>/cache/dashboard.snap.
+public nonisolated struct Pax_V1_DashboardDigest: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var epoch: UInt64 {
+    get {_storage._epoch}
+    set {_uniqueStorage()._epoch = newValue}
+  }
+
+  public var dayKey: String {
+    get {_storage._dayKey}
+    set {_uniqueStorage()._dayKey = newValue}
+  }
+
+  public var asOf: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._asOf ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._asOf = newValue}
+  }
+  /// Returns true if `asOf` has been explicitly set.
+  public var hasAsOf: Bool {_storage._asOf != nil}
+  /// Clears the value of `asOf`. Subsequent reads from it will return its default value.
+  public mutating func clearAsOf() {_uniqueStorage()._asOf = nil}
+
+  public var hydrated: Bool {
+    get {_storage._hydrated}
+    set {_uniqueStorage()._hydrated = newValue}
+  }
+
+  public var topApplications: [Pax_V1_TrafficRow] {
+    get {_storage._topApplications}
+    set {_uniqueStorage()._topApplications = newValue}
+  }
+
+  public var topDomains: [Pax_V1_TrafficRow] {
+    get {_storage._topDomains}
+    set {_uniqueStorage()._topDomains = newValue}
+  }
+
+  public var topSystems: [Pax_V1_TrafficRow] {
+    get {_storage._topSystems}
+    set {_uniqueStorage()._topSystems = newValue}
+  }
+
+  public var recentOperations: [Pax_V1_ProductLog] {
+    get {_storage._recentOperations}
+    set {_uniqueStorage()._recentOperations = newValue}
+  }
+
+  public var recentProblems: [Pax_V1_ProductLog] {
+    get {_storage._recentProblems}
+    set {_uniqueStorage()._recentProblems = newValue}
+  }
+
+  public var monthUploadBytes: UInt64 {
+    get {_storage._monthUploadBytes}
+    set {_uniqueStorage()._monthUploadBytes = newValue}
+  }
+
+  public var monthDownloadBytes: UInt64 {
+    get {_storage._monthDownloadBytes}
+    set {_uniqueStorage()._monthDownloadBytes = newValue}
+  }
+
+  public var monthProxiedBytes: UInt64 {
+    get {_storage._monthProxiedBytes}
+    set {_uniqueStorage()._monthProxiedBytes = newValue}
+  }
+
+  public var monthDirectBytes: UInt64 {
+    get {_storage._monthDirectBytes}
+    set {_uniqueStorage()._monthDirectBytes = newValue}
+  }
+
+  public var monthBlockedCount: UInt64 {
+    get {_storage._monthBlockedCount}
+    set {_uniqueStorage()._monthBlockedCount = newValue}
+  }
+
+  public var monthKnown: Bool {
+    get {_storage._monthKnown}
+    set {_uniqueStorage()._monthKnown = newValue}
+  }
+
+  public var todayUploadBytes: UInt64 {
+    get {_storage._todayUploadBytes}
+    set {_uniqueStorage()._todayUploadBytes = newValue}
+  }
+
+  public var todayDownloadBytes: UInt64 {
+    get {_storage._todayDownloadBytes}
+    set {_uniqueStorage()._todayDownloadBytes = newValue}
+  }
+
+  public var todayProxiedBytes: UInt64 {
+    get {_storage._todayProxiedBytes}
+    set {_uniqueStorage()._todayProxiedBytes = newValue}
+  }
+
+  public var todayDirectBytes: UInt64 {
+    get {_storage._todayDirectBytes}
+    set {_uniqueStorage()._todayDirectBytes = newValue}
+  }
+
+  public var todayBlockedCount: UInt64 {
+    get {_storage._todayBlockedCount}
+    set {_uniqueStorage()._todayBlockedCount = newValue}
+  }
+
+  public var activeConnections: UInt32 {
+    get {_storage._activeConnections}
+    set {_uniqueStorage()._activeConnections = newValue}
+  }
+
+  public var todayKnown: Bool {
+    get {_storage._todayKnown}
+    set {_uniqueStorage()._todayKnown = newValue}
+  }
+
+  public var unknownSource: Pax_V1_TrafficRow {
+    get {_storage._unknownSource ?? Pax_V1_TrafficRow()}
+    set {_uniqueStorage()._unknownSource = newValue}
+  }
+  /// Returns true if `unknownSource` has been explicitly set.
+  public var hasUnknownSource: Bool {_storage._unknownSource != nil}
+  /// Clears the value of `unknownSource`. Subsequent reads from it will return its default value.
+  public mutating func clearUnknownSource() {_uniqueStorage()._unknownSource = nil}
+
+  public var dnsSummary: Pax_V1_TrafficRow {
+    get {_storage._dnsSummary ?? Pax_V1_TrafficRow()}
+    set {_uniqueStorage()._dnsSummary = newValue}
+  }
+  /// Returns true if `dnsSummary` has been explicitly set.
+  public var hasDnsSummary: Bool {_storage._dnsSummary != nil}
+  /// Clears the value of `dnsSummary`. Subsequent reads from it will return its default value.
+  public mutating func clearDnsSummary() {_uniqueStorage()._dnsSummary = nil}
+
+  public var totalApplications: UInt64 {
+    get {_storage._totalApplications}
+    set {_uniqueStorage()._totalApplications = newValue}
+  }
+
+  public var totalDomains: UInt64 {
+    get {_storage._totalDomains}
+    set {_uniqueStorage()._totalDomains = newValue}
+  }
+
+  public var totalSystems: UInt64 {
+    get {_storage._totalSystems}
+    set {_uniqueStorage()._totalSystems = newValue}
+  }
+
+  public var systemUpload: UInt64 {
+    get {_storage._systemUpload}
+    set {_uniqueStorage()._systemUpload = newValue}
+  }
+
+  public var systemDownload: UInt64 {
+    get {_storage._systemDownload}
+    set {_uniqueStorage()._systemDownload = newValue}
+  }
+
+  public var otherProcessUpload: UInt64 {
+    get {_storage._otherProcessUpload}
+    set {_uniqueStorage()._otherProcessUpload = newValue}
+  }
+
+  public var otherProcessDownload: UInt64 {
+    get {_storage._otherProcessDownload}
+    set {_uniqueStorage()._otherProcessDownload = newValue}
+  }
+
+  public var otherProcessConnections: UInt64 {
+    get {_storage._otherProcessConnections}
+    set {_uniqueStorage()._otherProcessConnections = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Stateless push-first materialized snapshot for LogsWorkbench default page 1
+/// (30m window, application/domain/system dimensions, level=all). Persisted to cache/logs.snap.
+public nonisolated struct Pax_V1_LogsDigestSlice: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var dimension: String = String()
+
+  public var objects: [Pax_V1_LogObject] = []
+
+  public var totalEvents: UInt64 = 0
+
+  public var records: [Pax_V1_LogRecord] = []
+
+  public var recordTotal: UInt64 = 0
+
+  public var nextCursor: String = String()
+
+  public var objectNextCursor: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Pax_V1_LogsDigest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var epoch: UInt64 = 0
+
+  public var asOf: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_asOf ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_asOf = newValue}
+  }
+  /// Returns true if `asOf` has been explicitly set.
+  public var hasAsOf: Bool {self._asOf != nil}
+  /// Clears the value of `asOf`. Subsequent reads from it will return its default value.
+  public mutating func clearAsOf() {self._asOf = nil}
+
+  public var from: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_from ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_from = newValue}
+  }
+  /// Returns true if `from` has been explicitly set.
+  public var hasFrom: Bool {self._from != nil}
+  /// Clears the value of `from`. Subsequent reads from it will return its default value.
+  public mutating func clearFrom() {self._from = nil}
+
+  public var hydrated: Bool = false
+
+  public var logDeletionGeneration: UInt64 = 0
+
+  public var summaryGeneration: String = String()
+
+  public var journalGeneration: String = String()
+
+  public var logsRevision: UInt64 = 0
+
+  public var slices: [Pax_V1_LogsDigestSlice] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _asOf: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _from: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 public nonisolated struct Pax_V1_LogUpdateRequest: Sendable {
@@ -3687,7 +4022,7 @@ nonisolated extension Pax_V1_GetSnapshotRequest: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Snapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}snapshot_version\0\u{1}status\0\u{1}routes\0\u{3}current_route\0\u{3}today_traffic\0\u{1}settings\0\u{3}recent_logs\0\u{3}pending_operation_id\0\u{3}degraded_reason\0\u{3}active_tls\0\u{3}degraded_reasons\0\u{3}catalog_revision\0\u{3}selected_route_id\0\u{3}pending_target_route_id\0\u{1}subscriptions\0\u{3}testing_route_ids\0\u{3}route_groups\0\u{3}downloading_route_ids\0\u{3}download_operation_id\0\u{3}measurement_error\0\u{3}physical_egress\0\u{3}connection_session\0\u{3}connection_generation\0\u{3}route_measurement_progress\0\u{3}exit_pool_state\0\u{3}latency_operation_id\0\u{3}test_operation_ids\0\u{3}download_queue\0\u{1}history\0\u{3}current_path_check\0\u{3}exit_operation_ids\0\u{3}ai_usage\0\u{3}external_tun\0\u{3}traffic_alerts\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}snapshot_version\0\u{1}status\0\u{1}routes\0\u{3}current_route\0\u{3}today_traffic\0\u{1}settings\0\u{3}recent_logs\0\u{3}pending_operation_id\0\u{3}degraded_reason\0\u{3}active_tls\0\u{3}degraded_reasons\0\u{3}catalog_revision\0\u{3}selected_route_id\0\u{3}pending_target_route_id\0\u{1}subscriptions\0\u{3}testing_route_ids\0\u{3}route_groups\0\u{3}downloading_route_ids\0\u{3}download_operation_id\0\u{3}measurement_error\0\u{3}physical_egress\0\u{3}connection_session\0\u{3}connection_generation\0\u{3}route_measurement_progress\0\u{3}exit_pool_state\0\u{3}latency_operation_id\0\u{3}test_operation_ids\0\u{3}download_queue\0\u{1}history\0\u{3}current_path_check\0\u{3}exit_operation_ids\0\u{3}ai_usage\0\u{3}external_tun\0\u{3}traffic_alerts\0\u{3}dashboard_digest\0\u{3}logs_digest\0")
 
   fileprivate class _StorageClass {
     var _snapshotVersion: UInt64 = 0
@@ -3724,6 +4059,8 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
     var _aiUsage: Pax_V1_AIUsageState? = nil
     var _externalTun: Pax_V1_ExternalTUN? = nil
     var _trafficAlerts: Pax_V1_TrafficAlertState? = nil
+    var _dashboardDigest: Pax_V1_DashboardDigest? = nil
+    var _logsDigest: Pax_V1_LogsDigest? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -3768,6 +4105,8 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
       _aiUsage = source._aiUsage
       _externalTun = source._externalTun
       _trafficAlerts = source._trafficAlerts
+      _dashboardDigest = source._dashboardDigest
+      _logsDigest = source._logsDigest
     }
   }
 
@@ -3820,6 +4159,8 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
         case 32: try { try decoder.decodeSingularMessageField(value: &_storage._aiUsage) }()
         case 33: try { try decoder.decodeSingularMessageField(value: &_storage._externalTun) }()
         case 34: try { try decoder.decodeSingularMessageField(value: &_storage._trafficAlerts) }()
+        case 35: try { try decoder.decodeSingularMessageField(value: &_storage._dashboardDigest) }()
+        case 36: try { try decoder.decodeSingularMessageField(value: &_storage._logsDigest) }()
         default: break
         }
       }
@@ -3934,6 +4275,12 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
       try { if let v = _storage._trafficAlerts {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 34)
       } }()
+      try { if let v = _storage._dashboardDigest {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 35)
+      } }()
+      try { if let v = _storage._logsDigest {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 36)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -3977,6 +4324,8 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
         if _storage._aiUsage != rhs_storage._aiUsage {return false}
         if _storage._externalTun != rhs_storage._externalTun {return false}
         if _storage._trafficAlerts != rhs_storage._trafficAlerts {return false}
+        if _storage._dashboardDigest != rhs_storage._dashboardDigest {return false}
+        if _storage._logsDigest != rhs_storage._logsDigest {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -4048,7 +4397,7 @@ nonisolated extension Pax_V1_WatchRequest: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Pax_V1_WatchEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WatchEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{3}snapshot_version\0\u{2}\u{8}snapshot\0\u{2}\u{4}operation\0\u{4}\u{2}history_delta\0\u{3}current_path_check\0\u{3}ai_usage\0\u{3}traffic_alerts\0\u{3}log_live_delta\0\u{b}status\0\u{b}traffic\0\u{b}log\0\u{b}connection\0\u{c}\u{b}\u{1}\u{c}\u{c}\u{1}\u{c}\u{d}\u{1}\u{c}\u{f}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{3}snapshot_version\0\u{2}\u{8}snapshot\0\u{2}\u{4}operation\0\u{4}\u{2}history_delta\0\u{3}current_path_check\0\u{3}ai_usage\0\u{3}traffic_alerts\0\u{3}log_live_delta\0\u{3}dashboard_digest\0\u{3}logs_digest\0\u{b}status\0\u{b}traffic\0\u{b}log\0\u{b}connection\0\u{c}\u{b}\u{1}\u{c}\u{c}\u{1}\u{c}\u{d}\u{1}\u{c}\u{f}\u{1}")
 
   fileprivate class _StorageClass {
     var _seq: UInt64 = 0
@@ -4178,6 +4527,32 @@ nonisolated extension Pax_V1_WatchEvent: SwiftProtobuf.Message, SwiftProtobuf._M
             _storage._payload = .logLiveDelta(v)
           }
         }()
+        case 21: try {
+          var v: Pax_V1_DashboardDigest?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .dashboardDigest(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .dashboardDigest(v)
+          }
+        }()
+        case 22: try {
+          var v: Pax_V1_LogsDigest?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .logsDigest(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .logsDigest(v)
+          }
+        }()
         default: break
         }
       }
@@ -4224,6 +4599,14 @@ nonisolated extension Pax_V1_WatchEvent: SwiftProtobuf.Message, SwiftProtobuf._M
       case .logLiveDelta?: try {
         guard case .logLiveDelta(let v)? = _storage._payload else { preconditionFailure() }
         try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
+      }()
+      case .dashboardDigest?: try {
+        guard case .dashboardDigest(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 21)
+      }()
+      case .logsDigest?: try {
+        guard case .logsDigest(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 22)
       }()
       case nil: break
       }
@@ -4723,7 +5106,7 @@ nonisolated extension Pax_V1_CFValidationRequest: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Pax_V1_SubscriptionSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SubscriptionSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}host\0\u{1}revision\0\u{3}route_count\0\u{3}hidden_count\0\u{3}last_error\0\u{3}last_refresh\0\u{3}refresh_operation_id\0\u{3}last_attempt\0\u{3}has_refresh_channel\0\u{3}last_route_id\0\u{3}user_agent\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}host\0\u{1}revision\0\u{3}route_count\0\u{3}hidden_count\0\u{3}last_error\0\u{3}last_refresh\0\u{3}refresh_operation_id\0\u{3}last_attempt\0\u{3}has_refresh_channel\0\u{3}last_route_id\0\u{3}user_agent\0\u{3}used_upload_bytes\0\u{3}used_download_bytes\0\u{3}total_quota_bytes\0\u{3}expire_unix\0\u{3}update_interval_hours\0\u{3}quota_known\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -4739,6 +5122,12 @@ nonisolated extension Pax_V1_SubscriptionSummary: SwiftProtobuf.Message, SwiftPr
     var _hasRefreshChannel_p: Bool = false
     var _lastRouteID: String = String()
     var _userAgent: String = String()
+    var _usedUploadBytes: UInt64 = 0
+    var _usedDownloadBytes: UInt64 = 0
+    var _totalQuotaBytes: UInt64 = 0
+    var _expireUnix: Int64 = 0
+    var _updateIntervalHours: UInt32 = 0
+    var _quotaKnown: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4762,6 +5151,12 @@ nonisolated extension Pax_V1_SubscriptionSummary: SwiftProtobuf.Message, SwiftPr
       _hasRefreshChannel_p = source._hasRefreshChannel_p
       _lastRouteID = source._lastRouteID
       _userAgent = source._userAgent
+      _usedUploadBytes = source._usedUploadBytes
+      _usedDownloadBytes = source._usedDownloadBytes
+      _totalQuotaBytes = source._totalQuotaBytes
+      _expireUnix = source._expireUnix
+      _updateIntervalHours = source._updateIntervalHours
+      _quotaKnown = source._quotaKnown
     }
   }
 
@@ -4793,6 +5188,12 @@ nonisolated extension Pax_V1_SubscriptionSummary: SwiftProtobuf.Message, SwiftPr
         case 11: try { try decoder.decodeSingularBoolField(value: &_storage._hasRefreshChannel_p) }()
         case 12: try { try decoder.decodeSingularStringField(value: &_storage._lastRouteID) }()
         case 13: try { try decoder.decodeSingularStringField(value: &_storage._userAgent) }()
+        case 14: try { try decoder.decodeSingularUInt64Field(value: &_storage._usedUploadBytes) }()
+        case 15: try { try decoder.decodeSingularUInt64Field(value: &_storage._usedDownloadBytes) }()
+        case 16: try { try decoder.decodeSingularUInt64Field(value: &_storage._totalQuotaBytes) }()
+        case 17: try { try decoder.decodeSingularInt64Field(value: &_storage._expireUnix) }()
+        case 18: try { try decoder.decodeSingularUInt32Field(value: &_storage._updateIntervalHours) }()
+        case 19: try { try decoder.decodeSingularBoolField(value: &_storage._quotaKnown) }()
         default: break
         }
       }
@@ -4844,6 +5245,24 @@ nonisolated extension Pax_V1_SubscriptionSummary: SwiftProtobuf.Message, SwiftPr
       if !_storage._userAgent.isEmpty {
         try visitor.visitSingularStringField(value: _storage._userAgent, fieldNumber: 13)
       }
+      if _storage._usedUploadBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._usedUploadBytes, fieldNumber: 14)
+      }
+      if _storage._usedDownloadBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._usedDownloadBytes, fieldNumber: 15)
+      }
+      if _storage._totalQuotaBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._totalQuotaBytes, fieldNumber: 16)
+      }
+      if _storage._expireUnix != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._expireUnix, fieldNumber: 17)
+      }
+      if _storage._updateIntervalHours != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._updateIntervalHours, fieldNumber: 18)
+      }
+      if _storage._quotaKnown != false {
+        try visitor.visitSingularBoolField(value: _storage._quotaKnown, fieldNumber: 19)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4866,6 +5285,12 @@ nonisolated extension Pax_V1_SubscriptionSummary: SwiftProtobuf.Message, SwiftPr
         if _storage._hasRefreshChannel_p != rhs_storage._hasRefreshChannel_p {return false}
         if _storage._lastRouteID != rhs_storage._lastRouteID {return false}
         if _storage._userAgent != rhs_storage._userAgent {return false}
+        if _storage._usedUploadBytes != rhs_storage._usedUploadBytes {return false}
+        if _storage._usedDownloadBytes != rhs_storage._usedDownloadBytes {return false}
+        if _storage._totalQuotaBytes != rhs_storage._totalQuotaBytes {return false}
+        if _storage._expireUnix != rhs_storage._expireUnix {return false}
+        if _storage._updateIntervalHours != rhs_storage._updateIntervalHours {return false}
+        if _storage._quotaKnown != rhs_storage._quotaKnown {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -4932,7 +5357,7 @@ nonisolated extension Pax_V1_RefreshReport: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Pax_V1_TrafficSnapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TrafficSnapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}upload_bytes\0\u{3}download_bytes\0\u{3}proxied_bytes\0\u{3}direct_bytes\0\u{3}unclassified_bytes\0\u{3}active_connections\0\u{3}as_of\0\u{3}active_connections_known\0\u{1}partial\0\u{3}collection_state\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}upload_bytes\0\u{3}download_bytes\0\u{3}proxied_bytes\0\u{3}direct_bytes\0\u{3}unclassified_bytes\0\u{3}active_connections\0\u{3}as_of\0\u{3}active_connections_known\0\u{1}partial\0\u{3}collection_state\0\u{3}upload_bps\0\u{3}download_bps\0\u{3}blocked_count\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4950,6 +5375,9 @@ nonisolated extension Pax_V1_TrafficSnapshot: SwiftProtobuf.Message, SwiftProtob
       case 8: try { try decoder.decodeSingularBoolField(value: &self.activeConnectionsKnown) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.partial) }()
       case 10: try { try decoder.decodeSingularStringField(value: &self.collectionState) }()
+      case 11: try { try decoder.decodeSingularUInt64Field(value: &self.uploadBps) }()
+      case 12: try { try decoder.decodeSingularUInt64Field(value: &self.downloadBps) }()
+      case 13: try { try decoder.decodeSingularUInt64Field(value: &self.blockedCount) }()
       default: break
       }
     }
@@ -4990,6 +5418,15 @@ nonisolated extension Pax_V1_TrafficSnapshot: SwiftProtobuf.Message, SwiftProtob
     if !self.collectionState.isEmpty {
       try visitor.visitSingularStringField(value: self.collectionState, fieldNumber: 10)
     }
+    if self.uploadBps != 0 {
+      try visitor.visitSingularUInt64Field(value: self.uploadBps, fieldNumber: 11)
+    }
+    if self.downloadBps != 0 {
+      try visitor.visitSingularUInt64Field(value: self.downloadBps, fieldNumber: 12)
+    }
+    if self.blockedCount != 0 {
+      try visitor.visitSingularUInt64Field(value: self.blockedCount, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5004,6 +5441,9 @@ nonisolated extension Pax_V1_TrafficSnapshot: SwiftProtobuf.Message, SwiftProtob
     if lhs.activeConnectionsKnown != rhs.activeConnectionsKnown {return false}
     if lhs.partial != rhs.partial {return false}
     if lhs.collectionState != rhs.collectionState {return false}
+    if lhs.uploadBps != rhs.uploadBps {return false}
+    if lhs.downloadBps != rhs.downloadBps {return false}
+    if lhs.blockedCount != rhs.blockedCount {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7999,46 +8439,88 @@ nonisolated extension Pax_V1_HistoryDelta: SwiftProtobuf.Message, SwiftProtobuf.
   public static let protoMessageName: String = _protobuf_package + ".HistoryDelta"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}history\0\u{1}traffic\0\u{3}recent_logs\0\u{3}replace_recent_logs\0")
 
+  fileprivate class _StorageClass {
+    var _history: Pax_V1_HistoryState? = nil
+    var _traffic: Pax_V1_TrafficSnapshot? = nil
+    var _recentLogs: [Pax_V1_ProductLog] = []
+    var _replaceRecentLogs: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _history = source._history
+      _traffic = source._traffic
+      _recentLogs = source._recentLogs
+      _replaceRecentLogs = source._replaceRecentLogs
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._history) }()
-      case 2: try { try decoder.decodeSingularMessageField(value: &self._traffic) }()
-      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.recentLogs) }()
-      case 4: try { try decoder.decodeSingularBoolField(value: &self.replaceRecentLogs) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._history) }()
+        case 2: try { try decoder.decodeSingularMessageField(value: &_storage._traffic) }()
+        case 3: try { try decoder.decodeRepeatedMessageField(value: &_storage._recentLogs) }()
+        case 4: try { try decoder.decodeSingularBoolField(value: &_storage._replaceRecentLogs) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._history {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    try { if let v = self._traffic {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
-    } }()
-    if !self.recentLogs.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.recentLogs, fieldNumber: 3)
-    }
-    if self.replaceRecentLogs != false {
-      try visitor.visitSingularBoolField(value: self.replaceRecentLogs, fieldNumber: 4)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._history {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      try { if let v = _storage._traffic {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+      } }()
+      if !_storage._recentLogs.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._recentLogs, fieldNumber: 3)
+      }
+      if _storage._replaceRecentLogs != false {
+        try visitor.visitSingularBoolField(value: _storage._replaceRecentLogs, fieldNumber: 4)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Pax_V1_HistoryDelta, rhs: Pax_V1_HistoryDelta) -> Bool {
-    if lhs._history != rhs._history {return false}
-    if lhs._traffic != rhs._traffic {return false}
-    if lhs.recentLogs != rhs.recentLogs {return false}
-    if lhs.replaceRecentLogs != rhs.replaceRecentLogs {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._history != rhs_storage._history {return false}
+        if _storage._traffic != rhs_storage._traffic {return false}
+        if _storage._recentLogs != rhs_storage._recentLogs {return false}
+        if _storage._replaceRecentLogs != rhs_storage._replaceRecentLogs {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8084,6 +8566,427 @@ nonisolated extension Pax_V1_LogLiveDelta: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.logDeletionGeneration != rhs.logDeletionGeneration {return false}
     if lhs.summaryGeneration != rhs.summaryGeneration {return false}
     if lhs.journalGeneration != rhs.journalGeneration {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pax_V1_DashboardDigest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DashboardDigest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}epoch\0\u{3}day_key\0\u{3}as_of\0\u{1}hydrated\0\u{3}top_applications\0\u{3}top_domains\0\u{3}top_systems\0\u{3}recent_operations\0\u{3}recent_problems\0\u{3}month_upload_bytes\0\u{3}month_download_bytes\0\u{3}month_proxied_bytes\0\u{3}month_direct_bytes\0\u{3}month_blocked_count\0\u{3}month_known\0\u{3}today_upload_bytes\0\u{3}today_download_bytes\0\u{3}today_proxied_bytes\0\u{3}today_direct_bytes\0\u{3}today_blocked_count\0\u{3}active_connections\0\u{3}today_known\0\u{3}unknown_source\0\u{3}dns_summary\0\u{3}total_applications\0\u{3}total_domains\0\u{3}total_systems\0\u{3}system_upload\0\u{3}system_download\0\u{3}other_process_upload\0\u{3}other_process_download\0\u{3}other_process_connections\0")
+
+  fileprivate class _StorageClass {
+    var _epoch: UInt64 = 0
+    var _dayKey: String = String()
+    var _asOf: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _hydrated: Bool = false
+    var _topApplications: [Pax_V1_TrafficRow] = []
+    var _topDomains: [Pax_V1_TrafficRow] = []
+    var _topSystems: [Pax_V1_TrafficRow] = []
+    var _recentOperations: [Pax_V1_ProductLog] = []
+    var _recentProblems: [Pax_V1_ProductLog] = []
+    var _monthUploadBytes: UInt64 = 0
+    var _monthDownloadBytes: UInt64 = 0
+    var _monthProxiedBytes: UInt64 = 0
+    var _monthDirectBytes: UInt64 = 0
+    var _monthBlockedCount: UInt64 = 0
+    var _monthKnown: Bool = false
+    var _todayUploadBytes: UInt64 = 0
+    var _todayDownloadBytes: UInt64 = 0
+    var _todayProxiedBytes: UInt64 = 0
+    var _todayDirectBytes: UInt64 = 0
+    var _todayBlockedCount: UInt64 = 0
+    var _activeConnections: UInt32 = 0
+    var _todayKnown: Bool = false
+    var _unknownSource: Pax_V1_TrafficRow? = nil
+    var _dnsSummary: Pax_V1_TrafficRow? = nil
+    var _totalApplications: UInt64 = 0
+    var _totalDomains: UInt64 = 0
+    var _totalSystems: UInt64 = 0
+    var _systemUpload: UInt64 = 0
+    var _systemDownload: UInt64 = 0
+    var _otherProcessUpload: UInt64 = 0
+    var _otherProcessDownload: UInt64 = 0
+    var _otherProcessConnections: UInt64 = 0
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _epoch = source._epoch
+      _dayKey = source._dayKey
+      _asOf = source._asOf
+      _hydrated = source._hydrated
+      _topApplications = source._topApplications
+      _topDomains = source._topDomains
+      _topSystems = source._topSystems
+      _recentOperations = source._recentOperations
+      _recentProblems = source._recentProblems
+      _monthUploadBytes = source._monthUploadBytes
+      _monthDownloadBytes = source._monthDownloadBytes
+      _monthProxiedBytes = source._monthProxiedBytes
+      _monthDirectBytes = source._monthDirectBytes
+      _monthBlockedCount = source._monthBlockedCount
+      _monthKnown = source._monthKnown
+      _todayUploadBytes = source._todayUploadBytes
+      _todayDownloadBytes = source._todayDownloadBytes
+      _todayProxiedBytes = source._todayProxiedBytes
+      _todayDirectBytes = source._todayDirectBytes
+      _todayBlockedCount = source._todayBlockedCount
+      _activeConnections = source._activeConnections
+      _todayKnown = source._todayKnown
+      _unknownSource = source._unknownSource
+      _dnsSummary = source._dnsSummary
+      _totalApplications = source._totalApplications
+      _totalDomains = source._totalDomains
+      _totalSystems = source._totalSystems
+      _systemUpload = source._systemUpload
+      _systemDownload = source._systemDownload
+      _otherProcessUpload = source._otherProcessUpload
+      _otherProcessDownload = source._otherProcessDownload
+      _otherProcessConnections = source._otherProcessConnections
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularUInt64Field(value: &_storage._epoch) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._dayKey) }()
+        case 3: try { try decoder.decodeSingularMessageField(value: &_storage._asOf) }()
+        case 4: try { try decoder.decodeSingularBoolField(value: &_storage._hydrated) }()
+        case 5: try { try decoder.decodeRepeatedMessageField(value: &_storage._topApplications) }()
+        case 6: try { try decoder.decodeRepeatedMessageField(value: &_storage._topDomains) }()
+        case 7: try { try decoder.decodeRepeatedMessageField(value: &_storage._topSystems) }()
+        case 8: try { try decoder.decodeRepeatedMessageField(value: &_storage._recentOperations) }()
+        case 9: try { try decoder.decodeRepeatedMessageField(value: &_storage._recentProblems) }()
+        case 10: try { try decoder.decodeSingularUInt64Field(value: &_storage._monthUploadBytes) }()
+        case 11: try { try decoder.decodeSingularUInt64Field(value: &_storage._monthDownloadBytes) }()
+        case 12: try { try decoder.decodeSingularUInt64Field(value: &_storage._monthProxiedBytes) }()
+        case 13: try { try decoder.decodeSingularUInt64Field(value: &_storage._monthDirectBytes) }()
+        case 14: try { try decoder.decodeSingularUInt64Field(value: &_storage._monthBlockedCount) }()
+        case 15: try { try decoder.decodeSingularBoolField(value: &_storage._monthKnown) }()
+        case 16: try { try decoder.decodeSingularUInt64Field(value: &_storage._todayUploadBytes) }()
+        case 17: try { try decoder.decodeSingularUInt64Field(value: &_storage._todayDownloadBytes) }()
+        case 18: try { try decoder.decodeSingularUInt64Field(value: &_storage._todayProxiedBytes) }()
+        case 19: try { try decoder.decodeSingularUInt64Field(value: &_storage._todayDirectBytes) }()
+        case 20: try { try decoder.decodeSingularUInt64Field(value: &_storage._todayBlockedCount) }()
+        case 21: try { try decoder.decodeSingularUInt32Field(value: &_storage._activeConnections) }()
+        case 22: try { try decoder.decodeSingularBoolField(value: &_storage._todayKnown) }()
+        case 23: try { try decoder.decodeSingularMessageField(value: &_storage._unknownSource) }()
+        case 24: try { try decoder.decodeSingularMessageField(value: &_storage._dnsSummary) }()
+        case 25: try { try decoder.decodeSingularUInt64Field(value: &_storage._totalApplications) }()
+        case 26: try { try decoder.decodeSingularUInt64Field(value: &_storage._totalDomains) }()
+        case 27: try { try decoder.decodeSingularUInt64Field(value: &_storage._totalSystems) }()
+        case 28: try { try decoder.decodeSingularUInt64Field(value: &_storage._systemUpload) }()
+        case 29: try { try decoder.decodeSingularUInt64Field(value: &_storage._systemDownload) }()
+        case 30: try { try decoder.decodeSingularUInt64Field(value: &_storage._otherProcessUpload) }()
+        case 31: try { try decoder.decodeSingularUInt64Field(value: &_storage._otherProcessDownload) }()
+        case 32: try { try decoder.decodeSingularUInt64Field(value: &_storage._otherProcessConnections) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._epoch != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._epoch, fieldNumber: 1)
+      }
+      if !_storage._dayKey.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._dayKey, fieldNumber: 2)
+      }
+      try { if let v = _storage._asOf {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+      } }()
+      if _storage._hydrated != false {
+        try visitor.visitSingularBoolField(value: _storage._hydrated, fieldNumber: 4)
+      }
+      if !_storage._topApplications.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._topApplications, fieldNumber: 5)
+      }
+      if !_storage._topDomains.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._topDomains, fieldNumber: 6)
+      }
+      if !_storage._topSystems.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._topSystems, fieldNumber: 7)
+      }
+      if !_storage._recentOperations.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._recentOperations, fieldNumber: 8)
+      }
+      if !_storage._recentProblems.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._recentProblems, fieldNumber: 9)
+      }
+      if _storage._monthUploadBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._monthUploadBytes, fieldNumber: 10)
+      }
+      if _storage._monthDownloadBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._monthDownloadBytes, fieldNumber: 11)
+      }
+      if _storage._monthProxiedBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._monthProxiedBytes, fieldNumber: 12)
+      }
+      if _storage._monthDirectBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._monthDirectBytes, fieldNumber: 13)
+      }
+      if _storage._monthBlockedCount != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._monthBlockedCount, fieldNumber: 14)
+      }
+      if _storage._monthKnown != false {
+        try visitor.visitSingularBoolField(value: _storage._monthKnown, fieldNumber: 15)
+      }
+      if _storage._todayUploadBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._todayUploadBytes, fieldNumber: 16)
+      }
+      if _storage._todayDownloadBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._todayDownloadBytes, fieldNumber: 17)
+      }
+      if _storage._todayProxiedBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._todayProxiedBytes, fieldNumber: 18)
+      }
+      if _storage._todayDirectBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._todayDirectBytes, fieldNumber: 19)
+      }
+      if _storage._todayBlockedCount != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._todayBlockedCount, fieldNumber: 20)
+      }
+      if _storage._activeConnections != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._activeConnections, fieldNumber: 21)
+      }
+      if _storage._todayKnown != false {
+        try visitor.visitSingularBoolField(value: _storage._todayKnown, fieldNumber: 22)
+      }
+      try { if let v = _storage._unknownSource {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 23)
+      } }()
+      try { if let v = _storage._dnsSummary {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 24)
+      } }()
+      if _storage._totalApplications != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._totalApplications, fieldNumber: 25)
+      }
+      if _storage._totalDomains != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._totalDomains, fieldNumber: 26)
+      }
+      if _storage._totalSystems != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._totalSystems, fieldNumber: 27)
+      }
+      if _storage._systemUpload != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._systemUpload, fieldNumber: 28)
+      }
+      if _storage._systemDownload != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._systemDownload, fieldNumber: 29)
+      }
+      if _storage._otherProcessUpload != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._otherProcessUpload, fieldNumber: 30)
+      }
+      if _storage._otherProcessDownload != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._otherProcessDownload, fieldNumber: 31)
+      }
+      if _storage._otherProcessConnections != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._otherProcessConnections, fieldNumber: 32)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_DashboardDigest, rhs: Pax_V1_DashboardDigest) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._epoch != rhs_storage._epoch {return false}
+        if _storage._dayKey != rhs_storage._dayKey {return false}
+        if _storage._asOf != rhs_storage._asOf {return false}
+        if _storage._hydrated != rhs_storage._hydrated {return false}
+        if _storage._topApplications != rhs_storage._topApplications {return false}
+        if _storage._topDomains != rhs_storage._topDomains {return false}
+        if _storage._topSystems != rhs_storage._topSystems {return false}
+        if _storage._recentOperations != rhs_storage._recentOperations {return false}
+        if _storage._recentProblems != rhs_storage._recentProblems {return false}
+        if _storage._monthUploadBytes != rhs_storage._monthUploadBytes {return false}
+        if _storage._monthDownloadBytes != rhs_storage._monthDownloadBytes {return false}
+        if _storage._monthProxiedBytes != rhs_storage._monthProxiedBytes {return false}
+        if _storage._monthDirectBytes != rhs_storage._monthDirectBytes {return false}
+        if _storage._monthBlockedCount != rhs_storage._monthBlockedCount {return false}
+        if _storage._monthKnown != rhs_storage._monthKnown {return false}
+        if _storage._todayUploadBytes != rhs_storage._todayUploadBytes {return false}
+        if _storage._todayDownloadBytes != rhs_storage._todayDownloadBytes {return false}
+        if _storage._todayProxiedBytes != rhs_storage._todayProxiedBytes {return false}
+        if _storage._todayDirectBytes != rhs_storage._todayDirectBytes {return false}
+        if _storage._todayBlockedCount != rhs_storage._todayBlockedCount {return false}
+        if _storage._activeConnections != rhs_storage._activeConnections {return false}
+        if _storage._todayKnown != rhs_storage._todayKnown {return false}
+        if _storage._unknownSource != rhs_storage._unknownSource {return false}
+        if _storage._dnsSummary != rhs_storage._dnsSummary {return false}
+        if _storage._totalApplications != rhs_storage._totalApplications {return false}
+        if _storage._totalDomains != rhs_storage._totalDomains {return false}
+        if _storage._totalSystems != rhs_storage._totalSystems {return false}
+        if _storage._systemUpload != rhs_storage._systemUpload {return false}
+        if _storage._systemDownload != rhs_storage._systemDownload {return false}
+        if _storage._otherProcessUpload != rhs_storage._otherProcessUpload {return false}
+        if _storage._otherProcessDownload != rhs_storage._otherProcessDownload {return false}
+        if _storage._otherProcessConnections != rhs_storage._otherProcessConnections {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pax_V1_LogsDigestSlice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LogsDigestSlice"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}dimension\0\u{1}objects\0\u{3}total_events\0\u{1}records\0\u{3}record_total\0\u{3}next_cursor\0\u{3}object_next_cursor\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.dimension) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.objects) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.totalEvents) }()
+      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.records) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self.recordTotal) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.nextCursor) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.objectNextCursor) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.dimension.isEmpty {
+      try visitor.visitSingularStringField(value: self.dimension, fieldNumber: 1)
+    }
+    if !self.objects.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.objects, fieldNumber: 2)
+    }
+    if self.totalEvents != 0 {
+      try visitor.visitSingularUInt64Field(value: self.totalEvents, fieldNumber: 3)
+    }
+    if !self.records.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.records, fieldNumber: 4)
+    }
+    if self.recordTotal != 0 {
+      try visitor.visitSingularUInt64Field(value: self.recordTotal, fieldNumber: 5)
+    }
+    if !self.nextCursor.isEmpty {
+      try visitor.visitSingularStringField(value: self.nextCursor, fieldNumber: 6)
+    }
+    if !self.objectNextCursor.isEmpty {
+      try visitor.visitSingularStringField(value: self.objectNextCursor, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_LogsDigestSlice, rhs: Pax_V1_LogsDigestSlice) -> Bool {
+    if lhs.dimension != rhs.dimension {return false}
+    if lhs.objects != rhs.objects {return false}
+    if lhs.totalEvents != rhs.totalEvents {return false}
+    if lhs.records != rhs.records {return false}
+    if lhs.recordTotal != rhs.recordTotal {return false}
+    if lhs.nextCursor != rhs.nextCursor {return false}
+    if lhs.objectNextCursor != rhs.objectNextCursor {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pax_V1_LogsDigest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LogsDigest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}epoch\0\u{3}as_of\0\u{1}from\0\u{1}hydrated\0\u{3}log_deletion_generation\0\u{3}summary_generation\0\u{3}journal_generation\0\u{3}logs_revision\0\u{1}slices\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.epoch) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._asOf) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._from) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.hydrated) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self.logDeletionGeneration) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.summaryGeneration) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.journalGeneration) }()
+      case 8: try { try decoder.decodeSingularUInt64Field(value: &self.logsRevision) }()
+      case 9: try { try decoder.decodeRepeatedMessageField(value: &self.slices) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.epoch != 0 {
+      try visitor.visitSingularUInt64Field(value: self.epoch, fieldNumber: 1)
+    }
+    try { if let v = self._asOf {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._from {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    if self.hydrated != false {
+      try visitor.visitSingularBoolField(value: self.hydrated, fieldNumber: 4)
+    }
+    if self.logDeletionGeneration != 0 {
+      try visitor.visitSingularUInt64Field(value: self.logDeletionGeneration, fieldNumber: 5)
+    }
+    if !self.summaryGeneration.isEmpty {
+      try visitor.visitSingularStringField(value: self.summaryGeneration, fieldNumber: 6)
+    }
+    if !self.journalGeneration.isEmpty {
+      try visitor.visitSingularStringField(value: self.journalGeneration, fieldNumber: 7)
+    }
+    if self.logsRevision != 0 {
+      try visitor.visitSingularUInt64Field(value: self.logsRevision, fieldNumber: 8)
+    }
+    if !self.slices.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.slices, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_LogsDigest, rhs: Pax_V1_LogsDigest) -> Bool {
+    if lhs.epoch != rhs.epoch {return false}
+    if lhs._asOf != rhs._asOf {return false}
+    if lhs._from != rhs._from {return false}
+    if lhs.hydrated != rhs.hydrated {return false}
+    if lhs.logDeletionGeneration != rhs.logDeletionGeneration {return false}
+    if lhs.summaryGeneration != rhs.summaryGeneration {return false}
+    if lhs.journalGeneration != rhs.journalGeneration {return false}
+    if lhs.logsRevision != rhs.logsRevision {return false}
+    if lhs.slices != rhs.slices {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

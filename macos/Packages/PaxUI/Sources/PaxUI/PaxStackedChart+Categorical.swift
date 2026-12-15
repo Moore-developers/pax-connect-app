@@ -53,9 +53,10 @@ extension PaxStackedChart {
           ($0.text($0.ceiling) as NSString).size(withAttributes: attrs).width)
           + PaxTheme.Spacing.regular
       } ?? PaxTheme.Spacing.xs
+    let topPad: CGFloat = showsCategoricalAmounts ? 16 : 0
     let plot = NSRect(
-      x: leftInset, y: headerHeight, width: max(1, bounds.width - leftInset - right),
-      height: max(1, bounds.height - headerHeight - PaxTheme.Chart.footer))
+      x: leftInset, y: headerHeight + topPad, width: max(1, bounds.width - leftInset - right),
+      height: max(1, bounds.height - headerHeight - topPad - PaxTheme.Chart.footer))
     let step = plot.width / CGFloat(max(1, samples.count, minimumColumnCount ?? 0))
     let widthStep =
       plot.width
@@ -129,6 +130,18 @@ extension PaxStackedChart {
           color.setFill()
           NSBezierPath(rect: rect).fill()
         }
+      }
+      if showsCategoricalAmounts, let text = sample.amountLabel, !text.isEmpty {
+        let isToday = index == currentIndex
+        let labelAttrs: [NSAttributedString.Key: Any] = [
+          .font: PaxTheme.Typography.label(size: 11, weight: isToday ? .semibold : .medium),
+          .foregroundColor: isToday ? PaxTheme.Color.text : PaxTheme.Color.textSecondary,
+        ]
+        let size = (text as NSString).size(withAttributes: labelAttrs)
+        let centerX = layout.center(index)
+        let labelY = max(headerHeight, y - size.height - 3)
+        (text as NSString).draw(
+          at: NSPoint(x: centerX - size.width / 2, y: labelY), withAttributes: labelAttrs)
       }
     }
     drawCategoricalLine(layout)

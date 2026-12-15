@@ -17,6 +17,8 @@ final class ProxyStatusAccessory: NSView {
   private var previousStatus: ProtectionStatus?
   private var successVisible = false
   private var successTask: Task<Void, Never>?
+  private var initialLaunchGraceElapsed = false
+  private var initialLaunchGraceTask: Task<Void, Never>?
   init(mode: NSView, connection: ConnectionStore?, presenter: NSViewController) {
     interfaceCopy =
       (presenter as? any InterfaceLanguageConsumer)?.interfaceCopy ?? InterfaceCopyBindings()
@@ -85,19 +87,48 @@ final class ProxyStatusAccessory: NSView {
       || routes?.selecting == true
     let issues = connection.feedback(context: context)
     primary = busy ? nil : issues.first
+    if connection.connection == .connected || !connection.initialBackendLaunchInProgress {
+      initialLaunchGraceTask?.cancel()
+      initialLaunchGraceTask = nil
+      initialLaunchGraceElapsed = false
+    }
     if connection.connection != .connected {
-      primary = issues.first { $0.id == "connection" }
-      status.setVisible(true)
-      let working =
-        connection.backendRecoveryInProgress
-        || [.connecting, .retrying].contains(connection.connection)
-      applyStatus(
-        working ? .working : .failure,
-        text: working
-          ? context.text("network_controls.ee7a2a5cb4")
-          : context.text("network_controls.d2d1752a0b"),
-        action: connection.canRecoverBackend ? context.text("network_controls.2f13cbac4d") : nil,
-        additionalCount: issues.count, detail: primary?.detail)
+      if connection.initialBackendLaunchInProgress {
+        if !initialLaunchGraceElapsed {
+          if initialLaunchGraceTask == nil {
+            initialLaunchGraceTask = Task { @MainActor [weak self] in
+              do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+              guard let self else { return }
+              self.initialLaunchGraceElapsed = true
+              self.initialLaunchGraceTask = nil
+              self.observe()
+            }
+          }
+          status.setVisible(false)
+          needsLayout = true
+          return
+        }
+        primary = nil
+        status.setVisible(true)
+        applyStatus(
+          .working,
+          text: context.text("app.backend_starting"),
+          action: nil,
+          additionalCount: 0, detail: nil)
+      } else {
+        primary = issues.first { $0.id == "connection" }
+        status.setVisible(true)
+        let working =
+          connection.backendRecoveryInProgress
+          || [.connecting, .retrying].contains(connection.connection)
+        applyStatus(
+          working ? .working : .failure,
+          text: working
+            ? context.text("network_controls.ee7a2a5cb4")
+            : context.text("network_controls.d2d1752a0b"),
+          action: connection.canRecoverBackend ? context.text("network_controls.2f13cbac4d") : nil,
+          additionalCount: issues.count, detail: primary?.detail)
+      }
     } else if busy {
       status.setVisible(true)
       applyStatus(

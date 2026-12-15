@@ -11,6 +11,7 @@ import (
 const (
 	logsMaintainRows     = 2000
 	logsMaintainDuration = 100 * time.Millisecond
+	logsPruneGap         = 30 * time.Second
 	logsIdleVacuumGap    = time.Minute
 	logsVacuumPages      = 64
 )
@@ -20,27 +21,31 @@ const (
 // logsMaintainRows or logsMaintainDuration; Pruned.More postpones the rest to the next pass.
 func (l *historyLogs) maintain(ctx context.Context) time.Duration {
 	now := l.now()
-	hours, err := l.retentionHours(ctx)
-	if err != nil {
-		return l.fail(ctx, "history_logs_maintain_failed")
-	}
-	limits := historystore.Limits{Rows: logsMaintainRows, Duration: logsMaintainDuration}
-	pruned, err := l.logs.Prune(ctx, now.Add(-time.Duration(hours)*time.Hour), limits)
-	if err != nil {
-		return l.fail(ctx, "history_logs_maintain_failed")
-	}
-	if pruned.Deleted > 0 {
-		if err = l.bumpDeletion(ctx); err != nil {
+	if l.lastPrune.IsZero() || now.Before(l.lastPrune) || now.Sub(l.lastPrune) >= logsPruneGap {
+		hours, err := l.retentionHours(ctx)
+		if err != nil {
 			return l.fail(ctx, "history_logs_maintain_failed")
 		}
-	}
-	if pruned.More {
-		// Prevent logs.db-wal from growing unbounded during long prune backlogs.
-		if l.lastVacuum.IsZero() || now.Sub(l.lastVacuum) >= logsIdleVacuumGap {
-			l.lastVacuum = now
-			_, _ = l.logs.Checkpoint(ctx)
+		limits := historystore.Limits{Rows: logsMaintainRows, Duration: logsMaintainDuration}
+		pruned, err := l.logs.Prune(ctx, now.Add(-time.Duration(hours)*time.Hour), limits)
+		if err != nil {
+			return l.fail(ctx, "history_logs_maintain_failed")
 		}
-		return 0
+		if pruned.Deleted > 0 {
+			if err = l.bumpDeletion(ctx); err != nil {
+				return l.fail(ctx, "history_logs_maintain_failed")
+			}
+		}
+		if pruned.More {
+			l.lastPrune = time.Time{}
+			// Prevent logs.db-wal from growing unbounded during long prune backlogs.
+			if l.lastVacuum.IsZero() || now.Sub(l.lastVacuum) >= logsIdleVacuumGap {
+				l.lastVacuum = now
+				_, _ = l.logs.Checkpoint(ctx)
+			}
+			return 0
+		}
+		l.lastPrune = now
 	}
 	state, _, err := l.logs.Meta(ctx, "column_upgrade_state")
 	if err != nil {

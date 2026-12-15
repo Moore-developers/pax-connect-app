@@ -407,6 +407,11 @@ func (c *Controller) observeLiveBatch(batch config.ObservationBatch, now time.Ti
 		}
 		c.trafficCube.observeBatch(batch, logMeta.LogDeletionGeneration, clearGen)
 	}
+	if c.dashModel != nil {
+		if c.dashModel.ObserveBatch(batch, now, c.cachedUserApplications()) {
+			c.dashModel.poke()
+		}
+	}
 	if c.logRing == nil {
 		return
 	}
@@ -415,6 +420,11 @@ func (c *Controller) observeLiveBatch(batch config.ObservationBatch, now time.Ti
 }
 
 func (c *Controller) observeLiveEvent(e config.HistoryEvent) {
+	if c.dashModel != nil {
+		if c.dashModel.ObserveEvent(e, c.now()) {
+			c.dashModel.poke()
+		}
+	}
 	if c.logRing == nil {
 		return
 	}

@@ -11,6 +11,28 @@ extension WorkbenchDashboardViewController {
   }
   func installAnalysis() {
     analysisList.onOpen = { [weak self] id in self?.showRequest(id) }
+    analysisList.availableRoutes = { [weak self] in self?.liveRoutes?.routes ?? [] }
+    analysisList.onQuickRouteFeedback = { [weak self] message in
+      guard let self else { return }
+      self.notice.stringValue = message
+      self.notice.isHidden = false
+      self.noticeHost.isHidden = false
+      self.document.needsLayout = true
+      Task { @MainActor [weak self] in
+        try? await Task.sleep(for: .seconds(4))
+        guard let self, self.notice.stringValue == message else { return }
+        self.notice.stringValue = ""
+        self.notice.isHidden = true
+        self.noticeHost.isHidden = true
+        self.document.needsLayout = true
+      }
+    }
+    if telemetry != nil {
+      Task { @MainActor [weak self] in
+        try? await Task.sleep(for: .milliseconds(800))
+        self?.analysisStore.reloadLibrary()
+      }
+    }
     analysis.onDimension = { [weak self] index in
       guard let self else { return }
       self.detailTask?.cancel()
@@ -20,12 +42,18 @@ extension WorkbenchDashboardViewController {
     analysis.onFilter = { [weak self] index in
       if let value = RoutingWorkbenchStore.Direction(rawValue: index) {
         self?.changeAnalysis(.direction(value))
+        self?.syncTotalFilterFromAnalysis(value)
       }
     }
   }
   /// 真实数据由概览自己的刷新循环重读；演示数据随 Store 变化即时重绘。
-  private func changeAnalysis(_ intent: RoutingWorkbenchStore.Intent) {
+  func changeAnalysis(_ intent: RoutingWorkbenchStore.Intent) {
     analysisStore.perform(intent)
+    if let digest = telemetry?.dashboardDigest, digest.hydrated, analysisStore.search.isEmpty {
+      analysisStore.applyDashboardDigest(digest)
+      presentAnalysis()
+      return
+    }
     if telemetry != nil, !analysisStore.tabCacheState.lastSwitchFreshHit {
       restartTelemetry()
     }
@@ -55,10 +83,20 @@ extension WorkbenchDashboardViewController {
       detailTask?.cancel()
       detailTask = analysisList.loadDetail(
         id, visibleOn: .dashboard,
-        present: { [weak self] in self?.presentWorkbenchModal($0) },
-        fail: { [weak self] in
-          self?.notice.isHidden = false
-          self?.notice.stringValue = $0
+        present: { [weak self] controller in
+          guard let self else { return }
+          self.notice.stringValue = ""
+          self.notice.isHidden = true
+          self.noticeHost.isHidden = true
+          self.presentWorkbenchModal(controller)
+        },
+        fail: { [weak self] message in
+          guard let self else { return }
+          self.analysisStore.liveFrozen = false
+          self.notice.isHidden = false
+          self.noticeHost.isHidden = false
+          self.notice.stringValue = message
+          self.document.needsLayout = true
         })
       return
     }

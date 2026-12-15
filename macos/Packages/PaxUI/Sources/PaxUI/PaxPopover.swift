@@ -17,6 +17,7 @@ public final class PaxPopover {
   private let hostController = PaxPopoverHostController()
   private var lastFingerprint: AnyHashable?
   private var preparedSize: NSSize = .zero
+  private var windowKeyObservers: [NSObjectProtocol] = []
 
   public var isShown: Bool { popover.isShown }
   public var delegate: (any NSPopoverDelegate)? {
@@ -86,9 +87,14 @@ public final class PaxPopover {
     of positioningView: NSView,
     preferredEdge: NSRectEdge = .minY,
     appearance: NSAppearance? = nil,
+    glassTintColor: NSColor? = nil,
+    activateForKeyPresentation: Bool = false,
     animated: Bool? = nil
   ) {
     guard !popover.isShown, positioningView.window != nil, preparedSize.width > 0 else { return }
+    if activateForKeyPresentation {
+      NSApp.activate(ignoringOtherApps: true)
+    }
     if let appearance {
       popover.appearance = appearance
     }
@@ -100,8 +106,83 @@ public final class PaxPopover {
       popover.contentSize = preparedSize
     }
     popover.show(relativeTo: positioningRect, of: positioningView, preferredEdge: preferredEdge)
+    if let glassTintColor {
+      applyPopoverGlassTint(glassTintColor)
+      installInactiveLightGuard(tint: glassTintColor)
+    }
+    if activateForKeyPresentation {
+      popover.contentViewController?.view.window?.makeKey()
+    }
     if shouldAnimate {
       hostController.runProMotionFadeIn()
+    }
+  }
+
+  /// Tints the native popover backing `NSGlassEffectView` (macOS 26+) in place so a
+  /// light-mode popover over a dark wallpaper or desktop remains crisp and bright without
+  /// stacking a second material layer (zero Glass-on-Glass).
+  private func applyPopoverGlassTint(_ tint: NSColor) {
+    guard let frameRoot = popover.contentViewController?.view.window?.contentView?.superview else {
+      return
+    }
+    if let ve = frameRoot as? NSVisualEffectView {
+      ve.state = .active
+    }
+    if #available(macOS 26.0, *) {
+      Self.applyGlassTint(tint, in: frameRoot)
+    }
+  }
+
+  /// On macOS 26/27 Liquid Glass, `NSGlassEffectView` suppresses `tintColor` whenever its
+  /// host popover window resigns key (e.g. while an `.applicationDefined` download popover
+  /// stays visible after the user switches to another app). Keep the active state 100% pure
+  /// native glass and only apply a soft light fallback while inactive so text never fades
+  /// into a dark desktop behind it.
+  private func installInactiveLightGuard(tint: NSColor) {
+    clearWindowKeyObservers()
+    guard let win = popover.contentViewController?.view.window else { return }
+    let nc = NotificationCenter.default
+    let sync: @MainActor (Bool) -> Void = { [weak self] isActive in
+      guard let self else { return }
+      self.hostController.setInactiveLightBacking(isActive ? nil : tint)
+    }
+    sync(win.isKeyWindow || NSApp.isActive)
+    let become = nc.addObserver(
+      forName: NSWindow.didBecomeKeyNotification, object: win, queue: .main
+    ) { _ in
+      Task { @MainActor in sync(true) }
+    }
+    let resign = nc.addObserver(
+      forName: NSWindow.didResignKeyNotification, object: win, queue: .main
+    ) { _ in
+      Task { @MainActor in sync(false) }
+    }
+    let closeObs = nc.addObserver(
+      forName: NSWindow.willCloseNotification, object: win, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        self?.hostController.setInactiveLightBacking(nil)
+        self?.clearWindowKeyObservers()
+      }
+    }
+    windowKeyObservers = [become, resign, closeObs]
+  }
+
+  private func clearWindowKeyObservers() {
+    for obs in windowKeyObservers {
+      NotificationCenter.default.removeObserver(obs)
+    }
+    windowKeyObservers.removeAll()
+  }
+
+  @available(macOS 26.0, *)
+  private static func applyGlassTint(_ tint: NSColor, in view: NSView) {
+    if let glass = view as? NSGlassEffectView {
+      glass.tintColor = tint
+      return
+    }
+    for sub in view.subviews {
+      applyGlassTint(tint, in: sub)
     }
   }
 
@@ -110,6 +191,8 @@ public final class PaxPopover {
   }
 
   public func close() {
+    clearWindowKeyObservers()
+    hostController.setInactiveLightBacking(nil)
     if popover.isShown {
       popover.close()
     }
@@ -128,6 +211,18 @@ private final class PaxPopoverHostController: NSViewController {
   override func loadView() {
     container.wantsLayer = true
     view = container
+  }
+
+  func setInactiveLightBacking(_ tint: NSColor?) {
+    container.wantsLayer = true
+    if let tint {
+      container.layer?.backgroundColor =
+        tint.withAlphaComponent(0.92).cgColor
+      container.layer?.cornerRadius = 16
+      container.layer?.cornerCurve = .continuous
+    } else {
+      container.layer?.backgroundColor = nil
+    }
   }
 
   func runProMotionFadeIn() {

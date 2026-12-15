@@ -32,16 +32,6 @@
     "ai_picker.tip_recent_activity": "Last active: {date}",
     "ai_picker.tip_preview": "Display: recent message preview (not session title)",
     "ai_picker.tip_source": "Name source: {source}",
-    "ai_picker.tip_unlinked": "Native records confirm this is a child session, but it cannot be linked to a parent session. Its own requests remain searchable.",
-    "ai_context_status.tooltip_default": "Session Context Panel (⌥⇧W)",
-    "ai_context_status.label_default": "Sessions",
-    "ai_context_status.tooltip_compacted": "Compacted to {contextK}k (-{drop}%)",
-    "ai_context_status.tooltip_risk": "{project} · {badge} ({contextK}k / {limitK}k)",
-    "ai_context_status.tooltip_healthy": "{project} · Healthy ({contextK}k / {limitK}k)",
-    "ai_context_status.menu_header": "Menu Bar Context Display",
-    "ai_context_status.mode_on_demand": "Show only when action needed (Default)",
-    "ai_context_status.mode_always": "Always show current context",
-    "ai_context_status.mode_hidden": "Hide from menu bar",
-    "ai_context_status.menu_open": "Open Session Context Panel"
+    "ai_picker.tip_unlinked": "Native records confirm this is a child session, but it cannot be linked to a parent session. Its own requests remain searchable."
   }
 }

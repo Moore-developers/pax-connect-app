@@ -8,7 +8,7 @@ func (r *historyRead) snapshotRevoked() bool {
 	if r.columnSnapshot != nil && !r.columnSnapshot.Valid() {
 		return true
 	}
-	if r.kind == "traffic" && r.columnSnapshot != nil && r.columnSnapshot.Removed() {
+	if r.kind == "traffic" && r.columnSnapshot != nil && !r.columnSnapshot.ListValid(r.from.UnixMilli()) {
 		return true
 	}
 	if r.kind == "logs" && r.columnSnapshot != nil && !r.columnSnapshot.ListValid(r.from.UnixMilli()) {

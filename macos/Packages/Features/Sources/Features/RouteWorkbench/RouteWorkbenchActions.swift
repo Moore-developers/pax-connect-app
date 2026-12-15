@@ -125,7 +125,14 @@ extension RouteWorkbenchViewController {
     }
   }
   func bindWorkbenchBanners() {
-    batchBar.onSelectAll = { [weak self] in self?.table.selectAllRows() }
+    batchBar.onSelectAll = { [weak self] in
+      guard let self else { return }
+      if self.store.selectedGroup == "all" {
+        self.groupedCards.selectAllRows()
+      } else {
+        self.table.selectAllRows()
+      }
+    }
     batchBar.onClear = { [weak self] in self?.exitBatchSelectionMode() }
     batchBar.onAssignGroup = { [weak self] anchor in self?.presentBatchGroupMenu(from: anchor) }
     batchBar.onTestSelected = { [weak self] in self?.testSelectedRoutes() }
@@ -154,8 +161,10 @@ extension RouteWorkbenchViewController {
   @objc func toggleBatchSelectionMode() {
     batchSelectionMode.toggle()
     table.toggleSelectionOnClick = batchSelectionMode
+    groupedCards.toggleSelectionOnClick = batchSelectionMode
     if !batchSelectionMode {
       table.clearSelection()
+      groupedCards.clearSelection()
       selectedTableIDs = []
     }
     updateBatchSelectionBar()
@@ -163,7 +172,9 @@ extension RouteWorkbenchViewController {
   func exitBatchSelectionMode() {
     batchSelectionMode = false
     table.toggleSelectionOnClick = false
+    groupedCards.toggleSelectionOnClick = false
     table.clearSelection()
+    groupedCards.clearSelection()
     selectedTableIDs = []
     updateBatchSelectionBar()
   }
@@ -354,11 +365,13 @@ extension RouteWorkbenchViewController {
   @objc func confirmCertificates() {
     presentRouteModal(RouteTLSBatchController(store: store))
   }
-  func showImport() { importRoutes() }
-  @objc func importRoutes() {
+  func showImport(initialInput: String? = nil) { importRoutes(initialInput: initialInput) }
+  @objc func importRoutes() { importRoutes(initialInput: nil) }
+  private func importRoutes(initialInput: String?) {
     presentRouteModal(
       RouteImportController(
         store: store,
+        initialInput: initialInput,
         onSwitchToManual: store.canCreateProxy ? { [weak self] in self?.createProxy() } : nil))
   }
   @objc func manageGroups() {

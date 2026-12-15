@@ -92,6 +92,10 @@ public final class PaxStackedChart: NSView {
   public var showsSummaryAmounts = true {
     didSet { if showsSummaryAmounts != oldValue { needsDisplay = true } }
   }
+  /// 分类堆叠柱（gradientRounded）柱顶直读金额/数值；按 sample.amountLabel 渲染。
+  public var showsCategoricalAmounts = false {
+    didSet { if showsCategoricalAmounts != oldValue { needsDisplay = true } }
+  }
   /// Funnel / labeled styles: the sample drawn solid (default the last); earlier ones are hatched.
   public var currentIndex: Int? {
     didSet {

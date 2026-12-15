@@ -255,6 +255,7 @@ private final class InsightRow: NSButton {
 
 /// Compact dashboard activity feed. The full event remains available on hover and in Logs.
 public final class PaxActivityStrip: PaxCard {
+  private static let stripCornerRadius: CGFloat = 12
   private let heading = PaxText.label(
     "", font: PaxTheme.Typography.label(size: PaxTheme.Dashboard.bodyFont))
   private let message = PaxText.label(
@@ -271,6 +272,8 @@ public final class PaxActivityStrip: PaxCard {
   public init(title: String, identifier: String) {
     name = title
     super.init(insets: NSEdgeInsets())
+    layer?.cornerRadius = Self.stripCornerRadius
+    layer?.cornerCurve = .continuous
     dot.wantsLayer = true
     dot.layer?.cornerRadius = 3
     dot.layer?.backgroundColor = PaxTheme.DashboardColor.green.cgColor
@@ -334,9 +337,20 @@ public final class PaxActivityStrip: PaxCard {
     slots = ordered
     layoutSlots(animated: hadItems && window != nil, newlyInserted: newlyInserted)
   }
+  public override func updateLayer() {
+    super.updateLayer()
+    layer?.cornerRadius = Self.stripCornerRadius
+    layer?.cornerCurve = .continuous
+  }
+  public override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    layer?.cornerRadius = Self.stripCornerRadius
+    layer?.cornerCurve = .continuous
+  }
   public override func layout() {
+    layer?.cornerRadius = Self.stripCornerRadius
+    layer?.cornerCurve = .continuous
     super.layout()
-    layer?.cornerRadius = bounds.height / 2
     let pad = PaxTheme.Dashboard.inset
     dot.frame = NSRect(x: pad, y: (bounds.height - 6) / 2, width: 6, height: 6)
     heading.sizeToFit()

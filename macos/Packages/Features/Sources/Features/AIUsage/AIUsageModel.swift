@@ -85,6 +85,7 @@ struct AIUsageSummary {
 
 enum AIUsagePeriod: String, CaseIterable {
   case today = "今日"
+  case sevenDays = "近 7 日"
   case yesterday = "昨日"
   case week = "本周"
   case month = "本月"
@@ -94,6 +95,7 @@ enum AIUsagePeriod: String, CaseIterable {
   var previousName: String {
     switch self {
     case .today: "昨日"
+    case .sevenDays: "前 7 日"
     case .yesterday: "前日"
     case .week: "上周"
     case .month: "上月"
@@ -115,6 +117,9 @@ enum AIUsagePeriod: String, CaseIterable {
     switch self {
     case .today:
       lower = today
+      upper = cal.date(byAdding: .day, value: 1, to: today) ?? today
+    case .sevenDays:
+      lower = cal.date(byAdding: .day, value: -6, to: today) ?? today
       upper = cal.date(byAdding: .day, value: 1, to: today) ?? today
     case .yesterday:
       lower = cal.date(byAdding: .day, value: -1, to: today) ?? today
@@ -160,7 +165,7 @@ enum AIUsagePeriod: String, CaseIterable {
         let previous = cal.dateInterval(of: calendarComponent, for: previousStart)
       else { return nil }
       return previous.start..<previous.end
-    case .today, .yesterday, .custom:
+    case .today, .sevenDays, .yesterday, .custom:
       guard
         let days = cal.dateComponents(
           [.day], from: current.lowerBound, to: current.upperBound
@@ -182,6 +187,7 @@ enum AIUsagePeriod: String, CaseIterable {
     let lower: Date
     switch self {
     case .today, .yesterday: lower = shift(current.lowerBound, .day, -1)
+    case .sevenDays: lower = shift(current.lowerBound, .day, -7)
     case .week: lower = shift(current.lowerBound, .weekOfYear, -1)
     case .month: lower = shift(current.lowerBound, .month, -1)
     case .year: lower = shift(current.lowerBound, .year, -1)
@@ -192,7 +198,7 @@ enum AIUsagePeriod: String, CaseIterable {
       lower = shift(current.lowerBound, .day, -max(1, days))
     }
     switch self {
-    case .today, .yesterday, .custom: return lower..<current.lowerBound
+    case .today, .sevenDays, .yesterday, .custom: return lower..<current.lowerBound
     case .week, .month, .year:
       let limit = shift(lower, calendarComponent, 1)
       if self == .year { return lower..<min(limit, shift(current.upperBound, .year, -1)) }

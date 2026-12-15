@@ -10,6 +10,20 @@ extension AIUsageViewController {
   func rankingPanel() -> NSView {
     var groups = store.ranking
     let header = PaxSectionHeader(self.interfaceCopy.text("ai_usage.ranking"))
+    let rankingMeta = AIUsageLayout.label("", secondary: true)
+    rankingMeta.alignment = .right
+    let headerRow = AIUsageLayout.stack([header, NSView(), rankingMeta], vertical: false)
+    func updateRankingMeta() {
+      let count = store.activeModelCount
+      let isEN = interfaceCopy.context.language == .english
+      let sort =
+        store.measureCost
+        ? (isEN ? "by cost" : "按费用降序") : (isEN ? "by tokens" : "按 Token 降序")
+      rankingMeta.stringValue =
+        count > 0
+        ? (isEN ? "\(count) models · \(sort)" : "共 \(count) 个模型 · \(sort)") : ""
+    }
+    updateRankingMeta()
     let empty = PaxEmptyState(
       symbol: "sparkles", title: self.interfaceCopy.text("ai_usage.ranking_empty"), caption: "",
       identifier: "ai-ranking-empty")
@@ -177,6 +191,7 @@ extension AIUsageViewController {
     }
     contentRefreshers.append { [weak self, weak table, weak emptyCard, weak empty] in
       guard let self else { return }
+      updateRankingMeta()
       groups = self.store.ranking
       let next = Dictionary(
         uniqueKeysWithValues: groups.map {
@@ -205,6 +220,6 @@ extension AIUsageViewController {
     table.setTableIdentifier("ai-model-ranking")
     table.onRowClick = { [weak self] id in self?.show(.model(id)) }
     table.onActivate = table.onRowClick
-    return AIUsageLayout.stack([header, table, emptyCard])
+    return AIUsageLayout.stack([headerRow, table, emptyCard])
   }
 }

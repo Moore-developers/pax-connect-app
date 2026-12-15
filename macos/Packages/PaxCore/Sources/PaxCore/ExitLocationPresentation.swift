@@ -35,6 +35,24 @@ import PaxClient
     }
     return text
   }
+
+  /// 概览紧凑地名：仅保留「国旗 + 城市（无城市则国家）」，避免超长三级地名挤掉出口 IP。
+  public static func compactRegion(_ value: ExitLocation, context: PresentationContext = .chinese)
+    -> String
+  {
+    let country =
+      value.countryCode.isEmpty
+      ? value.country
+      : Locale(identifier: context.language == .chinese ? "zh_Hans" : "en").localizedString(
+        forRegionCode: value.countryCode)
+        ?? value.country
+    let shortName = !value.city.isEmpty ? value.city : (!country.isEmpty ? country : value.region)
+    guard !shortName.isEmpty else { return context.text("exit.region_missing") }
+    if let flag = flag(for: value.countryCode) {
+      return "\(flag) \(shortName)"
+    }
+    return shortName
+  }
   public static func details(_ value: ExitLocation, context: PresentationContext = .chinese)
     -> String
   {

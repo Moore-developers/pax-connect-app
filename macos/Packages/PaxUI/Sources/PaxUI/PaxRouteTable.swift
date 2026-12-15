@@ -89,10 +89,12 @@ public final class PaxRouteTable: NSView {
   }
   private var rows: [PaxRouteTableRow] = []
   private let data: PaxDataTable
+  private let embedded: Bool
   private var initialAppearance = true
   private var latencyHelp = "；延迟 ≤200 ms 绿色，200–500 ms 橙色，>500 ms 红色；历史与未知结果不分级。"
   private var speedHelp = "；正文平均下载速度，使用十进制字节率。"
-  public init() {
+  public init(embedded: Bool = false) {
+    self.embedded = embedded
     let c = PaxTheme.Routes.self
     let titles = ["", "线路", "线路特性", "出口地址", "延迟", "下载速度", "今日流量"]
     let symbols: [String?] = [
@@ -111,7 +113,8 @@ public final class PaxRouteTable: NSView {
           alignment: index == 1 || index == 2 ? .left : .center,
           symbol: symbols[index], inset: index == 0 ? 0 : PaxTheme.Table.inset,
           sortable: index > 0 && index < 6)
-      }, metrics: .init(rounded: false), selection: .multiple, scrollMode: .fixedHeader)
+      }, metrics: .init(rounded: false), selection: .multiple,
+      scrollMode: embedded ? .page : .fixedHeader)
     super.init(frame: .zero)
     data.setTableIdentifier("routes-table")
     data.contextOnReturn = true
@@ -165,6 +168,9 @@ public final class PaxRouteTable: NSView {
     self.latencyHelp = latencyHelp
     self.speedHelp = speedHelp
     data.refreshVisibleCopy()
+  }
+  public override var intrinsicContentSize: NSSize {
+    embedded ? data.intrinsicContentSize : super.intrinsicContentSize
   }
   public func showFirstRowIfNeeded() {
     guard initialAppearance else { return }

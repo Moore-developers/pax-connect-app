@@ -6,7 +6,6 @@ import UserNotifications
 @MainActor final class TrafficAlertNotification: NSObject, UNUserNotificationCenterDelegate {
   private let context: () -> PresentationContext
   private let openRoutes: () -> Void
-  var openContextFloat: (() -> Void)?
   init(context: @escaping () -> PresentationContext, openRoutes: @escaping () -> Void) {
     self.context = context
     self.openRoutes = openRoutes
@@ -62,18 +61,6 @@ import UserNotifications
     try await UNUserNotificationCenter.current().add(
       .init(identifier: "traffic-alert-" + notice.id, content: content, trigger: nil))
   }
-  func deliverContextAlert(_ trigger: AISessionMonitorTrigger) async {
-    guard (try? await authorize()) == true else { return }
-    let item = trigger.item
-    let content = UNMutableNotificationContent()
-    content.categoryIdentifier = "pax.ai-context-alert"
-    content.title = "会话上下文提醒 · \(item.badge)"
-    content.body = "「\(item.displayProject)」\(item.summary)"
-    content.sound = .default
-    let id = "ai-context-alert-\(item.id)-\(item.severity.rawValue)"
-    try? await UNUserNotificationCenter.current().add(
-      .init(identifier: id, content: content, trigger: nil))
-  }
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     willPresent notification: UNNotification,
@@ -88,8 +75,6 @@ import UserNotifications
     let category = response.notification.request.content.categoryIdentifier
     if category == "pax.traffic-alert" {
       await MainActor.run { openRoutes() }
-    } else if category == "pax.ai-context-alert" {
-      await MainActor.run { openContextFloat?() }
     }
   }
 }

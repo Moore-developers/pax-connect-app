@@ -110,58 +110,83 @@ func (c *Controller) trafficRead(ctx context.Context, q *pb.TrafficQuery) (*hist
 
 // QueryTraffic returns complete frozen aggregates and a bounded ranked page.
 func (c *Controller) QueryTraffic(ctx context.Context, q *pb.TrafficQuery) (*pb.TrafficPage, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if cached, hit, err := c.queryTrafficFromCube(ctx, q); hit {
-		if err != nil {
-			return nil, historyError(err)
-		}
-		if err := c.readTokens.ensureLive(ctx, cached.ReadToken); err != nil {
-			return nil, historyError(err)
-		}
-		c.prefetchTrafficPageIcons(cached)
-		return cached, nil
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
 	}
-	out := &pb.TrafficPage{}
-	err := func() error {
-		r, token, e := c.trafficRead(ctx, q)
-		if e != nil {
-			return e
+	if err := c.waitTrafficReady(ctx); err != nil {
+		return nil, historyError(err)
+	}
+	if err := c.waitLogsReady(ctx); err != nil {
+		return nil, historyError(err)
+	}
+	// Fresh cursorless queries retry up to 2 times if a concurrent rolling retention prune
+	// revokes an in-flight snapshot mid-query; paginated cursor queries stay strictly fail-fast.
+	maxAttempts := 1
+	if q.ReadToken == "" && q.Cursor == "" {
+		maxAttempts = 3
+	}
+	var out *pb.TrafficPage
+	var err error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if cached, hit, cerr := c.queryTrafficFromCube(ctx, q); hit {
+			if cerr == nil {
+				if e := c.readTokens.ensureLive(ctx, cached.ReadToken); e == nil {
+					c.prefetchTrafficPageIcons(cached)
+					return cached, nil
+				}
+			}
+			// Stale/evicted cube token: fall through to a fresh read instead of failing a cursorless query.
 		}
-		start, end, e := historyBoundPage(q.Cursor, len(r.rows), int(q.Limit), 100, r.signature)
-		if e != nil {
-			return e
-		}
-		items := make([]*pb.TrafficRow, 0, end-start)
-		for _, row := range r.rows[start:end] {
-			item, err := r.columnTrafficOutputRow(ctx, row)
+		out = &pb.TrafficPage{}
+		err = func() error {
+			r, token, e := c.trafficRead(ctx, q)
+			if e != nil {
+				return e
+			}
+			start, end, e := historyBoundPage(q.Cursor, len(r.rows), int(q.Limit), 100, r.signature)
+			if e != nil {
+				return e
+			}
+			items := make([]*pb.TrafficRow, 0, end-start)
+			for _, row := range r.rows[start:end] {
+				item, err := r.columnTrafficOutputRow(ctx, row)
+				if err != nil {
+					return err
+				}
+				items = append(items, item)
+			}
+			unknown, err := r.columnTrafficOutputRow(ctx, r.unknown)
 			if err != nil {
 				return err
 			}
-			items = append(items, item)
-		}
-		unknown, err := r.columnTrafficOutputRow(ctx, r.unknown)
+			dns, err := r.columnTrafficOutputRow(ctx, r.dns)
+			if err != nil {
+				return err
+			}
+			out = &pb.TrafficPage{UnknownSource: unknown, DnsSummary: dns, Items: items, ReadToken: token, NextCursor: historyBoundNext(end, len(r.rows), r.signature), AsOf: timestamppb.New(r.at), From: timestamppb.New(r.from), Upload: r.upload, Download: r.download, Connections: r.connections, SystemUpload: r.systemUpload, SystemDownload: r.systemDownload, OtherProcessUpload: r.otherProcessUpload, OtherProcessDownload: r.otherProcessDownload, OtherProcessConnections: r.otherProcessConnections, Trend: r.trend, History: aggregateHistoryState(r), Window: r.window, TotalRows: uint64(len(r.rows))}
+			c.publishTrafficCubeWindow(q, r, items, unknown, dns)
+			return nil
+		}()
 		if err != nil {
-			return err
-		}
-		dns, err := r.columnTrafficOutputRow(ctx, r.dns)
-		if err != nil {
-			return err
-		}
-		out = &pb.TrafficPage{UnknownSource: unknown, DnsSummary: dns, Items: items, ReadToken: token, NextCursor: historyBoundNext(end, len(r.rows), r.signature), AsOf: timestamppb.New(r.at), From: timestamppb.New(r.from), Upload: r.upload, Download: r.download, Connections: r.connections, SystemUpload: r.systemUpload, SystemDownload: r.systemDownload, OtherProcessUpload: r.otherProcessUpload, OtherProcessDownload: r.otherProcessDownload, OtherProcessConnections: r.otherProcessConnections, Trend: r.trend, History: aggregateHistoryState(r), Window: r.window, TotalRows: uint64(len(r.rows))}
-		c.publishTrafficCubeWindow(q, r, items, unknown, dns)
-		return nil
-	}()
-	if err != nil {
-		return nil, historyError(err)
-	}
-	if q.ReadToken != "" {
-		if err := c.ensureTrafficListToken(ctx, q.ReadToken); err != nil {
+			if attempt+1 < maxAttempts && err.Error() == "history_cursor_expired" {
+				continue
+			}
 			return nil, historyError(err)
 		}
-	}
-	if err := c.readTokens.ensureLive(ctx, out.ReadToken); err != nil {
-		return nil, historyError(err)
+		if q.ReadToken != "" {
+			if err := c.ensureTrafficListToken(ctx, q.ReadToken); err != nil {
+				return nil, historyError(err)
+			}
+		}
+		if err := c.readTokens.ensureLive(ctx, out.ReadToken); err != nil {
+			if attempt+1 < maxAttempts && err.Error() == "history_cursor_expired" {
+				continue
+			}
+			return nil, historyError(err)
+		}
+		break
 	}
 	c.prefetchTrafficPageIcons(out)
 	c.maybeRefreshTrafficWarmAsync(q)
@@ -169,7 +194,8 @@ func (c *Controller) QueryTraffic(ctx context.Context, q *pb.TrafficQuery) (*pb.
 }
 
 func (c *Controller) prefetchTrafficPageIcons(page *pb.TrafficPage) {
-	if c.icons == nil || page == nil || len(page.Items) == 0 {
+	icons := c.iconStore()
+	if icons == nil || page == nil || len(page.Items) == 0 {
 		return
 	}
 	seen := make(map[string]struct{}, 12)
@@ -199,7 +225,7 @@ func (c *Controller) prefetchTrafficPageIcons(page *pb.TrafficPage) {
 	c.mu.Lock()
 	gen := c.current.GetHistory().GetLogDeletionGeneration()
 	c.mu.Unlock()
-	c.icons.Prefetch(hosts, gen)
+	icons.Prefetch(hosts, gen)
 }
 
 // Direct maintenance calls and the owner observer share the same generation
@@ -228,7 +254,7 @@ func (c *Controller) ensureTrafficListToken(ctx context.Context, token string) e
 	if err != nil {
 		return err
 	}
-	if r.columnSnapshot.Removed() {
+	if !r.columnSnapshot.ListValid(r.from.UnixMilli()) {
 		c.readTokens.invalidate("traffic")
 		return errors.New("history_cursor_expired")
 	}
@@ -237,7 +263,8 @@ func (c *Controller) ensureTrafficListToken(ctx context.Context, token string) e
 	if err != nil {
 		return err
 	}
-	if meta.LogDeletionGeneration != r.deletionGeneration || meta.ClearGeneration != r.meta.ClearGeneration || meta.SummaryGeneration != r.summaryGeneration {
+	safePrefix := meta.LogRemovalBeforeMs > 0 && r.from.UnixMilli() >= meta.LogRemovalBeforeMs
+	if (meta.LogDeletionGeneration != r.deletionGeneration && !safePrefix) || meta.ClearGeneration != r.meta.ClearGeneration || meta.SummaryGeneration != r.summaryGeneration {
 		c.readTokens.invalidate("traffic")
 		return errors.New("history_cursor_expired")
 	}
@@ -250,8 +277,18 @@ func (c *Controller) QueryTrafficDetail(ctx context.Context, q *pb.TrafficDetail
 
 		return nil, historyError(errors.New("invalid_filter"))
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	timeout := 2 * time.Second
+	if q.FallbackQuery != nil {
+		timeout = 8 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if err := c.waitTrafficReady(ctx); err != nil {
+		return nil, historyError(err)
+	}
+	if err := c.waitLogsReady(ctx); err != nil {
+		return nil, historyError(err)
+	}
 	out := &pb.TrafficDetail{}
 	original := q
 	var frozen *historyRead
@@ -283,6 +320,9 @@ func (c *Controller) QueryTrafficDetail(ctx context.Context, q *pb.TrafficDetail
 			fb := proto.Clone(q.FallbackQuery).(*pb.TrafficQuery)
 			fb.ReadToken = ""
 			fb.Cursor = ""
+			if fb.Limit < 200 {
+				fb.Limit = 200
+			}
 			page, e := c.QueryTraffic(ctx, fb)
 			if e != nil {
 				return e

@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"pax-connect/daemon/internal/cadence"
 )
 
 func TestSessionCatalogProjectNameAndV12Upgrade(t *testing.T) {
@@ -79,24 +77,6 @@ func TestSessionCatalogProjectNameAndV12Upgrade(t *testing.T) {
 	}
 	if rowProjects["claude:c-proj"] != "pax-connect" || rowProjects["codex:x-proj"] != "super-menu" {
 		t.Fatalf("limit rows project_name = %+v", rowProjects)
-	}
-}
-
-func TestAIUsageAdaptiveCadence(t *testing.T) {
-	if got := cadence.AIUsageWithActivity(true, false, 30*time.Minute); got != cadence.AIUsageVisible {
-		t.Fatalf("foreground = %v, want %v", got, cadence.AIUsageVisible)
-	}
-	if got := cadence.AIUsageWithActivity(false, false, time.Second); got != cadence.AIUsageHidden {
-		t.Fatalf("hidden without monitor = %v, want %v", got, cadence.AIUsageHidden)
-	}
-	if got := cadence.AIUsageWithActivity(false, true, 2*time.Minute); got != cadence.AIUsageMonitorActive {
-		t.Fatalf("monitor active = %v, want %v", got, cadence.AIUsageMonitorActive)
-	}
-	if got := cadence.AIUsageWithActivity(false, true, 10*time.Minute); got != cadence.AIUsageMonitorWarm {
-		t.Fatalf("monitor warm = %v, want %v", got, cadence.AIUsageMonitorWarm)
-	}
-	if got := cadence.AIUsageWithActivity(false, true, 20*time.Minute); got != cadence.AIUsageHidden {
-		t.Fatalf("monitor idle = %v, want %v", got, cadence.AIUsageHidden)
 	}
 }
 

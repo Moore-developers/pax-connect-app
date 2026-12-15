@@ -17,7 +17,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     expectedFingerprint: debugSocket == nil ? DaemonInstaller.fingerprint : nil)
   lazy var aiProfilesStore = AIProfilesStore(connection: commandConnection)
   lazy var aiUsageStore = AIUsageDataStore(connection: commandConnection)
-  lazy var aiContextMonitorStore = AISessionContextMonitorStore(connection: commandConnection)
   lazy var trafficAlertsStore = makeTrafficAlertsStore()
   lazy var trafficNotifications = TrafficAlertNotification(
     context: { [weak self] in self?.languageContext ?? .chinese },
@@ -173,8 +172,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return socket.isEmpty ? nil : socket
   }
   var menuBar: MenuBarController?
-  var contextPanel: AISessionContextPanelController?
-  var contextObserveActive = false
   var languageContext: PresentationContext { language?.context ?? .chinese }
   var language: InterfaceLanguageStore?
   var windowController: WorkbenchWindowController?
@@ -188,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var connectionTask: Task<Void, Never>?
   var stableBackendTask: Task<Void, Never>?
   var automaticBackendRecoveryAvailable = true
+  var hasEverConnectedBackend = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     if maybeRunSelfUpdateE2EHook() { return }
@@ -220,12 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBar?.attach(
           MenuBarMenuController(
             demo: demo, language: language,
-            onNavigate: { [weak self, weak window] destination in
-              if case .toggleContextFloat = destination {
-                self?.contextPanel?.toggleExpanded()
-              } else {
-                window?.openMenuDestination(destination)
-              }
+            onNavigate: { [weak window] destination in
+              window?.openMenuDestination(destination)
             },
             onQuit: { NSApp.terminate(nil) }))
         let preview = NSMenuItem(
@@ -234,7 +228,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu?.items.first { $0.title == "预览" }?.submenu?.addItem(preview)
       }
       window.showWindow(nil)
-      setupDemoContextMonitor(window: window)
       NSApp.activate(ignoringOtherApps: true)
       return
     }
@@ -247,8 +240,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     launcher.onUnexpectedExit = { [weak self] code in
       self?.backendExited(code)
     }
-    prepareLiveWindow()
+    // Kick off daemon boot BEFORE constructing the AppKit window so pax-connectd initializes
+    // in parallel with UI & warm-snapshot assembly across CPU cores.
     recoverBackend()
+    prepareLiveWindow()
     if windowController?.hasWarmDashboardData == true {
       revealLiveWindow(reason: "warm_snapshot")
     } else {
@@ -290,19 +285,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         routes: routesStore, connection: store, language: language,
         onNavigate: { [weak self] destination in
           guard let self else { return }
-          if case .toggleContextFloat = destination {
-            self.contextPanel?.toggleExpanded()
-          } else if case .toggleProxy = destination, self.store.proxyConfirmationRoute == nil {
+          if case .toggleProxy = destination, self.store.proxyConfirmationRoute == nil {
             let enabled = !self.store.proxyEnabled
             Task { await self.store.setProxyFromWorkbench(enabled) }
           } else {
             self.windowController?.openMenuDestination(destination)
           }
         }, onQuit: { NSApp.terminate(nil) }))
+    menuBar?.bindFailoverConnection(store) { [weak self] in self?.languageContext ?? .chinese }
     if debugSocket == nil {
       menuBar?.bindUpdateStore(appUpdateStore) { [weak self] in self?.languageContext ?? .chinese }
     }
-    setupContextMonitor()
   }
 
   func revealLiveWindow(reason: String) {
@@ -322,11 +315,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func authorizeCore() {
-    windowController?.openMenuDestination(.dashboard)
+    windowController?.window?.deminiaturize(nil)
+    windowController?.showWindow(nil)
+    NSApp.activate(ignoringOtherApps: true)
     guard terminationTask == nil, authorizationTask == nil, authorizationController == nil,
       let window = windowController?.window
     else { return }
     let token = store.coreAuthorizationToken
+    store.authorizationSheetPresented = true
     authorizationTask = Task { [weak self] in
       guard let self else { return }
       self.coreAuthorization.markUnavailable()
@@ -334,10 +330,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       guard !Task.isCancelled, self.terminationTask == nil,
         token == self.store.coreAuthorizationToken, self.store.needsServiceAuthorization
       else {
+        self.store.authorizationSheetPresented = false
         self.authorizationTask = nil
         return
       }
       if self.coreAuthorization.state == .running {
+        self.store.authorizationSheetPresented = false
         await self.store.resumeProxyAfterAuthorization(token: token)
       } else {
         let controller = AppSessionAuthorizationController(
@@ -345,6 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           context: self.language?.context ?? .chinese,
           onReady: { [weak self] in
             guard let self else { return }
+            self.store.authorizationSheetPresented = false
             self.authorizationController?.dismiss(nil)
             self.authorizationController = nil
             Task { await self.store.resumeProxyAfterAuthorization(token: token) }
@@ -387,9 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     revealWindowTask?.cancel()
     windowController?.flushWarmCache()
-    contextObserveActive = false
     menuBar?.stop()
-    contextPanel?.stop()
     diagnosticBrowser.stopPreservingFocus()
     workbenchWindow?.stopDemo()
     stableBackendTask?.cancel()

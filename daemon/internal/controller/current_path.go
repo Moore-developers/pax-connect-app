@@ -249,10 +249,14 @@ func (c *Controller) finishCurrentPath(done pathCheckDone) {
 	if result.State == "passed" {
 		title = "当前通道可用"
 		c.reconcilePassed()
+		c.autoFailoverPassed(state.binding.route)
 		c.triggerAutoLatencySample(done.job.trigger)
 	}
 	if result.State == "failed" {
 		title, level = "当前通道检查失败", "warning"
+		if !retrying {
+			c.autoFailoverObserveFailure(state.binding.route, state.binding.name, result.Cause, "path_check")
+		}
 	}
 	if result.State == "stale" {
 		title = "当前通道证据已失效"

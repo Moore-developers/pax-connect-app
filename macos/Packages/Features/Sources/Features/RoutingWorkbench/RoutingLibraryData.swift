@@ -178,6 +178,17 @@ extension RoutingWorkbenchStore {
     try await commitLibrary(q)
     selectedPackageID = selected
   }
+  func deleteLibraryRule(packageID: String, ruleID: String) async throws {
+    guard telemetry != nil else {
+      removeRule(packageID: packageID, ruleID: ruleID)
+      return
+    }
+    var q = RoutingMutation()
+    q.action = "delete_rule"
+    q.packageID = packageID
+    q.ruleID = ruleID
+    try await commitLibrary(q)
+  }
   private static func packageKind(_ code: String) -> PackageKind? {
     switch code {
     case "priority": .priority

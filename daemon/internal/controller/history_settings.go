@@ -32,7 +32,7 @@ func (c *Controller) clearLogs(ctx context.Context, q *pb.ClearLogsRequest, outc
 	if err := logOperationExpired(q.OperationId, at); err != nil {
 		return nil, historyError(err)
 	}
-	job, err := c.logJob()
+	job, err := c.logJobWait(ctx)
 	if err != nil {
 		return nil, historyError(err)
 	}
@@ -52,8 +52,9 @@ func (c *Controller) clearLogs(ctx context.Context, q *pb.ClearLogsRequest, outc
 	}
 	// The icon cache carries its own deletion generation; a failed clear is reported
 	// exactly like the legacy implementation. The log data is already deleted here.
-	if c.icons != nil {
-		if err = c.icons.Clear(result.deletionGeneration); err != nil {
+	_ = c.waitIconsReady(ctx)
+	if icons := c.iconStore(); icons != nil {
+		if err = icons.Clear(result.deletionGeneration); err != nil {
 			return nil, historyError(errors.New("icon_cache_unavailable"))
 		}
 	}
@@ -77,7 +78,7 @@ func (c *Controller) updateLogSettings(ctx context.Context, q *pb.UpdateSettings
 	if err := logOperationExpired(q.OperationId, at); err != nil {
 		return nil, historyError(err)
 	}
-	job, err := c.logJob()
+	job, err := c.logJobWait(ctx)
 	if err != nil {
 		return nil, historyError(err)
 	}

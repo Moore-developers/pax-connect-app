@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"pax-connect/daemon/internal/sqlitedriver"
@@ -149,19 +150,36 @@ func (s *store) initialize(ctx context.Context, spec storeSpec) error {
 	if err := s.w.QueryRowContext(ctx, "PRAGMA schema_version").Scan(&schemaVersion); err != nil {
 		return err
 	}
-	if _, err := s.w.ExecContext(ctx, "PRAGMA auto_vacuum=INCREMENTAL"); err != nil {
+	var autoVacuum int
+	if err := s.w.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&autoVacuum); err != nil {
 		return fmt.Errorf("historystore: auto_vacuum: %w", err)
 	}
+	if autoVacuum != 2 {
+		if _, err := s.w.ExecContext(ctx, "PRAGMA auto_vacuum=INCREMENTAL"); err != nil {
+			return fmt.Errorf("historystore: auto_vacuum: %w", err)
+		}
+	}
 	var mode string
-	if err := s.w.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&mode); err != nil || mode != "wal" {
-		return fmt.Errorf("historystore: journal_mode %q: %w", mode, err)
+	if err := s.w.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+		return fmt.Errorf("historystore: journal_mode: %w", err)
+	}
+	if !strings.EqualFold(mode, "wal") {
+		if err := s.w.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&mode); err != nil || !strings.EqualFold(mode, "wal") {
+			return fmt.Errorf("historystore: journal_mode %q: %w", mode, err)
+		}
+	}
+	var tables int
+	if err := s.w.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table'").Scan(&tables); err != nil {
+		return fmt.Errorf("historystore: schema: %w", err)
+	}
+	if tables > 0 {
+		return checkVersion(ctx, s.w, spec.version)
 	}
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("historystore: schema: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	var tables int
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table'").Scan(&tables); err != nil {
 		return fmt.Errorf("historystore: schema: %w", err)
 	}

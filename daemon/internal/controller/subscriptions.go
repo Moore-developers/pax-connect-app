@@ -443,7 +443,7 @@ func (c *Controller) runRefresh(ctx context.Context, cancel context.CancelFunc, 
 		if attempt.HTTPStatus == 0 && code == "fetch_forbidden" {
 			attempt.HTTPStatus = 403
 		}
-		c.submitRefreshAttempt(id, source, nil, false, code, attempt, request, agent)
+		c.submitRefreshAttempt(id, source, nil, false, code, attempt, request, agent, nil, 0)
 		return
 	}
 	var batch importers.ParsedBatch
@@ -461,7 +461,7 @@ func (c *Controller) runRefresh(ctx context.Context, cancel context.CancelFunc, 
 	attempt.TotalMS = uint64(time.Since(attempt.At).Milliseconds())
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		attempt.Error = "fetch_timeout"
-		c.submitRefreshAttempt(id, source, nil, false, attempt.Error, attempt, request, agent)
+		c.submitRefreshAttempt(id, source, nil, false, attempt.Error, attempt, request, agent, nil, 0)
 		return
 	}
 	nodes, failed := collectNodes(batch)
@@ -481,7 +481,17 @@ func (c *Controller) runRefresh(ctx context.Context, cancel context.CancelFunc, 
 	if failure == "" {
 		attempt.Phase = "complete"
 	}
-	c.submitRefreshAttempt(id, source, nodes, complete, failure, attempt, request, agent)
+	var quota *config.SubscriptionQuota
+	if report.UserInfo != nil {
+		quota = &config.SubscriptionQuota{
+			UploadBytes:   report.UserInfo.UploadBytes,
+			DownloadBytes: report.UserInfo.DownloadBytes,
+			TotalBytes:    report.UserInfo.TotalBytes,
+			ExpireUnix:    report.UserInfo.ExpireUnix,
+			Known:         true,
+		}
+	}
+	c.submitRefreshAttempt(id, source, nodes, complete, failure, attempt, request, agent, quota, report.UpdateIntervalHours)
 }
 
 func collectNodes(batch importers.ParsedBatch) ([]config.SourceNode, int) {
@@ -497,7 +507,7 @@ func collectNodes(batch importers.ParsedBatch) ([]config.SourceNode, int) {
 	return nodes, failed
 }
 
-func (c *Controller) submitRefreshAttempt(id string, source config.SubscriptionRecord, nodes []config.SourceNode, complete bool, failure string, attempt config.SubscriptionAttempt, request *paxv1.RefreshSubscriptionRequest, agent string) {
+func (c *Controller) submitRefreshAttempt(id string, source config.SubscriptionRecord, nodes []config.SourceNode, complete bool, failure string, attempt config.SubscriptionAttempt, request *paxv1.RefreshSubscriptionRequest, agent string, quota *config.SubscriptionQuota, intervalHours uint32) {
 	telemetry.RecordDiagnostic(telemetry.Diagnostic{OperationID: id, Stage: "subscription_fetch", Phase: attempt.Phase, Code: failure, DurationMS: int64(attempt.TotalMS), Success: failure == ""})
 	evidence := operationEvidence(refreshLabel, failure, "", "")
 	evidence.Sections = []config.EventSection{{Kind: "objects", Title: "更新对象", Fields: []config.EventField{{Label: "订阅", Value: source.Name}}}, {Kind: "facts", Title: "当次结果", Fields: []config.EventField{{Label: "处理阶段", Value: attempt.Phase}, {Label: "解析有效线路", Value: fmt.Sprint(len(nodes))}, {Label: "正文完整", Value: fmt.Sprint(complete)}, {Label: "请求耗时", Value: fmt.Sprintf("%d ms", attempt.TotalMS)}}}}
@@ -526,6 +536,7 @@ func (c *Controller) submitRefreshAttempt(id string, source config.SubscriptionR
 			if err != nil {
 				return err
 			}
+			applySubscriptionQuota(&next, source.ID, quota, intervalHours)
 			evidence.Sections = append(evidence.Sections, config.EventSection{Kind: "metrics", Title: "当次变更", Fields: []config.EventField{{Label: "新增", Value: fmt.Sprint(report.Added)}, {Label: "更新", Value: fmt.Sprint(report.Updated)}, {Label: "移除", Value: fmt.Sprint(report.Removed)}, {Label: "保留", Value: fmt.Sprint(report.Kept)}}})
 		}
 		c.pruneRemoved(ctx, &next)

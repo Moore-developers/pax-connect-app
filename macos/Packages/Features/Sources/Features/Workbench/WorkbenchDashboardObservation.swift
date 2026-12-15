@@ -22,6 +22,11 @@ private struct DashboardAnalysisInput: Equatable {
   var message: String
   var available: Bool
 }
+private struct DashboardAnalysisFastInput: Equatable {
+  var trafficRevision: UInt64
+  var todayBytes: UInt64
+  var available: Bool
+}
 
 private struct DashboardLifecycleInput: Equatable {
   var connected: Bool
@@ -59,7 +64,9 @@ extension WorkbenchDashboardViewController {
     } apply: { [weak self] _, next in
       guard let self else { return }
       if !next.dashboard { self.refreshOnNextEntry = true }
-      self.regionObserver.setVisible(self.pageVisible && next.visible && next.dashboard)
+      let visible = self.pageVisible && next.visible && next.dashboard
+      self.regionObserver.setVisible(visible)
+      if visible { self.startLiveSpeedTimer() } else { self.stopLiveSpeedTimer() }
       self.reconcileCalendar()
       self.syncTelemetry()
     }
@@ -80,16 +87,37 @@ extension WorkbenchDashboardViewController {
         session: telemetry.sessionGeneration)
     } apply: { [weak self] old, next in
       guard let self else { return }
+      if old?.session != next.session {
+        self.live.routeTrendCache.removeAll()
+        self.live.prewarmedCatalogRevision = 0
+      }
       let changed =
         old?.route?.id != next.route?.id
         || old?.route?.configRevision != next.route?.configRevision
       if changed || old?.session != next.session {
-        self.live.trendHistory = []
         self.live.trendFailed = false
-        self.live.trendRouteID = ""
+        if let route = next.route,
+          let cached = self.live.routeTrendCache[
+            DashboardLiveState.trendCacheKey(id: route.id, revision: route.configRevision)]
+        {
+          // L1: O(1) 0.01ms 命中内存热字典，切线零闪烁直出完整 30 点曲线！
+          self.live.trendHistory = cached
+          self.live.trendRouteID = route.id
+          self.live.trendConfigRevision = route.configRevision
+        } else {
+          self.live.trendHistory = []
+          self.live.trendRouteID = ""
+        }
         if changed { self.requestRead(.route, restart: true) }
       }
       self.applyRoute(routes: routes, connection: connection, running: next.running)
+    }
+    // L4: 概览可见时，后端每次产出新测速点立即直出（后端已自控 1.5s 热身 / 10s 稳态），绕过前端 10s 节流门。
+    observeRegion("routeHistoryFast") {
+      telemetry.history.routeHistoryRevision
+    } apply: { [weak self] old, next in
+      guard let self, let old, old != next else { return }
+      self.requestRead(.route, restart: true)
     }
     observeRegion("today") {
       DashboardTodayInput(
@@ -107,23 +135,18 @@ extension WorkbenchDashboardViewController {
       }
       self.reconcileCalendar()
       self.applyTraffic()
-      if next.available && old?.available == false && !self.todayLoaded {
+      self.applyRoute(
+        routes: routes, connection: connection,
+        running: connection.status == .protected || connection.status == .degraded)
+      if next.available && (old == nil || old?.available == false) && !self.todayLoaded {
         self.requestRead(.today, restart: true)
       }
     }
-    observeRegion("usage") {
-      let state = telemetry.aiUsage
-      return DashboardUsageInput(
-        session: telemetry.sessionGeneration, generation: state?.generation ?? 0,
-        error: state?.errorCode ?? "")
-    } apply: { [weak self] old, next in
-      guard let self else { return }
-      if let old, old.session != next.session || old.generation != next.generation {
-        self.syncOverviewValidity()
-        if self.pageRefresh == nil { self.requestRead(.usage, restart: true) }
-      }
-      self.live.usageState = telemetry.aiUsage
-      self.applyUsage()
+    observeRegion("dashboardDigest") {
+      telemetry.dashboardDigest
+    } apply: { [weak self] _, next in
+      guard let self, let next else { return }
+      self.applyDashboardDigest(next)
     }
     observeRegion("analysis") { [weak self] in
       DashboardAnalysisInput(
@@ -131,8 +154,52 @@ extension WorkbenchDashboardViewController {
         loading: self?.analysisStore.liveLoading ?? false,
         message: self?.analysisStore.stateMessage ?? "", available: telemetry.trafficAvailable)
     } apply: { [weak self] old, next in
-      self?.presentAnalysis()
-      if old?.available == false && next.available { self?.requestRead(.analysis, restart: true) }
+      guard let self else { return }
+      self.presentAnalysis()
+      let digestBacked =
+        telemetry.dashboardDigest?.hydrated == true
+        && self.analysisStore.direction == .all
+        && self.analysisStore.search.isEmpty
+      if digestBacked {
+        self.live.initialAnalysisRequested = true
+        return
+      }
+      if next.available && (!self.live.initialAnalysisRequested || old?.available == false) {
+        self.live.initialAnalysisRequested = true
+        self.requestRead(.analysis, restart: true)
+      } else if !next.available {
+        self.live.initialAnalysisRequested = false
+      }
+    }
+    // 亚秒级破冰 + 前台实时快刷：DashboardDigest 已接管默认全量视图；仅在筛选/搜索或未水合时回退。
+    observeRegion("analysisFast") {
+      let snap = connection.todayTraffic
+      return DashboardAnalysisFastInput(
+        trafficRevision: telemetry.history.trafficRevision,
+        todayBytes: snap.uploadBytes &+ snap.downloadBytes,
+        available: telemetry.trafficAvailable)
+    } apply: { [weak self] old, next in
+      guard let self, let old, next.available, !self.analysisStore.liveFrozen else { return }
+      if telemetry.dashboardDigest?.hydrated == true
+        && self.analysisStore.direction == .all
+        && self.analysisStore.search.isEmpty
+      {
+        return
+      }
+      let revMoved = next.trafficRevision != old.trafficRevision
+      let bytesGrew = next.todayBytes > old.todayBytes && next.todayBytes > 0
+      guard revMoved || bytesGrew else { return }
+      if self.analysisStore.livePage.items.isEmpty {
+        guard !self.analysisStore.liveLoading else { return }
+        self.live.lastFastAnalysisAt = Date()
+        self.requestRead(.analysis, restart: true)
+        return
+      }
+      guard revMoved, !self.analysisStore.liveLoading else { return }
+      let now = Date()
+      if let last = self.live.lastFastAnalysisAt, now.timeIntervalSince(last) < 1.5 { return }
+      self.live.lastFastAnalysisAt = now
+      self.requestRead(.analysis, restart: false)
     }
     observeRegion("activity") {
       [
@@ -145,7 +212,17 @@ extension WorkbenchDashboardViewController {
         self.syncOverviewValidity()
       }
       self.applyActivity()
-      if old?.last == 0 && next.last == 1 { self.requestRead(.activity, restart: true) }
+      if telemetry.dashboardDigest?.hydrated == true {
+        self.live.initialActivityRequested = true
+        return
+      }
+      let ready = next.last == 1
+      if ready && (!self.live.initialActivityRequested || old?.last == 0) {
+        self.live.initialActivityRequested = true
+        self.requestRead(.activity, restart: true)
+      } else if !ready {
+        self.live.initialActivityRequested = false
+      }
     }
     observeRegion("feedback") {
       connection.feedback
@@ -157,7 +234,8 @@ extension WorkbenchDashboardViewController {
         hasRoutes: routes.routes.contains { !$0.hidden },
         channelFailed: connection.currentPathSupported && connection.proxyEnabled
           && connection.currentPathCheck.state == "failed",
-        needsAuthorization: connection.needsServiceAuthorization)
+        needsAuthorization: connection.needsServiceAuthorization
+          && !connection.authorizationSheetPresented)
     } apply: { [weak self] _, next in
       self?.applyAction(next)
     }
@@ -195,15 +273,16 @@ extension WorkbenchDashboardViewController {
     live.problems = []
     live.operations = []
     live.activityInvalidation = nil
+    live.activityHistory = nil
     live.problemsLoaded = false
     live.operationsLoaded = false
     live.problemsFailed = false
     live.operationsFailed = false
+    live.lastPresentedActivity = nil
     applyTraffic()
-    applyUsage()
     applyActivity()
     presentAnalysis()
-    for group in [DashboardReadGroup.today, .analysis, .usage, .activity] {
+    for group in [DashboardReadGroup.today, .analysis, .activity] {
       requestRead(group, restart: true)
     }
   }

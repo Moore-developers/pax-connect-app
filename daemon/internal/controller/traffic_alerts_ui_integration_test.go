@@ -47,10 +47,11 @@ func TestTrafficAlertsNativeFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = CloseHistoryFixture(c, context.Background()) }()
-	c.ingest = &historyIngest{}
+	in := &historyIngest{}
+	c.ingest.Store(in)
 	beginning := time.Now().Add(-25 * time.Hour)
 	tick := func() {
-		c.ingest.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: beginning, last: time.Now()})
+		in.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: beginning, last: time.Now()})
 	}
 	tick()
 	if _, err = os.Stat(filepath.Join(dir, "seeded")); os.IsNotExist(err) {

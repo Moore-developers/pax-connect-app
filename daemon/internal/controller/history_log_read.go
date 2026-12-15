@@ -29,8 +29,19 @@ func (c *Controller) logJob() (*historyLogs, error) {
 	return l, nil
 }
 
+// logJobWait waits for async Stage-1 log initialization (if active) before returning the writer.
+func (c *Controller) logJobWait(ctx context.Context) (*historyLogs, error) {
+	if err := c.waitLogsReady(ctx); err != nil {
+		return nil, err
+	}
+	return c.logJob()
+}
+
 // logStore returns the log database through the controller's configured writer.
 func (c *Controller) logStore(ctx context.Context) (logReads, error) {
+	if err := c.waitLogsReady(ctx); err != nil {
+		return nil, err
+	}
 	c.logsMu.Lock()
 	l := c.logs
 	c.logsMu.Unlock()
@@ -115,14 +126,31 @@ func (c *Controller) QueryLogs(ctx context.Context, q *pb.LogQuery) (*pb.LogPage
 	if _, err := c.logStore(ctx); err != nil {
 		return nil, historyError(err)
 	}
+	isSummaryView := q != nil && (q.View == "operations" || q.View == "problems")
 	var hotVer logHotVersion
 	var hotKey string
 	if meta, ok := c.logStateSnapshot(); ok && c.logHot != nil {
-		hotVer = makeLogHotVersion(meta, c.publishedTrafficMeta().Collection, c.logsCommitSerial())
 		hotKey = logHotQueryKey(q, c.now())
-		if cached, hit := c.logHot.getPage(hotVer, hotKey); hit {
-			if c.readTokens.ensureLive(ctx, cached.ReadToken) == nil {
-				return cached, nil
+		if isSummaryView {
+			var opSerial uint64
+			if l, lerr := c.logJob(); lerr == nil && l != nil {
+				opSerial = l.nonActivitySerial.Load()
+			}
+			scopedSafe := q.From != nil && meta.LogRemovalBeforeMs > 0 && q.From.AsTime().UnixMilli() >= meta.LogRemovalBeforeMs
+			hotVer = makeOpLogHotVersion(meta, c.publishedTrafficMeta().Collection, opSerial, scopedSafe)
+			if cached, hit := c.logHot.getOpPage(hotVer, hotKey); hit {
+				if c.readTokens.ensureLive(ctx, cached.ReadToken) == nil {
+					cached.History = historyState(c.logsHistoryMeta(meta))
+					cached.HeadSequence = meta.HeadSequence
+					return cached, nil
+				}
+			}
+		} else {
+			hotVer = makeLogHotVersion(meta, c.publishedTrafficMeta().Collection, c.logsCommitSerial())
+			if cached, hit := c.logHot.getPage(hotVer, hotKey); hit {
+				if c.readTokens.ensureLive(ctx, cached.ReadToken) == nil {
+					return cached, nil
+				}
 			}
 		}
 	}
@@ -134,7 +162,11 @@ func (c *Controller) QueryLogs(ctx context.Context, q *pb.LogQuery) (*pb.LogPage
 		return nil, historyError(err)
 	}
 	if hotKey != "" && c.logHot != nil {
-		c.logHot.putPage(hotVer, hotKey, out)
+		if isSummaryView {
+			c.logHot.putOpPage(hotVer, hotKey, out)
+		} else {
+			c.logHot.putPage(hotVer, hotKey, out)
+		}
 	}
 	return out, nil
 }
@@ -176,7 +208,7 @@ func (cache *readTokenCache) dropLogEvidenceLocked() { cache.dropLogEvidenceBefo
 func (cache *readTokenCache) dropLogEvidenceBeforeLocked(before int64) {
 	for token, r := range cache.reads {
 		if r.kind != trafficDetailReadKind && (r.kind == "logs" || r.logEvidence) &&
-			(before <= 0 || r.kind != "logs" || r.from.UnixMilli() < before) {
+			(before <= 0 || (r.kind != "logs" && r.kind != "traffic") || r.from.UnixMilli() < before) {
 			delete(cache.reads, token)
 		}
 	}

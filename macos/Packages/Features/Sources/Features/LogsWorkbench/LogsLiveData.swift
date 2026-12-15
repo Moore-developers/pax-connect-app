@@ -8,6 +8,9 @@ extension LogsWorkbenchStore {
     telemetry.onLiveLogDelta = { [weak self] delta in
       self?.applyLiveDelta(delta)
     }
+    if let digest = telemetry.logsDigest {
+      applyLogsDigest(digest)
+    }
   }
   func stopQueries() {
     queryTask?.cancel()
@@ -72,6 +75,11 @@ extension LogsWorkbenchStore {
       resetDirectoryOrder = true
       rangeStart = nil
       rangeEnd = nil
+      if !recovering, isOnDefaultDigestSlice, let digest = telemetry?.logsDigest, digest.hydrated,
+        applyLogsDigest(digest)
+      {
+        return
+      }
     }
     await reload(fresh: true, followsLatest: !entering && !recovering)
   }

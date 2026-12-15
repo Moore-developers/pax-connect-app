@@ -191,19 +191,20 @@ func TestConsumerRegistrationIsSealedByStart(t *testing.T) {
 	closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	t.Cleanup(func() { _ = c.CloseHistoryIngest(closeCtx) })
-	if err = c.ingest.consumers.Register("late", historystore.Cursor{}); !errors.Is(err, errConsumersSealed) {
+	in := c.ingest.Load()
+	if err = in.consumers.Register("late", historystore.Cursor{}); !errors.Is(err, errConsumersSealed) {
 		t.Fatalf("late Register: %v", err)
 	}
 	if err = c.ConfigureHistoryConsumers("late"); !errors.Is(err, errConsumersSealed) {
 		t.Fatalf("late ConfigureHistoryConsumers: %v", err)
 	}
-	got := c.ingest.consumers.snapshot()
+	got := in.consumers.snapshot()
 	if len(got) != 2 {
 		t.Fatalf("pre-registered consumers not used by ingest: %v", got)
 	}
-	c.ingest.consumers.Advance(HistoryConsumerLogs, historystore.Cursor{Session: "S1", Seq: 1})
-	c.ingest.consumers.Unregister(HistoryConsumerTraffic)
-	if got = c.ingest.consumers.snapshot(); len(got) != 1 {
+	in.consumers.Advance(HistoryConsumerLogs, historystore.Cursor{Session: "S1", Seq: 1})
+	in.consumers.Unregister(HistoryConsumerTraffic)
+	if got = in.consumers.snapshot(); len(got) != 1 {
 		t.Fatalf("Advance/Unregister must keep working after sealing: %v", got)
 	}
 }

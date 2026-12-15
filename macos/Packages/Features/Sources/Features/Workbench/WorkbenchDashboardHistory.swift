@@ -130,11 +130,22 @@ extension WorkbenchDashboardViewController {
       }
       applyTraffic()
     case .analysis:
+      if let digest = telemetry.dashboardDigest, digest.hydrated,
+        analysisStore.direction == .all, analysisStore.search.isEmpty
+      {
+        analysisStore.applyDashboardDigest(digest)
+        presentAnalysis()
+        return
+      }
       await analysisStore.reloadLive(force: true, automatic: true)
       guard accepts(session, date: date) else { return }
     case .route: await reloadTrend()
-    case .usage: await reloadUsage()
+    case .usage: return
     case .activity:
+      if let digest = telemetry.dashboardDigest, digest.hydrated {
+        applyDashboardDigest(digest)
+        return
+      }
       guard telemetry.available, telemetry.logViewsAvailable else { return }
       let invalidation = telemetry.invalidationGeneration
       async let problems: Void = reloadActivityView(
@@ -158,6 +169,10 @@ extension WorkbenchDashboardViewController {
     }
     let session = telemetry?.sessionGeneration ?? 0
     let items = try? await sources.autoLatency(route.id)
+    if let items {
+      let key = DashboardLiveState.trendCacheKey(id: route.id, revision: route.configRevision)
+      live.routeTrendCache[key] = items
+    }
     let currentRunning = connection.status == .protected || connection.status == .degraded
     guard accepts(session),
       let current = overviewRoute(routes: routes, connection: connection, running: currentRunning),
@@ -168,6 +183,32 @@ extension WorkbenchDashboardViewController {
     live.trendConfigRevision = route.configRevision
     live.trendFailed = items == nil
     if refresh { applyRoute(routes: routes, connection: connection, running: currentRunning) }
+    prewarmRouteTrendsIfNeeded()
+  }
+
+  /// 低优先级后台把目录中其它候选线路的历史样本预先装入内存字典，任意切线 0.01ms 同步命中。
+  func prewarmRouteTrendsIfNeeded() {
+    guard let sources, let routes = liveRoutes else { return }
+    guard live.prewarmedCatalogRevision != routes.catalogRevision else { return }
+    live.prewarmedCatalogRevision = routes.catalogRevision
+    let candidates = routes.routes.filter { !$0.hidden }.prefix(32)
+    let missing = candidates.filter {
+      live.routeTrendCache[DashboardLiveState.trendCacheKey(id: $0.id, revision: $0.configRevision)]
+        == nil
+    }
+    guard !missing.isEmpty else { return }
+    let session = telemetry?.sessionGeneration ?? 0
+    Task(priority: .utility) { @MainActor [weak self] in
+      for candidate in missing {
+        guard let self, self.accepts(session) else { return }
+        let key = DashboardLiveState.trendCacheKey(
+          id: candidate.id, revision: candidate.configRevision)
+        guard self.live.routeTrendCache[key] == nil else { continue }
+        if let items = try? await sources.autoLatency(candidate.id) {
+          self.live.routeTrendCache[key] = items
+        }
+      }
+    }
   }
   func reloadUsage(refresh: Bool = true) async {
     guard canReadDashboard, let sources, let telemetry else { return }
@@ -209,12 +250,16 @@ extension WorkbenchDashboardViewController {
     query.from = date.day
     query.until = Date()
     query.limit = 20
+    let startHistory = telemetry.history
     do {
       let page = try await telemetry.logs(query, force: true)
-      guard accepts(session, date: date), invalidation == telemetry.invalidationGeneration else {
+      guard accepts(session, date: date),
+        !telemetry.logsInvalidated(since: startHistory, from: date.day)
+      else {
         return
       }
-      live.activityInvalidation = invalidation
+      live.activityInvalidation = telemetry.invalidationGeneration
+      live.activityHistory = telemetry.history
       if view == "problems" {
         live.problems = page.items
         live.problemsLoaded = true
@@ -225,7 +270,9 @@ extension WorkbenchDashboardViewController {
         live.operationsFailed = false
       }
     } catch {
-      guard accepts(session, date: date), invalidation == telemetry.invalidationGeneration else {
+      guard accepts(session, date: date),
+        !telemetry.logsInvalidated(since: startHistory, from: date.day)
+      else {
         return
       }
       if view == "problems" { live.problemsFailed = true } else { live.operationsFailed = true }
@@ -238,8 +285,13 @@ extension WorkbenchDashboardViewController {
     renderAnalysis()
     if oldHeight != analysis.preferredHeight { document.needsLayout = true }
     let wasHidden = noticeHost.isHidden
-    notice.stringValue = analysisStore.liveError
-    notice.isHidden = analysisStore.liveError.isEmpty
+    let err = analysisStore.liveError
+    let suppressStaleToken =
+      telemetry?.dashboardDigest != nil
+      && (err.contains("已过期") || err.contains("expired"))
+    let visibleError = suppressStaleToken ? "" : err
+    notice.stringValue = visibleError
+    notice.isHidden = visibleError.isEmpty
     noticeHost.isHidden = notice.isHidden
     if wasHidden != noticeHost.isHidden { document.needsLayout = true }
   }

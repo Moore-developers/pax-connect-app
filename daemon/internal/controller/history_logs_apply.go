@@ -187,6 +187,9 @@ func (l *historyLogs) applyEventWithSummary(ctx context.Context, tx *historystor
 		}
 	}
 	inserted, _, err := tx.AppendEvent(ctx, e)
+	if inserted && err == nil && (logViewKey(e, "operations") != "" || logViewKey(e, "problems") != "") {
+		l.nonActivityDirty = true
+	}
 	return inserted, err
 }
 

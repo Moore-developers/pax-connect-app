@@ -78,6 +78,7 @@ type historyIngest struct {
 	consumers      *journalConsumers
 	now            func() time.Time
 	wait           func(context.Context, time.Duration) bool
+	pollInterval   func() time.Duration
 	// onRows runs after a commit that stored observation or gap rows: the log job consumes them now.
 	onRows     func()
 	onBatch    func(config.ObservationBatch, time.Time)
@@ -104,12 +105,54 @@ type historyIngest struct {
 	span              coverageSpan
 	coverage          atomic.Pointer[coverageSpan] // immutable successful-poll proof for alert reads
 	closed            []journalPoll                // ended spans waiting for a commit, oldest first
+	wake              chan struct{}
+	lastPokeNs        atomic.Int64
 }
 
 func newHistoryIngest(journal ingestJournal, core observationPager) *historyIngest {
-	return &historyIngest{journal: journal, core: core, live: newLiveState(), consumers: newJournalConsumers(),
-		now: time.Now, wait: func(ctx context.Context, d time.Duration) bool { return cadence.Wait(ctx, d) }, seeding: true,
+	in := &historyIngest{journal: journal, core: core, live: newLiveState(), consumers: newJournalConsumers(),
+		now: time.Now, seeding: true, wake: make(chan struct{}, 1),
 		coreBackoff: backoff{max: 30 * time.Second}, journalBackoff: backoff{max: 60 * time.Second}}
+	in.wait = func(ctx context.Context, d time.Duration) bool {
+		if d <= 0 {
+			return ctx.Err() == nil
+		}
+		// Only wake out of coreBackoff; never interrupt journalBackoff (disk/IO protection).
+		if in.coreDown && !in.journalDown && in.wake != nil {
+			timer := time.NewTimer(d)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return false
+			case <-timer.C:
+				return true
+			case <-in.wake:
+				return ctx.Err() == nil
+			}
+		}
+		return cadence.Wait(ctx, d)
+	}
+	return in
+}
+
+// poke wakes historyIngest out of coreBackoff when pax-core transitions to STARTED.
+// Guarded by a 1s cooldown and does NOT reset coreBackoff early (reset still happens only after a live batch succeeds).
+func (in *historyIngest) poke() {
+	if in == nil || in.wake == nil {
+		return
+	}
+	nowNs := time.Now().UnixNano()
+	prev := in.lastPokeNs.Load()
+	if prev > 0 && nowNs-prev < int64(time.Second) {
+		return
+	}
+	if !in.lastPokeNs.CompareAndSwap(prev, nowNs) {
+		return
+	}
+	select {
+	case in.wake <- struct{}{}:
+	default:
+	}
 }
 
 // start seals the consumer registry and launches the goroutine; it exits when ctx ends.
@@ -208,7 +251,7 @@ func (in *historyIngest) runStream(ctx context.Context, streamer observationStre
 		return 0, false
 	}
 	if ctx.Err() != nil {
-		return ingestPollInterval, true
+		return in.idleInterval(), true
 	}
 	if journalFailDelay > 0 {
 		return journalFailDelay, true
@@ -279,7 +322,7 @@ func (in *historyIngest) step(ctx context.Context) time.Duration {
 	in.coreDown = false
 	in.coreBackoff.reset()
 	if ctx.Err() != nil {
-		return ingestPollInterval
+		return in.idleInterval()
 	}
 	// Live state first: Watch keeps moving while the journal is failing, and its own
 	// watermark makes the later re-pull of the same records harmless.
@@ -297,18 +340,27 @@ func (in *historyIngest) step(ctx context.Context) time.Duration {
 	in.journalRecovered()
 	if !plan.more {
 		in.spins = 0
-		return ingestPollInterval
+		return in.idleInterval()
 	}
 	// A core that keeps claiming more while nothing moves must not make a hot loop.
 	if in.cursor != before || in.resetCursor != beforeReset || plan.seeded {
 		in.spins = 0
 	} else if in.spins >= ingestMaxSpins {
 		in.spins = 0
-		return ingestPollInterval
+		return in.idleInterval()
 	} else {
 		in.spins++
 	}
 	return 0
+}
+
+func (in *historyIngest) idleInterval() time.Duration {
+	if in.pollInterval != nil {
+		if d := in.pollInterval(); d > 0 {
+			return d
+		}
+	}
+	return ingestPollInterval
 }
 
 func (in *historyIngest) read(ctx context.Context) (config.ObservationBatch, error) {
@@ -497,13 +549,24 @@ func (c *Controller) ConfigureHistoryIngest(ctx context.Context, directory strin
 		in.consumers = c.consumers
 	}
 	c.consumers = in.consumers
+	in.pollInterval = func() time.Duration {
+		if c.ViewVisible("dashboard") || c.ViewVisible("traffic") {
+			return cadence.HistoryIngestVisible
+		}
+		return ingestPollInterval
+	}
 	in.onRows = func() {
 		if l, err := c.logJob(); err == nil && l != nil {
 			l.poke()
 		}
+		if c.ViewVisible("dashboard") || c.ViewVisible("traffic") {
+			if t := c.trafficJob(); t != nil {
+				t.pokeThrottled(cadence.HistoryTrafficVisible)
+			}
+		}
 	}
 	in.onBatch = c.observeLiveBatch
-	c.ingest = in
+	c.ingest.Store(in)
 	c.liveView.Store(in.live)
 	if t := c.trafficJob(); t != nil {
 		// Queue recovery behind the writer's bounded SQLite work without waiting: capture and
@@ -525,8 +588,9 @@ func (c *Controller) ConfigureHistoryIngest(ctx context.Context, directory strin
 
 // CloseHistoryIngest stops the capture goroutine and closes the journal.
 func (c *Controller) CloseHistoryIngest(ctx context.Context) error {
-	if c.ingest == nil {
+	in := c.ingest.Swap(nil)
+	if in == nil {
 		return nil
 	}
-	return c.ingest.stop(ctx)
+	return in.stop(ctx)
 }

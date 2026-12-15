@@ -7,7 +7,7 @@ import PaxUI
 @MainActor
 public final class MenuBarMenuController: NSObject, NSMenuDelegate {
   public enum Destination {
-    case openMainWindow, dashboard, routes, importRoutes, traffic, aiSessions, toggleContextFloat,
+    case openMainWindow, dashboard, routes, importRoutes, traffic, aiSessions,
       logs, settings, diagnostics, toggleProxy
   }
   public let menu = NSMenu(title: "Pax Connect")
@@ -29,11 +29,7 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
   private let toggleItem = NSMenuItem()
   private let feedbackItem = NSMenuItem()
   private let problemItem = NSMenuItem()
-  private let contextFloatItem = NSMenuItem()
   private let quitItem = NSMenuItem()
-  private var contextSnapshot: AISessionMonitorSnapshot = .empty
-  private var contextRecovery: AISessionMonitorRecovery?
-  private var contextFloatVisible = false
 
   public init(
     routes: RoutesStore, connection: ConnectionStore,
@@ -83,16 +79,6 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
     build()
     update()
   }
-  public func updateContextMonitor(
-    snapshot: AISessionMonitorSnapshot,
-    recovery: AISessionMonitorRecovery?,
-    isFloatVisible: Bool
-  ) {
-    contextSnapshot = snapshot
-    contextRecovery = recovery
-    contextFloatVisible = isFloatVisible
-    updateContextFloatItem()
-  }
   public func menuDidClose(_ menu: NSMenu) { session.close() }
   private func build() {
     menu.removeAllItems()
@@ -115,14 +101,6 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
     emptyRoutesItem.isEnabled = false
     menu.addItem(emptyRoutesItem)
     for row in session.recommendationRows { addRoute(row) }
-    menu.addItem(.separator())
-    configure(contextFloatItem, title: "", action: #selector(openPage(_:)))
-    contextFloatItem.representedObject = Destination.toggleContextFloat
-    contextFloatItem.image = icon("sidebar.squares.right")
-    contextFloatItem.keyEquivalent = "w"
-    contextFloatItem.keyEquivalentModifierMask = [.option, .shift]
-    updateContextFloatItem()
-    menu.addItem(contextFloatItem)
     menu.addItem(.separator())
     add(context.text("app.open_main_window"), .openMainWindow, symbol: "macwindow")
     configure(quitItem, title: "", action: #selector(terminate))
@@ -181,7 +159,6 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
     for item in menu.items where item.action == #selector(openPage(_:)) {
       item.isEnabled = !isTerminating
     }
-    updateContextFloatItem()
     emptyRoutesItem.title = context.text("network_controls.f79a978d6b")
     emptyRoutesItem.isHidden = session.selectedRow != nil || !session.recommendationRows.isEmpty
     if let selected = session.selectedRow {
@@ -218,49 +195,6 @@ public final class MenuBarMenuController: NSObject, NSMenuDelegate {
       row.route.name + (row.checked ? context.text("network_controls.acfd7e498c") : "，")
         + row.latency)
     item.representedObject = row.id
-  }
-  private func updateContextFloatItem() {
-    let english = context.language == .english
-    if let rec = contextRecovery {
-      contextFloatItem.title =
-        english
-        ? "Session Context · Compacted to \(rec.toContextK)k (-\(rec.dropPercent)%)"
-        : "会话上下文 · 已压缩至 \(rec.toContextK)k（省 \(rec.dropPercent)%）"
-      contextFloatItem.toolTip = context.text(
-        "ai_context_status.tooltip_compacted",
-        ["contextK": String(rec.toContextK), "drop": String(rec.dropPercent)])
-    } else if let risk = contextSnapshot.topRiskItem {
-      let needCount = max(1, contextSnapshot.riskCount + contextSnapshot.rewriteCount)
-      if english {
-        let detail = needCount > 1 ? "\(needCount) alerts" : "Action needed"
-        contextFloatItem.title = "Session Context · \(risk.contextK)k (\(detail))"
-      } else {
-        let detail = needCount > 1 ? "\(needCount) 项预警" : "需处理"
-        contextFloatItem.title = "会话上下文 · \(risk.contextK)k（\(detail)）"
-      }
-      contextFloatItem.toolTip = context.text(
-        "ai_context_status.tooltip_risk",
-        [
-          "project": risk.displayProject, "badge": risk.badge,
-          "contextK": String(risk.contextK), "limitK": String(risk.limitK),
-        ])
-    } else if let latest = contextSnapshot.latestItem {
-      contextFloatItem.title =
-        english
-        ? "Session Context · \(latest.contextK)k (Healthy)"
-        : "会话上下文 · \(latest.contextK)k（正常）"
-      contextFloatItem.toolTip = context.text(
-        "ai_context_status.tooltip_healthy",
-        [
-          "project": latest.displayProject,
-          "contextK": String(latest.contextK), "limitK": String(latest.limitK),
-        ])
-    } else {
-      contextFloatItem.title = english ? "Session Context Panel" : "会话上下文浮窗"
-      contextFloatItem.toolTip = context.text("ai_context_status.tooltip_default")
-    }
-    contextFloatItem.state = contextFloatVisible ? .on : .off
-    contextFloatItem.isEnabled = !isTerminating
   }
   @objc private func selectRoute(_ sender: NSMenuItem) {
     guard !isTerminating, let id = sender.representedObject as? String else { return }

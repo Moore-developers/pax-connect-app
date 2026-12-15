@@ -21,7 +21,65 @@ extension AppDelegate {
     stableBackendTask?.cancel()
     let previous = connectionTask
     stopBackendConnection(nil)
+    let isInitialLaunch = !hasEverConnectedBackend && !automatic
+    let fastPassed: Bool
+    let prelaunch: PaxdLauncher.FastPrelaunch?
+    if debugSocket == nil,
+      DaemonInstaller.canFastPassDaemonLaunch(onBackgroundFailure: { [weak self] error in
+        guard let self, self.terminationTask == nil else { return }
+        self.launcher.forceTerminateNow()
+        self.stopBackendConnection(error)
+        backendLog.error(
+          "deferred_validation_failed reason=\(String(describing: error), privacy: .public)")
+      })
+    {
+      fastPassed = true
+      prelaunch = launcher.prelaunchIfFastPath()
+    } else {
+      fastPassed = false
+      prelaunch = nil
+    }
     store.setBackendRecoveryInProgress(true)
+    if isInitialLaunch {
+      store.setInitialBackendLaunchInProgress(true)
+    }
+
+    // Ultra-fast off-MainActor path: when daemon was prelaunched before window construction,
+    // wait for READY, bind socket, and run Hello+Watch completely off MainActor so gRPC
+    // completes concurrently with AppKit's first window layout & paint.
+    if let prelaunch, previous == nil {
+      let token = connectionGeneration
+      let connection = commandConnection
+      let session = ConnectionSession(transport: connection)
+      let started = ContinuousClock.now
+      paxdSocket = prelaunch.socketPath
+      connectionTask = Task.detached(priority: .userInitiated) { [weak self] in
+        let ready = await prelaunch.waitReady()
+        guard !Task.isCancelled else { return }
+        if !ready {
+          await MainActor.run { [weak self] in
+            guard let self, self.connectionGeneration == token, self.terminationTask == nil else {
+              return
+            }
+            self.store.setInitialBackendLaunchInProgress(false)
+            self.publishBackend(.failed(.unavailable))
+            self.store.setBackendRecoveryInProgress(false)
+            self.revealLiveWindow(reason: "recovery_failed")
+          }
+          return
+        }
+        await connection.useSocket(prelaunch.socketPath)
+        guard !Task.isCancelled else { return }
+        backendLog.info(
+          "connection_started automatic=\(automatic) fast_pass=true elapsed=\(String(describing: started.duration(to: .now)), privacy: .public)"
+        )
+        await session.run { [weak self] update in
+          await self?.consumeBackend(update, generation: token)
+        }
+      }
+      return
+    }
+
     startupTask = Task { [weak self] in
       guard let self else { return }
       let started = ContinuousClock.now
@@ -33,9 +91,14 @@ extension AppDelegate {
         if let debugSocket = self.debugSocket {
           path = debugSocket
         } else {
-          guard await DaemonInstaller.validateForDaemonLaunch() == nil,
-            let fingerprint = DaemonInstaller.fingerprint
-          else { throw ClientError.installationInvalid }
+          if !fastPassed {
+            guard await DaemonInstaller.validateForDaemonLaunch() == nil else {
+              throw ClientError.installationInvalid
+            }
+          }
+          guard let fingerprint = DaemonInstaller.fingerprint else {
+            throw ClientError.installationInvalid
+          }
           path = try await self.launcher.start(fingerprint: fingerprint)
         }
         try Task.checkCancellation()
@@ -44,11 +107,12 @@ extension AppDelegate {
         self.prepareLiveWindow()
         self.connectBackend()
         backendLog.info(
-          "connection_started automatic=\(automatic) elapsed=\(String(describing: started.duration(to: .now)), privacy: .public)"
+          "connection_started automatic=\(automatic) fast_pass=\(fastPassed) elapsed=\(String(describing: started.duration(to: .now)), privacy: .public)"
         )
       } catch {
         guard !Task.isCancelled else { return }
         let failure = error as? ClientError ?? .unknown
+        self.store.setInitialBackendLaunchInProgress(false)
         self.publishBackend(.failed(failure))
         self.store.setBackendRecoveryInProgress(false)
         self.revealLiveWindow(reason: "recovery_failed")
@@ -81,7 +145,6 @@ extension AppDelegate {
     telemetry.consume(update)
     aiUsageStore.consume(update)
     aiProfilesStore.consume(update)
-    aiContextMonitorStore.consume(update)
     switch update {
     case .retrying, .failed, .disconnected:
       authorizationTask?.cancel()
@@ -107,6 +170,8 @@ extension AppDelegate {
     publishBackend(update)
     switch update {
     case .ready:
+      hasEverConnectedBackend = true
+      store.setInitialBackendLaunchInProgress(false)
       store.setBackendRecoveryInProgress(false)
       revealLiveWindow(reason: "live_ready")
       let elapsed = launchStarted.duration(to: .now)
@@ -123,6 +188,7 @@ extension AppDelegate {
       }
     case .retrying, .failed, .disconnected:
       stableBackendTask?.cancel()
+      store.setInitialBackendLaunchInProgress(false)
       store.setBackendRecoveryInProgress(false)
     case .connecting, .events: break
     }

@@ -52,7 +52,6 @@ public actor DaemonConnection {
       try self.validateIdentity(hello)
       self.liveClient = client
       defer { self.liveClient = nil }
-      let snapshot = try await service.getSnapshot(.init(), options: options)
       let handshake = DaemonHandshake(
         daemonVersion: hello.daemonVersion,
         protocolVersion: hello.protocolVersion, snapshotSeq: hello.snapshotSeq,
@@ -62,7 +61,7 @@ public actor DaemonConnection {
       let boundary = SubscriptionBoundary()
       try await withThrowingTaskGroup(of: Void.self) { group in
         group.addTask {
-          try await service.watch(.with { $0.fromSeq = snapshot.snapshotVersion }) { response in
+          try await service.watch(.with { $0.fromSeq = hello.snapshotSeq }) { response in
             var first = true
             for try await proto in response.messages {
               try Task.checkCancellation()

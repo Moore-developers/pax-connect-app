@@ -32,16 +32,6 @@
     "ai_picker.tip_recent_activity": "最近活动：{date}",
     "ai_picker.tip_preview": "显示内容：最近消息预览（不是会话标题）",
     "ai_picker.tip_source": "名称来源：{source}",
-    "ai_picker.tip_unlinked": "原生记录确认这是子会话，但无法关联到主会话。保留自身请求供查询。",
-    "ai_context_status.tooltip_default": "会话上下文浮窗（⌥⇧W）",
-    "ai_context_status.label_default": "会话",
-    "ai_context_status.tooltip_compacted": "已压缩至 {contextK}k（省 {drop}%）",
-    "ai_context_status.tooltip_risk": "{project} · {badge}（{contextK}k / {limitK}k）",
-    "ai_context_status.tooltip_healthy": "{project} · 状态正常（{contextK}k / {limitK}k）",
-    "ai_context_status.menu_header": "菜单栏上下文显示方式",
-    "ai_context_status.mode_on_demand": "仅需要处理时显示（默认）",
-    "ai_context_status.mode_always": "始终显示当前水位",
-    "ai_context_status.mode_hidden": "不在菜单栏单独显示",
-    "ai_context_status.menu_open": "展开会话上下文浮窗"
+    "ai_picker.tip_unlinked": "原生记录确认这是子会话，但无法关联到主会话。保留自身请求供查询。"
   }
 }

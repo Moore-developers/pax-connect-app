@@ -38,7 +38,10 @@ extension ConnectionStore {
         : proxyProgressText(context: context)
     case "passed": return context.text("network_controls.d3db8fb9a0")
     case "failed": return context.text("network_controls.52b005b46c")
-    case "stale": return context.text("network_controls.1d0751517f")
+    case "stale":
+      return currentPathCheck.cause == "routing_changed"
+        ? context.text("network_controls.d3db8fb9a0")
+        : context.text("network_controls.1d0751517f")
     case "inconclusive":
       switch currentPathCheck.cause {
       case "wifi_disconnected": return context.text("network_controls.wifi_disconnected")

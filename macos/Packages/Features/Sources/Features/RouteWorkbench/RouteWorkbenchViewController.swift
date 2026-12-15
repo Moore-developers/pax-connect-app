@@ -15,6 +15,8 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   let store: RouteWorkbenchStore
   let tooltip: PaxChartTooltipCoordinator
   let table = PaxRouteTable()
+  let groupedCards = RouteGroupedCardsView()
+  private var singleCard: PaxCard?
   private var displayedGroup: String?
   private var displayedOrder: [String] = []
   private var orderingKey = ""
@@ -26,6 +28,9 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   private let tunNotice = PaxRouteText.label(
     "", font: PaxTheme.Typography.caption(), secondary: true)
   let batchBar = RouteBatchSelectionBar()
+  let quotaBar = RouteSubscriptionQuotaBar()
+  let foldTimedOutButton = PaxRouteButton("隐藏超时节点", symbol: "eye.slash", style: .quiet)
+  var hideTimedOutNodes = UserDefaults.standard.bool(forKey: "pax.routes.hideTimedOut")
   let selectButton = PaxRouteButton("多选", symbol: "checklist", style: .quiet)
   var selectedTableIDs: Set<String> = []
   var batchSelectionMode = false
@@ -49,12 +54,13 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   }
   private func applyLanguage() {
     mode.apply(labels: [interfaceCopy.text("common.proxy"), interfaceCopy.text("common.direct")])
-    table.applyColumnTitles(
-      [
-        "", "routes.column.name", "routes.column.features", "routes.column.address",
-        "routes.column.latency", "routes.column.speed", "routes.column.usage",
-      ].map { $0.isEmpty ? "" : interfaceCopy.text($0) },
-      emptyText: interfaceCopy.text("common.no_data"))
+    let titles = [
+      "", "routes.column.name", "routes.column.features", "routes.column.address",
+      "routes.column.latency", "routes.column.speed", "routes.column.usage",
+    ].map { $0.isEmpty ? "" : interfaceCopy.text($0) }
+    let emptyText = interfaceCopy.text("common.no_data")
+    table.applyColumnTitles(titles, emptyText: emptyText)
+    groupedCards.applyColumnTitles(titles, emptyText: emptyText)
     tabs.applyMore(
       title: interfaceCopy.text("common.more"),
       accessibilityLabel: interfaceCopy.text("common.more_groups"))
@@ -62,6 +68,10 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       title: interfaceCopy.text("routes.empty_title"),
       caption: interfaceCopy.text("routes.empty_caption"))
     table.applyAccessibilityCopy(
+      table: interfaceCopy.text("routes.table_ax"),
+      latencyHelp: interfaceCopy.text("routes.latency_help"),
+      speedHelp: interfaceCopy.text("routes.speed_help"))
+    groupedCards.applyAccessibilityCopy(
       table: interfaceCopy.text("routes.table_ax"),
       latencyHelp: interfaceCopy.text("routes.latency_help"),
       speedHelp: interfaceCopy.text("routes.speed_help"))
@@ -165,10 +175,14 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     selectButton.target = self
     selectButton.action = #selector(toggleBatchSelectionMode)
     selectButton.setAccessibilityIdentifier("routes-batch-select")
+    foldTimedOutButton.target = self
+    foldTimedOutButton.action = #selector(toggleHideTimedOutNodes)
+    foldTimedOutButton.setAccessibilityIdentifier("routes-fold-timed-out")
     let tools = NSStackView(views: [
-      search, resetSort, NSView(), selectButton, refreshButton, reconnectButton, pathButton,
-      testButton,
+      search, resetSort, NSView(), selectButton, refreshButton, reconnectButton,
+      pathButton, testButton, foldTimedOutButton,
     ])
+    tools.alignment = .centerY
     tools.spacing = PaxTheme.Spacing.tight
     let searchWidth = search.widthAnchor.constraint(equalToConstant: PaxTheme.Routes.searchWidth)
     searchWidth.priority = .defaultLow
@@ -176,24 +190,32 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     search.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     let card = PaxCard(insets: NSEdgeInsets(), style: .routesList)
     card.contentView = table
+    singleCard = card
+    wireGroupedCards()
     let list = NSView()
     list.setContentHuggingPriority(.defaultLow, for: .vertical)
     list.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
     list.addSubview(card)
+    list.addSubview(groupedCards)
     list.addSubview(empty)
     card.translatesAutoresizingMaskIntoConstraints = false
+    groupedCards.translatesAutoresizingMaskIntoConstraints = false
     empty.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
       card.leadingAnchor.constraint(equalTo: list.leadingAnchor),
       card.trailingAnchor.constraint(equalTo: list.trailingAnchor),
       card.topAnchor.constraint(equalTo: list.topAnchor),
       card.bottomAnchor.constraint(equalTo: list.bottomAnchor),
+      groupedCards.leadingAnchor.constraint(equalTo: list.leadingAnchor),
+      groupedCards.trailingAnchor.constraint(equalTo: list.trailingAnchor),
+      groupedCards.topAnchor.constraint(equalTo: list.topAnchor),
+      groupedCards.bottomAnchor.constraint(equalTo: list.bottomAnchor),
       table.bottomAnchor.constraint(equalTo: card.bottomAnchor),
       empty.centerXAnchor.constraint(equalTo: list.centerXAnchor),
       empty.centerYAnchor.constraint(equalTo: list.centerYAnchor),
     ])
     let stack = NSStackView(views: [
-      header, groupRow, tools, batchBar, tunNotice, list, notice,
+      header, groupRow, tools, quotaBar, batchBar, tunNotice, list, notice,
     ])
     stack.orientation = .vertical
     stack.alignment = .leading
@@ -229,6 +251,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   override func viewDidDisappear() {
     super.viewDidDisappear()
     table.closeUsageReadout()
+    groupedCards.closeUsageReadout()
     store.routes?.clearRecentImport()
   }
   func focusSearch() { view.window?.makeFirstResponder(search) }
@@ -249,6 +272,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
         "network.connection_diagnostics.v1")
         == true
     table.setSortIndicator(column: store.sortColumn, ascending: store.sortAscending)
+    groupedCards.setSortIndicator(column: store.sortColumn, ascending: store.sortAscending)
     resetSort.isEnabled = store.sort != .source
     tabs.apply(
       [
@@ -292,62 +316,37 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     }
     let positions = Dictionary(
       uniqueKeysWithValues: displayedOrder.enumerated().map { ($0.element, $0.offset) })
-    let ordered = nodes.enumerated().sorted {
+    let allOrdered = nodes.enumerated().sorted {
       (positions[$0.element.id] ?? displayedOrder.count + $0.offset)
         < (positions[$1.element.id] ?? displayedOrder.count + $1.offset)
     }.map(\.element)
+    let isTimedOut: (NodeProfile) -> Bool = { n in
+      guard let s = n.testSummary, !s.success else { return false }
+      return !self.store.isCurrent(n.id) && !self.store.isSelected(n.id)
+    }
+    let timedOutCount = allOrdered.filter(isTimedOut).count
+    let ordered = hideTimedOutNodes ? allOrdered.filter { !isTimedOut($0) } : allOrdered
+    updateFoldTimedOutButton(timedOutCount: timedOutCount)
+    quotaBar.apply(
+      subscription: store.currentSubscription, timedOutCount: 0,
+      hidingTimedOut: hideTimedOutNodes, context: interfaceCopy.context)
     displayedOrder = ordered.map(\.id)
     let infoByID = Dictionary(
       uniqueKeysWithValues: ordered.map { ($0.id, store.info($0.id, context: interfaceCopy.context)) }
     )
-    table.apply(
-      ordered.map { n in
-        let p = infoByID[n.id] ?? store.info(n.id, context: self.interfaceCopy.context)
-        let chain = p.chain
-        let stale = p.staleCaptions(context: interfaceCopy.context)
-        let cf =
-          chain.flatMap {
-            (infoByID[$0.front] ?? store.info($0.front, context: self.interfaceCopy.context)).cfIP
-              ?? (infoByID[$0.final] ?? store.info($0.final, context: self.interfaceCopy.context))
-                .cfIP
-          } ?? p.cfIP
-        var row = PaxRouteTableRow(
-          id: n.id, name: n.name,
-          connection: ProxyRoutePresentation.connection(n),
-          cf: cf == nil ? nil : "CF",
-          chainLabel: chain == nil ? nil : interfaceCopy.text("action.routes.chain_proxy"),
-          current: store.isCurrent(n.id), selected: store.isSelected(n.id),
-          selectionLabel: store.isCurrent(n.id)
-            ? interfaceCopy.text("routes.current")
-            : store.isSelected(n.id) ? interfaceCopy.text("routes.selected") : "",
-          certificateWarning: store.certificateWarning(n.id, context: self.interfaceCopy.context),
-
-          address: p.exitIP ?? p.exitMessage ?? interfaceCopy.text("routes.not_available"),
-          addressCaption: [store.exitRegion(n.id, context: self.interfaceCopy.context), stale.exit]
-            .filter { !$0.isEmpty }
-            .joined(separator: " · "),
-          latency: p.latency.display(.latency, context: interfaceCopy.context),
-          latencyCaption: stale.latency,
-          speed: p.speed.display(.speed, context: interfaceCopy.context),
-          latencyColor: p.latency.latencyColor)
-        row.newlyImported = recentIDs.contains(n.id)
-        if let summary = store.routes?.usageMonitor.summary(n.id) {
-          row.uploadText = TrafficFormatting.compactBytes(summary.todayUpload)
-          row.downloadText = TrafficFormatting.compactBytes(summary.todayDownload)
-          row.upload = Double(summary.todayUpload)
-          row.download = Double(summary.todayDownload)
-          if summary.peakFraction >= 0.75 {
-            let pct = summary.peakFraction.formatted(.percent.precision(.fractionLength(0)))
-            row.usageWarningCritical = summary.peakFraction >= 1.0
-            row.usageWarning = interfaceCopy.text(
-              row.usageWarningCritical ? "route_progress.table_over" : "route_progress.table_warn",
-              ["percent": pct])
-          }
-        }
-        return row
-      }, resetScroll: displayedGroup != store.selectedGroup)
+    let rows = buildRouteTableRows(ordered: ordered, recentIDs: recentIDs)
+    let useGrouped = store.selectedGroup == "all" && !ordered.isEmpty
+    singleCard?.isHidden = useGrouped || ordered.isEmpty
+    groupedCards.isHidden = !useGrouped
+    if useGrouped {
+      let rowByID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+      let sections = buildGroupedSections(ordered: ordered, rowByID: rowByID)
+      groupedCards.apply(sections, context: interfaceCopy.context)
+    } else {
+      table.apply(rows, resetScroll: displayedGroup != store.selectedGroup)
+    }
     displayedGroup = store.selectedGroup
-    empty.isHidden = !nodes.isEmpty
+    empty.isHidden = !ordered.isEmpty
     refreshButton.title = interfaceCopy.text(
       store.refreshing ? "routes.refreshing" : "routes.refresh")
     refreshButton.isEnabled = store.canRefreshSubscription(store.selectedGroup)

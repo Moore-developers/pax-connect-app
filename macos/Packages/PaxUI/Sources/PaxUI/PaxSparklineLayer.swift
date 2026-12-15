@@ -7,9 +7,11 @@ import QuartzCore
 @MainActor
 public final class PaxSparklineLayer {
   public let layer = CALayer()
+  private let gridLayer = CAShapeLayer()
   private let fillGradient = CAGradientLayer()
   private let fillMask = CAShapeLayer()
   private let lineLayer = CAShapeLayer()
+  private let endpointHalo = CALayer()
   private let endpointDot = CALayer()
   private struct RenderSignature: Equatable {
     let bounds: CGRect
@@ -23,10 +25,13 @@ public final class PaxSparklineLayer {
   private var lastColor: CGColor?
   private var hasRendered = false
   private var lastBounds = CGRect.zero
-  private static let morphSegments = 48
+  private static let morphSegments = 120
 
   public init() {
     layer.zPosition = 10
+    gridLayer.fillColor = nil
+    gridLayer.lineWidth = 0.75
+    gridLayer.lineDashPattern = [2, 3]
     fillGradient.startPoint = CGPoint(x: 0.5, y: 0)
     fillGradient.endPoint = CGPoint(x: 0.5, y: 1)
     fillGradient.mask = fillMask
@@ -34,9 +39,13 @@ public final class PaxSparklineLayer {
     lineLayer.lineCap = .round
     lineLayer.lineJoin = .round
     lineLayer.lineWidth = PaxTheme.ChartPlot.lineWidth
+    endpointHalo.isHidden = true
     endpointDot.isHidden = true
+    endpointDot.borderWidth = 1.5
+    layer.addSublayer(gridLayer)
     layer.addSublayer(fillGradient)
     layer.addSublayer(lineLayer)
+    layer.addSublayer(endpointHalo)
     layer.addSublayer(endpointDot)
   }
 
@@ -46,8 +55,10 @@ public final class PaxSparklineLayer {
     lastColor = nil
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    gridLayer.path = nil
     lineLayer.path = nil
     fillMask.path = nil
+    endpointHalo.isHidden = true
     endpointDot.isHidden = true
     CATransaction.commit()
   }
@@ -75,10 +86,23 @@ public final class PaxSparklineLayer {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     layer.frame = bounds
+    gridLayer.frame = bounds
     fillGradient.frame = bounds
     fillMask.frame = bounds
     lineLayer.frame = bounds
     lineLayer.strokeColor = color
+    gridLayer.strokeColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+    if fadesAreaFill && plot.width > 4 && plot.height > 12 {
+      let grid = CGMutablePath()
+      for yRaw in [plot.minY, plot.midY, plot.maxY] {
+        let y = round(yRaw) + 0.5
+        grid.move(to: CGPoint(x: plot.minX, y: y))
+        grid.addLine(to: CGPoint(x: plot.maxX, y: y))
+      }
+      gridLayer.path = grid
+    } else {
+      gridLayer.path = nil
+    }
     let topAlpha =
       fadesAreaFill ? PaxTheme.ChartPlot.fadingAreaOpacity : PaxTheme.ChartPlot.areaOpacity
     let bottomAlpha = fadesAreaFill ? 0 : PaxTheme.ChartPlot.areaOpacity
@@ -124,8 +148,11 @@ public final class PaxSparklineLayer {
     areaPath.closeSubpath()
 
     let endPt = sampled[sampled.count - 1]
-    let dotR = PaxTheme.ChartPlot.endpointRadius
+    let dotR: CGFloat = fadesAreaFill ? 3.5 : PaxTheme.ChartPlot.endpointRadius
+    let haloR: CGFloat = dotR + 3.0
     let dotFrame = CGRect(x: endPt.x - dotR, y: endPt.y - dotR, width: dotR * 2, height: dotR * 2)
+    let haloFrame = CGRect(
+      x: endPt.x - haloR, y: endPt.y - haloR, width: haloR * 2, height: haloR * 2)
 
     if shouldAnimate, let prevStroke = lineLayer.presentation()?.path ?? lineLayer.path,
       let prevArea = fillMask.presentation()?.path ?? fillMask.path
@@ -156,20 +183,29 @@ public final class PaxSparklineLayer {
         posAnim.duration = duration
         posAnim.timingFunction = timing
         endpointDot.add(posAnim, forKey: "morph")
+        endpointHalo.add(posAnim, forKey: "morph")
       }
     } else {
       lineLayer.removeAllAnimations()
       fillMask.removeAllAnimations()
       endpointDot.removeAllAnimations()
+      endpointHalo.removeAllAnimations()
     }
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     lineLayer.path = strokePath
     fillMask.path = areaPath
+    endpointHalo.frame = haloFrame
+    endpointHalo.cornerRadius = haloR
+    endpointHalo.backgroundColor = color.copy(alpha: 0.22) ?? color
+    endpointHalo.isHidden = !showsEndpoint || !fadesAreaFill
     endpointDot.frame = dotFrame
     endpointDot.cornerRadius = dotR
     endpointDot.backgroundColor = color
+    endpointDot.borderColor =
+      fadesAreaFill ? PaxTheme.Color.card.cgColor : nil
+    endpointDot.borderWidth = fadesAreaFill ? 1.5 : 0
     endpointDot.isHidden = !showsEndpoint
     CATransaction.commit()
     hasRendered = true

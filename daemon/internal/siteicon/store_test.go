@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -224,5 +225,108 @@ func TestPrivateCacheRejectsSymlinksAndKeepsOwnerPermissions(t *testing.T) {
 	info, err := files[0].Info()
 	if err != nil || info.Mode().Perm() != 0600 || strings.Contains(files[0].Name(), "example") {
 		t.Fatal(info, err)
+	}
+}
+
+func TestTransientFailureCooldown6hAndStopsAfterThreeFailures(t *testing.T) {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	_ = os.Chmod(dir, 0700)
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	var calls atomic.Int32
+	store, err := siteicon.New(dir, uint32(os.Geteuid()), func(context.Context, string) ([]byte, error) {
+		calls.Add(1)
+		return nil, errors.New("fetch_failed")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	store.SetClockForTest(func() time.Time { return now })
+
+	// Disallowed reverse-DNS infrastructure domains must be rejected upfront.
+	for _, bad := range []string{"in-addr.arpa", "1.0.0.127.in-addr.arpa", "ip6.arpa"} {
+		if _, err := store.Get(context.Background(), bad, true, 0); err == nil {
+			t.Fatalf("expected %s to be rejected", bad)
+		}
+	}
+
+	// Failure 1 -> cooled down for 6h.
+	res, err := store.Get(context.Background(), "flaky.example.com", true, 0)
+	if err != nil || res.State != "unavailable" || calls.Load() != 1 {
+		t.Fatalf("attempt 1: res=%+v err=%v calls=%d", res, err, calls.Load())
+	}
+	now = now.Add(5*time.Hour + 59*time.Minute)
+	if _, err := store.Get(context.Background(), "flaky.example.com", true, 0); err != nil || calls.Load() != 1 {
+		t.Fatalf("expected cooldown hit within 6h: err=%v calls=%d", err, calls.Load())
+	}
+
+	// Failure 2 (after 6h) -> cooled down for another 6h.
+	now = now.Add(2 * time.Minute)
+	if _, err := store.Get(context.Background(), "flaky.example.com", true, 0); err != nil || calls.Load() != 2 {
+		t.Fatalf("attempt 2: err=%v calls=%d", err, calls.Load())
+	}
+	now = now.Add(5 * time.Hour)
+	if _, err := store.Get(context.Background(), "flaky.example.com", true, 0); err != nil || calls.Load() != 2 {
+		t.Fatalf("expected cooldown hit after attempt 2: err=%v calls=%d", err, calls.Load())
+	}
+
+	// Failure 3 (after another 6h) -> permanently sealed for the current generation.
+	now = now.Add(2 * time.Hour)
+	res, err = store.Get(context.Background(), "flaky.example.com", true, 0)
+	if err != nil || res.Reason != "icon_unavailable" || calls.Load() != 3 {
+		t.Fatalf("attempt 3: res=%+v err=%v calls=%d", res, err, calls.Load())
+	}
+	now = now.Add(30 * 24 * time.Hour)
+	if _, err := store.Get(context.Background(), "flaky.example.com", true, 0); err != nil || calls.Load() != 3 {
+		t.Fatalf("expected no further retries after 3 failures: err=%v calls=%d", err, calls.Load())
+	}
+}
+
+func TestCallerCancelDoesNotAbortInFlightCaching(t *testing.T) {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	_ = os.Chmod(dir, 0700)
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var calls atomic.Int32
+	store, err := siteicon.New(dir, uint32(os.Geteuid()), func(ctx context.Context, _ string) ([]byte, error) {
+		calls.Add(1)
+		entered <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+			return nil, errors.New("fetch_failed")
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	callerCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, e := store.Get(callerCtx, "slow.example.com", true, 0)
+		done <- e
+	}()
+	<-entered
+	cancel()
+	if e := <-done; !errors.Is(e, context.Canceled) {
+		t.Fatalf("expected caller cancel error, got %v", e)
+	}
+	close(release)
+	// Wait briefly for detached in-flight completion to persist the 6h cooldown.
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if store.IsCached("slow.example.com", 0) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !store.IsCached("slow.example.com", 0) {
+		t.Fatal("expected completed flight to populate cooldown cache after caller cancel")
+	}
+	if _, err := store.Get(context.Background(), "slow.example.com", true, 0); err != nil || calls.Load() != 1 {
+		t.Fatalf("expected cached result without re-fetching: err=%v calls=%d", err, calls.Load())
 	}
 }

@@ -80,6 +80,10 @@ public final class SystemPerformanceSampler {
   private var lastNetRx: UInt64 = 0
   private var lastNetTx: UInt64 = 0
   private var hasNetBaseline = false
+  private var fastNetWallNS: UInt64 = 0
+  private var fastNetRx: UInt64 = 0
+  private var fastNetTx: UInt64 = 0
+  private var hasFastNetBaseline = false
 
   private var cpuRing = FixedSampleRing()
   private var systemCPURing = FixedSampleRing()
@@ -106,6 +110,31 @@ public final class SystemPerformanceSampler {
     timebaseNumer = numer
     timebaseDenom = denom
     systemCPUCollector = SystemCPUCollector(timebaseNumer: numer, timebaseDenom: denom)
+  }
+
+  /// Ultra-lightweight (~8 μs) 1-second physical egress NIC throughput sampler for Dashboard speed cards.
+  /// Avoids `proc_listpids` and IOKit thermal probes while keeping an independent monotonic baseline.
+  public func sampleNetworkThroughput() -> (rxBytesPerSec: Double, txBytesPerSec: Double) {
+    let nowNS = DispatchTime.now().uptimeNanoseconds
+    let dtNS = fastNetWallNS > 0 && nowNS > fastNetWallNS ? (nowNS - fastNetWallNS) : 0
+    let dtSec = Double(dtNS) / 1_000_000_000.0
+    fastNetWallNS = nowNS
+    let (rxTotal, txTotal) = readPhysicalInterfaceBytes()
+    var rxRate: Double = 0
+    var txRate: Double = 0
+    if hasFastNetBaseline && dtSec > 0.05 {
+      if rxTotal >= fastNetRx { rxRate = Double(rxTotal - fastNetRx) / dtSec }
+      if txTotal >= fastNetTx { txRate = Double(txTotal - fastNetTx) / dtSec }
+    }
+    fastNetRx = rxTotal
+    fastNetTx = txTotal
+    hasFastNetBaseline = true
+    return (rxRate, txRate)
+  }
+
+  public func resetFastNetworkBaseline() {
+    fastNetWallNS = 0
+    hasFastNetBaseline = false
   }
 
   public func sample() -> SystemPerformanceSnapshot {

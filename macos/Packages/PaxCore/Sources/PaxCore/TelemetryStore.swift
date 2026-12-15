@@ -42,6 +42,10 @@ public final class TelemetryStore {
   public private(set) var trafficDataInvalidationGeneration: UInt64 = 0
   public private(set) var capabilities: Set<String> = []
   public private(set) var history = HistoryState()
+  /// Stateless push-first materialized snapshot for P01 Dashboard & Traffic Monitor (0.1ms mmap at boot, live Watch push).
+  public internal(set) var dashboardDigest: DashboardDigest? = DashboardSnapReader.loadToday()
+  /// Independent CQRS materialized snapshot for LogsWorkbench default page 1 (0.1ms mmap from cache/logs.snap, live Watch push).
+  public internal(set) var logsDigest: LogsDigest? = LogsSnapReader.load()
   public private(set) var aiUsage: AIUsageCollectionState?
   public private(set) var recentLogs: [ProductLog] = []
   public private(set) var settings = DaemonSettings(autoConnect: false)
@@ -181,6 +185,10 @@ public final class TelemetryStore {
           {
             onLiveLogDelta?(delta)
           }
+        case .dashboardDigest(let digest):
+          acceptDashboardDigest(digest)
+        case .logsDigest(let digest):
+          acceptLogsDigest(digest)
         case .aiUsage(let state): aiUsage = state
         default: break
         }
@@ -191,11 +199,17 @@ public final class TelemetryStore {
   }
   private func accept(_ snapshot: DaemonSnapshot) {
     acceptHistory(snapshot.history)
+    if let digest = snapshot.dashboardDigest { acceptDashboardDigest(digest) }
+    if let digest = snapshot.logsDigest { acceptLogsDigest(digest) }
     if let state = snapshot.aiUsage { aiUsage = state }
     if settings != snapshot.settings { settings = snapshot.settings }
     if recentLogs != snapshot.recentLogs { recentLogs = snapshot.recentLogs }
   }
   private func acceptHistory(_ next: HistoryState) {
+    if isInitialHistoryHydration(next) {
+      history = next
+      return
+    }
     let logsInvalid =
       refreshV2
       ? history.logDeletionGeneration != next.logDeletionGeneration

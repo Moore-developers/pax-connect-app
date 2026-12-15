@@ -17,6 +17,9 @@ public final class MenuBarUpdateOverlay {
   private var lastContext: PresentationContext = .chinese
 
   private static let lightAppearance = NSAppearance(named: .aqua)
+  /// Pure achromatic white glass tint (NSGlassEffectView amplifies any RGB chroma) so the
+  /// popover stays crisp frosted white even over a pitch-black desktop on macOS 26/27.
+  private static let lightGlassTint = NSColor(white: 1.0, alpha: 0.78)
   private static let highlightSymbols = [
     "sparkles", "bolt.fill", "chart.bar.fill", "checkmark.shield.fill",
   ]
@@ -167,7 +170,7 @@ public final class MenuBarUpdateOverlay {
     case .failed(let k): stateKey = "fail:\(k)"
     default: stateKey = "other"
     }
-    let fingerprint = "menubar-update-v2|\(stateKey)|\(isEnglish ? "en" : "zh")"
+    let fingerprint = "menubar-update-v4|\(stateKey)|\(isEnglish ? "en" : "zh")"
 
     let isBusy: Bool
     switch store.state {
@@ -177,7 +180,7 @@ public final class MenuBarUpdateOverlay {
     popover.popover.behavior = isBusy ? .applicationDefined : .transient
 
     popover.prepare(
-      fingerprint: fingerprint, width: 392, maxHeight: 460,
+      fingerprint: fingerprint, width: 392, maxHeight: 520,
       insets: NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
     ) { [weak self] in
       self?.buildPopoverContent(store: store, context: context, isEnglish: isEnglish) ?? NSView()
@@ -185,7 +188,8 @@ public final class MenuBarUpdateOverlay {
     if openIfClosed && !popover.isShown {
       popover.show(
         relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY,
-        appearance: Self.lightAppearance)
+        appearance: Self.lightAppearance, glassTintColor: Self.lightGlassTint,
+        activateForKeyPresentation: true)
     }
   }
 
@@ -215,7 +219,8 @@ public final class MenuBarUpdateOverlay {
       let mb = String(format: "%.1f MB", Double(bytes) / 1_048_576.0)
       return isEnglish ? "New release · \(mb)" : "发现新版本 · 约 \(mb)"
     }()
-    let subtitle = PaxText.label(sizeText, font: PaxTheme.Typography.caption(), secondary: true)
+    let subtitle = PaxText.label(sizeText, font: PaxTheme.Typography.caption())
+    subtitle.textColor = MenuBarUpdateViews.crispSecondaryTextColor
     let titleCol = NSStackView(views: [title, subtitle])
     titleCol.orientation = .vertical
     titleCol.alignment = .leading
@@ -231,7 +236,7 @@ public final class MenuBarUpdateOverlay {
     root.addArrangedSubview(head)
     head.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
-    // 2. Entries: tinted one-line headline strip + icon-badged two-line highlights
+    // 2. Scrollable release notes body: header stays pinned at top, footer stays pinned at bottom.
     let pending = store.pendingUpgradeEntries()
     let entries: [ReleaseHistoryEntry]
     if !pending.isEmpty {
@@ -242,32 +247,44 @@ public final class MenuBarUpdateOverlay {
       entries = Array(store.mergedHistory().prefix(1))
     }
 
+    let notesStack = NSStackView()
+    notesStack.orientation = .vertical
+    notesStack.alignment = .leading
+    notesStack.spacing = 12
+
     for (idx, entry) in entries.enumerated() {
       if idx > 0 {
         let sep = NSBox()
         sep.boxType = .separator
-        root.addArrangedSubview(sep)
-        sep.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        notesStack.addArrangedSubview(sep)
+        sep.widthAnchor.constraint(equalTo: notesStack.widthAnchor).isActive = true
       }
       let notes = entry.localizedNotes(isEnglish: isEnglish)
-      if entries.count > 1 {
+      // Avoid duplicating the headline target version right under "Pax Connect X.Y.Z".
+      // Only label older rolled-up versions when scrolling past the latest release.
+      if entries.count > 1 && (idx > 0 || entry.version != targetVer) {
         let subBadge = PaxToneBadge("v\(entry.version)", tone: .neutral)
         subBadge.compact = true
-        root.addArrangedSubview(subBadge)
+        notesStack.addArrangedSubview(subBadge)
       }
       if !notes.headline.isEmpty {
         let strip = MenuBarUpdateViews.makeHeadlineStrip(notes.headline)
-        root.addArrangedSubview(strip)
-        strip.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        notesStack.addArrangedSubview(strip)
+        strip.widthAnchor.constraint(equalTo: notesStack.widthAnchor).isActive = true
       }
       for (itemIdx, item) in notes.highlights.enumerated() {
         let sym = Self.highlightSymbols[itemIdx % Self.highlightSymbols.count]
         let itemRow = MenuBarUpdateViews.makeHighlightRow(
           symbol: sym, title: item.title, detail: item.detail)
-        root.addArrangedSubview(itemRow)
-        itemRow.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        notesStack.addArrangedSubview(itemRow)
+        itemRow.widthAnchor.constraint(equalTo: notesStack.widthAnchor).isActive = true
       }
     }
+
+    let notesArea = MenuBarUpdateViews.makeScrollableNotes(
+      notesStack, width: 356, maxHeight: 296)
+    root.addArrangedSubview(notesArea)
+    notesArea.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
     // 3. In-place 120fps PaxShareBar progress section during download / verify
     if case .downloading(let activeFeed, let progress, let telemetry) = store.state {

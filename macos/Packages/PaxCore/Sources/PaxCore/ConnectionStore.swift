@@ -84,7 +84,7 @@ public final class ConnectionStore {
   private var completedResults: [String: OperationResult] = [:]
   private var ownedOperationIDs: Set<String> = []
   private var snapshotVersion: UInt64 = 0
-  /// Latest pushed AI usage version/generation/collection state (nil until first reported).
+  public internal(set) var latestFailoverNotice: AutoFailoverNotice?
   public private(set) var aiUsage: AIUsageCollectionState?
   private var commandGeneration: UInt64 = 0
   private let logCapacity: Int
@@ -166,11 +166,16 @@ public final class ConnectionStore {
 
   public var requestBackendRecovery: (@MainActor () -> Void)?
   public private(set) var backendRecoveryInProgress = false
+  public private(set) var initialBackendLaunchInProgress = false
   public var backendRecoveryWaitTimeout: Duration = .seconds(3)
   var backendReadyWaiters: [CheckedContinuation<Bool, Never>] = []
   public func setBackendRecoveryInProgress(_ value: Bool) { backendRecoveryInProgress = value }
+  public func setInitialBackendLaunchInProgress(_ value: Bool) {
+    initialBackendLaunchInProgress = value
+  }
   public var requestAuthorization: (@MainActor () -> Void)?
   public var needsServiceAuthorization = false
+  public var authorizationSheetPresented = false
   public private(set) var coreAuthorizationToken: UInt64 = 0
   private var coreAuthorizationRoute: NodeProfile?
   private var authorizationOperationID: String?
@@ -181,6 +186,7 @@ public final class ConnectionStore {
     coreAuthorizationRoute = nil
     authorizationOperationID = nil
     needsServiceAuthorization = false
+    authorizationSheetPresented = false
     if operationError?.code == "core_required" { operationError = nil }
   }
 
@@ -383,6 +389,7 @@ public final class ConnectionStore {
     case .connecting:
       connection = .connecting
     case .ready(let handshake, let snapshot):
+      initialBackendLaunchInProgress = false
       markHandshaked(handshake, snapshot: snapshot)
     case .events(let events):
       for event in events { apply(event) }
@@ -391,6 +398,7 @@ public final class ConnectionStore {
       connection = .retrying
       clientError = error
     case .failed(let error):
+      initialBackendLaunchInProgress = false
       markDisconnected()
       connection = .failed
       clientError = error
@@ -408,7 +416,7 @@ public final class ConnectionStore {
         connectionLogs = Array(delta.recentLogs.filter { $0.connection != nil }.suffix(500))
         recentLogs = Array(delta.recentLogs.filter { $0.connection == nil }.suffix(logCapacity))
       }
-    case .logLiveDelta:
+    case .logLiveDelta, .dashboardDigest, .logsDigest:
       break
     case .currentPathCheck(let check):
       setIf(&currentPathCheck, check)
@@ -447,6 +455,7 @@ public final class ConnectionStore {
       setIf(
         &recentLogs, Array(snapshot.recentLogs.filter { $0.connection == nil }.suffix(logCapacity)))
     case .operation(let result):
+      captureFailoverNotice(result)
       if pendingEnableID == result.operationID { pendingEnableID = nil }
       if completedResults[result.operationID] == nil { completedIDs.append(result.operationID) }
       completedResults[result.operationID] = result

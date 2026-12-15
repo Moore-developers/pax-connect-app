@@ -164,6 +164,7 @@
     "ai_page.profiles": "Profile",
     "ai_page.logs": "日志",
     "ai_period.today": "今日",
+    "ai_period.seven_days": "近 7 日",
     "ai_period.yesterday": "昨日",
     "ai_period.week": "本周",
     "ai_period.month": "本月",

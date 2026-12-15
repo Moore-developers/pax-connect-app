@@ -36,17 +36,29 @@ type RefreshReport struct {
 }
 
 // SubscriptionRecord is one saved HTTPS source. URL stays root-private and never reaches the App.
+// SubscriptionQuota stores sanitized traffic/expiry metadata parsed from Subscription-Userinfo.
+type SubscriptionQuota struct {
+	UploadBytes   uint64 `json:"upload_bytes,omitempty"`
+	DownloadBytes uint64 `json:"download_bytes,omitempty"`
+	TotalBytes    uint64 `json:"total_bytes,omitempty"`
+	ExpireUnix    int64  `json:"expire_unix,omitempty"`
+	Known         bool   `json:"known,omitempty"`
+}
+
+// SubscriptionRecord stores a subscription source in routes.json; URL never leaves daemon storage.
 type SubscriptionRecord struct {
-	UserAgent         string               `json:"user_agent,omitempty"`
-	HasRefreshChannel bool                 `json:"has_refresh_channel,omitempty"`
-	LastRouteID       string               `json:"last_route_id,omitempty"`
-	LastAttempt       *SubscriptionAttempt `json:"last_attempt,omitempty"`
-	ID                string               `json:"id"`
-	Name              string               `json:"name"`
-	URL               string               `json:"url"`
-	Revision          uint64               `json:"revision"`
-	LastError         string               `json:"last_error,omitempty"`
-	LastRefresh       RefreshReport        `json:"last_refresh,omitempty"`
+	UserAgent           string               `json:"user_agent,omitempty"`
+	HasRefreshChannel   bool                 `json:"has_refresh_channel,omitempty"`
+	LastRouteID         string               `json:"last_route_id,omitempty"`
+	LastAttempt         *SubscriptionAttempt `json:"last_attempt,omitempty"`
+	ID                  string               `json:"id"`
+	Name                string               `json:"name"`
+	URL                 string               `json:"url"`
+	Revision            uint64               `json:"revision"`
+	LastError           string               `json:"last_error,omitempty"`
+	LastRefresh         RefreshReport        `json:"last_refresh,omitempty"`
+	Quota               *SubscriptionQuota   `json:"quota,omitempty"`
+	UpdateIntervalHours uint32               `json:"update_interval_hours,omitempty"`
 }
 
 // RouteRecord pairs a saved route with its local bookkeeping.

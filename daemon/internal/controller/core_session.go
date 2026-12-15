@@ -140,6 +140,12 @@ func (c *Controller) executeCoreIntent(ctx context.Context, intent proxyIntent, 
 	c.activeTLS(profile)
 	// STARTED proves lifecycle only. Do not invent exit/DNS/TLS probe evidence.
 	c.proxyState(pb.ProtectionStatus_PROTECTION_STATUS_DEGRADED, "protection_unverified", &profile.NodeProfile)
+	if in := c.ingest.Load(); in != nil {
+		in.poke()
+	}
+	if c.ViewVisible("dashboard") {
+		c.triggerAutoLatencySample("on")
+	}
 	c.startCurrentPath(profile, intent.id)
 	return "", nil
 }

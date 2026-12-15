@@ -23,12 +23,13 @@ extension AIUsageStore {
   var trendComponent: Calendar.Component {
     switch period {
     case .year: .month
-    case .week, .month: .day
+    case .sevenDays, .week, .month: .day
     default: isSingleDay ? .hour : .day
     }
   }
   var trendFillsWidth: Bool {
-    period == .week || period == .month || (period == .custom && trendIntervals.count > 2)
+    period == .sevenDays || period == .week || period == .month
+      || (period == .custom && trendIntervals.count > 2)
   }
   var trendIntervals: [Range<Date>] {
     let range = period.chartInterval(now: now, start: start, end: end, calendar: calendar)

@@ -44,9 +44,10 @@ type Controller struct {
 	privacy               *privacyOwner
 	trafficAlerts         *trafficAlertOwner
 	routing               *routingLibraryOwner
-	icons                 *siteicon.Store
+	icons                 atomic.Pointer[siteicon.Store]
 	history               *historyOwner
-	ingest                *historyIngest
+	ingest                atomic.Pointer[historyIngest]
+	asyncPlane            *asyncDataPlane
 	logs                  *historyLogs
 	logsMu                sync.Mutex
 	traffic               *historyTraffic
@@ -57,6 +58,8 @@ type Controller struct {
 	logHot                *logHotCache
 	logRing               *logHotRing
 	trafficCube           *trafficCube
+	dashModel             *dashboardReadModel
+	logsModel             *logsReadModel
 	logsChanged           chan struct{}
 	consumers             *journalConsumers
 	exits                 *measurement.ExitLookup
@@ -75,6 +78,7 @@ type Controller struct {
 	assessmentID          string
 	physical              *physicalOwner
 	physicalCache         *config.PhysicalEgressCacheStore
+	failover              autoFailoverState
 	autoLatencyTicks      <-chan time.Time // nil: a 60 s ticker; tests inject their own
 	autoLatencyObserve    func(verdict string)
 	downloadTimeout       time.Duration // 0: measurement.DownloadTimeout; tests may inject shorter timeout
@@ -118,7 +122,7 @@ func New(version, fingerprint string) *Controller {
 	if err != nil {
 		panic("daemon instance entropy unavailable")
 	}
-	return &Controller{timezone: localTimezone(), instance: instance, operations: make(map[string]*paxv1.OperationState), version: version, fingerprint: fingerprint, readTokens: newReadTokenCache(), logHot: newLogHotCache(), logRing: newLogHotRing(), trafficCube: newTrafficCube(), logsChanged: make(chan struct{}, 1), subscribers: make(map[chan *paxv1.WatchEvent]chan struct{}),
+	return &Controller{timezone: localTimezone(), instance: instance, operations: make(map[string]*paxv1.OperationState), version: version, fingerprint: fingerprint, readTokens: newReadTokenCache(), logHot: newLogHotCache(), logRing: newLogHotRing(), trafficCube: newTrafficCube(), dashModel: newDashboardReadModel(), logsModel: newLogsReadModel(), logsChanged: make(chan struct{}, 1), subscribers: make(map[chan *paxv1.WatchEvent]chan struct{}),
 		current: &paxv1.Snapshot{Status: paxv1.ProtectionStatus_PROTECTION_STATUS_OFF,
 			TodayTraffic: &paxv1.TrafficSnapshot{}, Settings: &paxv1.Settings{}}}
 }
@@ -129,6 +133,13 @@ func (c *Controller) ConfigureInitialInstall(initial bool) {
 	c.initialInstallKnown = true
 }
 
+// ConfigureFingerprint installs the computed service fingerprint before gRPC serving begins.
+func (c *Controller) ConfigureFingerprint(fingerprint string) {
+	c.mu.Lock()
+	c.fingerprint = fingerprint
+	c.mu.Unlock()
+}
+
 func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1.HelloResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -137,7 +148,12 @@ func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1
 			"protocol version mismatch: daemon=%d client=%d", ProtocolVersion, req.GetProtocolVersion())
 	}
 	capabilities := []string{"routes.catalog", "operations.query.v1", "network.operations.v1"}
-	if c.privacy != nil && c.preferences != nil && c.history != nil && c.logState.Load() != nil && c.routes != nil && c.proxy != nil {
+	ap := c.asyncPlane
+	logsReadyOrAsync := c.logState.Load() != nil || (ap != nil && ap.announceLogs)
+	trafficReadyOrAsync := c.trafficJob() != nil || (ap != nil && ap.announceTraffic)
+	iconsReadyOrAsync := c.icons.Load() != nil || (ap != nil && ap.announceIcons)
+	aiUsageReadyOrAsync := c.aiUsage || (ap != nil && ap.announceAIUsage)
+	if c.privacy != nil && c.preferences != nil && c.history != nil && logsReadyOrAsync && c.routes != nil && c.proxy != nil {
 		capabilities = append(capabilities, "settings.operations.v1")
 	}
 	if c.tests != nil {
@@ -158,7 +174,7 @@ func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1
 	if c.routes != nil && c.proxy != nil {
 		capabilities = append(capabilities, "routing.rules.read.v1", "routes.edit_view.v1")
 	}
-	if c.icons != nil {
+	if iconsReadyOrAsync {
 		capabilities = append(capabilities, "objects.icons.v1")
 	}
 	if _, ok := c.coreSession.(interface {
@@ -173,13 +189,13 @@ func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1
 	if c.data != nil {
 		capabilities = append(capabilities, "routes.history", "routes.usage")
 	}
-	if c.traffic != nil {
+	if trafficReadyOrAsync {
 		capabilities = append(capabilities, "routes.usage.overview.v1")
 	}
 	if c.pathDiagnostics != nil {
 		capabilities = append(capabilities, "network.path_diagnostics", "network.connection_diagnostics.v1")
 	}
-	if c.aiUsage && c.userMode {
+	if aiUsageReadyOrAsync && c.userMode {
 		capabilities = append(capabilities, "ai.usage.v1", "ai.usage.antigravity_models.v1", "ai.usage.sources.v1", "ai.usage.cost_range.v1", "ai.usage.logs.snapshot.v1", "ai.usage.buckets.timezone.v1", "ai.usage.sessions.v1", "ai.usage.context.v1", "ai.usage.session_agents.v1", "ai.usage.limits.v1", "ai.usage.limits.summary.v1", "ai.usage.limits.cache_bands.v1", "ai.sessions.catalog.activity.v1", "ai.sessions.catalog.v1", "ai.sessions.catalog.range.v1")
 	}
 	if c.aiProfiles && c.userMode {

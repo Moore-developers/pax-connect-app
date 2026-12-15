@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -23,8 +24,6 @@ type Store struct {
 	scanMu       sync.Mutex
 	state        State
 	foreground   func() bool
-	monitoring   func() bool
-	lastActivity time.Time
 	wake         chan struct{}
 	changed      chan struct{}
 	scanned      bool
@@ -122,62 +121,82 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 		s.state = State{Revision: 1, Error: ErrRebuildCode}
 		return s, nil
 	}
-	if _, e = w.ExecContext(ctx, "PRAGMA journal_mode=WAL"); e != nil {
+	var journalMode string
+	if e = w.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&journalMode); e != nil {
 		return fail()
 	}
-	tx, e := w.BeginTx(ctx, nil)
-	if e != nil {
-		return fail()
-	}
-	if v >= 5 && v < 12 {
-		if e = migrateHourlySources(ctx, tx); e != nil {
-			_ = tx.Rollback()
+	if !strings.EqualFold(journalMode, "wal") {
+		if _, e = w.ExecContext(ctx, "PRAGMA journal_mode=WAL"); e != nil {
 			return fail()
 		}
 	}
-	if _, e = tx.ExecContext(ctx, schema); e != nil {
-		_ = tx.Rollback()
-		return fail()
-	}
-	// Existing directory rows gain classification without touching the usage ledger.
-	if v == 9 {
-		if _, e = tx.ExecContext(ctx, `ALTER TABLE session_catalog ADD COLUMN is_child INTEGER NOT NULL DEFAULT 0; DELETE FROM session_catalog_files;`); e != nil {
-			_ = tx.Rollback()
+	retained := o.Now().AddDate(0, 0, -93).UnixMilli()
+	needsWriteTx := v != schemaVersion
+	if !needsWriteTx {
+		var hasBackfill bool
+		hasBackfill, e = hasBackfillablePrices(ctx, w, retained)
+		if e != nil {
 			return fail()
 		}
+		needsWriteTx = hasBackfill
 	}
-	if v >= 9 && v < 13 {
-		hasCol, colErr := tableHasColumn(ctx, tx, "session_catalog", "project_name")
-		if colErr != nil {
-			_ = tx.Rollback()
+	if needsWriteTx {
+		tx, e := w.BeginTx(ctx, nil)
+		if e != nil {
 			return fail()
 		}
-		if !hasCol {
-			if _, e = tx.ExecContext(ctx, `ALTER TABLE session_catalog ADD COLUMN project_name TEXT NOT NULL DEFAULT ''; DELETE FROM session_catalog_files; UPDATE meta SET value=0 WHERE key='catalog_ready'; UPDATE meta SET value=value+1 WHERE key='catalog_revision';`); e != nil {
+		if v >= 5 && v < 12 {
+			if e = migrateHourlySources(ctx, tx); e != nil {
 				_ = tx.Rollback()
 				return fail()
 			}
 		}
-	}
-	if v >= 5 && v < 11 {
-		if _, e = tx.ExecContext(ctx, `DELETE FROM session_catalog_files; UPDATE meta SET value=0 WHERE key='catalog_ready'; UPDATE meta SET value=value+1 WHERE key='catalog_revision';`); e != nil {
+		if v != schemaVersion {
+			if _, e = tx.ExecContext(ctx, schema); e != nil {
+				_ = tx.Rollback()
+				return fail()
+			}
+		}
+		// Existing directory rows gain classification without touching the usage ledger.
+		if v == 9 {
+			if _, e = tx.ExecContext(ctx, `ALTER TABLE session_catalog ADD COLUMN is_child INTEGER NOT NULL DEFAULT 0; DELETE FROM session_catalog_files;`); e != nil {
+				_ = tx.Rollback()
+				return fail()
+			}
+		}
+		if v >= 9 && v < 13 {
+			hasCol, colErr := tableHasColumn(ctx, tx, "session_catalog", "project_name")
+			if colErr != nil {
+				_ = tx.Rollback()
+				return fail()
+			}
+			if !hasCol {
+				if _, e = tx.ExecContext(ctx, `ALTER TABLE session_catalog ADD COLUMN project_name TEXT NOT NULL DEFAULT ''; DELETE FROM session_catalog_files; UPDATE meta SET value=0 WHERE key='catalog_ready'; UPDATE meta SET value=value+1 WHERE key='catalog_revision';`); e != nil {
+					_ = tx.Rollback()
+					return fail()
+				}
+			}
+		}
+		if v >= 5 && v < 11 {
+			if _, e = tx.ExecContext(ctx, `DELETE FROM session_catalog_files; UPDATE meta SET value=0 WHERE key='catalog_ready'; UPDATE meta SET value=value+1 WHERE key='catalog_revision';`); e != nil {
+				_ = tx.Rollback()
+				return fail()
+			}
+		}
+		if v >= 5 && v < 7 {
+			if e = seedCodexEvidence(ctx, tx); e != nil {
+				_ = tx.Rollback()
+				return fail()
+			}
+		}
+		if e = backfillMissingPrices(ctx, tx, retained); e != nil {
 			_ = tx.Rollback()
 			return fail()
 		}
-	}
-	if v >= 5 && v < 7 {
-		if e = seedCodexEvidence(ctx, tx); e != nil {
+		if e = tx.Commit(); e != nil {
 			_ = tx.Rollback()
 			return fail()
 		}
-	}
-	if e = backfillMissingPrices(ctx, tx, o.Now().AddDate(0, 0, -93).UnixMilli()); e != nil {
-		_ = tx.Rollback()
-		return fail()
-	}
-	if e = tx.Commit(); e != nil {
-		_ = tx.Rollback()
-		return fail()
 	}
 
 	u.RawQuery = "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"
@@ -232,14 +251,6 @@ func (s *Store) State() State {
 func (s *Store) SetForeground(f func() bool) {
 	s.mu.Lock()
 	s.foreground = f
-	s.mu.Unlock()
-}
-
-// SetMonitoring installs the background session-context monitor probe so scans run on an
-// activity-adaptive cadence even when the main window is closed.
-func (s *Store) SetMonitoring(f func() bool) {
-	s.mu.Lock()
-	s.monitoring = f
 	s.mu.Unlock()
 }
 

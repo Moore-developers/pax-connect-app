@@ -7,13 +7,13 @@ import PaxCore
 protocol PaxdChild: AnyObject {
   var isRunning: Bool { get }
   var onExit: (@Sendable (Int32) -> Void)? { get set }
-  func waitUntilReady() async
+  func waitUntilReady() async -> Bool
   func terminate()
   func kill()
 }
 
 extension PaxdChild {
-  func waitUntilReady() async {}
+  func waitUntilReady() async -> Bool { false }
 }
 
 @MainActor
@@ -38,13 +38,24 @@ private final class PaxdProcess: PaxdChild {
     }
   }
   var isRunning: Bool { process.isRunning }
-  func waitUntilReady() async {
-    guard let readHandle = readyPipe?.fileHandleForReading else { return }
-    await Task.detached(priority: .userInitiated) {
-      // Blocks until pax-connectd writes "READY\n" and closes stdout (or exits).
-      _ = try? readHandle.readToEnd()
+  func waitUntilReady() async -> Bool {
+    guard let readHandle = readyPipe?.fileHandleForReading else { return false }
+    let ok = await Self.drainReadyPipe(readHandle)
+    return ok && isRunning
+  }
+
+  nonisolated static func drainReadyPipe(_ readHandle: FileHandle) async -> Bool {
+    let data = await Task.detached(priority: .userInitiated) {
+      let bytes = (try? readHandle.readToEnd()) ?? Data()
       try? readHandle.close()
+      return bytes
     }.value
+    guard let text = String(data: data, encoding: .utf8) else { return false }
+    return text.contains("READY")
+  }
+
+  func detachReadyHandle() -> FileHandle? {
+    readyPipe?.fileHandleForReading
   }
   func terminate() { if isRunning { process.terminate() } }
   func kill() { if isRunning { _ = Darwin.kill(process.processIdentifier, SIGKILL) } }
@@ -60,7 +71,10 @@ final class PaxdLauncher {
   private let hello: (String) async throws -> DaemonHandshake
   private let pause: () async throws -> Void
   private let now: () -> ContinuousClock.Instant
+  private let trustReadySignal: Bool
+  private let resolveSync: (() -> String?)?
   private var child: (any PaxdChild)?
+  private var pendingReady = false
   private(set) var socketPath: String?
   var onUnexpectedExit: ((Int32) -> Void)?
   var isRunning: Bool { child?.isRunning == true }
@@ -70,6 +84,8 @@ final class PaxdLauncher {
   init(bundleURL: URL, ownerPID: Int32) {
     let executable = bundleURL.appendingPathComponent("Contents/MacOS/pax-connectd")
     self.ownerPID = ownerPID
+    self.trustReadySignal = true
+    self.resolveSync = { Self.resolveSocketSync() }
     resolve = { try await Self.resolveSocket(executable) }
     spawn = {
       try PaxdProcess(executable: executable, arguments: $0 + ["--ready-stdout"], readyPipe: Pipe())
@@ -85,6 +101,8 @@ final class PaxdLauncher {
     pause: @escaping () async throws -> Void, now: @escaping () -> ContinuousClock.Instant
   ) {
     self.ownerPID = ownerPID
+    self.trustReadySignal = false
+    self.resolveSync = nil
     self.resolve = resolve
     self.spawn = spawn
     self.hello = hello
@@ -98,25 +116,76 @@ final class PaxdLauncher {
       && handshake.serviceFingerprint == fingerprint
   }
 
-  func start(fingerprint: String) async throws -> String {
-    if isRunning, let socketPath { return socketPath }
-    child = nil
-    let path = try await resolve()
-    try Task.checkCancellation()
+  /// Synchronously spawns `pax-connectd` before AppKit builds the main window so Go daemon
+  /// initialization AND the READY wait + gRPC Hello/Watch overlap 100% with UI construction
+  /// on other cores without waiting for MainActor's first AppKit layout/display pass.
+  struct FastPrelaunch: Sendable {
+    let socketPath: String
+    let waitReady: @Sendable () async -> Bool
+  }
+
+  func prelaunchIfFastPath() -> FastPrelaunch? {
+    guard !isRunning, let path = resolveSync?() else { return nil }
     stopping = false
     launchGeneration &+= 1
     let token = launchGeneration
-    let process = try spawn(["--user", "--owner-pid", String(ownerPID), "--socket", path])
+    guard
+      let process = try? spawn(["--user", "--owner-pid", String(ownerPID), "--socket", path])
+    else { return nil }
     child = process
     socketPath = path
+    pendingReady = true
     process.onExit = { [weak self] code in
       Task { @MainActor [weak self] in
         guard let self, self.launchGeneration == token, !self.stopping else { return }
         self.onUnexpectedExit?(code)
       }
     }
+    if let realProcess = process as? PaxdProcess, let handle = realProcess.detachReadyHandle() {
+      pendingReady = false
+      return FastPrelaunch(
+        socketPath: path,
+        waitReady: { await PaxdProcess.drainReadyPipe(handle) })
+    }
+    return nil
+  }
+
+  func start(fingerprint: String) async throws -> String {
+    if isRunning, !pendingReady, let socketPath { return socketPath }
+    let path: String
+    let process: any PaxdChild
+    if pendingReady, let existing = child, let existingPath = socketPath {
+      pendingReady = false
+      path = existingPath
+      process = existing
+    } else {
+      pendingReady = false
+      child = nil
+      path = try await resolve()
+      try Task.checkCancellation()
+      stopping = false
+      launchGeneration &+= 1
+      let token = launchGeneration
+      process = try spawn(["--user", "--owner-pid", String(ownerPID), "--socket", path])
+      child = process
+      socketPath = path
+      process.onExit = { [weak self] code in
+        Task { @MainActor [weak self] in
+          guard let self, self.launchGeneration == token, !self.stopping else { return }
+          self.onUnexpectedExit?(code)
+        }
+      }
+    }
     do {
-      await process.waitUntilReady()
+      let readyFromStdout = await process.waitUntilReady()
+      // Fast path: pax-connectd only writes "READY\n" after ListenUser + go server.Serve().
+      // Hand off immediately to ConnectionSession, which performs the single authoritative
+      // Hello + identity verification + Watch over one HTTP/2 connection.
+      if trustReadySignal && readyFromStdout {
+        try Task.checkCancellation()
+        guard process.isRunning else { throw ClientError.unavailable }
+        return path
+      }
       let deadline = now().advanced(by: .seconds(12))
       while now() < deadline {
         try Task.checkCancellation()
@@ -145,6 +214,7 @@ final class PaxdLauncher {
 
   func forceTerminateNow() {
     stopping = true
+    pendingReady = false
     launchGeneration &+= 1
     child?.kill()
     child = nil
@@ -152,6 +222,7 @@ final class PaxdLauncher {
 
   func stop() async throws {
     stopping = true
+    pendingReady = false
     launchGeneration &+= 1
     guard let child else { return }
     child.terminate()
@@ -174,8 +245,7 @@ final class PaxdLauncher {
     throw ClientError.unavailable
   }
 
-  private static func resolveSocket(_ executable: URL) async throws -> String {
-    // Fast path: match Go's ipc.UserSocketPath without spawning a 50MB subprocess.
+  private static func resolveSocketSync() -> String? {
     let env = ProcessInfo.processInfo.environment
     let dataDir: String
     if let custom = env["PAX_DATA_DIR"], !custom.isEmpty {
@@ -189,6 +259,12 @@ final class PaxdLauncher {
       let candidate = (dataDir as NSString).appendingPathComponent("run/paxd.sock")
       if candidate.utf8.count < 104 { return candidate }
     }
+    return nil
+  }
+
+  private static func resolveSocket(_ executable: URL) async throws -> String {
+    // Fast path: match Go's ipc.UserSocketPath without spawning a 50MB subprocess.
+    if let candidate = resolveSocketSync() { return candidate }
     // Fallback for long home paths (>103 bytes): delegate to Go canonical resolver.
     let pipe = Pipe()
     let query = try PaxdProcess(

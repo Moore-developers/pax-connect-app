@@ -102,6 +102,12 @@ extension SubscriptionSummary {
     hasRefreshChannel = proto.hasRefreshChannel_p
     lastRouteID = proto.lastRouteID
     userAgent = proto.userAgent
+    usedUploadBytes = proto.usedUploadBytes
+    usedDownloadBytes = proto.usedDownloadBytes
+    totalQuotaBytes = proto.totalQuotaBytes
+    expireUnix = proto.expireUnix
+    updateIntervalHours = proto.updateIntervalHours
+    quotaKnown = proto.quotaKnown
   }
 }
 
@@ -113,7 +119,10 @@ extension TrafficSnapshot {
       proxiedBytes: proto.proxiedBytes,
       directBytes: proto.directBytes,
       unclassifiedBytes: proto.unclassifiedBytes,
-      activeConnections: proto.activeConnections
+      activeConnections: proto.activeConnections,
+      uploadBps: proto.uploadBps,
+      downloadBps: proto.downloadBps,
+      blockedCount: proto.blockedCount
     )
     asOf = proto.hasAsOf ? proto.asOf.date : nil
     activeConnectionsKnown = proto.activeConnectionsKnown
@@ -223,6 +232,8 @@ extension DaemonSnapshot {
     aiUsage = proto.hasAiUsage ? AIUsageCollectionState(proto.aiUsage) : nil
     trafficAlerts = proto.hasTrafficAlerts ? TrafficAlertState(proto.trafficAlerts) : nil
     externalTUN = proto.hasExternalTun ? ExternalTUN(proto: proto.externalTun) : nil
+    dashboardDigest = proto.hasDashboardDigest ? DashboardDigest(proto.dashboardDigest) : nil
+    logsDigest = proto.hasLogsDigest ? LogsDigest(proto.logsDigest) : nil
   }
 }
 
@@ -233,6 +244,8 @@ extension DaemonEvent {
     case .trafficAlerts(let state): self = .trafficAlerts(TrafficAlertState(state))
     case .historyDelta(let v): self = .historyDelta(HistoryDelta(v))
     case .logLiveDelta(let v): self = .logLiveDelta(LogLiveDelta(v))
+    case .dashboardDigest(let v): self = .dashboardDigest(DashboardDigest(v))
+    case .logsDigest(let v): self = .logsDigest(LogsDigest(v))
     case .currentPathCheck(let v): self = .currentPathCheck(CurrentPathCheck(v))
     case .snapshot(let snapshot):
       self = .snapshot(DaemonSnapshot(proto: snapshot))

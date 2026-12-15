@@ -36,7 +36,7 @@ func Host(raw string) (string, error) {
 	if !strings.Contains(host, ".") {
 		return "", ErrTarget
 	}
-	for _, suffix := range []string{"localhost", "local", "internal", "home", "lan", "test", "invalid", "onion"} {
+	for _, suffix := range []string{"localhost", "local", "internal", "home", "lan", "test", "invalid", "onion", "arpa"} {
 		if host == suffix || strings.HasSuffix(host, "."+suffix) {
 			return "", ErrTarget
 		}
