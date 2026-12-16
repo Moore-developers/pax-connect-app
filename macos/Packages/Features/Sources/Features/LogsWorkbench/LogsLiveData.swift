@@ -145,7 +145,7 @@ extension LogsWorkbenchStore {
     let until = latestRange ? Date() : rangeEnd ?? Date()
     let from =
       latestRange || rangeStart == nil
-      ? until.addingTimeInterval(-[1800.0, 21600, 86400][min(2, max(0, rangeIndex))]) : rangeStart
+      ? until.addingTimeInterval(-10800.0) : rangeStart
     var base = filter()
     base.from = from
     base.until = until

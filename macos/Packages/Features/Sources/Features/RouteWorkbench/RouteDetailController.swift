@@ -18,9 +18,16 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
   private var editor: NSTextView?
   var proxyForm: RouteProxyForm?
   private var saved = ""
-  private var dataTask: Task<Void, Never>?
+  var dataTask: Task<Void, Never>?
+  var physicalTask: Task<Void, Never>?
   private var editTask: Task<Void, Never>?
+  func cancelPendingEdit() {
+    editTask?.cancel()
+    editTask = nil
+  }
   private var saving = false
+  private var isObservingOverview = false
+  var initialUsageRequested = false
   private var historyOpen = false
   private var measurementHistoryOpen = false
   var usageRange = 0
@@ -63,28 +70,26 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
     tabs.onSelect = { [weak self] key in self?.selectTab(key) }
     render()
     observe()
-    if store.isLive {
-      dataTask = Task { [weak self] in
-        guard let self else { return }
-        await self.store.refreshPhysical()
-        await self.store.loadMeasurementHistory(self.id)
-        await self.store.setUsagePeriod(
-          self.id, period: ["today", "week", "month"][self.usageRange])
-      }
-    }
+    loadInitialLiveData()
     if store.isLive && tab != "overview" && draft?.chainContext.isEmpty != false { loadDraft() }
   }
   private func observe() {
+    guard tab == "overview" else {
+      isObservingOverview = false
+      return
+    }
+    isObservingOverview = true
     withObservationTracking {
-      _ = store.info(id, context: self.interfaceCopy.context)
-      _ = store.currentRouteID
-      _ = store.isRunning
       _ = overviewSnapshot()
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self else { return }
-        if self.tab == "overview" { self.refreshOverview() }
-        self.observe()
+        if self.tab == "overview" {
+          self.refreshOverview()
+          self.observe()
+        } else {
+          self.isObservingOverview = false
+        }
       }
     }
   }
@@ -115,6 +120,7 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
     tab = key
     saved = ""
     render()
+    if tab == "overview", !isObservingOverview { observe() }
   }
   private func loadDraft() {
     editTask?.cancel()
@@ -597,8 +603,10 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
             growth: 0.25, sortable: false),
         ], selection: .none)
       table.setTableIdentifier("route-measurement-history")
+      let recordByID = Dictionary(
+        records.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
       table.cellProvider = { rowID, column in
-        guard let row = records.first(where: { $0.id == rowID }) else { return nil }
+        guard let row = recordByID[rowID] else { return nil }
         if column == 3 {
           return PaxBadge(
             title: row.status, tone: row.failed ? .error : row.stale ? .neutral : .healthy)
@@ -710,11 +718,8 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
   }
   override func viewDidDisappear() {
     super.viewDidDisappear()
-    store.refresh?.pageDidDisappear(.routeDetail)
-    dataTask?.cancel()
-    dataTask = nil
-    usageRefreshTask?.cancel()
-    usageRefreshTask = nil
+    cancelLiveTasks(saving: saving)
+    isObservingOverview = false
   }
   @objc func frontChanged(_ sender: NSPopUpButton) {
     guard store.info(id, context: self.interfaceCopy.context).chain != nil else { return }

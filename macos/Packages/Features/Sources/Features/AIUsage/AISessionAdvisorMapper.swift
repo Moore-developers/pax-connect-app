@@ -4,19 +4,9 @@ import PaxCore
 
 /// Maps live daemon `AISessionLimits` + `AISessionCatalogEntry` + detail `AISessionLimitTrend`
 /// into the Style-3 `AISessionAdvisorSnapshot` with zero mock values.
-@MainActor enum AISessionAdvisorMapper {
+enum AISessionAdvisorMapper {
   private static let activeWindowSeconds: TimeInterval = 45 * 60
   private static let materialityUSD = 1.0
-  private static let sameDayFormatter: DateFormatter = {
-    let f = DateFormatter()
-    f.dateFormat = "HH:mm"
-    return f
-  }()
-  private static let multiDayFormatter: DateFormatter = {
-    let f = DateFormatter()
-    f.dateFormat = "MM-dd HH:mm"
-    return f
-  }()
 
   /// O(1) patch: updates ONLY the single selected item with freshly loaded detail trend,
   /// avoiding O(N) re-mapping across hundreds of sessions when clicking cards!
@@ -382,8 +372,14 @@ import PaxCore
     if diff < 3600 {
       return context.text("adv_map.mins_ago", ["mins": String(max(1, diff / 60))])
     }
-    let fmt = Calendar.current.isDate(date, inSameDayAs: now) ? sameDayFormatter : multiDayFormatter
-    return fmt.string(from: date)
+    let cal = Calendar.current
+    let c = cal.dateComponents([.month, .day, .hour, .minute], from: date)
+    let hh = c.hour ?? 0
+    let mm = c.minute ?? 0
+    if cal.isDate(date, inSameDayAs: now) {
+      return String(format: "%02d:%02d", hh, mm)
+    }
+    return String(format: "%02d-%02d %02d:%02d", c.month ?? 0, c.day ?? 0, hh, mm)
   }
 
   private static func priorityRank(_ item: AISessionAdvisorItem) -> Int {

@@ -348,7 +348,8 @@ final class RouteWorkbenchStore {
   var currentSubscription: SubscriptionSummary? { subscription(selectedGroup) }
   func subscription(_ groupID: String) -> SubscriptionSummary? {
     guard groupID.hasPrefix("subscription:") else { return nil }
-    return routes?.subscriptions.first { "subscription:" + $0.id == groupID }
+    let id = String(groupID.dropFirst("subscription:".count))
+    return routes?.subscription(for: id)
   }
   func canRefreshSubscription(_ groupID: String) -> Bool {
     guard let routes, let source = subscription(groupID) else { return false }
@@ -457,23 +458,29 @@ final class RouteWorkbenchStore {
     ]
     syncSession()
   }
-  /// 订阅成员由既有来源ID派生，自定义成员仍由用户维护。
+  /// 订阅成员由既有来源ID派生，自定义成员仍由用户维护；单遍 O(R) 分桶避免 O(S×R)。
   var subscriptionGroups: [Group] {
     if let routes {
+      var bySource: [String: Set<String>] = [:]
+      for node in nodes where !node.hidden && !node.sourceID.isEmpty {
+        bySource[node.sourceID, default: []].insert(node.id)
+      }
       return routes.subscriptions.map { source in
         Group(
           id: "subscription:" + source.id, name: source.name,
-          members: Set(nodes.filter { !$0.hidden && $0.sourceID == source.id }.map(\.id)),
+          members: bySource[source.id] ?? [],
           kind: .subscription)
       }
     }
     var result: [Group] = []
+    var indexByID: [String: Int] = [:]
     for node in nodes where !node.hidden && node.origin == "subscription" && !node.sourceID.isEmpty
     {
       let id = "subscription:" + node.sourceID
-      if let index = result.firstIndex(where: { $0.id == id }) {
+      if let index = indexByID[id] {
         result[index].members.insert(node.id)
       } else {
+        indexByID[id] = result.count
         result.append(
           Group(
             id: id,
@@ -527,17 +534,18 @@ final class RouteWorkbenchStore {
     case .featureUp, .featureDown, .addressUp, .addressDown:
       let address = sort == .addressUp || sort == .addressDown
       let ascending = sort == .featureUp || sort == .addressUp
-      func key(_ node: NodeProfile) -> String? {
-        let value = info(node.id)
-        if address { return value.exitIP }
-        let tags = [value.cfIP == nil ? "" : "CF", value.chain == nil ? "" : "链式"].filter {
-          !$0.isEmpty
-        }
-        return tags.isEmpty ? nil : tags.joined(separator: " · ")
-      }
+      let keys = Dictionary(
+        uniqueKeysWithValues: result.map { node -> (String, String?) in
+          let value = rowInfo(node.id)
+          if address { return (node.id, value.exitIP) }
+          let tags = [value.cfIP == nil ? "" : "CF", value.chain == nil ? "" : "链式"].filter {
+            !$0.isEmpty
+          }
+          return (node.id, tags.isEmpty ? nil : tags.joined(separator: " · "))
+        })
       result.sort { a, b in
-        let left = key(a)
-        let right = key(b)
+        let left = keys[a.id] ?? nil
+        let right = keys[b.id] ?? nil
         if left == nil || right == nil { return left != nil && right == nil }
         guard let left, let right else { return false }
         let comparison = left.localizedStandardCompare(right)
@@ -547,11 +555,15 @@ final class RouteWorkbenchStore {
     default:
       let speed = sort == .speedUp || sort == .speedDown
       let ascending = sort == .latencyUp || sort == .speedUp
+      let values = Dictionary(
+        uniqueKeysWithValues: result.map { node -> (String, Double?) in
+          let p = rowInfo(node.id)
+          let metric = speed ? p.speed : p.latency
+          return (node.id, metric.historical ? nil : metric.value)
+        })
       result.sort { a, b in
-        let aMetric = speed ? info(a.id).speed : info(a.id).latency
-        let bMetric = speed ? info(b.id).speed : info(b.id).latency
-        let av = aMetric.historical ? nil : aMetric.value
-        let bv = bMetric.historical ? nil : bMetric.value
+        let av = values[a.id] ?? nil
+        let bv = values[b.id] ?? nil
         guard let av else { return false }
         guard let bv else { return true }
         return av == bv ? a.id < b.id : ascending ? av < bv : av > bv
@@ -559,7 +571,10 @@ final class RouteWorkbenchStore {
     }
     return result
   }
-  func node(_ id: String) -> NodeProfile? { nodes.first { $0.id == id } }
+  func node(_ id: String) -> NodeProfile? {
+    if let routes { return routes.route(for: id) }
+    return nodes.first { $0.id == id }
+  }
   func certificateWarning(_ id: String, context: PresentationContext = .chinese) -> String? {
     if let active = connectionStore?.activeTLS, active.routeID == id, active.skipped {
       return context.text("route_readouts.a8ebd80652")
@@ -587,6 +602,17 @@ final class RouteWorkbenchStore {
     }
     return context.text("route_readouts.645033c1f0")
   }
+  /// 列表页轻量投影：跳过历史样本数组过滤与图表序列构建，保持 O(1) 渲染开销。
+  func rowInfo(_ id: String, context: PresentationContext = .chinese) -> Presentation {
+    guard let routes else { return presentations[id] ?? Presentation() }
+    guard let node = node(id) else { return Presentation() }
+    var value = Presentation()
+    if let chain = node.chain { value.chain = Chain(front: chain.frontID, final: chain.finalID) }
+    if node.cfEntry { value.cfIP = node.server }
+    return withCFEntry(
+      Self.measurementPresentation(node, routes: routes, initial: value, context: context), id: id)
+  }
+
   func info(_ id: String, context: PresentationContext = .chinese) -> Presentation {
     guard let routes else { return presentations[id] ?? Presentation() }
     guard let node = node(id) else { return Presentation() }
@@ -833,9 +859,11 @@ final class RouteWorkbenchStore {
     if draft.preferredIP != draft.server { draft.preferredIP = nil }
   }
   func sameDraft(_ lhs: Draft?, _ rhs: Draft?) -> Bool {
-    guard var lhs, var rhs else { return lhs == rhs }
+    if lhs == rhs { return true }
+    guard var lhs, var rhs else { return false }
+    if lhs.json == rhs.json { return false }
     guard let left = try? encode(parse(lhs.json)), let right = try? encode(parse(rhs.json)) else {
-      return lhs == rhs
+      return false
     }
     lhs.json = left
     rhs.json = right

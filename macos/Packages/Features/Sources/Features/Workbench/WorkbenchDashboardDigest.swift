@@ -159,7 +159,9 @@ extension WorkbenchDashboardViewController {
   /// and monthly totals. Runs on frame 0 from `dashboard.snap` and on every Watch `DashboardDigest`.
   func applyDashboardDigest(_ digest: DashboardDigest) {
     analysisStore.applyDashboardDigest(digest)
-    presentAnalysis()
+    // `analysisStore.applyDashboardDigest` updates `@Observable` `livePage`, which
+    // triggers `observeRegion("analysis")` → `presentAnalysis()` once on the next tick.
+    // Avoid synchronous double-rendering of the analysis table in the same frame.
 
     if !digest.recentOperations.isEmpty || !digest.recentProblems.isEmpty || digest.hydrated {
       live.operations = digest.recentOperations
@@ -192,7 +194,11 @@ extension WorkbenchDashboardViewController {
 
     if digest.monthKnown || digest.todayKnown {
       applyTraffic()
-      if let routes = liveRoutes, let connection = liveConnection {
+      if digest.todayKnown,
+        live.lastDigestActiveConnections != digest.activeConnections,
+        let routes = liveRoutes, let connection = liveConnection
+      {
+        live.lastDigestActiveConnections = digest.activeConnections
         let running = connection.status == .protected || connection.status == .degraded
         applyRoute(routes: routes, connection: connection, running: running)
       }

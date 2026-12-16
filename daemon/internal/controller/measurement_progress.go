@@ -38,7 +38,7 @@ func (c *Controller) scheduleMeasurementPublish() {
 	}
 
 }
-func (c *Controller) measurementProgress() []*paxv1.RouteMeasurementProgress {
+func (c *Controller) measurementProgress(configRevByID map[string]uint64) []*paxv1.RouteMeasurementProgress {
 	if c.tests == nil {
 		return nil
 	}
@@ -49,15 +49,8 @@ func (c *Controller) measurementProgress() []*paxv1.RouteMeasurementProgress {
 		if c.tests.active[id] != p.OperationId {
 			continue
 		}
-		node, ok := c.routes.catalog.Find(id)
-		if !ok {
-			if cancel := c.tests.ops[p.OperationId]; cancel != nil {
-				cancel()
-			}
-			continue
-		}
-		resolved, err := c.resolvedRecord(c.tests.lifetime, node)
-		if err != nil || connectionVersion(resolved, resolved.Config.TLSResolved) != p.TestedConfigRevision {
+		rev, ok := configRevByID[id]
+		if !ok || rev != p.TestedConfigRevision {
 			if cancel := c.tests.ops[p.OperationId]; cancel != nil {
 				cancel()
 			}

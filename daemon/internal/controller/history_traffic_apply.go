@@ -181,7 +181,8 @@ func (t *historyTraffic) applyObservation(ctx context.Context, b *trafficBatch, 
 	c := countFlow(entry.mark, o, f)
 	entry.mark = entry.mark.advance(c, o, f)
 	for _, w := range trafficWrites(f, o, c) {
-		for table := range 4 {
+		// Skip unused traffic_1d (table 3) to eliminate 25% write amplification.
+		for table := range 3 {
 			if err = b.merge(ctx, table, w, f, o); err != nil {
 				return err
 			}

@@ -177,15 +177,15 @@ func TestLimitsCacheIncrementalAndInvalidation(t *testing.T) {
 	if err != nil || a1.Limits.Summary.Requests != 1 {
 		t.Fatalf("initial %+v %v", a1.Limits, err)
 	}
-	snap1 := s.limitsCache.snap
-	if snap1 == nil {
-		t.Fatal("expected populated cache snapshot")
+	if s.baselinesCache.lines == nil {
+		t.Fatal("expected populated lightweight baselines cache")
 	}
 
-	// Second read with no writes hits exact same snapshot pointer
+	// Second read with no writes reuses lightweight baselines cache and returns detail accurately
+	rev1 := s.baselinesCache.revision
 	a1b, err := s.AnalyzeLimits(ctx, from, to, []SessionKey{{"codex", "s1"}})
-	if err != nil || len(a1b.Limits.Trend.Requests) != 1 || s.limitsCache.snap != snap1 {
-		t.Fatalf("expected cache hit for detail query")
+	if err != nil || len(a1b.Limits.Trend.Requests) != 1 || s.baselinesCache.revision != rev1 {
+		t.Fatalf("expected baselines cache hit for detail query")
 	}
 
 	// Incremental commit appends a new request and updates snapshot without stale reads

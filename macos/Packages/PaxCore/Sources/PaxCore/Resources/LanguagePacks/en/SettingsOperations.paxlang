@@ -20,6 +20,7 @@
     "settings.logs.clear": "Clear Logs…",
     "settings.logs.retention_accessibility": "Log Retention",
     "settings.logs.one_hour": "1 hour",
+    "settings.logs.three_hours": "3 hours",
     "settings.logs.twelve_hours": "12 hours",
     "settings.logs.day": "24 hours",
     "settings.logs.shorten_title": "Shorten Log Retention?",

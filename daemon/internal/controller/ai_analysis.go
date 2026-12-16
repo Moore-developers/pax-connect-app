@@ -25,6 +25,25 @@ func (s *AIUsageServer) QueryAIUsageAnalysis(ctx context.Context, q *pb.AIUsageA
 	if q.ComparisonFromMs != nil {
 		comparison = append(comparison, aiusage.LimitComparisonRange{From: *q.ComparisonFromMs, To: *q.ComparisonToMs})
 	}
+	var snapKey aiSessionsSnapKey
+	var snapStamp aiSessionsSnapStamp
+	canSnap := q.LimitsOnly && len(keys) == 0 && s.sessionsSnap != nil
+	if canSnap {
+		snapKey = aiSessionsSnapKey{FromMs: q.FromMs, ToMs: q.ToMs}
+		if q.ComparisonFromMs != nil && q.ComparisonToMs != nil {
+			snapKey.HasComp = true
+			snapKey.CompFromMs = *q.ComparisonFromMs
+			snapKey.CompToMs = *q.ComparisonToMs
+		}
+		if st, ok := currentAIUsageStamp(s.store); ok {
+			snapStamp = st
+			if cached, hit := s.sessionsSnap.lookup(snapKey, st); hit {
+				return cached, nil
+			}
+		} else {
+			canSnap = false
+		}
+	}
 	if q.LimitsOnly {
 		a, e = s.store.AnalyzeLimits(ctx, q.FromMs, q.ToMs, keys, comparison...)
 	} else {
@@ -34,6 +53,17 @@ func (s *AIUsageServer) QueryAIUsageAnalysis(ctx context.Context, q *pb.AIUsageA
 		return nil, usageError(e)
 	}
 	out := &pb.AIUsageAnalysis{State: usageState(a.State), Truncated: a.Truncated, RetainedFromMs: a.RetainedFrom, Limits: sessionLimits(a.Limits)}
+	if canSnap && !a.State.Backfilling && a.State.Error == "" && a.State.CatalogError == "" {
+		st := aiSessionsSnapStamp{
+			Revision:        a.State.Revision,
+			Generation:      a.State.Generation,
+			CatalogRevision: a.State.CatalogRevision,
+			CatalogReady:    a.State.CatalogReady,
+		}
+		if st == snapStamp || st.Revision >= snapStamp.Revision {
+			s.sessionsSnap.put(snapKey, st, out)
+		}
+	}
 	for _, r := range a.Rows {
 		out.Rows = append(out.Rows, &pb.AIUsageAnalysisRow{Cli: r.CLI, SessionId: r.Session, SessionTitle: r.SessionTitle, TurnId: r.Turn, ModelId: r.Model, ReasoningEffort: r.Effort, AtMs: r.At, EndMs: r.Ended, Complete: r.Complete, Compressed: r.Compressed, Totals: usageTotals(r.Summary), MaxInput: r.MaxInput, Turns: r.Turns, KnownTurnRequests: r.KnownTurnRequests, CompletedTurnIds: r.CompletedTurnIDs, PricedRequests: r.PricedRequests})
 	}

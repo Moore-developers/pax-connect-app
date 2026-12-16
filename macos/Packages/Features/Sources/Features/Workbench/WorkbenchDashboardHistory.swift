@@ -171,6 +171,9 @@ extension WorkbenchDashboardViewController {
     let items = try? await sources.autoLatency(route.id)
     if let items {
       let key = DashboardLiveState.trendCacheKey(id: route.id, revision: route.configRevision)
+      if live.routeTrendCache.count >= 48 {
+        live.routeTrendCache.removeAll(keepingCapacity: true)
+      }
       live.routeTrendCache[key] = items
     }
     let currentRunning = connection.status == .protected || connection.status == .degraded

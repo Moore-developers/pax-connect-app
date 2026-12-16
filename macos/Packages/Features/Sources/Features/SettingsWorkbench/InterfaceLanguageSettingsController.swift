@@ -6,16 +6,24 @@ import UniformTypeIdentifiers
 
 @MainActor final class InterfaceLanguageSettingsController: NSViewController {
   private let language: InterfaceLanguageStore
+  private let speedPreferences: MenuBarSpeedPreferences
   private let picker = PaxRoutePicker(style: .toolbar, fitsMenuTitles: true)
+  private lazy var menuBarSpeedToggle = PaxToggle(
+    label: "", showsLabel: false, target: self, action: #selector(toggleMenuBarSpeed))
   private var packFeedback = ""
   private var group: PaxPreferenceGroup?
   private var languageRow: PaxPreferenceRow?
   private var packRow: PaxPreferenceRow?
+  private var menuBarSpeedRow: PaxPreferenceRow?
   private lazy var actions = PaxRouteButton(
     "", target: self, action: #selector(showActions))
 
-  init(language: InterfaceLanguageStore) {
+  init(
+    language: InterfaceLanguageStore,
+    speedPreferences: MenuBarSpeedPreferences = .shared
+  ) {
     self.language = language
+    self.speedPreferences = speedPreferences
     super.init(nibName: nil, bundle: nil)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
@@ -26,13 +34,17 @@ import UniformTypeIdentifiers
     picker.setAccessibilityIdentifier("interface-language")
     actions.setAccessibilityIdentifier("language-pack-actions")
     actions.showsDisclosure = true
+    menuBarSpeedToggle.setAccessibilityIdentifier("settings-menubar-speed")
     let row = PaxPreferenceRow(
       title: "", detail: "", control: picker, style: .compact)
     let actionRow = PaxPreferenceRow(title: "", detail: "", control: actions, style: .compact)
+    let speedRow = PaxPreferenceRow(
+      title: "", detail: "", control: menuBarSpeedToggle, style: .compact)
     languageRow = row
     packRow = actionRow
+    menuBarSpeedRow = speedRow
     let group = PaxPreferenceGroup(
-      title: "", symbol: "globe", rows: [row, actionRow], style: .compact)
+      title: "", symbol: "globe", rows: [row, actionRow, speedRow], style: .compact)
     self.group = group
     view = group
     observe()
@@ -68,6 +80,11 @@ import UniformTypeIdentifiers
     renderPackFeedback()
     actions.title = c.text("settings.interface.actions")
     actions.isEnabled = !language.changingPack
+    let speedTitle = c.text("settings.interface.menubar_speed")
+    menuBarSpeedRow?.apply(
+      title: speedTitle, detail: c.text("settings.interface.menubar_speed_detail"))
+    menuBarSpeedToggle.apply(label: speedTitle)
+    menuBarSpeedToggle.isChecked = speedPreferences.showLiveSpeed
   }
   private func englishTitle(_ choice: InterfaceLanguageChoice) -> String {
     switch choice {
@@ -82,6 +99,9 @@ import UniformTypeIdentifiers
   }
   private func restoreTitle(context: PresentationContext) -> String {
     context.language == .english ? "Restore Built-in" : "恢复内置 / Restore Built-in"
+  }
+  @objc private func toggleMenuBarSpeed() {
+    speedPreferences.showLiveSpeed = menuBarSpeedToggle.isChecked
   }
   @objc private func selectLanguage() {
     guard InterfaceLanguageChoice.allCases.indices.contains(picker.indexOfSelectedItem) else {

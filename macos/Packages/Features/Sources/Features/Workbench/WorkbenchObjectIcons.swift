@@ -18,9 +18,18 @@ import PaxUI
   }
   @ObservationIgnored private var fetching: Set<UUID> = []
   @ObservationIgnored private var waitingFetches: [WaitingFetch] = []
-  private var cache: [Key: NSImage] = [:]
-  private var cacheOrder: [Key] = []
-  private var bundledImages: [String: NSImage] = [:]
+  @ObservationIgnored private let cache: NSCache<NSString, NSImage> = {
+    let c = NSCache<NSString, NSImage>()
+    c.countLimit = 512
+    c.totalCostLimit = 8 * 1024 * 1024
+    return c
+  }()
+  @ObservationIgnored private let bundledImages: NSCache<NSString, NSImage> = {
+    let c = NSCache<NSString, NSImage>()
+    c.countLimit = 128
+    c.totalCostLimit = 4 * 1024 * 1024
+    return c
+  }()
   fileprivate var iconRevision: UInt64 = 0
   private var presentations: [WeakIconView] = []
   private var onlineImages: [String: (image: NSImage, expires: Date)] = [:]
@@ -78,7 +87,7 @@ import PaxUI
       return PaxIcon.image("globe", size: 32) ?? NSImage()
     }
     let key = Key(kind: kind, id: id, name: name)
-    if let image = cache[key] { return image }
+    if let image = cache.object(forKey: Self.cacheStringKey(key)) { return image }
     let native: NSImage?
     if kind == .application {
       if let customApplicationIcon {
@@ -118,24 +127,19 @@ import PaxUI
     }
   }
 
+  private static func cacheStringKey(_ key: Key) -> NSString {
+    "\(key.kind.rawValue)\u{0}\(key.id)\u{0}\(key.name)" as NSString
+  }
+
   private func insertCache(key: Key, image: NSImage) {
-    if cache[key] == nil {
-      cacheOrder.append(key)
-    }
-    cache[key] = image
-    if cache.count > 1024 {
-      let dropCount = min(256, cacheOrder.count)
-      for oldKey in cacheOrder.prefix(dropCount) {
-        cache.removeValue(forKey: oldKey)
-      }
-      cacheOrder.removeFirst(dropCount)
-    }
+    let cost = max(4096, Int(image.size.width * image.size.height) * 16)
+    cache.setObject(image, forKey: Self.cacheStringKey(key), cost: cost)
   }
 
   func trimMemory() {
-    cache.removeAll(keepingCapacity: false)
-    cacheOrder.removeAll(keepingCapacity: false)
-    bundledImages.removeAll(keepingCapacity: false)
+    cache.removeAllObjects()
+    bundledImages.removeAllObjects()
+    onlineImages.removeAll(keepingCapacity: false)
     unavailableHosts.removeAll(keepingCapacity: false)
     appIconEngine.trimMemory()
     presentations.removeAll { $0.value == nil }
@@ -383,19 +387,13 @@ import PaxUI
     presentations.first { $0.value?.host == host && $0.value?.window != nil }?.value?.menu
   }
   private func bundledImage(_ name: String) -> NSImage? {
-    if let image = bundledImages[name] { return image }
+    let key = name as NSString
+    if let image = bundledImages.object(forKey: key) { return image }
     guard let file = catalog.assets[name]?.file, file == "brands/" + name + ".png",
       let url = ObjectIconCatalog.resourceURL(name),
-      let raw = NSImage(contentsOf: url)
+      let image = ImageIODownsampler.load(url: url, pointSize: 32, maxPixels: 64)
     else { return nil }
-    let image: NSImage
-    if let cg = AppIconEngine.predecodeToBGRA64(raw) {
-      image = NSImage(cgImage: cg, size: NSSize(width: 32, height: 32))
-    } else {
-      image = raw
-    }
-    image.isTemplate = false
-    bundledImages[name] = image
+    bundledImages.setObject(image, forKey: key, cost: 64 * 64 * 4)
     return image
   }
   static func recordedApplicationURL(_ raw: String) -> URL? {

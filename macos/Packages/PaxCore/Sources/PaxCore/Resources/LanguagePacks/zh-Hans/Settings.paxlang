@@ -5,6 +5,8 @@
   "messages": {
     "settings.interface.title": "界面",
     "settings.interface.description": "立即生效，不影响当前连接。",
+    "settings.interface.menubar_speed": "菜单栏显示实时网速",
+    "settings.interface.menubar_speed_detail": "开启代理时在状态栏图标旁显示实时上传与下载速率，关闭代理自动收起。",
     "settings.interface.pack": "语言包",
     "settings.interface.builtin": "内置",
     "settings.interface.custom": "自定义",

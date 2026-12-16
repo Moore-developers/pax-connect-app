@@ -121,17 +121,18 @@ private final class PaxTableContentHost: NSView {
     subviews.first?.intrinsicContentSize
       ?? NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
   }
+  override func layout() {
+    super.layout()
+    subviews.first?.frame = bounds
+  }
   func replace(_ content: NSView) {
     reuseKey = nil
     for child in subviews { child.removeFromSuperview() }
+    content.translatesAutoresizingMaskIntoConstraints = true
+    content.autoresizingMask = [.width, .height]
+    content.frame = bounds
     addSubview(content)
-    content.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      content.leadingAnchor.constraint(equalTo: leadingAnchor),
-      content.trailingAnchor.constraint(equalTo: trailingAnchor),
-      content.topAnchor.constraint(equalTo: topAnchor),
-      content.bottomAnchor.constraint(equalTo: bottomAnchor),
-    ])
+    needsLayout = true
     invalidateIntrinsicContentSize()
   }
 }

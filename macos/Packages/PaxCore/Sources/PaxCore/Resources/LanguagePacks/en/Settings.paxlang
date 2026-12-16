@@ -5,6 +5,8 @@
   "messages": {
     "settings.interface.title": "Interface",
     "settings.interface.description": "Applies immediately without interrupting connections.",
+    "settings.interface.menubar_speed": "Show live speed in menu bar",
+    "settings.interface.menubar_speed_detail": "Display real-time upload and download rates next to the menu bar icon while the proxy is on.",
     "settings.interface.pack": "Language pack",
     "settings.interface.builtin": "Built-in",
     "settings.interface.custom": "Custom",

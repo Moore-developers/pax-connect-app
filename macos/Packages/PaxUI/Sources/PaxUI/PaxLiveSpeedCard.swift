@@ -76,15 +76,33 @@ public final class PaxLiveSpeedCard: PaxCard {
 
   public func apply(_ model: PaxLiveSpeedModel) {
     guard !hasApplied || self.model != model else { return }
+    let prev = self.model
+    let first = !hasApplied
     hasApplied = true
     self.model = model
-    titleLabel.stringValue = model.title
-    valueLabel.stringValue = model.value
-    unitLabel.stringValue = model.unit
-    peakLabel.stringValue = model.peakLabel
-    midLabel.stringValue = model.midLabel
+    var layoutChanged = first
+    if first || prev.title != model.title {
+      titleLabel.stringValue = model.title
+      layoutChanged = true
+    }
+    if first || prev.value != model.value {
+      valueLabel.stringValue = model.value
+      layoutChanged = true
+    }
+    if first || prev.unit != model.unit {
+      unitLabel.stringValue = model.unit
+      layoutChanged = true
+    }
+    if first || prev.peakLabel != model.peakLabel {
+      peakLabel.stringValue = model.peakLabel
+    }
+    if first || prev.midLabel != model.midLabel {
+      midLabel.stringValue = model.midLabel
+    }
     sparkline.apply(samples: model.samples, active: model.active)
-    needsLayout = true
+    if layoutChanged {
+      needsLayout = true
+    }
   }
 
   public override func layout() {
@@ -131,6 +149,8 @@ private final class PaxLiveSparklineView: NSView {
   private let lineLayer = CAShapeLayer()
   private let fillMask = CAShapeLayer()
   private let gradientLayer = CAGradientLayer()
+  private var lastPathSize: CGSize = .zero
+  private var pathDirty = true
 
   override var isFlipped: Bool { true }
 
@@ -155,7 +175,12 @@ private final class PaxLiveSparklineView: NSView {
   func apply(samples: [Double], active: Bool) {
     self.samples = samples
     self.active = active
-    rebuildPath()
+    pathDirty = true
+    if bounds.width > 1 && bounds.height > 1 {
+      lastPathSize = bounds.size
+      pathDirty = false
+      rebuildPath()
+    }
   }
 
   override func layout() {
@@ -165,7 +190,11 @@ private final class PaxLiveSparklineView: NSView {
     gradientLayer.frame = bounds
     lineLayer.frame = bounds
     fillMask.frame = bounds
-    rebuildPath()
+    if pathDirty || bounds.size != lastPathSize {
+      lastPathSize = bounds.size
+      pathDirty = false
+      rebuildPath()
+    }
     CATransaction.commit()
   }
 

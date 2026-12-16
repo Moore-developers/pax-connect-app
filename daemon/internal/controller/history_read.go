@@ -23,6 +23,8 @@ type historyRead struct {
 	aggregateFlows                             []stats.FlowWindow
 	aggregateFlowRows                          map[string][]stats.FlowWindow
 	ruleMemberBuckets                          map[string]map[int64]bool
+	periodRecent                               map[string][]historystore.ColumnTrafficRecent
+	periodRecentComplete                       bool
 	recentResponses                            map[string][]*pb.TrafficResponsePoint
 	recentResponsesState, recentResponsesError string
 	logEvidence                                bool

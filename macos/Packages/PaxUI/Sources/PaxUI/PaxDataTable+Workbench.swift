@@ -24,6 +24,14 @@ extension PaxDataTable {
     return convert(table.rect(ofRow: index), from: table)
   }
   public func revealFirstRow() { if !rows.isEmpty { table.scrollRowToVisible(0) } }
+  /// Returns IDs of currently materialized visible rows without instantiating offscreen rows.
+  public func visibleRowIDs() -> [String] {
+    var ids: [String] = []
+    table.enumerateAvailableRowViews { _, row in
+      if self.rows.indices.contains(row) { ids.append(self.rows[row].id) }
+    }
+    return ids
+  }
   /// Reset the viewport including the header, even when the table is empty.
   public func scrollToTop() {
     guard scrollMode == .fixedHeader else {

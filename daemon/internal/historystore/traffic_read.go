@@ -10,7 +10,21 @@ import (
 
 // TrafficRead is a WAL read transaction. Its first metadata read pins the database
 // version before the controller copies its matching uncommitted memory tail.
-type TrafficRead struct{ tx *sql.Tx }
+type TrafficRead struct {
+	tx               *sql.Tx
+	legacyMetaLoaded bool
+	legacyBefore     int64
+}
+
+// RouteDimensionRankRow is a SQL-aggregated (dimension, object, source_kind) summary for one route.
+type RouteDimensionRankRow struct {
+	Dimension  string
+	Object     string
+	SourceKind string
+	Name       string
+	UpBytes    int64
+	DownBytes  int64
+}
 
 // BeginRead opens a query-only transaction and pins its WAL snapshot.
 func (t *Traffic) BeginRead(ctx context.Context) (*TrafficRead, error) {
@@ -71,16 +85,19 @@ func (r *TrafficRead) RowsForTable(ctx context.Context, table string, from, unti
 		query += ")"
 	}
 	query += " ORDER BY bucket_ms,dimension,object,route,direction"
-	var legacyBefore int64
-	if imported, _, err := r.Meta(ctx, "legacy_route_imported"); err != nil {
-		return err
-	} else if imported == "1" {
-		raw, _, err := r.Meta(ctx, "coverage_start_ms")
-		if err != nil {
+	if !r.legacyMetaLoaded {
+		if imported, _, err := r.Meta(ctx, "legacy_route_imported"); err != nil {
 			return err
+		} else if imported == "1" {
+			raw, _, err := r.Meta(ctx, "coverage_start_ms")
+			if err != nil {
+				return err
+			}
+			r.legacyBefore, _ = strconv.ParseInt(raw, 10, 64)
 		}
-		legacyBefore, _ = strconv.ParseInt(raw, 10, 64)
+		r.legacyMetaLoaded = true
 	}
+	legacyBefore := r.legacyBefore
 	rows, err := r.tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("historystore: traffic range: %w", err)
@@ -97,6 +114,48 @@ func (r *TrafficRead) RowsForTable(ctx context.Context, table string, from, unti
 			return err
 		}
 		v.LegacyGap = v.Dimension == "route" && (v.SourceKind == "legacy" || legacyBefore > 0 && v.BucketMs < legacyBefore)
+		if err = fn(v); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// RouteDimensionRanks pushes route + dimension filtering and byte aggregation into SQLite,
+// using traffic_5m_route_dim_bucket and skipping latency_hist/rule_basis/search BLOBs.
+func (r *TrafficRead) RouteDimensionRanks(
+	ctx context.Context, table, route string, from, until time.Time, dimensions []string,
+	fn func(RouteDimensionRankRow) error,
+) error {
+	switch table {
+	case "traffic_5m", "traffic_1h", "traffic_1d", "recent_cuts":
+	default:
+		return fmt.Errorf("historystore: invalid traffic table %q", table)
+	}
+	query := `SELECT dimension, object, source_kind, MAX(name), SUM(up_bytes), SUM(down_bytes) FROM ` + table + ` WHERE route=? AND bucket_ms>=? AND bucket_ms<? AND source_kind!='legacy'`
+	args := []any{route, from.UnixMilli(), until.UnixMilli()}
+	if len(dimensions) > 0 {
+		query += " AND dimension IN ("
+		for i, d := range dimensions {
+			if i > 0 {
+				query += ","
+			}
+			query += "?"
+			args = append(args, d)
+		}
+		query += ")"
+	}
+	query += " GROUP BY dimension, object, source_kind"
+	rows, err := r.tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("historystore: route dimension ranks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var v RouteDimensionRankRow
+		if err = rows.Scan(&v.Dimension, &v.Object, &v.SourceKind, &v.Name, &v.UpBytes, &v.DownBytes); err != nil {
+			return err
+		}
 		if err = fn(v); err != nil {
 			return err
 		}

@@ -27,7 +27,7 @@ final class SettingsWorkbenchViewController: NSViewController, InterfaceLanguage
   ) {
     self.language = language
     trafficAlertsController = trafficAlerts.map(TrafficAlertsSettingsController.init)
-    languageController = language.map(InterfaceLanguageSettingsController.init)
+    languageController = language.map { InterfaceLanguageSettingsController(language: $0) }
     mcpController = mcpAccess.flatMap { actions in
       connection.map { MCPAccessSettingsController(actions: actions, connection: $0) }
     }

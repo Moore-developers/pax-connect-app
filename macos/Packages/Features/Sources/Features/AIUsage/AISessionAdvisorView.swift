@@ -24,6 +24,7 @@ import PaxUI
   private var tableRows: [TableRow] = []
   private var rowIndexByID: [String: Int] = [:]
   private var isLoading = false
+  private var loadingDelayTask: Task<Void, Never>?
   private var keyMonitor: Any?
   private var foregroundObserver: NSObjectProtocol?
 
@@ -32,6 +33,8 @@ import PaxUI
 
   private let summaryView = AISessionAdvisorSummaryView()
   private let filterRow = NSStackView()
+  private var filterChips: [AISessionAdvisorFilter: AIAdvisorFilterChip] = [:]
+  private var claudeStatusPill: AIAdvisorClaudeStatusPill?
   private let emptyLabel = NSTextField(labelWithString: "")
   private let listScroll = NSScrollView()
   private let tableView = NSTableView()
@@ -54,12 +57,15 @@ import PaxUI
       refreshFull(resetHorizon: true)
     } else {
       isLoading = true
-      renderLoadingOrEmpty(interfaceCopy.text("ai_picker.loading_data"))
+      emptyLabel.isHidden = true
+      mainSplit.isHidden = true
+      scheduleDeferredLoading()
     }
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
   isolated deinit {
+    loadingDelayTask?.cancel()
     if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
     if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
   }
@@ -67,6 +73,7 @@ import PaxUI
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     if window == nil {
+      cancelDeferredLoading()
       if let keyMonitor {
         NSEvent.removeMonitor(keyMonitor)
         self.keyMonitor = nil
@@ -151,6 +158,20 @@ import PaxUI
     filterRow.orientation = .horizontal
     filterRow.alignment = .centerY
     filterRow.spacing = 8
+    for filter in AISessionAdvisorFilter.allCases {
+      let chip = AIAdvisorFilterChip(
+        title: "\(filter.title(english: false)) 0", active: activeFilter == filter
+      ) { [weak self] in
+        self?.activeFilter = filter
+        self?.refreshFull(resetHorizon: true)
+      }
+      filterChips[filter] = chip
+      filterRow.addArrangedSubview(chip)
+    }
+    filterRow.addArrangedSubview(NSView())
+    let pill = AIAdvisorClaudeStatusPill(config: claudeConfig, english: false)
+    claudeStatusPill = pill
+    filterRow.addArrangedSubview(pill)
 
     emptyLabel.font = PaxTheme.Typography.label(size: 13)
     emptyLabel.textColor = PaxTheme.Color.textSecondary
@@ -243,6 +264,24 @@ import PaxUI
     ])
   }
 
+  private func scheduleDeferredLoading() {
+    guard loadingDelayTask == nil, emptyLabel.isHidden else { return }
+    loadingDelayTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(120))
+      guard let self, !Task.isCancelled else { return }
+      self.loadingDelayTask = nil
+      guard self.isLoading, self.liveSnapshot == nil || self.liveSnapshot?.items.isEmpty == true
+      else { return }
+      let english = self.interfaceCopy.context.language == .english
+      self.renderLoadingOrEmpty(english ? "Loading session data…" : "正在读取会话数据…")
+    }
+  }
+
+  private func cancelDeferredLoading() {
+    loadingDelayTask?.cancel()
+    loadingDelayTask = nil
+  }
+
   private func renderLoadingOrEmpty(_ message: String) {
     emptyLabel.stringValue = message
     emptyLabel.isHidden = false
@@ -259,10 +298,14 @@ import PaxUI
       snap = liveSnapshot
     } else {
       rebuildFilters(snap: nil, english: english)
-      renderLoadingOrEmpty(
-        isLoading
-          ? (english ? "Loading session data…" : "正在读取会话数据…")
-          : (english ? "No sessions in this date range" : "当前时间范围内暂无会话数据"))
+      if isLoading {
+        mainSplit.isHidden = true
+        scheduleDeferredLoading()
+      } else {
+        cancelDeferredLoading()
+        renderLoadingOrEmpty(
+          english ? "No sessions in this date range" : "当前时间范围内暂无会话数据")
+      }
       return
     }
 
@@ -273,12 +316,17 @@ import PaxUI
     rebuildFilters(snap: snap, english: english)
 
     if snap.items.isEmpty {
-      renderLoadingOrEmpty(
-        isLoading
-          ? (english ? "Loading session data…" : "正在读取会话数据…")
-          : (english ? "No sessions in this date range" : "当前时间范围内暂无会话数据"))
+      if isLoading {
+        mainSplit.isHidden = true
+        scheduleDeferredLoading()
+      } else {
+        cancelDeferredLoading()
+        renderLoadingOrEmpty(
+          english ? "No sessions in this date range" : "当前时间范围内暂无会话数据")
+      }
       return
     }
+    cancelDeferredLoading()
     emptyLabel.isHidden = true
     mainSplit.isHidden = false
 
@@ -414,25 +462,19 @@ import PaxUI
   }
 
   private func rebuildFilters(snap: AISessionAdvisorSnapshot?, english: Bool) {
-    for sub in filterRow.arrangedSubviews {
-      filterRow.removeArrangedSubview(sub)
-      sub.removeFromSuperview()
-    }
     let items = snap?.items ?? []
+    var counts: [AISessionAdvisorFilter: Int] = [.all: items.count]
+    for item in items { counts[item.group, default: 0] += 1 }
     for filter in AISessionAdvisorFilter.allCases {
-      let count = items.filter { filter == .all || $0.group == filter }.count
-      if filter != .all && count == 0 { continue }
-      let chip = AIAdvisorFilterChip(
-        title: "\(filter.title(english: english)) \(count)",
-        active: activeFilter == filter
-      ) { [weak self] in
-        self?.activeFilter = filter
-        self?.refreshFull(resetHorizon: true)
+      guard let chip = filterChips[filter] else { continue }
+      let count = counts[filter] ?? 0
+      let hidden = filter != .all && count == 0
+      if chip.isHidden != hidden { chip.isHidden = hidden }
+      if !hidden {
+        chip.update(title: "\(filter.title(english: english)) \(count)", active: activeFilter == filter)
       }
-      filterRow.addArrangedSubview(chip)
     }
-    filterRow.addArrangedSubview(NSView())
-    filterRow.addArrangedSubview(AIAdvisorClaudeStatusPill(config: claudeConfig, english: english))
+    claudeStatusPill?.update(config: claudeConfig, english: english)
   }
 
   private func handleKeyEvent(_ event: NSEvent) -> Bool {

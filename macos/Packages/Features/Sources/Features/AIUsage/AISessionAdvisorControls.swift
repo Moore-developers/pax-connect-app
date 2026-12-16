@@ -127,7 +127,7 @@ final class AIAdvisorTintedBanner: NSView {
 final class AIAdvisorClaudeStatusPill: NSView {
   private let dot = NSView()
   private let label = NSTextField(labelWithString: "")
-  private let config: AISessionClaudeConfig
+  private var config: AISessionClaudeConfig
 
   init(config: AISessionClaudeConfig, english: Bool = false) {
     self.config = config
@@ -157,6 +157,15 @@ final class AIAdvisorClaudeStatusPill: NSView {
     refreshAppearance()
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+
+  func update(config: AISessionClaudeConfig, english: Bool) {
+    let nextLabel = config.statusLabel(english: english)
+    let changed = self.config != config || label.stringValue != nextLabel
+    guard changed else { return }
+    self.config = config
+    label.stringValue = nextLabel
+    refreshAppearance()
+  }
 
   override func layout() {
     super.layout()
@@ -192,7 +201,7 @@ final class AIAdvisorClaudeStatusPill: NSView {
 
 @MainActor final class AIAdvisorFilterChip: NSView {
   private let label = NSTextField(labelWithString: "")
-  private let active: Bool
+  private var active: Bool
   private let onClick: () -> Void
 
   init(title: String, active: Bool, onClick: @escaping () -> Void) {
@@ -215,6 +224,16 @@ final class AIAdvisorClaudeStatusPill: NSView {
     refreshAppearance()
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
+
+  func update(title: String, active: Bool) {
+    if label.stringValue != title { label.stringValue = title }
+    if self.active != active {
+      self.active = active
+      label.font = NSFont.monospacedDigitSystemFont(
+        ofSize: 11.5, weight: active ? .semibold : .medium)
+      refreshAppearance()
+    }
+  }
 
   override func layout() {
     super.layout()

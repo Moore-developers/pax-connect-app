@@ -20,6 +20,7 @@
     "settings.logs.clear": "清除日志…",
     "settings.logs.retention_accessibility": "日志保留时间",
     "settings.logs.one_hour": "1小时",
+    "settings.logs.three_hours": "3小时",
     "settings.logs.twelve_hours": "12小时",
     "settings.logs.day": "24小时",
     "settings.logs.shorten_title": "缩短日志保留时间？",

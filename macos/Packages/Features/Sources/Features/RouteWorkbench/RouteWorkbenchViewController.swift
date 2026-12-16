@@ -15,12 +15,16 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   let store: RouteWorkbenchStore
   let tooltip: PaxChartTooltipCoordinator
   let table = PaxRouteTable()
-  let groupedCards = RouteGroupedCardsView()
-  private var singleCard: PaxCard?
+  private var tableCard: PaxCard?
+  var currentRecentIDs: Set<String> = []
   private var displayedGroup: String?
   private var displayedOrder: [String] = []
   private var orderingKey = ""
   var readingList = false
+  private var isViewVisible = false
+  private var hasAppeared = false
+  private var observing = false
+  var searchDebounceTask: Task<Void, Never>?
   private let tabs = PaxTabBar()
   let search = PaxRouteSearchField()
   private let resetSort = PaxRouteButton("默认排序", symbol: "arrow.uturn.backward", style: .quiet)
@@ -60,7 +64,6 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     ].map { $0.isEmpty ? "" : interfaceCopy.text($0) }
     let emptyText = interfaceCopy.text("common.no_data")
     table.applyColumnTitles(titles, emptyText: emptyText)
-    groupedCards.applyColumnTitles(titles, emptyText: emptyText)
     tabs.applyMore(
       title: interfaceCopy.text("common.more"),
       accessibilityLabel: interfaceCopy.text("common.more_groups"))
@@ -68,10 +71,6 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       title: interfaceCopy.text("routes.empty_title"),
       caption: interfaceCopy.text("routes.empty_caption"))
     table.applyAccessibilityCopy(
-      table: interfaceCopy.text("routes.table_ax"),
-      latencyHelp: interfaceCopy.text("routes.latency_help"),
-      speedHelp: interfaceCopy.text("routes.speed_help"))
-    groupedCards.applyAccessibilityCopy(
       table: interfaceCopy.text("routes.table_ax"),
       latencyHelp: interfaceCopy.text("routes.latency_help"),
       speedHelp: interfaceCopy.text("routes.speed_help"))
@@ -156,6 +155,10 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     }
     table.onDeleteSelection = { [weak self] in self?.confirmDeleteSelectedRoutes() }
     table.onEscapeSelection = { [weak self] in self?.exitBatchSelectionMode() }
+    table.rowProvider = { [weak self] id in self?.makeRouteTableRow(id: id) }
+    table.onRefreshSection = { [weak self] subID in
+      self?.store.refreshSubscription(subID, viaRoute: false)
+    }
     bindWorkbenchBanners()
     refreshButton.target = self
     refreshButton.action = #selector(refresh)
@@ -190,26 +193,19 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     search.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     let card = PaxCard(insets: NSEdgeInsets(), style: .routesList)
     card.contentView = table
-    singleCard = card
-    wireGroupedCards()
+    tableCard = card
     let list = NSView()
     list.setContentHuggingPriority(.defaultLow, for: .vertical)
     list.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
     list.addSubview(card)
-    list.addSubview(groupedCards)
     list.addSubview(empty)
     card.translatesAutoresizingMaskIntoConstraints = false
-    groupedCards.translatesAutoresizingMaskIntoConstraints = false
     empty.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
       card.leadingAnchor.constraint(equalTo: list.leadingAnchor),
       card.trailingAnchor.constraint(equalTo: list.trailingAnchor),
       card.topAnchor.constraint(equalTo: list.topAnchor),
       card.bottomAnchor.constraint(equalTo: list.bottomAnchor),
-      groupedCards.leadingAnchor.constraint(equalTo: list.leadingAnchor),
-      groupedCards.trailingAnchor.constraint(equalTo: list.trailingAnchor),
-      groupedCards.topAnchor.constraint(equalTo: list.topAnchor),
-      groupedCards.bottomAnchor.constraint(equalTo: list.bottomAnchor),
       table.bottomAnchor.constraint(equalTo: card.bottomAnchor),
       empty.centerXAnchor.constraint(equalTo: list.centerXAnchor),
       empty.centerYAnchor.constraint(equalTo: list.centerYAnchor),
@@ -242,24 +238,46 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   }
   override func viewDidAppear() {
     super.viewDidAppear()
+    hasAppeared = true
+    isViewVisible = true
+    store.routes?.usageMonitor.setPageVisible(true)
     displayedOrder = []
     orderingKey = ""
     readingList = false
-    render()
+    if !observing {
+      observe()
+    } else {
+      render()
+    }
     table.showFirstRowIfNeeded()
   }
   override func viewDidDisappear() {
     super.viewDidDisappear()
+    isViewVisible = false
+    observing = false
+    searchDebounceTask?.cancel()
+    searchDebounceTask = nil
+    store.routes?.usageMonitor.setPageVisible(false)
     table.closeUsageReadout()
-    groupedCards.closeUsageReadout()
     store.routes?.clearRecentImport()
   }
   func focusSearch() { view.window?.makeFirstResponder(search) }
   private func observe() {
+    guard !hasAppeared || isViewVisible else {
+      observing = false
+      return
+    }
+    observing = true
     withObservationTracking {
       render()
     } onChange: { [weak self] in
-      Task { @MainActor [weak self] in self?.observe() }
+      Task { @MainActor [weak self] in
+        guard let self, !self.hasAppeared || self.isViewVisible else {
+          self?.observing = false
+          return
+        }
+        self.observe()
+      }
     }
   }
   func render() {
@@ -272,19 +290,28 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
         "network.connection_diagnostics.v1")
         == true
     table.setSortIndicator(column: store.sortColumn, ascending: store.sortAscending)
-    groupedCards.setSortIndicator(column: store.sortColumn, ascending: store.sortAscending)
     resetSort.isEnabled = store.sort != .source
+    let displayGroups = store.displayGroups
+    let assignedIDs = Set(displayGroups.flatMap(\.members))
+    var visibleNodeCount = 0
+    var defaultMemberCount = 0
+    for node in store.nodes where !node.hidden {
+      visibleNodeCount += 1
+      if node.sourceID.isEmpty && !assignedIDs.contains(node.id) {
+        defaultMemberCount += 1
+      }
+    }
     tabs.apply(
       [
         .init(
           id: "all", title: interfaceCopy.text("common.all"),
-          count: store.nodes.filter { !$0.hidden }.count),
+          count: visibleNodeCount),
         .init(
           id: "default", title: interfaceCopy.text("common.default"),
           accessibilityLabel: interfaceCopy.text("routes.default_group_ax"),
-          count: store.defaultMembers.count),
+          count: defaultMemberCount),
       ]
-        + store.displayGroups.map {
+        + displayGroups.map {
           .init(
             id: $0.id, title: $0.name,
             symbol: $0.kind == .subscription ? "link" : nil,
@@ -331,19 +358,16 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       subscription: store.currentSubscription, timedOutCount: 0,
       hidingTimedOut: hideTimedOutNodes, context: interfaceCopy.context)
     displayedOrder = ordered.map(\.id)
-    let infoByID = Dictionary(
-      uniqueKeysWithValues: ordered.map { ($0.id, store.info($0.id, context: interfaceCopy.context)) }
-    )
-    let rows = buildRouteTableRows(ordered: ordered, recentIDs: recentIDs)
+    currentRecentIDs = recentIDs
     let useGrouped = store.selectedGroup == "all" && !ordered.isEmpty
-    singleCard?.isHidden = useGrouped || ordered.isEmpty
-    groupedCards.isHidden = !useGrouped
+    tableCard?.isHidden = ordered.isEmpty
+    let groupChanged = displayedGroup != store.selectedGroup
     if useGrouped {
-      let rowByID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
-      let sections = buildGroupedSections(ordered: ordered, rowByID: rowByID)
-      groupedCards.apply(sections, context: interfaceCopy.context)
+      let sections = buildVirtualGroupedSections(
+        ordered: ordered, displayGroups: displayGroups)
+      table.applyVirtualGrouped(sections, resetScroll: groupChanged)
     } else {
-      table.apply(rows, resetScroll: displayedGroup != store.selectedGroup)
+      table.applyVirtual(ids: displayedOrder, resetScroll: groupChanged)
     }
     displayedGroup = store.selectedGroup
     empty.isHidden = !ordered.isEmpty
@@ -354,10 +378,14 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       store.currentSubscription == nil
       ? interfaceCopy.text("routes.refresh_group_hint")
       : store.subscriptionStatus(store.selectedGroup, context: self.interfaceCopy.context)
-    let running = nodes.filter { n in
-      let p = infoByID[n.id]
-      return store.isMeasuring(n.id) || p?.latency.running == true || p?.speed.running == true
-    }.count
+    let running = nodes.reduce(0) { count, n in
+      if store.isMeasuring(n.id) { return count + 1 }
+      if !store.isLive {
+        let p = store.rowInfo(n.id, context: interfaceCopy.context)
+        if p.latency.running || p.speed.running { return count + 1 }
+      }
+      return count
+    }
     testButton.title =
       running > 0
       ? interfaceCopy.text("routes.testing", count: running) : interfaceCopy.text("routes.test")
@@ -379,7 +407,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       lastRevealedImportID = batch.id
       table.reveal(first)
     }
-    if let id = revealRouteID, ordered.contains(where: { $0.id == id }) {
+    if let id = revealRouteID, visibleSet.contains(id) {
       table.reveal(id)
       revealRouteID = nil
     }

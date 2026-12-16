@@ -15,8 +15,10 @@ import (
 // AIUsageServer serves local metadata from the independent collector.
 type AIUsageServer struct {
 	pb.UnimplementedAIUsageServiceServer
-	store    *aiusage.Store
-	profiles ProfilePricing
+	store        *aiusage.Store
+	profiles     ProfilePricing
+	sessionsSnap *aiSessionsSnapCache
+	overviewSnap *aiOverviewSnapCache
 }
 
 // ProfilePricing is the Profile store as the repricing RPC sees it: the multipliers a
@@ -28,7 +30,12 @@ type ProfilePricing interface {
 // NewAIUsageServer is registered only on the same-UID user socket. profiles may be nil,
 // which leaves repricing unavailable.
 func NewAIUsageServer(s *aiusage.Store, profiles ProfilePricing) *AIUsageServer {
-	return &AIUsageServer{store: s, profiles: profiles}
+	return &AIUsageServer{
+		store:        s,
+		profiles:     profiles,
+		sessionsSnap: newAISessionsSnapCache(s),
+		overviewSnap: newAIOverviewSnapCache(s),
+	}
 }
 func usageError(e error) error {
 	if e == nil {
@@ -81,6 +88,13 @@ func (s *AIUsageServer) QueryAIUsageBuckets(ctx context.Context, q *pb.AIUsageQu
 	if q.KnownRevision != nil && *q.KnownRevision == state.Revision {
 		return &pb.AIUsageBuckets{State: usageState(state), NotModified: true}, nil
 	}
+	ovKey := aiOverviewSnapKey{FromMs: q.FromMs, ToMs: q.ToMs, Granularity: q.Granularity, Timezone: q.Timezone}
+	ovStamp, canOvSnap := currentOverviewStamp(s.store)
+	if canOvSnap && s.overviewSnap != nil {
+		if cached, hit := s.overviewSnap.lookup(ovKey, ovStamp); hit {
+			return cached, nil
+		}
+	}
 	b, e := s.store.Buckets(ctx, aiusage.Query{From: q.FromMs, To: q.ToMs, Granularity: q.Granularity, Location: location})
 	out := usageBuckets(b, state)
 	if e == nil {
@@ -90,6 +104,9 @@ func (s *AIUsageServer) QueryAIUsageBuckets(ctx context.Context, q *pb.AIUsageQu
 				out.LastUsed = append(out.LastUsed, &pb.AIUsageLastUsed{Cli: cli, AtMs: at})
 			}
 			sort.Slice(out.LastUsed, func(i, j int) bool { return out.LastUsed[i].Cli < out.LastUsed[j].Cli })
+			if canOvSnap && s.overviewSnap != nil {
+				s.overviewSnap.put(ovKey, ovStamp, out)
+			}
 		}
 	}
 	return out, usageError(e)

@@ -22,6 +22,11 @@ import (
 // pruneInterval is how often rows past the 93-day retention are deleted.
 const pruneInterval = 24 * time.Hour
 
+// activeWriteCoalesceInterval coalesces back-to-back SQLite commits while AI CLIs
+// are streaming continuously, reducing WAL/fsync churn by ~5x while keeping the
+// first new request after idle visible within the 3s foreground cadence.
+const activeWriteCoalesceInterval = 15 * time.Second
+
 // stamp is a file's identity as the last ingest saw it; an equal stat needs no database read.
 type stamp struct{ inode, size, mtime int64 }
 
@@ -48,9 +53,16 @@ func (s *Store) Configure(ctx context.Context) error {
 	work, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
 	s.done = make(chan struct{})
+	var lastWrote bool
 	loop := cadence.Loop{
-		Name:     "ai_usage",
-		Interval: func() time.Duration { return cadence.AIUsage(s.isForeground()) },
+		Name: "ai_usage",
+		Interval: func() time.Duration {
+			d := cadence.AIUsage(s.isForeground())
+			if lastWrote && d < activeWriteCoalesceInterval {
+				return activeWriteCoalesceInterval
+			}
+			return d
+		},
 		Wake:     []<-chan struct{}{s.wake},
 		RunFirst: true,
 		Run: func(ctx context.Context) (bool, error) {
@@ -59,7 +71,9 @@ func (s *Store) Configure(ctx context.Context) error {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				s.mutate(func(st *State) { st.Error = "ai_usage_unavailable" })
 			}
-			return s.State() != before, err
+			after := s.State()
+			lastWrote = after.Revision != before.Revision
+			return after != before, err
 		},
 	}
 	go func() {
@@ -310,7 +324,6 @@ func (s *Store) prune(ctx context.Context) error {
 	s.mutate(func(st *State) { st.CatalogRevision = catalogRevision })
 	s.lastPrune = now
 	if n > 0 {
-		s.limitsCache.invalidateFull()
 		s.mutate(func(st *State) { st.Revision++; st.Generation++ })
 	}
 	return nil

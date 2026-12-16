@@ -21,7 +21,7 @@ const (
 	logsInboxCapacity    = 64
 	logsMetaTimeout      = 2 * time.Second
 	logsStopFlushTimeout = 3 * time.Second
-	logsRetentionHours   = 24
+	logsRetentionHours   = 3
 	logsCursorName       = "logs"
 	logsErrorStore       = "history_store_failed"
 	logsErrorIngressFull = "history_ingress_overflow"
@@ -92,15 +92,41 @@ type historyLogs struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	state            logsState
-	committed        historystore.LogsMeta
-	clearedAt        time.Time
-	backoff          backoff
-	down             bool
-	executingCommand bool
-	failure          error // set by fail during the current pass; see stepOnce
-	lastPrune        time.Time
-	lastVacuum       time.Time
+	state              logsState
+	committed          historystore.LogsMeta
+	clearedAt          time.Time
+	backoff            backoff
+	down               bool
+	executingCommand   bool
+	failure            error // set by fail during the current pass; see stepOnce
+	lastPrune          time.Time
+	lastVacuum         time.Time
+	sizeCapActive      bool
+	backlogActive      bool
+	pruneFrozen        atomic.Bool
+	freezeCheckpointed atomic.Bool
+	forcePrune         atomic.Bool
+}
+
+// setPruneFrozen freezes rolling retention pruning while in direct / proxy-off
+// mode (preserving the latest 3h snapshot for inspection) and triggers an
+// immediate rolling prune when switching back to proxy mode.
+func (l *historyLogs) setPruneFrozen(frozen bool) {
+	if l == nil {
+		return
+	}
+	prev := l.pruneFrozen.Swap(frozen)
+	if frozen {
+		if !prev {
+			l.freezeCheckpointed.Store(false)
+			l.poke()
+		}
+		return
+	}
+	if prev {
+		l.forcePrune.Store(true)
+		l.poke()
+	}
 }
 
 // newHistoryLogs restores the committed cursor and log metadata before the goroutine starts.
@@ -454,6 +480,7 @@ func (c *Controller) ConfigureHistoryLogs(ctx context.Context, directory string,
 		l.reads = c.readTokens
 		l.onMeta = c.acceptLogMeta
 		l.columnUpgrade = &columnUpgradeJob{store: logs, owner: owner}
+		l.pruneFrozen.Store(c.logsRetentionFrozen())
 	}
 	if err != nil {
 		c.consumers.Unregister(HistoryConsumerLogs)

@@ -9,7 +9,7 @@ final class LogHistorySettingsController: NSViewController, InterfaceLanguageCon
   let interfaceCopy = InterfaceCopyBindings()
   private let telemetry: TelemetryStore
   private let retention = PaxRoutePicker(style: .toolbar)
-  private let retentionHours: [UInt32] = [1, 12, 24]
+  private let retentionHours: [UInt32] = [3]
   private enum Action { case retention, clear }
   private var feedbackAction: Action?
   private var retentionRow: PaxPreferenceRow?
@@ -32,9 +32,7 @@ final class LogHistorySettingsController: NSViewController, InterfaceLanguageCon
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
   override func loadView() {
     clear.setAccessibilityIdentifier("history-clear")
-    interfaceCopy.picker(
-      retention,
-      keys: ["settings.logs.one_hour", "settings.logs.twelve_hours", "settings.logs.day"])
+    interfaceCopy.picker(retention, keys: ["settings.logs.three_hours"])
     retention.widthAnchor.constraint(equalToConstant: PaxTheme.Settings.pickerWidth).isActive = true
     interfaceCopy.bind(retention, key: "settings.logs.retention_accessibility") {
       $0.setAccessibilityLabel($1)
@@ -42,7 +40,7 @@ final class LogHistorySettingsController: NSViewController, InterfaceLanguageCon
     interfaceCopy.button(clear, key: "settings.logs.clear")
     retention.target = self
     retention.action = #selector(changeRetention)
-    retention.selectItem(at: 2)
+    retention.selectItem(at: 0)
     retention.setAccessibilityIdentifier("history-retention")
     let retentionRow = interfaceCopy.preference(
       title: "settings.logs.retention", detail: "settings.logs.retention_detail", control: retention
@@ -78,7 +76,7 @@ final class LogHistorySettingsController: NSViewController, InterfaceLanguageCon
     clear.isEnabled = telemetry.available && !telemetry.busy
     retention.isEnabled = telemetry.available && !telemetry.busy
     retention.selectItem(
-      at: retentionHours.firstIndex(of: telemetry.settings.logRetentionHours) ?? 2)
+      at: retentionHours.firstIndex(of: telemetry.settings.logRetentionHours) ?? 0)
     let context = interfaceCopy.context
     let storage = telemetry.connected ? telemetry.history.sqliteStorage : nil
     let size = storage.map { TrafficFormatting.bytes($0.totalBytes) } ?? "—"

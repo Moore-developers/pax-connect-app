@@ -91,7 +91,14 @@ func limitComparisonRange(from, to, observed int64, location *time.Location, com
 	return start.AddDate(0, 0, -days).UnixMilli(), time.UnixMilli(observed).In(location).AddDate(0, 0, -days).UnixMilli()
 }
 
-func computeLimitComparison(snap *limitsSnapshot, lines map[string]*ModelLimit, selected *SessionKey, from, to, observed, retained int64, current []LimitDay, partial bool, location *time.Location, comparison ...LimitComparisonRange) *LimitComparison {
+type limitFactSource interface {
+	factGraph() agentGraph
+	sliceFacts(from, to int64, lines map[string]*ModelLimit, capRows int) ([]limitFact, bool)
+	sliceSessionFacts(selected SessionKey, from, to int64, lines map[string]*ModelLimit, capRows int) ([]limitFact, bool)
+}
+
+
+func computeLimitComparison(snap limitFactSource, lines map[string]*ModelLimit, selected *SessionKey, from, to, observed, retained int64, current []LimitDay, partial bool, location *time.Location, comparison ...LimitComparisonRange) *LimitComparison {
 	if partial || from < retained || observed <= from {
 		return nil
 	}

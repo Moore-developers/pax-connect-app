@@ -5,7 +5,7 @@ import (
 )
 
 func validRetentionHours(hours int) bool {
-	return hours == 1 || hours == 12 || hours == 24
+	return hours == logsRetentionHours
 }
 
 func normalizedRetentionHours(hours int) int {

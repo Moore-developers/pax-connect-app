@@ -11,9 +11,13 @@ import PaxUI
     let update: @MainActor (PresentationContext) -> Void
   }
   private var bindings: [Binding] = []
+  private var appliedStamp: (InterfaceLanguage, UInt64, String?)?
   var onChange: (@MainActor () -> Void)?
 
   func apply(_ context: PresentationContext) {
+    let stamp = (context.language, context.revision, context.customVersion)
+    if let prev = appliedStamp, prev == stamp { return }
+    appliedStamp = stamp
     self.context = context
     bindings.removeAll { $0.target == nil }
     for binding in bindings { binding.update(context) }

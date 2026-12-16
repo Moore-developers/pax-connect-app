@@ -32,8 +32,8 @@ type Store struct {
 	stampMu            sync.Mutex
 	catalogStamp       uint64 // guarded by scanMu
 	catalogStampValid  bool   // guarded by scanMu
-	limitsCache        *limitsCache
-	cancel       context.CancelFunc
+	baselinesCache     *limitBaselinesCache
+	cancel             context.CancelFunc
 	done         chan struct{}
 }
 
@@ -109,7 +109,7 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 		return nil, ErrUnavailable
 	}
 	w.SetMaxOpenConns(1)
-	s := &Store{w: w, options: o, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1), stamps: map[string]stamp{}, limitsCache: newLimitsCache()}
+	s := &Store{w: w, options: o, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1), stamps: map[string]stamp{}, baselinesCache: newLimitBaselinesCache()}
 	fail := func() (*Store, error) { _ = w.Close(); return nil, ErrUnavailable }
 	var v int
 	if e = w.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); e != nil || v < 0 || v > schemaVersion {
@@ -298,8 +298,15 @@ func (s *Store) Close(ctx context.Context) error {
 	if s.RebuildRequired() {
 		return nil
 	}
-	s.limitsCache.close()
 	return errors.Join(s.r.Close(), s.w.Close())
+}
+
+// StorageLocation returns the private data directory and owner UID backing ai_usage.db.
+func (s *Store) StorageLocation() (string, uint32) {
+	if s == nil {
+		return "", 0
+	}
+	return s.options.Directory, s.options.Owner
 }
 
 type cursor struct {

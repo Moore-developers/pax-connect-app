@@ -217,7 +217,7 @@ final class LogsWorkbenchStore {
   }
   var rangeStart: Date? = nil
   var fromDate: Date? {
-    (rangeEnd ?? Date()).addingTimeInterval(-[1800.0, 21600, 86400][min(2, max(0, rangeIndex))])
+    (rangeEnd ?? Date()).addingTimeInterval(-10800.0)
   }
   private let sample: [LogPreviewEvent]
   let backendAvailable: Bool

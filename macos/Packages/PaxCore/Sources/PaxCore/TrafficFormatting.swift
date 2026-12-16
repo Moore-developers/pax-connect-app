@@ -58,12 +58,24 @@ public enum TrafficFormatting {
     }
   }
   public static func dateMinute(_ date: Date) -> String {
-    let parts = Calendar(identifier: .gregorian).dateComponents(in: .current, from: date)
-    return String(
-      format: "%04d-%02d-%02d %02d:%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0,
-      parts.hour ?? 0, parts.minute ?? 0)
+    logDate(date)
   }
   public static func dateAndClock(_ date: Date) -> (date: String, clock: String) {
+    var sec = time_t(floor(date.timeIntervalSince1970))
+    var t = tm()
+    if localtime_r(&sec, &t) != nil {
+      let y = Int(t.tm_year) + 1900
+      let m = Int(t.tm_mon) + 1
+      let d = Int(t.tm_mday)
+      let h = Int(t.tm_hour)
+      let mn = Int(t.tm_min)
+      let s = Int(t.tm_sec)
+      let dateStr =
+        "\(y < 1000 ? String(format: "%04d", y) : String(y))-\(m < 10 ? "0" : "")\(m)-\(d < 10 ? "0" : "")\(d)"
+      let clockStr =
+        "\(h < 10 ? "0" : "")\(h):\(mn < 10 ? "0" : "")\(mn):\(s < 10 ? "0" : "")\(s)"
+      return (dateStr, clockStr)
+    }
     let parts = Calendar(identifier: .gregorian).dateComponents(in: .current, from: date)
     return (
       String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0),

@@ -46,6 +46,9 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   private let pageRefresh: PaxRefresh?
   private var pageVisible = false
   private var shownPage: AIUsageStore.Page?
+  private var needsRenderOnAppear = false
+  private var renderedLabelLanguage: InterfaceLanguage?
+  private var renderedTabsPage: AIUsageStore.Page?
   private var retainedPopover: NSPopover?
   private let overviewPopover = PaxPopover()
   init(
@@ -198,6 +201,10 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   }
   override func viewDidAppear() {
     super.viewDidAppear()
+    if needsRenderOnAppear {
+      needsRenderOnAppear = false
+      render()
+    }
     refreshConfiguration()
     if foregroundObserver == nil {
       foregroundObserver = NotificationCenter.default.addObserver(
@@ -266,20 +273,27 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
     item.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
   }
   private func render() {
-    mode.apply(labels: [interfaceCopy.text("common.proxy"), interfaceCopy.text("common.direct")])
-    periods.apply(
-      labels: Self.selectablePeriods.map { $0.label(context: interfaceCopy.context) })
-    overviewMeasure.apply(labels: [interfaceCopy.text("ai_usage.cost"), "Token"])
+    if view.window == nil { needsRenderOnAppear = true; return }
+    let lang = interfaceCopy.context.language
+    let langChanged = renderedLabelLanguage != lang
+    if langChanged {
+      renderedLabelLanguage = lang
+      mode.apply(labels: [interfaceCopy.text("common.proxy"), interfaceCopy.text("common.direct")])
+      periods.apply(labels: Self.selectablePeriods.map { $0.label(context: interfaceCopy.context) })
+      overviewMeasure.apply(labels: [interfaceCopy.text("ai_usage.cost"), "Token"])
+    }
     overviewMeasure.selectedIndex = store.measureCost ? 0 : 1
     overviewMeasure.isHidden = store.page != .overview
 
-    tabs.apply(
-      zip(
-        AIUsageStore.Page.allCases,
-        ["ai_page.overview", "ai_page.sessions", "ai_page.profiles", "ai_page.logs"]
-      ).map {
-        .init(id: $0.0.rawValue, title: interfaceCopy.text($0.1))
-      }, selected: store.page.rawValue)
+    if langChanged || renderedTabsPage != store.page {
+      renderedTabsPage = store.page
+      tabs.apply(
+        zip(
+          AIUsageStore.Page.allCases,
+          ["ai_page.overview", "ai_page.sessions", "ai_page.profiles", "ai_page.logs"]
+        ).map { .init(id: $0.0.rawValue, title: interfaceCopy.text($0.1)) },
+        selected: store.page.rawValue)
+    }
     periods.selectedIndex = Self.selectablePeriods.firstIndex(of: store.period) ?? -1
     dateButton.title = dateLabel()
     filterGroup?.isHidden = store.page == .profiles

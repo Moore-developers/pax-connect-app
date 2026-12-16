@@ -24,16 +24,28 @@ func firstFullTrafficBucket(from time.Time) time.Time {
 	return start
 }
 
-func routeUsageOverview(ctx context.Context, snap *trafficSnapshot, at time.Time, today []aggregateBucket) (*pb.RouteUsageResponse, error) {
+func routeUsageOverview(
+	ctx context.Context, snap *trafficSnapshot, at time.Time,
+	today []aggregateBucket, todayFrom time.Time, todayCoverage map[int64]aggregateCoverage,
+) (*pb.RouteUsageResponse, error) {
 	midnight, _, _ := calendarWindow("today", at)
 	hour := routeUsageHourStart(at)
-	values, err := snap.buckets(ctx, hour, at, []string{"route"})
-	if err != nil {
-		return nil, historyError(err)
-	}
-	coverage, err := snap.coverageRows(ctx, hour, at)
-	if err != nil {
-		return nil, historyError(err)
+	var values []aggregateBucket
+	var coverage map[int64]aggregateCoverage
+	var err error
+	if !hour.Before(todayFrom) && todayCoverage != nil {
+		// Reuse already-loaded today route buckets & coverage rows (eliminates 2 redundant SQLite scans).
+		values = today
+		coverage = todayCoverage
+	} else {
+		values, err = snap.buckets(ctx, hour, at, []string{"route"})
+		if err != nil {
+			return nil, historyError(err)
+		}
+		coverage, err = snap.coverageRows(ctx, hour, at)
+		if err != nil {
+			return nil, historyError(err)
+		}
 	}
 	out := &pb.RouteUsageResponse{
 		From: timestamppb.New(midnight), Until: timestamppb.New(at), SampledAt: timestamppb.New(at),
@@ -229,10 +241,9 @@ func routeUsageWindowApps(
 
 func routeUsageRanks(ctx context.Context, snap *trafficSnapshot, route string, from, at time.Time, out *pb.RouteUsageResponse) error {
 	groups := map[string]map[string]*pb.RouteUsageRank{}
-	err := snap.eachBucket(ctx, from, at, []string{"application", "system", "unknown", "domain", "ip"}, func(v aggregateBucket) error {
-		id := v.Identity
-		if id.Route != route || id.Kind == "legacy" || v.At.Before(from) {
-			return nil
+	addRank := func(id aggregateIdentity, up, down uint64) {
+		if id.Kind == "legacy" || (up == 0 && down == 0) {
+			return
 		}
 		dimension := id.Dimension
 		if dimension == "system" || dimension == "unknown" {
@@ -249,12 +260,49 @@ func routeUsageRanks(ctx context.Context, snap *trafficSnapshot, route string, f
 			groups[dimension][key] = &pb.RouteUsageRank{Id: key, Name: storedAggregateName(id)}
 		}
 		sum := groups[dimension][key]
-		sum.Upload += v.Upload
-		sum.Download += v.Download
+		sum.Upload += up
+		sum.Download += down
+	}
+	dims := []string{"application", "system", "unknown", "domain", "ip"}
+	consumeSQL := func(row historystore.RouteDimensionRankRow) error {
+		id := projectStoredIdentity(aggregateIdentity{
+			Dimension: row.Dimension,
+			Object:    row.Object,
+			Route:     route,
+			Name:      row.Name,
+			Kind:      row.SourceKind,
+		})
+		addRank(id, uint64(max(0, row.UpBytes)), uint64(max(0, row.DownBytes)))
 		return nil
-	})
-	if err != nil {
-		return historyError(err)
+	}
+	// Push route + dimension filtering and SUM() aggregation into SQLite (uses traffic_5m_route_dim_bucket).
+	boundary := at.Truncate(trafficBucket5m)
+	from5m := from.Truncate(trafficBucket5m)
+	if from5m.Before(boundary) {
+		if err := snap.read.RouteDimensionRanks(ctx, "traffic_5m", route, from5m, boundary, dims, consumeSQL); err != nil {
+			return historyError(err)
+		}
+	}
+	if at.After(boundary) {
+		if at.Before(snap.now.Add(-10 * time.Minute)) {
+			if err := snap.read.RouteDimensionRanks(ctx, "traffic_5m", route, boundary, boundary.Add(trafficBucket5m), dims, consumeSQL); err != nil {
+				return historyError(err)
+			}
+		} else {
+			if err := snap.read.RouteDimensionRanks(ctx, "recent_cuts", route, boundary, at, dims, consumeSQL); err != nil {
+				return historyError(err)
+			}
+		}
+	}
+	for _, v := range pendingBuckets(snap.entries, from, at) {
+		v.Identity = projectStoredIdentity(v.Identity)
+		if v.Identity.Route != route || v.At.Before(from) {
+			continue
+		}
+		switch v.Identity.Dimension {
+		case "application", "system", "unknown", "domain", "ip":
+			addRank(v.Identity, v.Upload, v.Download)
+		}
 	}
 	top := func(dimension string) []*pb.RouteUsageRank {
 		rows := []*pb.RouteUsageRank{}

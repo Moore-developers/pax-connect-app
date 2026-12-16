@@ -378,7 +378,9 @@ func run(socketPath string, logger *slog.Logger, mixed string, ownerPID int, rea
 			}
 			usageStorePtr.Store(usage)
 			state.ConfigureAIUsage(ctx, usage)
-			deferredUsage.resolve(controller.NewAIUsageServer(usage, profiles))
+			usageServer := controller.NewAIUsageServer(usage, profiles)
+			usageServer.StartPrewarm(ctx)
+			deferredUsage.resolve(usageServer)
 		}()
 	}
 

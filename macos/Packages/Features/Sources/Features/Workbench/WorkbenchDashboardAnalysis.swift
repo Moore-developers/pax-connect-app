@@ -88,6 +88,11 @@ extension WorkbenchDashboardViewController {
           self.notice.stringValue = ""
           self.notice.isHidden = true
           self.noticeHost.isHidden = true
+          let prevDismiss = controller.onDismissed
+          controller.onDismissed = { [weak self] in
+            self?.analysisStore.liveFrozen = false
+            prevDismiss?()
+          }
           self.presentWorkbenchModal(controller)
         },
         fail: { [weak self] message in

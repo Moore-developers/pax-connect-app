@@ -32,6 +32,13 @@ import PaxClient
   private var detailToken = 0
   private var retainedToken = 0
   private var retainedRevision: (UInt64, UInt64)?
+  private struct RangeCacheKey: Hashable {
+    let from: Date
+    let to: Date
+    let compFrom: Date?
+    let compTo: Date?
+  }
+  private var rangeCache: [RangeCacheKey: AISessionAnalysis] = [:]
   private var observed = AIUsageCollectionState()
   public init(query: @escaping Query, catalog: AISessionCatalogStore, usesCatalog: Bool = true) {
     self.query = query
@@ -43,8 +50,23 @@ import PaxClient
     self.range = range
     comparisonRange = comparison
     if usesCatalog { catalog.select(range: range) }
-    current = nil
     detail = nil
+    let key = RangeCacheKey(
+      from: range.lowerBound, to: range.upperBound,
+      compFrom: comparison?.lowerBound, compTo: comparison?.upperBound)
+    if observed.revision > 0, let cached = rangeCache[key],
+      cached.state.revision == observed.revision,
+      cached.state.generation == observed.generation
+    {
+      token += 1
+      task?.cancel()
+      current = cached
+      error = nil
+      loading = false
+      if active, !selected.isEmpty { refreshDetail() }
+      return
+    }
+    current = nil
     if active { refresh() }
   }
   public func choose(_ keys: [AISessionKey]) {
@@ -125,6 +147,9 @@ import PaxClient
       return
     }
     if state.generation != observed.generation { clear() }
+    if state.revision != observed.revision || state.generation != observed.generation {
+      rangeCache.removeAll(keepingCapacity: true)
+    }
     observed = state
     if usesCatalog {
       catalog.observe(
@@ -142,6 +167,7 @@ import PaxClient
     detail = nil
     fullRetained = nil
     retainedRevision = nil
+    rangeCache.removeAll(keepingCapacity: true)
     loading = false
   }
   /// Fetches (and caches per revision) the full 93-day retained session summary so sessions
@@ -156,8 +182,11 @@ import PaxClient
     retainedTask?.cancel()
     retainedRevision = target
     let ticket = retainedToken
-    let from = now.addingTimeInterval(-93 * 86_400)
-    let to = now.addingTimeInterval(3_600)
+    let cal = Calendar.current
+    let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) ?? now
+    let from =
+      cal.date(byAdding: .day, value: -93, to: tomorrow) ?? now.addingTimeInterval(-93 * 86_400)
+    let to = tomorrow
     retainedTask = Task { [weak self] in
       guard let self else { return }
       defer { if self.retainedToken == ticket { self.retainedTask = nil } }
@@ -223,6 +252,15 @@ import PaxClient
         self.current = now
         self.detail = full
         self.selected = selected
+        if now.state.revision > 0, now.state.errorCode.isEmpty {
+          let cacheKey = RangeCacheKey(
+            from: range.lowerBound, to: range.upperBound,
+            compFrom: comparison?.lowerBound, compTo: comparison?.upperBound)
+          if self.rangeCache[cacheKey] == nil && self.rangeCache.count >= 6 {
+            self.rangeCache.removeAll(keepingCapacity: true)
+          }
+          self.rangeCache[cacheKey] = now
+        }
         self.error = now.state.errorCode.isEmpty ? nil : "本地用量采集不可用"
       } catch {
         guard self.token == ticket, !Task.isCancelled else { return }

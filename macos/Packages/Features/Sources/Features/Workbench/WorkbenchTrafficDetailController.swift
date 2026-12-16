@@ -56,6 +56,7 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
     guard pagingUnavailable == nil, let telemetry = liveTelemetry, let current = snapshot.aggregate,
       !current.nextCursor.isEmpty
     else { return }
+    detailTask?.cancel()
     var q = TrafficDetailQuery()
     q.limit = 20
     q.rowID = current.summary.id
@@ -177,47 +178,49 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
   }
   private func render() {
     tooltip.close()
-    pane.clear()
-    let items = [
-      PaxTabBar.Item(id: "overview", title: self.interfaceCopy.text("ai_page.overview")),
-      .init(
-        id: "connections",
-        title: snapshot.aggregate?.summary.kind == "dns"
-          ? self.interfaceCopy.text("interface_detail.66966ac9ee")
-          : self.interfaceCopy.text("interface_detail.2b39320577"),
-        count: snapshot.aggregate?.summary.kind == "dns"
-          ? snapshot.connectionCount : snapshot.retainedConnectionCount),
-    ]
-    tabs.apply(items, selected: selectedTab)
-    if selectedTab == "overview" {
-      let range =
-        TrafficFormatting.dateMinute(snapshot.lowerBound) + " — "
-        + TrafficFormatting.dateMinute(snapshot.capturedAt)
-      pane.add(PaxRouteSectionHeading(snapshot.periodTitle, symbol: "clock", detail: range))
+    pane.performContentUpdates {
+      pane.clear()
+      let items = [
+        PaxTabBar.Item(id: "overview", title: self.interfaceCopy.text("ai_page.overview")),
+        .init(
+          id: "connections",
+          title: snapshot.aggregate?.summary.kind == "dns"
+            ? self.interfaceCopy.text("interface_detail.66966ac9ee")
+            : self.interfaceCopy.text("interface_detail.2b39320577"),
+          count: snapshot.aggregate?.summary.kind == "dns"
+            ? snapshot.connectionCount : snapshot.retainedConnectionCount),
+      ]
+      tabs.apply(items, selected: selectedTab)
+      if selectedTab == "overview" {
+        let range =
+          TrafficFormatting.dateMinute(snapshot.lowerBound) + " — "
+          + TrafficFormatting.dateMinute(snapshot.capturedAt)
+        pane.add(PaxRouteSectionHeading(snapshot.periodTitle, symbol: "clock", detail: range))
+      }
+      if let summary = snapshot.aggregate?.summary, TrafficFormatting.isIPv6LimitedPath(summary) {
+        pane.add(
+          PaxNotice(
+            title: self.interfaceCopy.text("action.traffic.ipv6_limit"),
+            detail: TrafficRuleFormatting.ipv6Limitation, tone: .neutral))
+      }
+      if !snapshot.quality.isEmpty {
+        pane.add(
+          PaxNotice(
+            title: self.interfaceCopy.text("action.logs.recorded_status"), detail: snapshot.quality,
+            tone: .warning))
+      }
+      if snapshot.aggregate?.summary.kind == "dns" {
+        pane.add(
+          dnsTrafficContent(
+            snapshot, overview: selectedTab == "overview", tooltip: tooltip,
+            onGroup: { [weak self] in self?.showDNSGroup($0) }))
+      } else if selectedTab == "overview" {
+        overview()
+      } else {
+        connections()
+      }
+      updateActions()
     }
-    if let summary = snapshot.aggregate?.summary, TrafficFormatting.isIPv6LimitedPath(summary) {
-      pane.add(
-        PaxNotice(
-          title: self.interfaceCopy.text("action.traffic.ipv6_limit"),
-          detail: TrafficRuleFormatting.ipv6Limitation, tone: .neutral))
-    }
-    if !snapshot.quality.isEmpty {
-      pane.add(
-        PaxNotice(
-          title: self.interfaceCopy.text("action.logs.recorded_status"), detail: snapshot.quality,
-          tone: .warning))
-    }
-    if snapshot.aggregate?.summary.kind == "dns" {
-      pane.add(
-        dnsTrafficContent(
-          snapshot, overview: selectedTab == "overview", tooltip: tooltip,
-          onGroup: { [weak self] in self?.showDNSGroup($0) }))
-    } else if selectedTab == "overview" {
-      overview()
-    } else {
-      connections()
-    }
-    updateActions()
   }
   private func updateActions() {
     pane.status.stringValue =
@@ -397,7 +400,7 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
     pane.add(table)
   }
   private func connections() {
-    let rows = visibleConnections
+    let rows = liveTelemetry == nil ? visibleConnections : []
     if let selected = snapshot.related.first(where: { $0.id == relatedID }) {
       let heading = NSStackView(views: [
         PaxText.label(selected.name), NSView(),

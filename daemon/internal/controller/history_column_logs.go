@@ -111,8 +111,12 @@ func (c *Controller) columnLogRead(ctx context.Context, q *pb.LogQuery) (*histor
 		_ = snapshot.Close()
 		return nil, "", err
 	}
+	cutoff := now.Add(-time.Duration(meta.RetentionHours) * time.Hour)
+	if job.pruneFrozen.Load() {
+		cutoff = time.Time{}
+	}
 	r := &historyRead{columnSnapshot: snapshot, at: now, from: from, until: until, kind: "logs", signature: sig, meta: c.logsHistoryMeta(meta), deletionGeneration: meta.LogDeletionGeneration, summaryGeneration: meta.SummaryGeneration, logJournalGeneration: meta.JournalGeneration, logEvidence: true, diagnosticsHead: meta.DiagnosticsHead, bytes: 512 + len(apps)*256}
-	r.columnLogRead = &columnLogReadState{window: historystore.ColumnLogWindow{View: q.View, Route: q.RouteId, Collection: r.meta.Collection, From: from, Until: until, Cutoff: now.Add(-time.Duration(meta.RetentionHours) * time.Hour), Apps: apps}}
+	r.columnLogRead = &columnLogReadState{window: historystore.ColumnLogWindow{View: q.View, Route: q.RouteId, Collection: r.meta.Collection, From: from, Until: until, Cutoff: cutoff, Apps: apps}}
 	token, err := c.readTokens.save(r)
 	if err != nil {
 		_ = snapshot.Close()

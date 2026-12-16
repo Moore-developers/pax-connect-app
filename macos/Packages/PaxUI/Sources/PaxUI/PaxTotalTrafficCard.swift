@@ -334,6 +334,9 @@ private final class PaxDestinationColumnView: NSView {
   required init?(coder: NSCoder) { fatalError("代码构建") }
 
   func apply(kicker text: String, value val: String, unit u: String) {
+    if kicker.stringValue == text && value.stringValue == val && unit.stringValue == u {
+      return
+    }
     kicker.stringValue = text
     value.stringValue = val
     unit.stringValue = u
@@ -389,6 +392,11 @@ private final class PaxTriSegmentBarView: NSView {
     proxy: CGFloat, direct: CGFloat, blocked: CGFloat, activeFilter: PaxTotalTrafficFilter,
     standby: Bool = false
   ) {
+    if self.proxy == proxy && self.direct == direct && self.blocked == blocked
+      && self.activeFilter == activeFilter && self.standby == standby
+    {
+      return
+    }
     self.proxy = proxy
     self.direct = direct
     self.blocked = blocked

@@ -103,7 +103,14 @@ func (c *Controller) columnPeriodRows(ctx context.Context, r *historyRead, q *pb
 			} else {
 				r.rows = append(r.rows, row)
 			}
+			if dim != "dns" {
+				if r.periodRecent == nil {
+					r.periodRecent = make(map[string][]historystore.ColumnTrafficRecent, len(groups))
+				}
+				r.periodRecent[row.Id] = g.Recent
+			}
 		}
 	}
+	r.periodRecentComplete = true
 	return matched, nil
 }

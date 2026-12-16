@@ -2,6 +2,7 @@ package aiusage
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -29,16 +30,37 @@ func (s *Store) AnalyzeLimits(ctx context.Context, from, to int64, keys []Sessio
 		out.State = s.State()
 		return out, nil
 	}
-	snap, err := s.limitsCache.get(ctx, s.r, out.RetainedFrom)
+
+	tx, err := s.r.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return out, ErrUnavailable
 	}
-	out.State.Revision = snap.revision
-	out.State.Generation = snap.generation
-	out.State.CatalogRevision = snap.catalogRevision
-	out.State.CatalogReady = snap.catalogReady
+	defer func() { _ = tx.Rollback() }()
 
-	lines, baselineStart := snap.baselinesFor(out.RetainedFrom)
+	var dv int64
+	if err = tx.QueryRowContext(ctx, "PRAGMA data_version").Scan(&dv); err != nil {
+		return out, ErrUnavailable
+	}
+	var rev, gen, catRev uint64
+	var catReady bool
+	if err = tx.QueryRowContext(ctx, `SELECT (SELECT value FROM meta WHERE key='revision'),(SELECT value FROM meta WHERE key='generation'),(SELECT value FROM meta WHERE key='catalog_revision'),(SELECT value FROM meta WHERE key='catalog_ready')`).Scan(&rev, &gen, &catRev, &catReady); err != nil {
+		return out, ErrUnavailable
+	}
+	out.State.Revision = rev
+	out.State.Generation = gen
+	out.State.CatalogRevision = catRev
+	out.State.CatalogReady = catReady
+
+	lines, err := s.baselinesCache.get(ctx, tx, s.w, out.RetainedFrom, dv, rev, gen)
+	if err != nil {
+		return out, ErrUnavailable
+	}
+	graph, err := readAgentGraph(ctx, tx)
+	if err != nil {
+		return out, ErrUnavailable
+	}
+	src := &sqliteLimitSource{ctx: ctx, tx: tx, graph: graph}
+
 	// The upper bound is exclusive; include requests stamped in the current
 	// millisecond, but never extend a completed caller-specified range.
 	observed := min(to, now.UnixMilli()+1)
@@ -47,42 +69,23 @@ func (s *Store) AnalyzeLimits(ctx context.Context, from, to int64, keys []Sessio
 		selected = &keys[0]
 	}
 	if selected == nil {
-		startIdx, endIdx := snap.rangeIndices(max(from, out.RetainedFrom), observed)
-		cacheKey := allLimitsCacheKey{
-			from:               from,
-			to:                 to,
-			startIdx:           startIdx,
-			endIdx:             endIdx,
-			retainedDay:        limitDayStart(out.RetainedFrom, time.Local).UnixMilli(),
-			observedDay:        limitDayStart(observed, time.Local).UnixMilli(),
-			retainedBeforeFrom: out.RetainedFrom <= from,
-			baselineStart:      baselineStart,
-		}
-		if cached, partial, ok := snap.lookupAll(cacheKey); ok {
-			out.Limits = cached
-			out.Truncated = partial
-			out.Limits.Summary.ObservedThrough = observed
-			out.Limits.Summary.Comparison = computeLimitComparison(snap, lines, nil, from, to, observed, out.RetainedFrom, out.Limits.Summary.Days, partial, time.Local, comparison...)
-		} else {
-			facts, partial := snap.sliceFacts(max(from, out.RetainedFrom), observed, lines, 100000)
-			active := snap.activeAgents(from, to)
-			out.Limits = assembleLimits(facts, snap.graph, active, nil)
-			out.Limits.Summary.ObservedThrough = observed
-			out.Limits.Summary.Days = limitDays(facts, snap.graph, nil, from, to, observed, out.RetainedFrom, partial, time.Local)
-			out.Truncated = partial
-			snap.storeAll(cacheKey, out.Limits, partial)
-			out.Limits.Summary.Comparison = computeLimitComparison(snap, lines, nil, from, to, observed, out.RetainedFrom, out.Limits.Summary.Days, partial, time.Local, comparison...)
-		}
+		facts, partial := src.sliceFacts(max(from, out.RetainedFrom), observed, lines, 100000)
+		active := src.activeAgents(from, to)
+		out.Limits = assembleLimits(facts, graph, active, nil)
+		out.Limits.Summary.ObservedThrough = observed
+		out.Limits.Summary.Days = limitDays(facts, graph, nil, from, to, observed, out.RetainedFrom, partial, time.Local)
+		out.Truncated = partial
+		out.Limits.Summary.Comparison = computeLimitComparison(src, lines, nil, from, to, observed, out.RetainedFrom, out.Limits.Summary.Days, partial, time.Local, comparison...)
 	} else {
-		facts, partial := snap.sliceSessionFacts(*selected, max(from, out.RetainedFrom), observed, lines, 100000)
-		active := snap.activeAgents(from, to)
-		out.Limits = assembleLimits(facts, snap.graph, active, selected)
+		facts, partial := src.sliceSessionFacts(*selected, max(from, out.RetainedFrom), observed, lines, 100000)
+		active := src.activeAgents(from, to)
+		out.Limits = assembleLimits(facts, graph, active, selected)
 		summary := &out.Limits.Summary
 		summary.ObservedThrough = observed
-		summary.Days = limitDays(facts, snap.graph, selected, from, to, observed, out.RetainedFrom, partial, time.Local)
-		summary.Comparison = computeLimitComparison(snap, lines, selected, from, to, observed, out.RetainedFrom, summary.Days, partial, time.Local, comparison...)
+		summary.Days = limitDays(facts, graph, selected, from, to, observed, out.RetainedFrom, partial, time.Local)
+		summary.Comparison = computeLimitComparison(src, lines, selected, from, to, observed, out.RetainedFrom, summary.Days, partial, time.Local, comparison...)
 		out.Truncated = partial
-		main, truncated := snap.trendFacts(*selected, out.RetainedFrom, lines, 10000)
+		main, truncated := src.trendFacts(*selected, out.RetainedFrom, lines, 10000)
 		out.Truncated = out.Truncated || truncated
 		trend := limitTrend(main)
 		out.Limits.Trend = &trend

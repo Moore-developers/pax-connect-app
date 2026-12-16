@@ -25,7 +25,7 @@ func (c *Controller) columnLogDetail(ctx context.Context, source logReads, q *pb
 		if err != nil {
 			return nil, err
 		}
-		if !ok || e.ID == "" || e.At.Before(time.Now().Add(-time.Duration(snapshot.Meta().RetentionHours)*time.Hour)) {
+		if !ok || e.ID == "" || (!job.pruneFrozen.Load() && e.At.Before(time.Now().Add(-time.Duration(snapshot.Meta().RetentionHours)*time.Hour))) {
 			return nil, errors.New("history_expired")
 		}
 		out := &pb.LogDetail{Event: eventProto(e), Raw: e.Raw}

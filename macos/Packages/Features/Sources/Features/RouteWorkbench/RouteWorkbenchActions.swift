@@ -126,12 +126,7 @@ extension RouteWorkbenchViewController {
   }
   func bindWorkbenchBanners() {
     batchBar.onSelectAll = { [weak self] in
-      guard let self else { return }
-      if self.store.selectedGroup == "all" {
-        self.groupedCards.selectAllRows()
-      } else {
-        self.table.selectAllRows()
-      }
+      self?.table.selectAllRows()
     }
     batchBar.onClear = { [weak self] in self?.exitBatchSelectionMode() }
     batchBar.onAssignGroup = { [weak self] anchor in self?.presentBatchGroupMenu(from: anchor) }
@@ -161,10 +156,8 @@ extension RouteWorkbenchViewController {
   @objc func toggleBatchSelectionMode() {
     batchSelectionMode.toggle()
     table.toggleSelectionOnClick = batchSelectionMode
-    groupedCards.toggleSelectionOnClick = batchSelectionMode
     if !batchSelectionMode {
       table.clearSelection()
-      groupedCards.clearSelection()
       selectedTableIDs = []
     }
     updateBatchSelectionBar()
@@ -172,9 +165,7 @@ extension RouteWorkbenchViewController {
   func exitBatchSelectionMode() {
     batchSelectionMode = false
     table.toggleSelectionOnClick = false
-    groupedCards.toggleSelectionOnClick = false
     table.clearSelection()
-    groupedCards.clearSelection()
     selectedTableIDs = []
     updateBatchSelectionBar()
   }
@@ -294,7 +285,18 @@ extension RouteWorkbenchViewController {
       }
     }
   }
-  @objc func searchChanged() { store.perform(.search(search.stringValue)) }
+  @objc func searchChanged() {
+    let query = search.stringValue
+    searchDebounceTask?.cancel()
+    if query.isEmpty {
+      store.perform(.search(""))
+      return
+    }
+    searchDebounceTask = Task { @MainActor [weak self] in
+      do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+      self?.store.perform(.search(query))
+    }
+  }
   @objc func resetSorting() { store.perform(.sort(.source)) }
   @objc func refresh() {
     SubscriptionRefreshMenu.present(

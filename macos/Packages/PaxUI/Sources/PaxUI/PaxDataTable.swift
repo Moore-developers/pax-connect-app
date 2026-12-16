@@ -113,6 +113,7 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
   public var hoverReadout: PaxHoverReadout?
   public var rowReadout: ((String) -> NSView?)?
   public var rowContent: ((String) -> NSView?)?
+  public var hasRowContent: ((String) -> Bool)?
   public var heightForRow: ((String) -> CGFloat)?
   /// Updates an existing custom content view during native cell reuse.
   public var cellUpdater: ((NSView, String, Int) -> Bool)?
@@ -287,6 +288,10 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       let nextRowIDs = self.rows.map(\.id)
       let customRowChanged: Bool = {
         guard rowContent != nil else { return false }
+        if let hasRowContent {
+          for id in previousIDs where hasRowContent(id) { return true }
+          for id in nextRowIDs where hasRowContent(id) { return true }
+        }
         let shared = min(oldCount, newCount)
         let normalID = NSUserInterfaceItemIdentifier("pax-row")
         for i in 0..<shared where previousIDs[i] != nextRowIDs[i] {
@@ -325,15 +330,20 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     } else {
       let survivingChanges = (changedIDs ?? []).intersection(Set(previousIDs))
       if !survivingChanges.isEmpty {
-        let indices = IndexSet(
-          self.rows.indices.filter { survivingChanges.contains(self.rows[$0].id) })
-        partialReloadCount += 1
-        let reload =
-          reusingVisibleCells ? updateVisibleCells(in: indices) : indices
-        if !reload.isEmpty {
-          // AppKit invalidates offscreen cells lazily; never force their view creation.
-          table.reloadData(
-            forRowIndexes: reload, columnIndexes: IndexSet(integersIn: 0..<columns.count))
+        if let hasRowContent, survivingChanges.contains(where: hasRowContent) {
+          fullReloadCount += 1
+          table.reloadData()
+        } else {
+          let indices = IndexSet(
+            self.rows.indices.filter { survivingChanges.contains(self.rows[$0].id) })
+          partialReloadCount += 1
+          let reload =
+            reusingVisibleCells ? updateVisibleCells(in: indices) : indices
+          if !reload.isEmpty {
+            // AppKit invalidates offscreen cells lazily; never force their view creation.
+            table.reloadData(
+              forRowIndexes: reload, columnIndexes: IndexSet(integersIn: 0..<columns.count))
+          }
         }
       }
     }
@@ -493,6 +503,9 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       columns.indices.contains(index)
     else { return nil }
     let item = rows[row]
+    if hasRowContent?(item.id) == true {
+      return nil
+    }
     if let rowView = table.rowView(atRow: row, makeIfNecessary: false) as? PaxDataRowView,
       rowView.hasCustomContent
     {
@@ -505,10 +518,9 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       ?? PaxReusableTableCell()
     cell.identifier = identifier
     if let existing = cell.subviews.first, cellUpdater?(existing, item.id, index) == true {
+      cell.needsLayout = true
       return cell
     }
-    NSLayoutConstraint.deactivate(cell.contentConstraints)
-    cell.contentConstraints = []
     for view in cell.subviews { view.removeFromSuperview() }
     cell.textField = nil
     let content: NSView
@@ -538,23 +550,13 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
         content = label
       }
     }
-    content.translatesAutoresizingMaskIntoConstraints = false
+    content.translatesAutoresizingMaskIntoConstraints = true
+    content.autoresizingMask = []
+    cell.contentInset = config.inset
+    cell.fillHeight = config.contentLayout == .fill
+    cell.maxRowHeight = metrics.rowHeight
     cell.addSubview(content)
-    cell.contentConstraints = [
-      content.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: config.inset),
-      content.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -config.inset),
-      content.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-      content.heightAnchor.constraint(lessThanOrEqualTo: cell.heightAnchor),
-    ]
-    if config.contentLayout == .fill {
-      cell.contentConstraints.append(content.heightAnchor.constraint(equalTo: cell.heightAnchor))
-    } else if content.intrinsicContentSize.height == NSView.noIntrinsicMetric {
-      // NSStackView 没有 intrinsic height，但 fittingSize 能给出紧凑的文字/标签高度。
-      cell.contentConstraints.append(
-        content.heightAnchor.constraint(
-          equalToConstant: min(metrics.rowHeight, content.fittingSize.height)))
-    }
-    NSLayoutConstraint.activate(cell.contentConstraints)
+    cell.needsLayout = true
     return cell
   }
   public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
@@ -717,5 +719,25 @@ private final class PaxTableDataSource: NSObject, NSTableViewDataSource {
   }
 }
 private final class PaxReusableTableCell: NSTableCellView {
-  var contentConstraints: [NSLayoutConstraint] = []
+  var contentInset: CGFloat = 0
+  var fillHeight = false
+  var maxRowHeight: CGFloat = 0
+
+  override func layout() {
+    super.layout()
+    guard let content = subviews.first else { return }
+    let w = max(0, bounds.width - contentInset * 2)
+    let availH = bounds.height
+    let h: CGFloat
+    if fillHeight {
+      h = availH
+    } else {
+      let intrinsic = content.intrinsicContentSize.height
+      let measured = intrinsic != NSView.noIntrinsicMetric ? intrinsic : content.fittingSize.height
+      let cap = maxRowHeight > 0 ? min(availH, maxRowHeight) : availH
+      h = measured > 0 ? min(cap, measured) : availH
+    }
+    let y = floor((availH - h) * 0.5)
+    content.frame = NSRect(x: contentInset, y: y, width: w, height: h)
+  }
 }

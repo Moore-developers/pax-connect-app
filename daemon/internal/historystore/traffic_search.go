@@ -34,6 +34,10 @@ func (t *TrafficTx) closeStatements() {
 	if t.searchInsert != nil {
 		_ = t.searchInsert.Close()
 	}
+	for _, s := range t.stmts {
+		_ = s.Close()
+	}
+	t.stmts = nil
 }
 
 // MatchingSearch visits object identities whose retained evidence matches term.

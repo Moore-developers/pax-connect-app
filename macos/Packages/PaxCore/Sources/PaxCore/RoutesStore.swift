@@ -9,6 +9,8 @@ public final class RoutesStore {
   public private(set) var groups: [RouteGroup] = []
   public private(set) var routes: [NodeProfile] = []
   public private(set) var subscriptions: [SubscriptionSummary] = []
+  @ObservationIgnored private var routeByID: [String: NodeProfile] = [:]
+  @ObservationIgnored private var subscriptionByID: [String: SubscriptionSummary] = [:]
   public private(set) var selectedRouteID = ""
   public private(set) var catalogRevision: UInt64 = 0
   public private(set) var connected = false
@@ -43,15 +45,16 @@ public final class RoutesStore {
   public private(set) var exitPoolState: ExitPoolState?
   public private(set) var routeMeasurementProgress: [String: RouteMeasurementProgress] = [:]
   public private(set) var measurementPreferences: MeasurementPreferences?
-  public private(set) var history: [String: [RouteHistorySample]] = [:]
-  public private(set) var usage: [String: RouteUsagePage] = [:]
-  public private(set) var historyCursors: [String: String] = [:]
+  public internal(set) var history: [String: [RouteHistorySample]] = [:]
+  public internal(set) var usage: [String: RouteUsagePage] = [:]
+  @ObservationIgnored var detailCacheOrder: [String] = []
+  public internal(set) var historyCursors: [String: String] = [:]
   var usagePages: [String: Int] = [:]
   var usageFrom: [String: Date] = [:]
   var usagePeriod: [String: String] = [:]
   let periodUsageQuery: (@Sendable (String, String) async throws -> RouteUsagePage)?
   var usageQueryGeneration: [String: UInt64] = [:]
-  public private(set) var usageCursors: [String: String] = [:]
+  public internal(set) var usageCursors: [String: String] = [:]
   private var historyErrors: [String: String] = [:]
   private var usageErrors: [String: String] = [:]
   private var historyLoading: Set<String> = []
@@ -135,6 +138,7 @@ public final class RoutesStore {
         history[id] = (more ? history[id] ?? [] : []) + page.items
         historyCursors[id] = page.nextCursor
         historyErrors.removeValue(forKey: id)
+        touchDetailCache(id)
       } catch { historyErrors[id] = ProductErrorPresentation.display(error) }
     }
   }
@@ -154,15 +158,26 @@ public final class RoutesStore {
     usage[id] = merged
     usageCursors[id] = cursor
     usagePages[id] = count
+    touchDetailCache(id)
   }
-  public var browsedRoute: NodeProfile? { routes.first { $0.id == browsedID } }
+  /// O(1) 线路查找（与 routes 同步维护，避免渲染与排序中的 O(R) 线性扫描）。
+  public func route(for id: String) -> NodeProfile? {
+    _ = routes.count
+    return routeByID[id]
+  }
+  /// O(1) 订阅查找。
+  public func subscription(for id: String) -> SubscriptionSummary? {
+    _ = subscriptions.count
+    return subscriptionByID[id]
+  }
+  public var browsedRoute: NodeProfile? { browsedID.flatMap { route(for: $0) } }
   /// 只读投影：已选定线路（概览页在 OFF 时展示下一次开启的走向）。
-  public var selectedRoute: NodeProfile? { routes.first { $0.id == selectedRouteID } }
+  public var selectedRoute: NodeProfile? { route(for: selectedRouteID) }
   public var canWrite: Bool {
     connected && !busy && pendingID == nil && localPending == nil
   }
   public func sourceName(_ id: String) -> String {
-    subscriptions.first { $0.id == id }?.name ?? ""
+    subscription(for: id)?.name ?? ""
   }
   /// 是否有已隐藏的订阅线路：决定「已隐藏」入口是否显示。
   public var hasHidden: Bool { routes.contains { $0.hidden } }
@@ -294,9 +309,14 @@ public final class RoutesStore {
       &routeMeasurementProgress,
       Self.filteredMeasurementProgress(snapshot: snapshot, poolSupported: poolSupported))
     let measurementAdvanced = Self.didMeasurementAdvance(previous: routes, next: snapshot.routes)
-    setIf(&routes, snapshot.routes)
+    if routes != snapshot.routes {
+      routes = snapshot.routes
+      routeByID = Dictionary(
+        snapshot.routes.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+      pruneDeletedDetailCache(valid: routeByID)
+    }
     exitIP.resolve(routes, &message)
-    let previousSources = subscriptions
+    let previousByID = subscriptionByID
     let validSources = Set(snapshot.subscriptions.map { "subscription:" + $0.id })
     setIf(
       &actionFeedbacks,
@@ -308,11 +328,15 @@ public final class RoutesStore {
       feedbackOrder.filter {
         !$0.key.hasPrefix("subscription:") || validSources.contains($0.key)
       })
-    setIf(&subscriptions, snapshot.subscriptions)
+    if subscriptions != snapshot.subscriptions {
+      subscriptions = snapshot.subscriptions
+      subscriptionByID = Dictionary(
+        snapshot.subscriptions.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+    }
     setIf(
-      &refreshFailures, refreshFailures.filter { id, _ in subscriptions.contains { $0.id == id } })
+      &refreshFailures, refreshFailures.filter { id, _ in subscriptionByID[id] != nil })
     for source in subscriptions {
-      let previous = previousSources.first { $0.id == source.id }
+      let previous = previousByID[source.id]
       if source.lastError != previous?.lastError
         || previous?.revision != source.revision
       {

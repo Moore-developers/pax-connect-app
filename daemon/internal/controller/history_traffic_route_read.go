@@ -20,12 +20,18 @@ func (c *Controller) trafficRouteUsage(ctx context.Context, q *pb.RouteHistoryRe
 		// A successful poll publishes its live rows before publishing the proof.
 		proof = in.coverage.Load()
 	}
+	at := c.now()
+	cacheKey, cacheable := c.routeUsageKey(q, at, proof)
+	if cacheable {
+		if cached := c.routeUsageL0.get(cacheKey, at); cached != nil {
+			return cached, nil
+		}
+	}
 	snap, err := c.trafficSnapshot(ctx)
 	if err != nil {
 		return nil, historyError(err)
 	}
 	defer func() { _ = snap.read.Close() }()
-	at := c.now()
 	from, step, err := calendarWindow(q.Window, at)
 	if q.Window == "" {
 		from = at.Add(-7 * 24 * time.Hour)
@@ -138,7 +144,7 @@ func (c *Controller) trafficRouteUsage(ctx context.Context, q *pb.RouteHistoryRe
 		}
 	}
 	if q.Window == "today" {
-		overview, err := routeUsageOverview(ctx, snap, at, values)
+		overview, err := routeUsageOverview(ctx, snap, at, values, from, coverage)
 		if err != nil {
 			return nil, err
 		}
@@ -174,6 +180,9 @@ func (c *Controller) trafficRouteUsage(ctx context.Context, q *pb.RouteHistoryRe
 		if err := routeUsageRanks(ctx, snap, q.RouteId, from, at, out); err != nil {
 			return nil, err
 		}
+	}
+	if cacheable {
+		c.routeUsageL0.put(cacheKey, out, at)
 	}
 	return out, nil
 }

@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS diagnostics(flow_key TEXT NOT NULL,seq INTEGER NOT NU
 CREATE INDEX IF NOT EXISTS diagnostics_at ON diagnostics(at_ms);
 CREATE TABLE IF NOT EXISTS commands(id TEXT PRIMARY KEY,signature TEXT NOT NULL DEFAULT '',at_ms INTEGER NOT NULL,result BLOB);
 CREATE TABLE IF NOT EXISTS job_cursor(name TEXT PRIMARY KEY,session TEXT NOT NULL,seq INTEGER NOT NULL) WITHOUT ROWID;
-INSERT OR IGNORE INTO meta VALUES('schema_version','4'),('retention_hours','24'),('settings_revision','0'),('logs_revision','0'),('log_deletion_generation','0'),('summary_generation',''),('clear_generation','0'),('log_cleared_at','0'),('journal_generation',''),('partial','0'),('error_code',''),('capacity_evicted','0'),('column_head_sequence','0');`
+INSERT OR IGNORE INTO meta VALUES('schema_version','4'),('retention_hours','3'),('settings_revision','0'),('logs_revision','0'),('log_deletion_generation','0'),('summary_generation',''),('clear_generation','0'),('log_cleared_at','0'),('journal_generation',''),('partial','0'),('error_code',''),('capacity_evicted','0'),('column_head_sequence','0');`
 
 func openColumnLogs(ctx context.Context, path string, owner uint32) (*store, Recovered, error) {
 	var recovered Recovered

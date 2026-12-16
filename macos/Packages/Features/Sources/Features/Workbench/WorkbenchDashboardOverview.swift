@@ -48,6 +48,7 @@ struct DashboardLiveState {
   var peakDownloadBps: Double = 0
   var initialAnalysisRequested = false
   var initialActivityRequested = false
+  var lastDigestActiveConnections: UInt32?
   var lastFastAnalysisAt: Date?
   var lastPresentedActivity: PaxInsightModel?
   var monthTotals:

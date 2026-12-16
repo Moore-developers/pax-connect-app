@@ -87,7 +87,7 @@ func TestLogsUpdateCommitsRowsAndCursorAtomically(t *testing.T) {
 func TestLogsDefaultsEventsAndDiagnosticsBounds(t *testing.T) {
 	l := mustLogs(t, historyDir(t))
 	ctx := context.Background()
-	for key, want := range map[string]string{MetaRetentionHours: "24", MetaPartial: "0", MetaErrorCode: "", MetaCapacityEvicted: "0"} {
+	for key, want := range map[string]string{MetaRetentionHours: "3", MetaPartial: "0", MetaErrorCode: "", MetaCapacityEvicted: "0"} {
 		if got, ok, err := l.Meta(ctx, key); err != nil || !ok || got != want {
 			t.Fatalf("default %s: %q %v %v", key, got, ok, err)
 		}

@@ -56,15 +56,7 @@ extension LogsWorkbenchViewController {
     ])
     level.setAccessibilityLabel(self.interfaceCopy.text("logs.level"))
     level.setAccessibilityIdentifier("logs-level")
-    range.addItems(withTitles: [
-      self.interfaceCopy.text("logs.thirty_minutes"), self.interfaceCopy.text("logs.six_hours"),
-      self.interfaceCopy.text("settings.logs.day"),
-    ])
-    range.selectItem(at: store.rangeIndex)
-    range.target = self
-    range.action = #selector(rangeChanged)
     toolsHost.setAccessibilityIdentifier("logs-filters")
-    range.setAccessibilityIdentifier("logs-range")
     let foot = NSStackView(views: [pageLabel, NSView(), previousPage, nextPage])
     foot.spacing = PaxTheme.Spacing.tight
     for item in [toolsHost, events, systemEvents, foot] {

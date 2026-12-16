@@ -21,11 +21,6 @@ extension LogsWorkbenchViewController {
         interfaceCopy.text($0)
       })
     level.setAccessibilityLabel(interfaceCopy.text("logs.level"))
-    let selected = range.indexOfSelectedItem
-    for (index, key) in ["logs.thirty_minutes", "logs.six_hours", "logs.day"].enumerated() {
-      range.item(at: index)?.title = interfaceCopy.text(key)
-    }
-    if selected >= 0 { range.selectItem(at: selected) }
     directory.setColumnTitle(interfaceCopy.text("logs.records"), at: 1)
     let layout = PaxTheme.Logs.self
     let english = interfaceCopy.context.language == .english

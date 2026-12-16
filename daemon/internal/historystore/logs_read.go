@@ -41,7 +41,7 @@ type logsSnapshotQuery interface {
 }
 
 func readLogsMeta(ctx context.Context, source logsSnapshotQuery) (LogsMeta, error) {
-	m := LogsMeta{RetentionHours: 24}
+	m := LogsMeta{RetentionHours: 3}
 	rows, err := source.QueryContext(ctx, "SELECT key,value FROM meta")
 	if err != nil {
 		return m, fmt.Errorf("historystore: logs meta: %w", err)

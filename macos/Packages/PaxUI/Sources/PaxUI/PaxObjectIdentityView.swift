@@ -8,6 +8,8 @@ import AppKit
   private var iconSize: CGFloat
   private let gap: CGFloat
   private let circularIcon: Bool
+  private var appliedCircular: Bool?
+  private var appliedShadowSize: CGFloat = -1
   public init(
     image: NSImage, content: NSView, iconSize: CGFloat = 20,
     gap: CGFloat = PaxTheme.Spacing.tight, tint: NSColor? = nil,
@@ -60,10 +62,17 @@ import AppKit
   }
   private func applyIconShape(for image: NSImage) {
     guard let layer = icon.layer else { return }
-    if circularIcon && !image.isTemplate {
+    let useCircular = circularIcon && !image.isTemplate
+    if appliedCircular == useCircular && (useCircular || appliedShadowSize == iconSize) {
+      return
+    }
+    appliedCircular = useCircular
+    if useCircular {
       layer.cornerRadius = iconSize * 0.5
       layer.masksToBounds = true
       layer.shadowOpacity = 0
+      layer.shadowPath = nil
+      appliedShadowSize = -1
     } else {
       layer.cornerRadius = 0
       layer.masksToBounds = false
@@ -71,6 +80,10 @@ import AppKit
       layer.shadowOpacity = PaxTheme.Dashboard.objectShadowOpacity
       layer.shadowRadius = PaxTheme.Dashboard.objectShadowRadius
       layer.shadowOffset = PaxTheme.Dashboard.objectShadowOffset
+      layer.shadowPath = CGPath(
+        roundedRect: CGRect(x: 0, y: 0, width: iconSize, height: iconSize),
+        cornerWidth: iconSize * 0.22, cornerHeight: iconSize * 0.22, transform: nil)
+      appliedShadowSize = iconSize
     }
   }
   public override var isFlipped: Bool { true }

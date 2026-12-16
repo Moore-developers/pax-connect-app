@@ -35,6 +35,7 @@ const trafficRollupColumns = `bucket_ms INTEGER NOT NULL, dimension TEXT NOT NUL
 const trafficDDL = `
 CREATE TABLE traffic_5m(` + trafficColumns + `);
 CREATE INDEX traffic_5m_object ON traffic_5m(dimension, object, bucket_ms);
+CREATE INDEX traffic_5m_route_dim_bucket ON traffic_5m(route, dimension, bucket_ms);
 CREATE TABLE recent_5s(` + trafficColumns + `);
 CREATE TABLE coverage_5m(bucket_ms INTEGER PRIMARY KEY, bits BLOB NOT NULL);
 CREATE TABLE flow_marks(
@@ -114,6 +115,22 @@ type Traffic struct{ *store }
 type TrafficTx struct {
 	baseTx
 	searchInsert *sql.Stmt
+	stmts        map[string]*sql.Stmt
+}
+
+func (t *TrafficTx) prepare(ctx context.Context, key, query string) (*sql.Stmt, error) {
+	if s := t.stmts[key]; s != nil {
+		return s, nil
+	}
+	s, err := t.tx.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	if t.stmts == nil {
+		t.stmts = make(map[string]*sql.Stmt, 8)
+	}
+	t.stmts[key] = s
+	return s, nil
 }
 
 // OpenTraffic opens or creates traffic.db under historyDir. A corrupt file is renamed aside and
@@ -128,8 +145,9 @@ func OpenTraffic(ctx context.Context, historyDir string, owner uint32) (*Traffic
 	}
 	var auxVersion string
 	_ = s.w.QueryRowContext(ctx, "SELECT value FROM meta WHERE key='traffic_aux_version'").Scan(&auxVersion)
-	if auxVersion != "2" {
-		if _, err = s.w.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS recent_cuts(`+trafficColumns+`); CREATE INDEX IF NOT EXISTS recent_cuts_time ON recent_cuts(bucket_ms);
+	if auxVersion != "3" {
+		if _, err = s.w.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS traffic_5m_route_dim_bucket ON traffic_5m(route, dimension, bucket_ms);
+CREATE TABLE IF NOT EXISTS recent_cuts(`+trafficColumns+`); CREATE INDEX IF NOT EXISTS recent_cuts_time ON recent_cuts(bucket_ms);
 CREATE TABLE IF NOT EXISTS traffic_1h(`+trafficRollupColumns+`); CREATE INDEX IF NOT EXISTS traffic_1h_object ON traffic_1h(dimension, object, bucket_ms);
 CREATE TABLE IF NOT EXISTS traffic_1d(`+trafficRollupColumns+`); CREATE INDEX IF NOT EXISTS traffic_1d_object ON traffic_1d(dimension, object, bucket_ms);
 CREATE TABLE IF NOT EXISTS app_domain_5m(bucket_ms INTEGER NOT NULL, route TEXT NOT NULL, source_key TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL DEFAULT '', up_bytes INTEGER NOT NULL DEFAULT 0, down_bytes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket_ms, route, source_key, target_id));
@@ -143,7 +161,7 @@ CREATE INDEX IF NOT EXISTS app_domain_cuts_time ON app_domain_cuts(bucket_ms);`+
 		if err = s.w.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM traffic_5m LIMIT 1)").Scan(&has5m); err == nil && has5m == 0 {
 			_, _ = s.w.ExecContext(ctx, "INSERT OR IGNORE INTO meta(key, value) VALUES('rollup_eligible', '1')")
 		}
-		_, _ = s.w.ExecContext(ctx, "INSERT OR REPLACE INTO meta(key, value) VALUES('traffic_aux_version', '2')")
+		_, _ = s.w.ExecContext(ctx, "INSERT OR REPLACE INTO meta(key, value) VALUES('traffic_aux_version', '3')")
 	}
 	pruneQuarantine(historyDir, regexp.MustCompile(`^traffic\.db$`))
 	return &Traffic{s}, recovered, nil
@@ -161,9 +179,13 @@ func (t *Traffic) Update(ctx context.Context, fn func(*TrafficTx) error) error {
 const trafficSelect = `SELECT name,source_kind,route_name,up_bytes,down_bytes,new_conns,failures,latency_ms,latency_at_ms,max_latency_ms,
 latency_hist,rule_basis,search FROM %s WHERE bucket_ms=? AND dimension=? AND object=? AND route=? AND direction=?`
 
-func getRow(ctx context.Context, q queryer, table string, k TrafficKey) (TrafficRow, bool, error) {
+func (t *TrafficTx) getRow(ctx context.Context, table string, k TrafficKey) (TrafficRow, bool, error) {
+	stmt, err := t.prepare(ctx, "get:"+table, fmt.Sprintf(trafficSelect, table))
+	if err != nil {
+		return TrafficRow{}, false, fmt.Errorf("historystore: get %s: %w", table, err)
+	}
 	row := TrafficRow{TrafficKey: k}
-	err := q.QueryRowContext(ctx, fmt.Sprintf(trafficSelect, table), k.BucketMs, k.Dimension, k.Object, k.Route, k.Direction).Scan(
+	err = stmt.QueryRowContext(ctx, k.BucketMs, k.Dimension, k.Object, k.Route, k.Direction).Scan(
 		&row.Name, &row.SourceKind, &row.RouteName, &row.UpBytes, &row.DownBytes, &row.NewConns, &row.Failures,
 		&row.LatencyMs, &row.LatencyAtMs, &row.MaxLatencyMs, &row.LatencyHist, &row.RuleBasis, &row.Search)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -176,9 +198,13 @@ func getRow(ctx context.Context, q queryer, table string, k TrafficKey) (Traffic
 }
 
 func (t *TrafficTx) putRow(ctx context.Context, table string, r TrafficRow) error {
-	_, err := t.tx.ExecContext(ctx, fmt.Sprintf(`INSERT OR REPLACE INTO %s(bucket_ms,dimension,object,route,direction,name,source_kind,route_name,
+	stmt, err := t.prepare(ctx, "put:"+table, fmt.Sprintf(`INSERT OR REPLACE INTO %s(bucket_ms,dimension,object,route,direction,name,source_kind,route_name,
 up_bytes,down_bytes,new_conns,failures,latency_ms,latency_at_ms,max_latency_ms,latency_hist,rule_basis,search)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, table),
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, table))
+	if err != nil {
+		return wrapPut(table, err)
+	}
+	_, err = stmt.ExecContext(ctx,
 		r.BucketMs, r.Dimension, r.Object, r.Route, r.Direction, r.Name, r.SourceKind, r.RouteName, r.UpBytes, r.DownBytes,
 		r.NewConns, r.Failures, r.LatencyMs, r.LatencyAtMs, r.MaxLatencyMs, r.LatencyHist, r.RuleBasis, r.Search)
 	return wrapPut(table, err)
@@ -186,7 +212,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, table),
 
 // Traffic5m reads one traffic_5m row inside the transaction, for read-modify-write merging.
 func (t *TrafficTx) Traffic5m(ctx context.Context, k TrafficKey) (TrafficRow, bool, error) {
-	return getRow(ctx, t.tx, "traffic_5m", k)
+	return t.getRow(ctx, "traffic_5m", k)
 }
 
 // PutTraffic5m inserts or fully replaces a traffic_5m row.
@@ -196,7 +222,7 @@ func (t *TrafficTx) PutTraffic5m(ctx context.Context, r TrafficRow) error {
 
 // Traffic1h reads one traffic_1h rollup row inside the transaction.
 func (t *TrafficTx) Traffic1h(ctx context.Context, k TrafficKey) (TrafficRow, bool, error) {
-	return getRollupRow(ctx, t.tx, "traffic_1h", k)
+	return t.getRollupRow(ctx, "traffic_1h", k)
 }
 
 // PutTraffic1h inserts or fully replaces a traffic_1h rollup row.
@@ -206,7 +232,7 @@ func (t *TrafficTx) PutTraffic1h(ctx context.Context, r TrafficRow) error {
 
 // Traffic1d reads one traffic_1d rollup row inside the transaction.
 func (t *TrafficTx) Traffic1d(ctx context.Context, k TrafficKey) (TrafficRow, bool, error) {
-	return getRollupRow(ctx, t.tx, "traffic_1d", k)
+	return t.getRollupRow(ctx, "traffic_1d", k)
 }
 
 // PutTraffic1d inserts or fully replaces a traffic_1d rollup row.
@@ -217,9 +243,13 @@ func (t *TrafficTx) PutTraffic1d(ctx context.Context, r TrafficRow) error {
 const rollupTrafficSelect = `SELECT name,source_kind,route_name,up_bytes,down_bytes,new_conns,failures,latency_ms,latency_at_ms,max_latency_ms,
 latency_hist,rule_basis,search,last_bucket_ms FROM %s WHERE bucket_ms=? AND dimension=? AND object=? AND route=? AND direction=?`
 
-func getRollupRow(ctx context.Context, q queryer, table string, k TrafficKey) (TrafficRow, bool, error) {
+func (t *TrafficTx) getRollupRow(ctx context.Context, table string, k TrafficKey) (TrafficRow, bool, error) {
+	stmt, err := t.prepare(ctx, "get:"+table, fmt.Sprintf(rollupTrafficSelect, table))
+	if err != nil {
+		return TrafficRow{}, false, fmt.Errorf("historystore: get %s: %w", table, err)
+	}
 	row := TrafficRow{TrafficKey: k}
-	err := q.QueryRowContext(ctx, fmt.Sprintf(rollupTrafficSelect, table), k.BucketMs, k.Dimension, k.Object, k.Route, k.Direction).Scan(
+	err = stmt.QueryRowContext(ctx, k.BucketMs, k.Dimension, k.Object, k.Route, k.Direction).Scan(
 		&row.Name, &row.SourceKind, &row.RouteName, &row.UpBytes, &row.DownBytes, &row.NewConns, &row.Failures,
 		&row.LatencyMs, &row.LatencyAtMs, &row.MaxLatencyMs, &row.LatencyHist, &row.RuleBasis, &row.Search, &row.LastBucketMs)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -232,9 +262,13 @@ func getRollupRow(ctx context.Context, q queryer, table string, k TrafficKey) (T
 }
 
 func (t *TrafficTx) putRollupRow(ctx context.Context, table string, r TrafficRow) error {
-	_, err := t.tx.ExecContext(ctx, fmt.Sprintf(`INSERT OR REPLACE INTO %s(bucket_ms,dimension,object,route,direction,name,source_kind,route_name,
+	stmt, err := t.prepare(ctx, "put:"+table, fmt.Sprintf(`INSERT OR REPLACE INTO %s(bucket_ms,dimension,object,route,direction,name,source_kind,route_name,
 up_bytes,down_bytes,new_conns,failures,latency_ms,latency_at_ms,max_latency_ms,latency_hist,rule_basis,search,last_bucket_ms)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, table),
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, table))
+	if err != nil {
+		return wrapPut(table, err)
+	}
+	_, err = stmt.ExecContext(ctx,
 		r.BucketMs, r.Dimension, r.Object, r.Route, r.Direction, r.Name, r.SourceKind, r.RouteName, r.UpBytes, r.DownBytes,
 		r.NewConns, r.Failures, r.LatencyMs, r.LatencyAtMs, r.MaxLatencyMs, r.LatencyHist, r.RuleBasis, r.Search, r.LastBucketMs)
 	return wrapPut(table, err)
@@ -242,7 +276,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, table),
 
 // Recent5s reads one recent_5s row inside the transaction.
 func (t *TrafficTx) Recent5s(ctx context.Context, k TrafficKey) (TrafficRow, bool, error) {
-	return getRow(ctx, t.tx, "recent_5s", k)
+	return t.getRow(ctx, "recent_5s", k)
 }
 
 // PutRecent5s inserts or fully replaces a recent_5s row.
@@ -381,7 +415,7 @@ func putAppDomainRow(ctx context.Context, tx *sql.Tx, table string, r AppDomainR
 
 // RecentCut reads an exact observation-time row for cutoff queries inside a 5-second bucket.
 func (t *TrafficTx) RecentCut(ctx context.Context, k TrafficKey) (TrafficRow, bool, error) {
-	return getRow(ctx, t.tx, "recent_cuts", k)
+	return t.getRow(ctx, "recent_cuts", k)
 }
 
 // PutRecentCut stores a cutoff contribution, atomically with both aggregate resolutions.

@@ -147,9 +147,15 @@ func (c *Controller) writeTrafficWarmSnapshot(ctx context.Context) {
 		})
 		cancel()
 		if err != nil || page == nil || len(page.Items) == 0 {
+			if page != nil && page.ReadToken != "" {
+				c.readTokens.release(page.ReadToken)
+			}
 			continue
 		}
 		raw, err := proto.Marshal(page)
+		if page.ReadToken != "" {
+			c.readTokens.release(page.ReadToken)
+		}
 		if err != nil || len(raw) == 0 || len(raw) > 512<<10 {
 			continue
 		}

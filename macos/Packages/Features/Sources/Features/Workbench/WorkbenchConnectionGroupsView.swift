@@ -8,7 +8,7 @@ final class WorkbenchConnectionGroupsView: NSStackView {
   var ruleEditorOpen = false {
     didSet { if ruleEditorOpen { readout.close() } }
   }
-  let readout = PaxHoverReadout(interactive: true)
+  let readout = PaxHoverReadout(interactive: true, hoverDelay: 0.12, warmSwitchDelay: 0.05)
   let context: PresentationContext
   private let telemetry: TelemetryStore?
   private let initial: TrafficDetail?
@@ -324,14 +324,22 @@ final class WorkbenchConnectionGroupsView: NSStackView {
       ["loaded": String(loaded.count), "targets": String(page.targetGroupTotal)])
 
     table.isHidden = false
-    tableHeight?.isActive = false
-    tableHeight = table.heightAnchor.constraint(
-      equalToConstant: PaxTheme.Table.compactHeader
-        + CGFloat(max(1, shown.count)) * PaxTheme.TrafficDetail.targetRowHeight)
-    tableHeight?.isActive = true
+    let targetHeight =
+      PaxTheme.Table.compactHeader
+      + CGFloat(max(1, shown.count)) * PaxTheme.TrafficDetail.targetRowHeight
+    if let existingHeight = tableHeight {
+      if existingHeight.constant != targetHeight {
+        existingHeight.constant = targetHeight
+      }
+    } else {
+      let c = table.heightAnchor.constraint(equalToConstant: targetHeight)
+      c.isActive = true
+      tableHeight = c
+    }
     table.apply(
       rows: shown.map { .init(id: $0.id, values: []) },
-      emptyMessage: context.text("connection_groups.no_matches"))
+      emptyMessage: context.text("connection_groups.no_matches"),
+      reloading: Set(shown.map(\.id)))
 
     let remaining =
       page.targetGroupTotal > UInt64(loaded.count)

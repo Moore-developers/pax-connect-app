@@ -196,6 +196,8 @@ public final class PaxPopover {
     if popover.isShown {
       popover.close()
     }
+    hostController.clearContainer()
+    lastFingerprint = nil
   }
 
   public func invalidate() {
@@ -247,7 +249,7 @@ private final class PaxPopoverHostController: NSViewController {
     preferredContentSize = size
   }
 
-  private func clearContainer() {
+  func clearContainer() {
     NSLayoutConstraint.deactivate(activeConstraints)
     activeConstraints.removeAll()
     for sub in container.subviews {

@@ -21,6 +21,30 @@ import (
 	"time"
 )
 
+type routeHistoryReadView struct {
+	revision uint64
+	errCode  string
+	oldestAt time.Time
+	byRoute  map[string][]config.HistorySample
+}
+
+func buildRouteHistoryReadView(h config.RouteHistory, errCode string) *routeHistoryReadView {
+	byRoute := make(map[string][]config.HistorySample)
+	var oldest time.Time
+	for _, item := range h.Items {
+		byRoute[item.RouteID] = append(byRoute[item.RouteID], item)
+		if !item.At.IsZero() && (oldest.IsZero() || item.At.Before(oldest)) {
+			oldest = item.At
+		}
+	}
+	return &routeHistoryReadView{
+		revision: h.Revision,
+		errCode:  errCode,
+		oldestAt: oldest,
+		byRoute:  byRoute,
+	}
+}
+
 type routeData struct {
 	history                  config.RouteHistory
 	historyStore             *config.RouteHistoryStore
@@ -33,6 +57,8 @@ type routeData struct {
 	live                     config.UsageSnapshot
 	// revision mirrors history.Revision for the history publisher, which runs outside the owner.
 	revision atomic.Uint64
+	// readView is an immutable CQRS read snapshot pre-indexed by RouteID; readers never queue on proxyLoop.
+	readView atomic.Pointer[routeHistoryReadView]
 }
 
 // ConfigureRouteData owns product persistence at the existing operation queue.
@@ -44,6 +70,7 @@ func (c *Controller) ConfigureRouteData(directory string, owner uint32) {
 		d.historyError = "history_store_failed"
 	}
 	d.revision.Store(d.history.Revision)
+	d.readView.Store(buildRouteHistoryReadView(d.history, d.historyError))
 	// route-usage.json was imported by the retired history migration. Current
 	// history is SQLite; never inspect that obsolete file during route assembly.
 
@@ -86,9 +113,29 @@ func (c *Controller) persistHistory(ctx context.Context) {
 		c.routes.measurementError = "history_store_failed"
 	}
 	d.revision.Store(d.history.Revision)
+	d.readView.Store(buildRouteHistoryReadView(d.history, d.historyError))
 	select {
 	case c.logsChanged <- struct{}{}:
 	default:
+	}
+}
+
+// syncRouteHistoryReadView keeps the lock-free CQRS read snapshot in sync if a proxyLoop callback
+// directly mutated c.data.history in place (e.g. retention aging tests).
+func (c *Controller) syncRouteHistoryReadView() {
+	if c.data == nil {
+		return
+	}
+	view := c.data.readView.Load()
+	items := c.data.history.Items
+	var oldest time.Time
+	for _, it := range items {
+		if !it.At.IsZero() && (oldest.IsZero() || it.At.Before(oldest)) {
+			oldest = it.At
+		}
+	}
+	if view == nil || view.revision != c.data.history.Revision || view.errCode != c.data.historyError || !view.oldestAt.Equal(oldest) {
+		c.data.readView.Store(buildRouteHistoryReadView(c.data.history, c.data.historyError))
 	}
 }
 
@@ -185,55 +232,69 @@ func inWindow(at time.Time, req *pb.RouteHistoryRequest) bool {
 	return (req.From == nil || !at.Before(req.From.AsTime())) && (req.Until == nil || !at.After(req.Until.AsTime()))
 }
 func (c *Controller) QueryRouteHistory(ctx context.Context, req *pb.RouteHistoryRequest) (*pb.RouteHistoryResponse, error) {
-	out := &pb.RouteHistoryResponse{}
-	var failure error
-	err := c.query(ctx, func(ctx context.Context) {
-		if c.data == nil {
-			failure = errors.New("history_unavailable")
-			return
-		}
-		if c.data.historyError != "" {
-			failure = errors.New(c.data.historyError)
-			return
-		}
-
-		c.pruneHistory(ctx)
-		offset, e := pageOffset(req, c.data.history.Revision)
-		if e != nil {
-			failure = e
-			return
-		}
-		limit := min(100, max(1, int(req.Limit)))
-		if req.Limit == 0 {
-			limit = config.HistoryLimit(req.Metric)
-		}
-		items := []config.HistorySample{}
-		for _, v := range c.data.history.Items {
-			if v.RouteID == req.RouteId && (req.Metric == "" || v.Metric == req.Metric) && inWindow(v.At, req) {
-				items = append(items, v)
-			}
-		}
-		if offset > len(items) {
-			failure = errors.New("history_cursor_stale")
-			return
-		}
-		end := min(len(items), offset+limit)
-		for _, v := range items[offset:end] {
-			item := &pb.RouteHistorySample{Metric: v.Metric, At: timestamppb.New(v.At), ConfigRevision: v.ConfigRevision, Value: v.Value, Success: v.Success, ExitIp: v.ExitIP, Network: v.Network, Method: v.Method, ExitLocation: exitLocationProto(v.ExitLocation)}
-			if v.Error != "" {
-				item.Error = &pb.ProductError{Code: v.Error}
-			}
-			out.Items = append(out.Items, item)
-		}
-		if end < len(items) {
-			out.NextCursor = dataCursor(req, c.data.history.Revision, end)
-		}
-	})
-	if err != nil {
-		return nil, err
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
-	if failure != nil {
-		return nil, status.Error(codes.FailedPrecondition, failure.Error())
+	// Fast CQRS read path: serve from the immutable pre-indexed snapshot without blocking on proxyLoop or fsync.
+	c.mu.Lock()
+	d := c.data
+	c.mu.Unlock()
+	if d == nil {
+		return nil, status.Error(codes.FailedPrecondition, "history_unavailable")
+	}
+	view := d.readView.Load()
+	if view == nil {
+		return nil, status.Error(codes.FailedPrecondition, "history_unavailable")
+	}
+	if view.errCode != "" {
+		return nil, status.Error(codes.FailedPrecondition, view.errCode)
+	}
+	// Only fall back to proxyLoop when an expired item actually crossed the 7-day retention boundary.
+	if !view.oldestAt.IsZero() && time.Since(view.oldestAt) > 7*24*time.Hour {
+		if err := c.query(ctx, func(ctx context.Context) {
+			if c.data != nil && c.data.historyError == "" {
+				c.pruneHistory(ctx)
+			}
+		}); err != nil {
+			return nil, err
+		}
+		view = d.readView.Load()
+		if view == nil {
+			return nil, status.Error(codes.FailedPrecondition, "history_unavailable")
+		}
+		if view.errCode != "" {
+			return nil, status.Error(codes.FailedPrecondition, view.errCode)
+		}
+	}
+	offset, err := pageOffset(req, view.revision)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	limit := min(100, max(1, int(req.Limit)))
+	if req.Limit == 0 {
+		limit = config.HistoryLimit(req.Metric)
+	}
+	routeItems := view.byRoute[req.RouteId]
+	items := make([]config.HistorySample, 0, min(len(routeItems), limit+offset))
+	for _, v := range routeItems {
+		if (req.Metric == "" || v.Metric == req.Metric) && inWindow(v.At, req) {
+			items = append(items, v)
+		}
+	}
+	if offset > len(items) {
+		return nil, status.Error(codes.FailedPrecondition, "history_cursor_stale")
+	}
+	out := &pb.RouteHistoryResponse{}
+	end := min(len(items), offset+limit)
+	for _, v := range items[offset:end] {
+		item := &pb.RouteHistorySample{Metric: v.Metric, At: timestamppb.New(v.At), ConfigRevision: v.ConfigRevision, Value: v.Value, Success: v.Success, ExitIp: v.ExitIP, Network: v.Network, Method: v.Method, ExitLocation: exitLocationProto(v.ExitLocation)}
+		if v.Error != "" {
+			item.Error = &pb.ProductError{Code: v.Error}
+		}
+		out.Items = append(out.Items, item)
+	}
+	if end < len(items) {
+		out.NextCursor = dataCursor(req, view.revision, end)
 	}
 	return out, nil
 }

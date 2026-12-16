@@ -1,13 +1,70 @@
 import AppKit
 import QuartzCore
 
+/// Shared 120Hz ProMotion ticker so 20–40 visible metric labels drive from a single CADisplayLink.
+@MainActor
+private final class PaxMetricAnimationTicker: NSObject {
+  static let shared = PaxMetricAnimationTicker()
+  private var displayLink: CADisplayLink?
+  private var entries: [ObjectIdentifier: WeakLabel] = [:]
+
+  private final class WeakLabel {
+    weak var value: PaxAnimatedMetricLabel?
+    init(_ value: PaxAnimatedMetricLabel) { self.value = value }
+  }
+
+  func register(_ label: PaxAnimatedMetricLabel) {
+    entries[ObjectIdentifier(label)] = WeakLabel(label)
+    if displayLink == nil {
+      let link: CADisplayLink
+      if let screen = label.window?.screen ?? NSScreen.main {
+        link = screen.displayLink(target: self, selector: #selector(step))
+      } else {
+        link = label.displayLink(target: self, selector: #selector(step))
+      }
+      link.preferredFrameRateRange = PaxMotion.frameRateRange120
+      link.add(to: .main, forMode: .common)
+      displayLink = link
+    }
+  }
+
+  func unregister(_ label: PaxAnimatedMetricLabel) {
+    entries.removeValue(forKey: ObjectIdentifier(label))
+    if entries.isEmpty {
+      displayLink?.invalidate()
+      displayLink = nil
+    }
+  }
+
+  @objc private func step(_ sender: CADisplayLink) {
+    let now = CACurrentMediaTime()
+    var dead: [ObjectIdentifier] = []
+    for (id, box) in entries {
+      guard let label = box.value else {
+        dead.append(id)
+        continue
+      }
+      if !label.advanceAnimation(at: now) {
+        dead.append(id)
+      }
+    }
+    for id in dead {
+      entries.removeValue(forKey: id)
+    }
+    if entries.isEmpty {
+      displayLink?.invalidate()
+      displayLink = nil
+    }
+  }
+}
+
 /// Reusable 120Hz ProMotion animated numeric label (`NSTextField` subclass).
 /// Smoothly interpolates numeric transitions (latency ms, connection count, upload/download bytes)
-/// using `NSView.displayLink` with Apple ease-out easing and zero idle CPU.
+/// using a shared 120Hz `CADisplayLink` with Apple ease-out easing and zero idle CPU.
 @MainActor
 public final class PaxAnimatedMetricLabel: NSTextField {
   public var valueFormatter: (Double) -> String = { String(Int($0.rounded())) }
-  private var displayLink: CADisplayLink?
+  private var isAnimating = false
   private var startValue: Double = 0
   private var targetValue: Double?
   private var currentValue: Double?
@@ -35,7 +92,9 @@ public final class PaxAnimatedMetricLabel: NSTextField {
   public required init?(coder: NSCoder) { fatalError("代码构建") }
 
   isolated deinit {
-    displayLink?.invalidate()
+    if isAnimating {
+      PaxMetricAnimationTicker.shared.unregister(self)
+    }
   }
 
   public override func viewDidMoveToWindow() {
@@ -50,7 +109,7 @@ public final class PaxAnimatedMetricLabel: NSTextField {
   ) -> Bool {
     if next == targetValue {
       let expected = next.map(valueFormatter) ?? fallback
-      if displayLink == nil, stringValue != expected {
+      if !isAnimating, stringValue != expected {
         stringValue = expected
         return true
       }
@@ -88,27 +147,23 @@ public final class PaxAnimatedMetricLabel: NSTextField {
   }
 
   private func startDisplayLink() {
-    if let existing = displayLink {
-      if existing.isPaused { existing.isPaused = false }
-      return
-    }
-    let link = displayLink(target: self, selector: #selector(tick))
-    link.preferredFrameRateRange = PaxMotion.frameRateRange120
-    link.add(to: .main, forMode: .common)
-    displayLink = link
+    guard !isAnimating else { return }
+    isAnimating = true
+    PaxMetricAnimationTicker.shared.register(self)
   }
 
   private func stopDisplayLink() {
-    displayLink?.invalidate()
-    displayLink = nil
+    guard isAnimating else { return }
+    isAnimating = false
+    PaxMetricAnimationTicker.shared.unregister(self)
   }
 
-  @objc private func tick(_ sender: CADisplayLink) {
+  fileprivate func advanceAnimation(at now: CFTimeInterval) -> Bool {
     guard let target = targetValue else {
-      stopDisplayLink()
-      return
+      isAnimating = false
+      return false
     }
-    let elapsed = CACurrentMediaTime() - startTime
+    let elapsed = now - startTime
     let rawT = min(1.0, max(0.0, elapsed / duration))
     let inv = 1.0 - rawT
     let eased = 1.0 - inv * inv * inv
@@ -117,7 +172,9 @@ public final class PaxAnimatedMetricLabel: NSTextField {
     let text = valueFormatter(value)
     if stringValue != text { stringValue = text }
     if rawT >= 1.0 {
-      stopDisplayLink()
+      isAnimating = false
+      return false
     }
+    return true
   }
 }

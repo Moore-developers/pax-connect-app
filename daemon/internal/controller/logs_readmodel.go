@@ -26,7 +26,7 @@ const (
 	logsSnapFile                  = "logs.snap"
 	logsSnapHeader                = 8 + 4 + 4 + 4 // magic(8) + ver(4) + crc32(4) + payloadLen(4)
 	logsSnapMaxSize               = 4 << 20
-	logsReadModelWindow           = 30 * time.Minute
+	logsReadModelWindow           = 3 * time.Hour
 	logsReadModelLimit            = 100
 	logsReadModelRefresh          = 3 * time.Second
 	logsReadModelSnapEvery        = 15 * time.Second
@@ -367,10 +367,16 @@ func (c *Controller) hydrateLogsReadModel(ctx context.Context) bool {
 			go func() {
 				defer inner.Done()
 				objPage, objErr = c.QueryLogObjects(qCtx, q)
+				if objPage != nil && objPage.ReadToken != "" {
+					c.readTokens.release(objPage.ReadToken)
+				}
 			}()
 			go func() {
 				defer inner.Done()
 				logPage, logErr = c.QueryLogs(qCtx, q)
+				if logPage != nil && logPage.ReadToken != "" {
+					c.readTokens.release(logPage.ReadToken)
+				}
 			}()
 			inner.Wait()
 			if objErr != nil || logErr != nil || objPage == nil || logPage == nil {
@@ -416,6 +422,13 @@ func (c *Controller) hydrateLogsReadModel(ctx context.Context) bool {
 	return len(compact) == len(specs)
 }
 
+func (c *Controller) logsViewVisible() bool {
+	c.mu.Lock()
+	visible := len(c.subscribers) > 0 && c.views["logs"]
+	c.mu.Unlock()
+	return visible
+}
+
 // StartLogsReadModel prewarms the 10-min column rollup, hydrates the 3 default LogsWorkbench
 // slices concurrently, pushes LogsDigest to Watch clients, and persists cache/logs.snap.
 func (c *Controller) StartLogsReadModel(ctx context.Context) {
@@ -442,8 +455,10 @@ func (c *Controller) StartLogsReadModel(ctx context.Context) {
 	defer snapTicker.Stop()
 
 	var lastPersistedEpoch uint64
+	var lastHydrated time.Time
 	if cur := c.logsModel.current(); cur != nil {
 		lastPersistedEpoch = cur.Epoch
+		lastHydrated = time.Now()
 	}
 
 	for {
@@ -454,10 +469,18 @@ func (c *Controller) StartLogsReadModel(ctx context.Context) {
 			}
 			return
 		case <-c.logsModel.wake:
-			// Coalesced by refreshTicker so bursty log commits don't thrash hydration.
+			// Hydrate immediately when the user switches into Logs and data is dirty;
+			// while Logs is not visible, skip background SQLite scans completely.
+			if c.logsViewVisible() && c.logsModel.isDirty() && time.Since(lastHydrated) >= logsReadModelRefresh {
+				if c.hydrateLogsReadModel(ctx) {
+					lastHydrated = time.Now()
+				}
+			}
 		case <-refreshTicker.C:
-			if c.logsModel.isDirty() {
-				c.hydrateLogsReadModel(ctx)
+			if c.logsViewVisible() && c.logsModel.isDirty() {
+				if c.hydrateLogsReadModel(ctx) {
+					lastHydrated = time.Now()
+				}
 			}
 		case <-snapTicker.C:
 			if cur := c.logsModel.current(); cur != nil && cur.Epoch != lastPersistedEpoch {

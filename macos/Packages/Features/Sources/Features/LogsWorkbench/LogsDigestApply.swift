@@ -27,7 +27,7 @@ extension LogsWorkbenchStore {
     let history = telemetry.history
     let from = digest.from.timeIntervalSince1970 > 0
       ? digest.from
-      : (digest.asOf.timeIntervalSince1970 > 0 ? digest.asOf : Date()).addingTimeInterval(-1800)
+      : (digest.asOf.timeIntervalSince1970 > 0 ? digest.asOf : Date()).addingTimeInterval(-10800)
     let until = digest.asOf.timeIntervalSince1970 > 0 ? digest.asOf : Date()
     let revision = max(digest.logsRevision, history.logsRevision)
 

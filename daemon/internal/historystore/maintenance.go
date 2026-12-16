@@ -111,6 +111,22 @@ func (s *store) LiveBytes(ctx context.Context) (int64, error) {
 	return (pages - free) * size, nil
 }
 
+// FreelistBytes returns freelist_count * page_size: disk space inside the file
+// waiting to be returned to the OS via IncrementalVacuum.
+func (s *store) FreelistBytes(ctx context.Context) (int64, error) {
+	var free, size int64
+	if err := s.w.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&free); err != nil {
+		return 0, fmt.Errorf("historystore: freelist_count: %w", err)
+	}
+	if free == 0 {
+		return 0, nil
+	}
+	if err := s.w.QueryRowContext(ctx, "PRAGMA page_size").Scan(&size); err != nil {
+		return 0, fmt.Errorf("historystore: page_size: %w", err)
+	}
+	return free * size, nil
+}
+
 // IncrementalVacuum returns up to pages free pages to the file system; call it while the writer is idle.
 func (s *store) IncrementalVacuum(ctx context.Context, pages int) error {
 	if pages <= 0 {

@@ -62,7 +62,7 @@ func dataSource(path string, readOnly bool) string {
 		query.Add("_pragma", "query_only(1)")
 		// Bound the hot page working set per reader, avoiding repeated pread
 		// across retained connection summaries and traffic ranges.
-		query.Add("_pragma", "cache_size(-16384)")
+		query.Add("_pragma", "cache_size(-4096)")
 	} else {
 		if fastTest {
 			query.Add("_pragma", "synchronous(OFF)")
@@ -245,6 +245,33 @@ func (s *store) update(ctx context.Context, fn func(*sql.Tx) error) error {
 
 // Reader returns the read-only pool (at most 4 connections). Callers must keep read transactions short.
 func (s *store) Reader() *sql.DB { return s.r }
+
+// ShrinkMemory asks SQLite to release unused page cache memory on writer and
+// reader connections back to the allocator / OS.
+func (s *store) ShrinkMemory(ctx context.Context) {
+	if s == nil {
+		return
+	}
+	if s.w != nil {
+		_, _ = s.w.ExecContext(ctx, "PRAGMA shrink_memory")
+	}
+	if s.r != nil {
+		_, _ = s.r.ExecContext(ctx, "PRAGMA shrink_memory")
+	}
+}
+
+// WALBytes returns the current size in bytes of the database's -wal companion
+// file, or 0 if absent or unreadable.
+func (s *store) WALBytes() int64 {
+	if s == nil || s.path == "" {
+		return 0
+	}
+	info, err := os.Stat(s.path + "-wal")
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
 
 // Close checkpoints the WAL best-effort and closes both pools.
 func (s *store) Close() error {

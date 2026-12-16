@@ -2,9 +2,11 @@ import AppKit
 import Features
 import Observation
 import PaxCore
+import PaxUI
 
 /// Owns the single unified system status item for Pax Connect:
 /// - Cloud icon reflects network proxy status (OFF / ON / problem).
+/// - Optional two-line live upload/download speed when proxy is ON.
 /// - Left and right click open the same native menu.
 @MainActor
 final class MenuBarController: NSObject {
@@ -14,6 +16,7 @@ final class MenuBarController: NSObject {
   private let failoverOverlay = MenuBarFailoverOverlay()
   private var updateObserverActive = false
   private var failoverObserverActive = false
+  private var speedObserverActive = false
   #if DEBUG
     private var debugFailoverObserver: NSObjectProtocol?
   #endif
@@ -22,6 +25,14 @@ final class MenuBarController: NSObject {
 
   private var baseImage: NSImage = MenuBarMenuController.loadingImage
   private var baseTitle: String = ""
+  private var speedDisplay: (upload: UInt64, download: UInt64)?
+  private var renderedSpeedMode: Bool?
+  private var renderedButtonImage: NSImage?
+  private var renderedToolTip: String = ""
+  private var renderedUploadLine: String = ""
+  private var renderedDownloadLine: String = ""
+  private var renderedUploadActive: Bool?
+  private var renderedDownloadActive: Bool?
 
   init(context: PresentationContext = .chinese) {
     NSApp.appearance = NSAppearance(named: .aqua)
@@ -41,6 +52,7 @@ final class MenuBarController: NSObject {
       button.action = #selector(openStatusMenu(_:))
       button.sendAction(on: [.leftMouseUp, .rightMouseUp])
       button.setAccessibilityIdentifier("pax-status-item")
+      button.imagePosition = .imageOnly
     }
     update(MenuBarMenuController.loadingImage, context.text("app.menubar_starting"))
   }
@@ -48,6 +60,7 @@ final class MenuBarController: NSObject {
   func stop() {
     updateObserverActive = false
     failoverObserverActive = false
+    speedObserverActive = false
     #if DEBUG
       if let token = debugFailoverObserver {
         DistributedNotificationCenter.default().removeObserver(token)
@@ -155,19 +168,166 @@ final class MenuBarController: NSObject {
   }
 
   private func update(_ image: NSImage, _ title: String) {
+    if image === baseImage && title == baseTitle && renderedSpeedMode != nil {
+      return
+    }
     baseImage = image
     baseTitle = title
     renderStatusButton()
   }
 
+  func bindSpeed(
+    connection: ConnectionStore, preferences: MenuBarSpeedPreferences = .shared
+  ) {
+    guard !speedObserverActive else { return }
+    speedObserverActive = true
+    observeSpeed(connection: connection, preferences: preferences)
+  }
+
+  private func observeSpeed(
+    connection: ConnectionStore, preferences: MenuBarSpeedPreferences
+  ) {
+    guard speedObserverActive else { return }
+    let next: (upload: UInt64, download: UInt64)? = withObservationTracking {
+      let enabled = preferences.showLiveSpeed && connection.proxyEnabled
+      let traffic = connection.todayTraffic
+      return enabled ? (traffic.uploadBps, traffic.downloadBps) : nil
+    } onChange: { [weak self, weak connection, weak preferences] in
+      Task { @MainActor [weak self, weak connection, weak preferences] in
+        guard let self, let connection, let preferences, self.speedObserverActive else { return }
+        self.observeSpeed(connection: connection, preferences: preferences)
+      }
+    }
+    applySpeedDisplay(next)
+  }
+
+  func bindDemoSpeed(
+    demo: WorkbenchDemoStore, preferences: MenuBarSpeedPreferences = .shared
+  ) {
+    guard !speedObserverActive else { return }
+    speedObserverActive = true
+    observeDemoSpeed(demo: demo, preferences: preferences)
+  }
+
+  private func observeDemoSpeed(
+    demo: WorkbenchDemoStore, preferences: MenuBarSpeedPreferences
+  ) {
+    guard speedObserverActive else { return }
+    let next: (upload: UInt64, download: UInt64)? = withObservationTracking {
+      let enabled = preferences.showLiveSpeed && demo.connection.proxyEnabled
+      let traffic = demo.traffic
+      return enabled ? (traffic.uploadBps, traffic.downloadBps) : nil
+    } onChange: { [weak self, weak demo, weak preferences] in
+      Task { @MainActor [weak self, weak demo, weak preferences] in
+        guard let self, let demo, let preferences, self.speedObserverActive else { return }
+        self.observeDemoSpeed(demo: demo, preferences: preferences)
+      }
+    }
+    applySpeedDisplay(next)
+  }
+
+  private func applySpeedDisplay(_ next: (upload: UInt64, download: UInt64)?) {
+    if speedDisplay?.upload == next?.upload && speedDisplay?.download == next?.download
+      && (speedDisplay == nil) == (next == nil)
+    {
+      return
+    }
+    speedDisplay = next
+    renderStatusButton()
+  }
+
   private func renderStatusButton() {
     guard let button = item.button else { return }
-    button.image = baseImage
-    item.length = NSStatusItem.squareLength
-    button.imagePosition = .imageOnly
-    button.attributedTitle = NSAttributedString(string: "")
-    button.title = ""
-    button.toolTip = baseTitle
-    button.setAccessibilityLabel(baseTitle)
+    if let speed = speedDisplay {
+      let upLine = MenuBarSpeedFormatter.uploadLine(speed.upload)
+      let downLine = MenuBarSpeedFormatter.downloadLine(speed.download)
+      let upActive = speed.upload > 0
+      let downActive = speed.download > 0
+      let modeChanged = renderedSpeedMode != true
+      if modeChanged {
+        renderedSpeedMode = true
+        renderedButtonImage = nil
+        if !button.title.isEmpty { button.title = "" }
+        if button.attributedTitle.length > 0 { button.attributedTitle = NSAttributedString(string: "") }
+        item.length = PaxTheme.MenuBar.speedStatusLength
+        button.imagePosition = .imageOnly
+      }
+      if modeChanged || renderedButtonImage !== baseImage || upLine != renderedUploadLine
+        || downLine != renderedDownloadLine || upActive != renderedUploadActive
+        || downActive != renderedDownloadActive
+      {
+        renderedButtonImage = baseImage
+        renderedUploadLine = upLine
+        renderedDownloadLine = downLine
+        renderedUploadActive = upActive
+        renderedDownloadActive = downActive
+        button.image = Self.makeSpeedImage(
+          icon: baseImage, uploadText: upLine, downloadText: downLine,
+          uploadActive: upActive, downloadActive: downActive,
+          width: PaxTheme.MenuBar.speedStatusLength)
+      }
+      let detail = baseTitle + " · " + upLine + " " + downLine
+      if detail != renderedToolTip {
+        renderedToolTip = detail
+        button.toolTip = detail
+        button.setAccessibilityLabel(detail)
+      }
+    } else {
+      let modeChanged = renderedSpeedMode != false
+      if modeChanged {
+        renderedSpeedMode = false
+        if !button.title.isEmpty { button.title = "" }
+        if button.attributedTitle.length > 0 { button.attributedTitle = NSAttributedString(string: "") }
+        item.length = NSStatusItem.squareLength
+        button.imagePosition = .imageOnly
+      }
+      if modeChanged || renderedButtonImage !== baseImage {
+        renderedButtonImage = baseImage
+        button.image = baseImage
+      }
+      if baseTitle != renderedToolTip {
+        renderedToolTip = baseTitle
+        button.toolTip = baseTitle
+        button.setAccessibilityLabel(baseTitle)
+      }
+    }
+  }
+  /// Renders the cloud icon + two-line live speed directly into an NSImage so
+  /// NSStatusBarButton has zero custom subviews and never triggers AppKit's
+  /// multi-display `_redrawReplicantSnapshot` CPU software rendering loop.
+  private static func makeSpeedImage(
+    icon: NSImage, uploadText: String, downloadText: String,
+    uploadActive: Bool, downloadActive: Bool, width: CGFloat
+  ) -> NSImage {
+    let size = NSSize(width: width, height: 22)
+    let img = NSImage(size: size, flipped: false) { bounds in
+      let iconRect = NSRect(x: 4, y: round((bounds.height - 18) * 0.5), width: 18, height: 18)
+      icon.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+
+      let textX: CGFloat = 26
+      let textW = max(0, bounds.width - textX - 2)
+      let blockY = round((bounds.height - 20) * 0.5)
+      let para = NSMutableParagraphStyle()
+      para.alignment = .left
+      para.lineBreakMode = .byClipping
+
+      let upAttrs: [NSAttributedString.Key: Any] = [
+        .font: PaxTheme.MenuBar.speedFont,
+        .foregroundColor: uploadActive ? NSColor.labelColor : NSColor.secondaryLabelColor,
+        .paragraphStyle: para,
+      ]
+      let downAttrs: [NSAttributedString.Key: Any] = [
+        .font: PaxTheme.MenuBar.speedFont,
+        .foregroundColor: downloadActive ? NSColor.labelColor : NSColor.secondaryLabelColor,
+        .paragraphStyle: para,
+      ]
+      (uploadText as NSString).draw(
+        in: NSRect(x: textX, y: blockY + 10, width: textW, height: 10), withAttributes: upAttrs)
+      (downloadText as NSString).draw(
+        in: NSRect(x: textX, y: blockY, width: textW, height: 10), withAttributes: downAttrs)
+      return true
+    }
+    img.isTemplate = false
+    return img
   }
 }

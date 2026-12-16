@@ -29,6 +29,8 @@ type ColumnImportBatch struct {
 	Events             []config.HistoryEvent
 	RemovedEvents      []config.HistoryEvent
 	RemovedConnections []string
+	RemovedFlows       []string
+	RemovedGroups      []ColumnEventIndex
 }
 
 // ColumnImportProgress counts committed facts. Done concerns facts only; the

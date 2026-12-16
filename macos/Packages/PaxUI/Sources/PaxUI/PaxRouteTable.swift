@@ -54,6 +54,47 @@ public struct PaxRouteTableRow: Equatable {
 
 /// 线路专用值投影与单元格；表格布局和交互由 PaxDataTable 负责。
 public final class PaxRouteTable: NSView {
+  public struct SectionHeader: Equatable {
+    public let id: String
+    public let title: String
+    public let symbol: String
+    public let countText: String
+    public let quotaText: String
+    public let showsBar: Bool
+    public let barFraction: Double
+    public let barTone: NSColor
+    public let showsRefresh: Bool
+    public let refreshTitle: String
+    public init(
+      id: String, title: String, symbol: String, countText: String,
+      quotaText: String = "", showsBar: Bool = false, barFraction: Double = 0,
+      barTone: NSColor = PaxTheme.Color.healthy, showsRefresh: Bool = false,
+      refreshTitle: String = ""
+    ) {
+      self.id = id
+      self.title = title
+      self.symbol = symbol
+      self.countText = countText
+      self.quotaText = quotaText
+      self.showsBar = showsBar
+      self.barFraction = barFraction
+      self.barTone = barTone
+      self.showsRefresh = showsRefresh
+      self.refreshTitle = refreshTitle
+    }
+  }
+  public struct GroupedSection: Equatable {
+    public let header: SectionHeader
+    public let rows: [PaxRouteTableRow]
+    public init(header: SectionHeader, rows: [PaxRouteTableRow]) {
+      self.header = header
+      self.rows = rows
+    }
+  }
+
+  static let sectionPrefix = "__pax_sec__:"
+  public var rowProvider: ((String) -> PaxRouteTableRow?)?
+  public var onRefreshSection: ((String) -> Void)?
   public var menuForRow: ((String) -> NSMenu)?
   public var onSort: ((Int, Bool) -> Void)?
   public var onActivate: ((String) -> Void)?
@@ -61,7 +102,9 @@ public final class PaxRouteTable: NSView {
   public var onDeleteSelection: (() -> Void)?
   public var onEscapeSelection: (() -> Void)?
   public var onScrollPosition: ((Bool) -> Void)?
-  public var selectedIDs: Set<String> { data.selectedRowIDs }
+  public var selectedIDs: Set<String> {
+    data.selectedRowIDs.filter { !$0.hasPrefix(Self.sectionPrefix) }
+  }
   public var toggleSelectionOnClick: Bool {
     get { data.toggleSelectionOnClick }
     set { data.toggleSelectionOnClick = newValue }
@@ -74,7 +117,15 @@ public final class PaxRouteTable: NSView {
   public func canShowUsage(_ id: String) -> Bool {
     row(for: id).map { $0.upload > 0 || $0.download > 0 } ?? false
   }
-  private func row(for id: String) -> PaxRouteTableRow? {
+  func row(for id: String) -> PaxRouteTableRow? {
+    if virtualMode {
+      if let cached = visibleRowCache[id] { return cached }
+      if let provided = rowProvider?(id) {
+        visibleRowCache[id] = provided
+        return provided
+      }
+      return nil
+    }
     guard let ordinal = rowIndexByID[id], rows.indices.contains(ordinal) else { return nil }
     return rows[ordinal]
   }
@@ -87,8 +138,16 @@ public final class PaxRouteTable: NSView {
     usageReadout.show(content, from: self)
     usageReadout.focus()
   }
-  private var rows: [PaxRouteTableRow] = []
-  private let data: PaxDataTable
+  var rows: [PaxRouteTableRow] = []
+  var virtualMode = false
+  var virtualIDs: [String] = []
+  var virtualSections: [VirtualGroupedSection] = []
+  var visibleRowCache: [String: PaxRouteTableRow] = [:]
+  var sectionHeadersByRowID: [String: SectionHeader] = [:]
+  var displayOrdinalByRowID: [String: Int] = [:]
+  var groupedSections: [GroupedSection] = []
+  var isGroupedMode = false
+  let data: PaxDataTable
   private let embedded: Bool
   private var initialAppearance = true
   private var latencyHelp = "；延迟 ≤200 ms 绿色，200–500 ms 橙色，>500 ms 红色；历史与未知结果不分级。"
@@ -119,26 +178,59 @@ public final class PaxRouteTable: NSView {
     data.setTableIdentifier("routes-table")
     data.contextOnReturn = true
     data.onScrollPosition = { [weak self] in self?.onScrollPosition?($0) }
-    data.onActivate = { [weak self] id in self?.onActivate?(id) }
-    data.onSelection = { [weak self] ids in self?.onSelectionChange?(ids) }
+    data.onActivate = { [weak self] id in
+      guard !id.hasPrefix(Self.sectionPrefix) else { return }
+      self?.onActivate?(id)
+    }
+    data.onSelection = { [weak self] ids in
+      let filtered = ids.filter { !$0.hasPrefix(Self.sectionPrefix) }
+      self?.onSelectionChange?(filtered)
+    }
     data.onDeleteSelection = { [weak self] in self?.onDeleteSelection?() }
     data.onEscapeSelection = { [weak self] in self?.onEscapeSelection?() }
+    data.canSelectRow = { id in !id.hasPrefix(Self.sectionPrefix) }
+    data.hasRowContent = { id in id.hasPrefix(Self.sectionPrefix) }
+    data.heightForRow = { id in
+      id.hasPrefix(Self.sectionPrefix) ? 46 : PaxTheme.Routes.rowHeight
+    }
+    data.rowContent = { [weak self] id in
+      guard let self, let header = self.sectionHeadersByRowID[id] else { return nil }
+      let row = PaxRouteSectionHeaderRow()
+      let secID = header.id
+      row.apply(
+        header,
+        onRefresh: header.showsRefresh
+          ? { [weak self] in self?.onRefreshSection?(secID) } : nil)
+      return row
+    }
     data.cellProvider = { [weak self] id, column in self?.cell(id: id, index: column) }
     data.cellUpdater = { [weak self] existing, id, column in
-      guard let self, let ordinal = self.rowIndexByID[id], self.rows.indices.contains(ordinal)
-      else { return false }
-      let item = self.rows[ordinal]
+      guard let self, let item = self.row(for: id) else { return false }
+      let displayOrdinal = self.displayOrdinalByRowID[id] ?? self.rowIndexByID[id] ?? 0
+      if column == 1, let nameCell = existing as? PaxRouteNameCell {
+        nameCell.apply(item)
+        return true
+      }
+      if column == 2, let featureCell = existing as? PaxRouteFeatureCell {
+        featureCell.apply(cf: item.cf, chainLabel: item.chainLabel)
+        return true
+      }
       if column == 6 {
+        if let usageCell = existing as? PaxRouteUsageCell, !self.canShowUsage(id) {
+          usageCell.apply(item)
+          return true
+        }
         guard let host = existing as? PaxHoverReadoutHost,
           host.accessibilityIdentifier() == "route-usage-" + id,
           self.canShowUsage(id),
-          let transfer = host.subviews.first
+          let usageCell = host.subviews.first as? PaxRouteUsageCell
         else { return false }
         host.setAccessibilityLabel(self.usageLabel(item))
-        return PaxDataTable.updateContent(transfer, content: self.usageCell(item))
+        usageCell.apply(item)
+        return true
       }
       if let metric = existing as? PaxRouteValueCell {
-        self.applyRouteValueCell(metric, item: item, ordinal: ordinal, column: column)
+        self.applyRouteValueCell(metric, item: item, ordinal: displayOrdinal, column: column)
         return true
       }
       return false
@@ -146,7 +238,10 @@ public final class PaxRouteTable: NSView {
     data.rowAppearance = { [weak self] id in
       self?.row(for: id)?.emphasized == true ? .current : .normal
     }
-    data.menuForRow = { [weak self] id in self?.menuForRow?(id) }
+    data.menuForRow = { [weak self] id in
+      guard !id.hasPrefix(Self.sectionPrefix) else { return nil }
+      return self?.menuForRow?(id)
+    }
     data.onSort = { [weak self] column, ascending in self?.onSort?(column, ascending) }
     data.translatesAutoresizingMaskIntoConstraints = false
     addSubview(data)
@@ -179,13 +274,22 @@ public final class PaxRouteTable: NSView {
     data.revealFirstRow()
   }
   public func apply(_ rows: [PaxRouteTableRow], resetScroll: Bool = false) {
-    guard self.rows != rows || resetScroll else { return }
+    guard virtualMode || isGroupedMode || self.rows != rows || resetScroll else { return }
+    let wasGrouped = isGroupedMode || virtualMode
+    virtualMode = false
+    virtualIDs = []
+    virtualSections = []
+    visibleRowCache = [:]
+    isGroupedMode = false
+    groupedSections = []
+    sectionHeadersByRowID = [:]
+    displayOrdinalByRowID = [:]
     let previous = Dictionary(
       uniqueKeysWithValues: self.rows.enumerated().map { ($0.element.id, $0.offset) })
     var changed: Set<String> = []
     var usageChanges: [String: IndexSet] = [:]
     for (index, row) in rows.enumerated() {
-      guard let oldIndex = previous[row.id], oldIndex == index else {
+      guard !wasGrouped, let oldIndex = previous[row.id], oldIndex == index else {
         changed.insert(row.id)
         continue
       }
@@ -215,23 +319,91 @@ public final class PaxRouteTable: NSView {
       data.scrollToTop()
     }
   }
+
+  /// 在单张虚拟化 NSTableView 中按分组展示线路：仅实例化视口内可见行，彻底消除多表全量渲染。
+  public func applyGrouped(_ sections: [GroupedSection], resetScroll: Bool = false) {
+    guard !isGroupedMode || groupedSections != sections || resetScroll else { return }
+    let previousHeaders = sectionHeadersByRowID
+    let previousRowsByID = Dictionary(
+      rows.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+    let previousOrdinals = displayOrdinalByRowID
+
+    var flatRows: [PaxRouteTableRow] = []
+    var tableRows: [PaxDataTable.Row] = []
+    var nextHeaders: [String: SectionHeader] = [:]
+    var nextOrdinals: [String: Int] = [:]
+    var changed: Set<String> = []
+    var usageChanges: [String: IndexSet] = [:]
+
+    for section in sections {
+      let headerRowID = Self.sectionPrefix + section.header.id
+      nextHeaders[headerRowID] = section.header
+      tableRows.append(.init(id: headerRowID, values: []))
+      if previousHeaders[headerRowID] != section.header {
+        changed.insert(headerRowID)
+      }
+      for (localIdx, row) in section.rows.enumerated() {
+        flatRows.append(row)
+        tableRows.append(.init(id: row.id, values: []))
+        nextOrdinals[row.id] = localIdx
+        if let old = previousRowsByID[row.id], previousOrdinals[row.id] == localIdx {
+          if old != row {
+            var copy = old
+            copy.upload = row.upload
+            copy.download = row.download
+            copy.uploadText = row.uploadText
+            copy.downloadText = row.downloadText
+            copy.usageWarning = row.usageWarning
+            copy.usageWarningCritical = row.usageWarningCritical
+            if copy == row {
+              usageChanges[row.id] = IndexSet(integer: 6)
+            } else {
+              changed.insert(row.id)
+            }
+          }
+        } else {
+          changed.insert(row.id)
+        }
+      }
+    }
+
+    isGroupedMode = true
+    groupedSections = sections
+    sectionHeadersByRowID = nextHeaders
+    displayOrdinalByRowID = nextOrdinals
+    self.rows = flatRows
+    self.rowIndexByID = Dictionary(
+      flatRows.enumerated().map { ($0.element.id, $0.offset) },
+      uniquingKeysWith: { _, latest in latest })
+    data.apply(
+      rows: tableRows, emptyMessage: "", reloading: changed, reusingVisibleCells: true)
+    data.updateCells(usageChanges)
+    if resetScroll {
+      layoutSubtreeIfNeeded()
+      data.scrollToTop()
+    }
+  }
   public func reveal(_ id: String) {
+    if virtualMode {
+      _ = data.revealRow(id, select: true)
+      return
+    }
     data.apply(rows: rows.map { .init(id: $0.id, values: []) }, selectedID: id, reloading: [])
     _ = data.revealRow(id)
   }
   public func setSortIndicator(column: Int?, ascending: Bool = true) {
     data.setSortIndicator(column: column, ascending: ascending)
   }
-  private var rowIndexByID: [String: Int] = [:]
+  var rowIndexByID: [String: Int] = [:]
   private func cell(id: String, index: Int) -> NSView? {
-    guard let ordinal = rowIndexByID[id], ordinal < rows.count else { return nil }
-    let item = rows[ordinal]
+    guard let item = row(for: id) else { return nil }
+    let ordinal = displayOrdinalByRowID[id] ?? rowIndexByID[id] ?? 0
     let content: NSView
     if index == 6 {
-      let transfer = usageCell(item)
-      guard canShowUsage(id) else { return transfer }
-      let reusable = PaxDataTable.reusableContent(transfer)
-      let host = PaxHoverReadoutHost(reusable, readout: usageReadout) { [weak self] in
+      let cell = PaxRouteUsageCell()
+      cell.apply(item)
+      guard canShowUsage(id) else { return cell }
+      let host = PaxHoverReadoutHost(cell, readout: usageReadout) { [weak self] in
         self?.usageView(id)
       }
       host.setAccessibilityIdentifier("route-usage-" + id)
@@ -240,57 +412,17 @@ public final class PaxRouteTable: NSView {
       host.setAccessibilityLabel(usageLabel(item))
       return host
     } else if index == 1 {
-      let title = PaxText.label(
-        item.name,
-        font: PaxTheme.Typography.label(
-          size: PaxTheme.Routes.nameFont, weight: item.emphasized ? .semibold : .medium))
-      title.lineBreakMode = .byTruncatingTail
-      title.maximumNumberOfLines = 1
-      title.textColor = item.emphasized ? PaxTheme.Routes.selectedBlue : PaxTheme.Routes.text
-      let name = NSStackView(views: [title])
-      name.spacing = PaxTheme.Spacing.xs
-      if item.emphasized {
-        name.insertArrangedSubview(
-          PaxFeatureTag(item.selectionLabel, symbol: "checkmark", tone: .blue, style: .current),
-          at: 0)
-      }
-      if item.newlyImported {
-        name.addArrangedSubview(PaxFeatureTag("NEW", symbol: "sparkles", tone: .blue))
-      }
-      let meta = PaxText.label(
-        item.connection, font: PaxTheme.Typography.caption(), secondary: true)
-      let metaRow = NSStackView(views: [meta])
-      metaRow.orientation = .horizontal
-      metaRow.alignment = .centerY
-      metaRow.spacing = PaxTheme.Spacing.xs
-      if let warning = item.certificateWarning {
-        metaRow.addArrangedSubview(
-          PaxFeatureTag(warning, symbol: "exclamationmark.shield", tone: .warning))
-      }
-      meta.lineBreakMode = .byTruncatingTail
-      meta.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-      let stack = NSStackView(views: [name, metaRow])
-      stack.orientation = .vertical
-      stack.alignment = .leading
-      stack.spacing = PaxTheme.Spacing.xs
-      name.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-      metaRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-      content = stack
+      let cell = PaxRouteNameCell()
+      cell.apply(item)
+      content = cell
     } else if index == 2 {
-      let stack = NSStackView()
-      stack.orientation = .vertical
-      stack.alignment = .leading
-      stack.spacing = PaxTheme.Spacing.xs
-      if let cf = item.cf {
-        stack.addArrangedSubview(PaxFeatureTag(cf, symbol: "cloud", tone: .blue))
-      }
-      if let chainLabel = item.chainLabel {
-        stack.addArrangedSubview(PaxFeatureTag(chainLabel, symbol: "network", tone: .purple))
-      }
-      content = stack
+      let cell = PaxRouteFeatureCell()
+      cell.apply(cf: item.cf, chainLabel: item.chainLabel)
+      content = cell
     } else {
       let cell = PaxRouteValueCell()
-      applyRouteValueCell(cell, item: item, ordinal: ordinal, column: index)
+      let displayOrdinal = displayOrdinalByRowID[id] ?? ordinal
+      applyRouteValueCell(cell, item: item, ordinal: displayOrdinal, column: index)
       content = cell
     }
     content.setAccessibilityLabel(
@@ -346,89 +478,5 @@ public final class PaxRouteTable: NSView {
     let base = item.name + " · " + item.uploadText + " / " + item.downloadText
     guard let warning = item.usageWarning, !warning.isEmpty else { return base }
     return base + " · " + warning
-  }
-
-  private func usageCell(_ item: PaxRouteTableRow) -> NSView {
-    let transfer = PaxTrafficCells.transfer(
-      uploadText: item.uploadText,
-      downloadText: item.downloadText, upload: item.upload, download: item.download,
-      note: item.usageWarning, stacksWhenNarrow: true)
-    let stack = NSStackView(views: [transfer])
-    stack.orientation = .vertical
-    stack.spacing = PaxTheme.Spacing.xs
-    transfer.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-    transfer.heightAnchor.constraint(equalToConstant: PaxTheme.Table.row / 2).isActive = true
-    if let warning = item.usageWarning {
-      let label = PaxText.label(warning, font: PaxTheme.Typography.caption())
-      label.textColor = item.usageWarningCritical ? PaxTheme.Color.error : PaxTheme.Color.warning
-      stack.addArrangedSubview(label)
-    }
-    return stack
-  }
-}
-
-/// Zero-constraint reusable value+caption cell for PaxRouteTable columns 0, 3, 4, 5.
-private final class PaxRouteValueCell: NSView {
-  private let value = PaxText.label("", font: PaxTheme.Typography.metric(size: PaxTheme.Routes.bodyFont))
-  private let caption = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
-  override var isFlipped: Bool { true }
-  override var intrinsicContentSize: NSSize {
-    let vh = ceil(value.fittingSize.height)
-    if caption.isHidden {
-      return NSSize(width: NSView.noIntrinsicMetric, height: max(20, vh))
-    }
-    let ch = ceil(caption.fittingSize.height)
-    return NSSize(width: NSView.noIntrinsicMetric, height: max(34, vh + PaxTheme.Spacing.xs + ch))
-  }
-  init() {
-    super.init(frame: .zero)
-    for label in [value, caption] {
-      label.alignment = .center
-      label.lineBreakMode = .byTruncatingTail
-      label.maximumNumberOfLines = 1
-      addSubview(label)
-    }
-  }
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
-  override func layout() {
-    super.layout()
-    let w = bounds.width
-    let vh = max(16, ceil(value.fittingSize.height))
-    if caption.isHidden {
-      value.frame = NSRect(x: 0, y: max(0, floor((bounds.height - vh) / 2)), width: w, height: vh)
-    } else {
-      let ch = max(13, ceil(caption.fittingSize.height))
-      let gap = PaxTheme.Spacing.xs
-      let total = vh + gap + ch
-      let top = max(0, floor((bounds.height - total) / 2))
-      value.frame = NSRect(x: 0, y: top, width: w, height: vh)
-      caption.frame = NSRect(x: 0, y: top + vh + gap, width: w, height: ch)
-    }
-  }
-  func apply(text: String, caption: String, font: NSFont, color: NSColor, toolTip: String?) {
-    var metricsChanged = false
-    if value.stringValue != text {
-      value.stringValue = text
-      metricsChanged = true
-    }
-    if value.font != font {
-      value.font = font
-      metricsChanged = true
-    }
-    if value.textColor != color { value.textColor = color }
-    if self.caption.stringValue != caption {
-      self.caption.stringValue = caption
-      metricsChanged = true
-    }
-    let hideCaption = caption.isEmpty
-    if self.caption.isHidden != hideCaption {
-      self.caption.isHidden = hideCaption
-      metricsChanged = true
-    }
-    if metricsChanged {
-      invalidateIntrinsicContentSize()
-      needsLayout = true
-    }
-    self.toolTip = toolTip
   }
 }

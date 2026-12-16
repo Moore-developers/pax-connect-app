@@ -222,6 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               window?.openMenuDestination(destination)
             },
             onQuit: { NSApp.terminate(nil) }))
+        menuBar?.bindDemoSpeed(demo: demo)
         let preview = NSMenuItem(
           title: "菜单栏快捷菜单", action: #selector(previewStatusMenu), keyEquivalent: "")
         preview.target = self
@@ -293,6 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           }
         }, onQuit: { NSApp.terminate(nil) }))
     menuBar?.bindFailoverConnection(store) { [weak self] in self?.languageContext ?? .chinese }
+    menuBar?.bindSpeed(connection: store)
     if debugSocket == nil {
       menuBar?.bindUpdateStore(appUpdateStore) { [weak self] in self?.languageContext ?? .chinese }
     }

@@ -163,6 +163,47 @@ func (cache *readTokenCache) invalidate(kind string) {
 	cache.dropKindLocked(kind)
 }
 
+// release drops a single token immediately and closes its ColumnSnapshot if no
+// other cached token references it. Used by one-shot internal read models.
+func (cache *readTokenCache) release(token string) {
+	if cache == nil || token == "" {
+		return
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if _, ok := cache.reads[token]; !ok {
+		return
+	}
+	delete(cache.reads, token)
+	cache.releaseColumnSnapshotsLocked()
+}
+
+// releaseIdleColumnSnapshots evicts cached tokens holding a pinned WAL
+// ColumnSnapshot when they are expired or idle for at least minIdle (if > 0),
+// unblocking WAL truncation under heavy write/prune load.
+func (cache *readTokenCache) releaseIdleColumnSnapshots(minIdle time.Duration) {
+	if cache == nil {
+		return
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	now := time.Now()
+	changed := false
+	for token, r := range cache.reads {
+		if r.columnSnapshot == nil {
+			continue
+		}
+		idle := now.Sub(r.timeUsed)
+		if idle > 2*time.Minute || cache.age(r) > 5*time.Minute || (minIdle > 0 && idle >= minIdle) {
+			delete(cache.reads, token)
+			changed = true
+		}
+	}
+	if changed {
+		cache.releaseColumnSnapshotsLocked()
+	}
+}
+
 func (cache *readTokenCache) dropKindLocked(kind string) {
 	for token, r := range cache.reads {
 		if r.kind == kind {

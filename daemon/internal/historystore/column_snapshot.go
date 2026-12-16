@@ -11,10 +11,10 @@ import (
 )
 
 const (
-	columnSnapshotMaxRefs  = 24
-	columnSnapshotIdleTTL  = 2 * time.Minute
-	columnSnapshotMaxTTL   = 5 * time.Minute
-	columnSnapshotMaxConns = 32
+	columnSnapshotMaxRefs  = 8
+	columnSnapshotIdleTTL  = 30 * time.Second
+	columnSnapshotMaxTTL   = 2 * time.Minute
+	columnSnapshotMaxConns = 16
 )
 
 var errColumnCursor = errors.New("history_cursor_expired")
@@ -76,6 +76,7 @@ func (c *Columns) Snapshot(ctx context.Context) (*ColumnSnapshot, error) {
 	columnSnapshotInit.Unlock()
 
 	s.expire()
+	s.evictTo(s.maxRefs - 1)
 
 	conn, err := s.readers.Conn(ctx)
 	if err != nil {
@@ -151,7 +152,7 @@ func readSnapshotMeta(ctx context.Context, conn *sql.Conn) (LogsMeta, error) {
 	if hasMeta {
 		return readLogsMeta(ctx, conn)
 	}
-	meta := LogsMeta{RetentionHours: 24}
+	meta := LogsMeta{RetentionHours: 3}
 	var seq sql.NullInt64
 	if err := conn.QueryRowContext(ctx, "SELECT max(seq) FROM col_events").Scan(&seq); err != nil {
 		return LogsMeta{}, err
@@ -323,6 +324,63 @@ func (c *Columns) snapshotUpdate(ctx context.Context, fn func(*ColumnsTx) error)
 		}
 	}
 	return nil
+}
+
+// ExpireIdleSnapshots closes snapshots that exceeded TTL or have been idle for
+// at least minIdle (when minIdle > 0) so SQLite WAL checkpoints can truncate.
+func (c *Columns) ExpireIdleSnapshots(minIdle time.Duration) {
+	if c == nil {
+		return
+	}
+	columnSnapshotInit.Lock()
+	s := c.snapshots
+	columnSnapshotInit.Unlock()
+	if s == nil {
+		return
+	}
+	now := time.Now()
+	var expired []*ColumnSnapshot
+	s.refsMu.Lock()
+	for id, v := range s.refs {
+		last := time.Unix(0, v.lastNs.Load())
+		idle := now.Sub(last)
+		if idle > columnSnapshotIdleTTL || now.Sub(v.created) > columnSnapshotMaxTTL || (minIdle > 0 && idle >= minIdle) {
+			delete(s.refs, id)
+			expired = append(expired, v)
+		}
+	}
+	s.refsMu.Unlock()
+	for _, v := range expired {
+		v.closeConn()
+	}
+}
+
+// evictTo closes the oldest snapshots until len(s.refs) <= limit.
+// Called before s.readers.Conn(ctx) so the reader pool can never deadlock
+// when active snapshots reach maxRefs.
+func (s *columnSnapshots) evictTo(limit int) {
+	if limit < 0 {
+		limit = 0
+	}
+	var evicted []*ColumnSnapshot
+	s.refsMu.Lock()
+	for len(s.refs) > limit {
+		var oldest *ColumnSnapshot
+		for _, cand := range s.refs {
+			if oldest == nil || cand.created.Before(oldest.created) {
+				oldest = cand
+			}
+		}
+		if oldest == nil {
+			break
+		}
+		delete(s.refs, oldest.id)
+		evicted = append(evicted, oldest)
+	}
+	s.refsMu.Unlock()
+	for _, old := range evicted {
+		old.closeConn()
+	}
 }
 
 func (s *columnSnapshots) expire() {

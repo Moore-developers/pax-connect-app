@@ -13,6 +13,8 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   private let shell: WorkbenchShellViewController
   private let workbenchWindow: WorkbenchWindow
   private var workbenchRoot: NSViewController?
+  private var occludedTrimTask: Task<Void, Never>?
+  private var memoryPressureSource: DispatchSourceMemoryPressure?
 
   convenience init(language: InterfaceLanguageStore? = nil) {
     let demo = WorkbenchDemoStore()
@@ -93,23 +95,78 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     if environment["PAX_DEMO_SETTINGS"] == "1" { shell.showSettings() }
     if environment["PAX_START_PAGE"] == "ai-usage" { shell.showAIUsage() }
     installMenu()
+    installMemoryPressureObserver()
     shell.onPresentationChange = { [weak self] context in self?.applyLanguage(context) }
     if let context = shell.language?.context { applyLanguage(context) }
+    #if DEBUG
+      if let captureDir = environment["PAX_DEMO_CAPTURE_DIR"], !captureDir.isEmpty, store != nil {
+        Task { @MainActor [weak self] in
+          try? await Task.sleep(for: .milliseconds(600))
+          await self?.shell.captureDemoScreenshots(to: captureDir)
+        }
+      }
+    #endif
   }
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("代码构建") }
 
+  isolated deinit {
+    occludedTrimTask?.cancel()
+    memoryPressureSource?.cancel()
+  }
+
+  private func installMemoryPressureObserver() {
+    let source = DispatchSource.makeMemoryPressureSource(
+      eventMask: [.warning, .critical], queue: .main)
+    source.setEventHandler { [weak self] in
+      Task { @MainActor [weak self] in
+        self?.shell.trimTransientMemory()
+        URLCache.shared.removeAllCachedResponses()
+      }
+    }
+    source.resume()
+    memoryPressureSource = source
+  }
+
   private func setVisible(_ visible: Bool) {
     liveTelemetry?.setWindowVisible(visible)
     liveRefresh?.setWindowVisible(visible)
+    if visible {
+      occludedTrimTask?.cancel()
+      occludedTrimTask = nil
+      shell.ensureSelectedTabMaterialized()
+    } else if occludedTrimTask == nil {
+      // 窗口被遮挡或最小化超过 60 秒主动释放离屏页，无需等待系统内存报警。
+      occludedTrimTask = Task { @MainActor [weak self] in
+        do { try await Task.sleep(for: .seconds(60)) } catch { return }
+        guard let self else { return }
+        self.occludedTrimTask = nil
+        self.shell.trimTransientMemory()
+        URLCache.shared.removeAllCachedResponses()
+      }
+    }
   }
+  override func showWindow(_ sender: Any?) {
+    if NSApp.activationPolicy() != .regular {
+      NSApp.setActivationPolicy(.regular)
+    }
+    super.showWindow(sender)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
   func windowDidBecomeKey(_ notification: Notification) { setVisible(true) }
   func windowDidMiniaturize(_ notification: Notification) { setVisible(false) }
   func windowDidDeminiaturize(_ notification: Notification) { setVisible(true) }
   func windowWillClose(_ notification: Notification) {
     setVisible(false)
-    shell.trimTransientMemory()
+    occludedTrimTask?.cancel()
+    occludedTrimTask = nil
+    shell.trimTransientMemory(includeActive: true)
     URLCache.shared.removeAllCachedResponses()
+    // 关窗后从底部程序坞隐藏，仅留顶部菜单栏图标；重新打开窗口时自动切回 .regular。
+    if NSApp.activationPolicy() != .accessory {
+      NSApp.setActivationPolicy(.accessory)
+    }
   }
   /// 最小化、App 隐藏、被完全遮挡都会让窗口不可见，停止刷新并记脏。
   func windowDidChangeOcclusionState(_ notification: Notification) {

@@ -2,6 +2,52 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.14.0",
+      "date": "2026-12-16",
+      "zh": {
+        "headline": "全栈内存与 120fps 深度瘦身：后台常驻内存直降 70%、静置 CPU 趋近 0%，新增菜单栏实时网速与关窗自动隐藏程序坞图标",
+        "highlights": [
+          {
+            "title": "菜单栏实时网速（零耗电绘制）与关窗隐藏程序坞图标",
+            "detail": "顶部菜单栏新增可选实时上传/下载网速显示，采用纯 NSImage 硬件共享绘制彻底避免多屏软件重绘耗电；关闭主窗口后自动释放全部离屏页面并隐藏底部程序坞图标，仅留菜单栏轻壳常驻。"
+          },
+          {
+            "title": "后台日志 3 小时滚动封顶与 WAL 膨胀根治",
+            "detail": "统一日志保留策略为 3 小时滚动窗口（直连模式自动冻结不清空、切回代理继续滚动）与 512 MB 磁盘上限，改用索引集合批量清理并释放闲置快照句柄，根治后台 WAL 堆积与 CPU 空转。"
+          },
+          {
+            "title": "模型用量与会话分析亚秒级冷启、零闪屏与 120fps 切日期",
+            "detail": "后台引入 3.6 KB 物化基线表与双层 CQRS 磁盘快照（ai_sessions.snap / ai_overview.snap）及节流预热，移除 55 MB 遗留内存缓存；前端加入延迟骨架屏、离主线程映射与多周期缓存，冷启不闪屏、切换今日/7日更跟手。"
+          },
+          {
+            "title": "全应用表格手算 Frame、线路虚拟化与离屏自动瘦身",
+            "detail": "高频表格单元格改用手算 Frame 布局，活约束总数直降约 60%；线路分组补齐底部分隔线并接入虚拟化与后台 CQRS 缓存；离屏重页 30 秒自动释放视图树，窗口遮挡 60 秒主动瘦身，本地图标改用 Image I/O 按尺寸下采样。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Deep memory and 120fps overhaul: ~70% lower daemon footprint, ~0% idle CPU, plus zero-overhead menu bar live speed and auto-hide Dock icon on window close",
+        "highlights": [
+          {
+            "title": "Zero-Overhead Menu Bar Live Speed & Auto-Hide Dock Icon",
+            "detail": "Added optional live upload/download speed in the menu bar rendered directly via NSImage to avoid multi-display software redraw loops; closing the main window now releases all offscreen pages and hides the Dock icon until reopened."
+          },
+          {
+            "title": "3-Hour Rolling Logs, 512 MB Cap & WAL Bloat Elimination",
+            "detail": "Unified log retention to a 3-hour rolling window (frozen intact in direct mode) with a 512 MB disk cap, set-based indexed bulk pruning, and immediate snapshot handle release to eliminate WAL growth and idle CPU churn."
+          },
+          {
+            "title": "Sub-Millisecond AI Usage Snapshots & 120fps Period Switching",
+            "detail": "Replaced the legacy 55 MB limits cache with 3.6 KB SQLite baselines and CRC32-verified CQRS disk snapshots (ai_sessions.snap / ai_overview.snap) with throttled prewarm; added deferred loading, off-main-thread mapping, and client range caches for flash-free 120fps switching."
+          },
+          {
+            "title": "Manual Frame Table Cells, Virtualized Routes & Offscreen Memory Trim",
+            "detail": "Replaced Auto Layout constraints in hot table cells with manual frame layout (~60% fewer constraints), added route group dividers and virtualized list rendering, enabled 30s offscreen tab release + 60s occlusion trim, and downsampled bundled PNG icons via Image I/O."
+          }
+        ]
+      }
+    },
+    {
       "version": "1.13.0",
       "date": "2026-12-15",
       "zh": {

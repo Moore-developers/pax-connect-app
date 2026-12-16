@@ -8,12 +8,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 )
 
 const CatalogPath = "/Library/Application Support/Pax Connect/routes.json"
 
-type CatalogStore struct{ policy *TLSPolicyStore }
+type CatalogStore struct {
+	policy     *TLSPolicyStore
+	migratedV2 atomic.Bool
+}
 
 func NewCatalogStore(path string, owner uint32) *CatalogStore {
 	return &CatalogStore{policy: NewTLSPolicyStore(path, owner)}
@@ -103,9 +107,17 @@ func (s *CatalogStore) Save(ctx context.Context, c Catalog) error {
 	if ctx.Err() != nil || !s.policy.parentOK() {
 		return ErrCatalogWrite
 	}
-	old, exists, err := s.Load()
-	if err != nil {
-		return err
+	var old Catalog
+	var exists bool
+	if !s.migratedV2.Load() {
+		var err error
+		old, exists, err = s.Load()
+		if err != nil {
+			return err
+		}
+		if exists && old.SchemaVersion >= 2 {
+			s.migratedV2.Store(true)
+		}
 	}
 	if err := c.validate(); err != nil {
 		return err
@@ -156,6 +168,9 @@ func (s *CatalogStore) Save(ctx context.Context, c Catalog) error {
 	}
 	if os.Rename(name, s.policy.path) != nil {
 		return ErrCatalogWrite
+	}
+	if c.SchemaVersion >= 2 {
+		s.migratedV2.Store(true)
 	}
 	return nil
 }

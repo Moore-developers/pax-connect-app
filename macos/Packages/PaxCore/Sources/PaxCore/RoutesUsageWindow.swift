@@ -74,4 +74,42 @@ extension RoutesStore {
       commitUsageError(id, error)
     }
   }
+
+  func touchDetailCache(_ id: String) {
+    if let idx = detailCacheOrder.firstIndex(of: id) {
+      detailCacheOrder.remove(at: idx)
+    }
+    detailCacheOrder.append(id)
+    while detailCacheOrder.count > 16 {
+      let evicted = detailCacheOrder.removeFirst()
+      evictDetailCache(evicted)
+    }
+  }
+
+  func pruneDeletedDetailCache(valid: [String: NodeProfile]) {
+    guard !detailCacheOrder.isEmpty else { return }
+    detailCacheOrder.removeAll { id in
+      guard valid[id] == nil else { return false }
+      evictDetailCache(id)
+      return true
+    }
+  }
+
+  private func evictDetailCache(_ id: String) {
+    history.removeValue(forKey: id)
+    historyCursors.removeValue(forKey: id)
+    usage.removeValue(forKey: id)
+    usageCursors.removeValue(forKey: id)
+    usagePages.removeValue(forKey: id)
+  }
+
+  /// 关窗或内存回收时释放详情页临时历史与用量缓存。
+  public func trimDetailMemory() {
+    detailCacheOrder.removeAll(keepingCapacity: false)
+    history.removeAll(keepingCapacity: false)
+    historyCursors.removeAll(keepingCapacity: false)
+    usage.removeAll(keepingCapacity: false)
+    usageCursors.removeAll(keepingCapacity: false)
+    usagePages.removeAll(keepingCapacity: false)
+  }
 }

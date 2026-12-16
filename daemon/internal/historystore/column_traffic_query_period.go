@@ -20,6 +20,7 @@ type ColumnTrafficPeriodGroup struct {
 	MixedExit                                                            bool
 	LastActive                                                           time.Time
 	Latency                                                              []ColumnTrafficLatency
+	Recent                                                               []ColumnTrafficRecent
 	Bases                                                                []ColumnTrafficBasis
 }
 type ColumnTrafficLatency struct {
@@ -49,14 +50,55 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 		byObject := f.GroupApplications || f.Dimension == "dns" || f.Dimension == "unknown"
 		searchLower := strings.ToLower(f.Search)
 
-		query := cte + `SELECT flow_key,member_object,member_name,member_kind,read_route_id,read_direction,read_route_name,read_rule,read_rule_source,start_ns,read_failure,read_establishment_state,read_future,read_latency_known,read_latency,establishment_ms,coalesce(closed_ns,0),application,process,domain,ip FROM traffic_selected ORDER BY start_ns ASC,flow_key ASC`
-		rows, err := q.QueryContext(ctx, query, args...)
+		type objectMeta struct {
+			object, name, kind string
+		}
+		dim := f.Dimension
+		if dim == "" {
+			dim = "domain"
+		}
+		objMeta := make(map[int64]objectMeta, 64)
+		objRows, err := q.QueryContext(ctx, `SELECT id,object_key,name,kind FROM snap_col_objects WHERE dimension=?`, dim)
+		if err != nil {
+			return err
+		}
+		for objRows.Next() {
+			var id int64
+			var m objectMeta
+			if err = objRows.Scan(&id, &m.object, &m.name, &m.kind); err != nil {
+				_ = objRows.Close()
+				return err
+			}
+			objMeta[id] = m
+		}
+		err = objRows.Err()
+		_ = objRows.Close()
+		if err != nil {
+			return err
+		}
+
+		// Omit ORDER BY (avoids SQLite temp B-tree sort of all columns) and skip
+		// search-only TEXT columns when search is empty; sort per-group latencies in Go.
+		selectCols := `flow_key,member_object_id,read_route_id,read_direction,read_route_name,read_rule,read_rule_source,start_ns,read_failure,read_establishment_state,read_future,read_latency_known,read_latency,establishment_ms,coalesce(closed_ns,0)`
+		if searchLower != "" {
+			selectCols += `,application,process,domain,ip`
+		}
+		rows, err := q.QueryContext(ctx, cte+`SELECT `+selectCols+` FROM traffic_selected`, args...)
 		if err != nil {
 			return err
 		}
 
 		type groupKey struct {
-			object, route, direction string
+			objectID         int64
+			route, direction string
+		}
+		type basisKey struct {
+			rule, source string
+		}
+		type rawLatency struct {
+			ns  int64
+			ms  uint64
+			key string
 		}
 		type basisAcc struct {
 			rule, source, routeName string
@@ -65,13 +107,13 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 			bestKey                 string
 		}
 		type groupAcc struct {
-			g             ColumnTrafficPeriodGroup
-			repKey        string
-			repStartNS    int64
-			firstExit     string
-			exitsMixed    bool
-			latencies     []ColumnTrafficLatency
-			bases         map[string]*basisAcc
+			g                    ColumnTrafficPeriodGroup
+			repKey               string
+			repStartNS           int64
+			firstRoute, firstDir string
+			exitsMixed           bool
+			latencies            []rawLatency
+			bases                map[basisKey]*basisAcc
 		}
 
 		accMap := make(map[groupKey]*groupAcc)
@@ -79,40 +121,50 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 
 		for rows.Next() {
 			var (
-				flowKey, obj, name, kind, routeID, dir, routeName, rule, ruleSource string
-				startNS, closedNS                                                   int64
-				failure, estState                                                   string
-				readFuture, latKnown                                                int
-				latMS, estMS                                                        uint64
-				app, proc, dom, ip                                                  string
+				flowKey, routeID, dir, routeName, rule, ruleSource string
+				objID, startNS, closedNS                           int64
+				failure, estState                                  string
+				readFuture, latKnown                               int
+				latMS, estMS                                       uint64
+				app, proc, dom, ip                                 string
 			)
-			if err = rows.Scan(
-				&flowKey, &obj, &name, &kind, &routeID, &dir, &routeName, &rule, &ruleSource,
-				&startNS, &failure, &estState, &readFuture, &latKnown, &latMS, &estMS, &closedNS,
-				&app, &proc, &dom, &ip,
-			); err != nil {
+			if searchLower != "" {
+				err = rows.Scan(
+					&flowKey, &objID, &routeID, &dir, &routeName, &rule, &ruleSource,
+					&startNS, &failure, &estState, &readFuture, &latKnown, &latMS, &estMS, &closedNS,
+					&app, &proc, &dom, &ip,
+				)
+			} else {
+				err = rows.Scan(
+					&flowKey, &objID, &routeID, &dir, &routeName, &rule, &ruleSource,
+					&startNS, &failure, &estState, &readFuture, &latKnown, &latMS, &estMS, &closedNS,
+				)
+			}
+			if err != nil {
 				_ = rows.Close()
 				return err
 			}
-			gk := groupKey{object: obj}
+			gk := groupKey{objectID: objID}
 			if !byObject {
 				gk.route = routeID
 				gk.direction = dir
 			}
 			acc := accMap[gk]
 			if acc == nil {
+				om := objMeta[objID]
 				acc = &groupAcc{
 					g: ColumnTrafficPeriodGroup{
-						Object:    obj,
-						Name:      name,
-						Kind:      kind,
+						Object:    om.object,
+						Name:      om.name,
+						Kind:      om.kind,
 						Route:     routeID,
 						Direction: dir,
 					},
 					repKey:     flowKey,
 					repStartNS: startNS,
-					firstExit:  routeID + "\x00" + dir,
-					bases:      make(map[string]*basisAcc),
+					firstRoute: routeID,
+					firstDir:   dir,
+					bases:      make(map[basisKey]*basisAcc, 4),
 				}
 				accMap[gk] = acc
 				orderedKeys = append(orderedKeys, gk)
@@ -122,7 +174,7 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 				acc.repStartNS = startNS
 				acc.repKey = flowKey
 			}
-			if !acc.exitsMixed && routeID+"\x00"+dir != acc.firstExit {
+			if !acc.exitsMixed && (routeID != acc.firstRoute || dir != acc.firstDir) {
 				acc.exitsMixed = true
 				acc.g.MixedExit = true
 			}
@@ -136,10 +188,7 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 					if latMS > acc.g.Slowest {
 						acc.g.Slowest = latMS
 					}
-					acc.latencies = append(acc.latencies, ColumnTrafficLatency{
-						At:           time.Unix(0, startNS),
-						Milliseconds: latMS,
-					})
+					acc.latencies = append(acc.latencies, rawLatency{ns: startNS, ms: latMS, key: flowKey})
 				} else {
 					acc.g.Missing++
 				}
@@ -166,16 +215,11 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 				}
 			}
 			if !acc.g.MatchesSearch {
-				if searchLower == "" {
+				if searchLower == "" || matchesPeriodSearch(searchLower, acc.g.Name, acc.g.Object, app, proc, dom, ip, routeName, rule, ruleSource) {
 					acc.g.MatchesSearch = true
-				} else {
-					haystack := strings.ToLower(name + " " + obj + " " + app + " " + proc + " " + dom + " " + ip + " " + routeName + " " + rule + " " + ruleSource)
-					if strings.Contains(haystack, searchLower) {
-						acc.g.MatchesSearch = true
-					}
 				}
 			}
-			bkey := rule + "\x00" + ruleSource
+			bkey := basisKey{rule: rule, source: ruleSource}
 			b := acc.bases[bkey]
 			if b == nil {
 				b = &basisAcc{
@@ -200,14 +244,14 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 		}
 
 		sort.Slice(orderedKeys, func(i, j int) bool {
-			a, b := orderedKeys[i], orderedKeys[j]
-			if a.object != b.object {
-				return a.object < b.object
+			a, b := accMap[orderedKeys[i]].g, accMap[orderedKeys[j]].g
+			if a.Object != b.Object {
+				return a.Object < b.Object
 			}
-			if a.route != b.route {
-				return a.route < b.route
+			if a.Route != b.Route {
+				return a.Route < b.Route
 			}
-			return a.direction < b.direction
+			return a.Direction < b.Direction
 		})
 
 		keys := make([]string, 0, len(orderedKeys))
@@ -230,15 +274,36 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 			acc := accMap[gk]
 			acc.g.Representative = factsByKey[acc.repKey]
 			if len(acc.latencies) > 0 {
+				sort.Slice(acc.latencies, func(i, j int) bool {
+					if acc.latencies[i].ns != acc.latencies[j].ns {
+						return acc.latencies[i].ns < acc.latencies[j].ns
+					}
+					return acc.latencies[i].key < acc.latencies[j].key
+				})
 				reducer := config.NewTrafficLatencyReducer(len(acc.latencies))
 				for _, s := range acc.latencies {
-					reducer.Observe(s.At, s.Milliseconds)
+					reducer.Observe(time.Unix(0, s.ns), s.ms)
 				}
 				reduced := reducer.Samples()
 				acc.g.Latency = make([]ColumnTrafficLatency, 0, len(reduced))
 				for _, s := range reduced {
 					acc.g.Latency = append(acc.g.Latency, ColumnTrafficLatency{At: s.At, Milliseconds: s.Milliseconds})
 				}
+				// Extract up to 60 latest samples with ns <= untilNS in chronological order.
+				end := len(acc.latencies)
+				for end > 0 && acc.latencies[end-1].ns > untilNS {
+					end--
+				}
+				if end > 0 {
+					startIdx := max(0, end-60)
+					recent := make([]ColumnTrafficRecent, end-startIdx)
+					for i := startIdx; i < end; i++ {
+						s := acc.latencies[i]
+						recent[i-startIdx] = ColumnTrafficRecent{Key: s.key, At: time.Unix(0, s.ns), Milliseconds: s.ms}
+					}
+					acc.g.Recent = recent
+				}
+				acc.latencies = nil
 			}
 			if len(acc.bases) > 0 {
 				bases := make([]ColumnTrafficBasis, 0, len(acc.bases))
@@ -286,4 +351,16 @@ func columnTrafficPeriodLatency(ctx context.Context, q ColumnQuery, cte string, 
 		out = append(out, ColumnTrafficLatency{At: s.At, Milliseconds: s.Milliseconds})
 	}
 	return out, nil
+}
+
+func matchesPeriodSearch(needleLower string, fields ...string) bool {
+	for _, field := range fields {
+		if field == "" {
+			continue
+		}
+		if strings.Contains(strings.ToLower(field), needleLower) {
+			return true
+		}
+	}
+	return false
 }

@@ -40,6 +40,8 @@ import PaxUI
   private let emptyLabel = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let card: PaxCard
   private let bodySlot: AILimitLoadingSlot
+  private var renderedIconCLI: String?
+  private var renderedStatusKey: String?
 
   init(
     options: AISessionOptions, readout: AILimitReadout,
@@ -171,6 +173,7 @@ import PaxUI
   }
 
   func invalidateLanguage() {
+    renderedStatusKey = nil
     chart.tokenTitle = context.text("session_chart.context_title")
     chart.costTitle = context.text("session_chart.cost_title")
     chartHintLabel.stringValue = context.text("session_limits.v6.trend.chart_hint")
@@ -206,6 +209,8 @@ import PaxUI
 
   private func render() {
     guard let row = currentRow else {
+      renderedIconCLI = nil
+      renderedStatusKey = nil
       titleLabel.stringValue = context.text("session_limits.v6.trend.select_hint")
       identityLabel.stringValue = ""
       metricRibbon.clear(context: context)
@@ -217,16 +222,19 @@ import PaxUI
       return
     }
 
-    for child in iconHost.subviews { child.removeFromSuperview() }
-    let icon = AIClientMark.icon(row.cli, size: 18)
-    icon.translatesAutoresizingMaskIntoConstraints = false
-    iconHost.addSubview(icon)
-    NSLayoutConstraint.activate([
-      icon.leadingAnchor.constraint(equalTo: iconHost.leadingAnchor),
-      icon.trailingAnchor.constraint(equalTo: iconHost.trailingAnchor),
-      icon.topAnchor.constraint(equalTo: iconHost.topAnchor),
-      icon.bottomAnchor.constraint(equalTo: iconHost.bottomAnchor),
-    ])
+    if renderedIconCLI != row.cli || iconHost.subviews.isEmpty {
+      renderedIconCLI = row.cli
+      for child in iconHost.subviews { child.removeFromSuperview() }
+      let icon = AIClientMark.icon(row.cli, size: 18)
+      icon.translatesAutoresizingMaskIntoConstraints = false
+      iconHost.addSubview(icon)
+      NSLayoutConstraint.activate([
+        icon.leadingAnchor.constraint(equalTo: iconHost.leadingAnchor),
+        icon.trailingAnchor.constraint(equalTo: iconHost.trailingAnchor),
+        icon.topAnchor.constraint(equalTo: iconHost.topAnchor),
+        icon.bottomAnchor.constraint(equalTo: iconHost.bottomAnchor),
+      ])
+    }
 
     titleLabel.stringValue = row.title
     let switchByIdx = Dictionary(
@@ -235,17 +243,23 @@ import PaxUI
       AISessionLimitsDiagnosis.analyze(trend: $0, switchByIdx: switchByIdx)
     }
     let sessionMultiple = row.readMultiple ?? diagnosisSummary?.peakReadMultiple
-    for child in statusHost.subviews { child.removeFromSuperview() }
-    let statusTag = AILimitRowView.statusTag(
+    let statusText = AILimitRowView.statusTagText(
       row.status, readMultiple: sessionMultiple, context: context)
-    statusTag.translatesAutoresizingMaskIntoConstraints = false
-    statusHost.addSubview(statusTag)
-    NSLayoutConstraint.activate([
-      statusTag.leadingAnchor.constraint(equalTo: statusHost.leadingAnchor),
-      statusTag.trailingAnchor.constraint(equalTo: statusHost.trailingAnchor),
-      statusTag.topAnchor.constraint(equalTo: statusHost.topAnchor),
-      statusTag.bottomAnchor.constraint(equalTo: statusHost.bottomAnchor),
-    ])
+    let statusKey = "\(row.status)|\(statusText)"
+    if renderedStatusKey != statusKey || statusHost.subviews.isEmpty {
+      renderedStatusKey = statusKey
+      for child in statusHost.subviews { child.removeFromSuperview() }
+      let statusTag = AILimitRowView.statusTag(
+        row.status, readMultiple: sessionMultiple, context: context)
+      statusTag.translatesAutoresizingMaskIntoConstraints = false
+      statusHost.addSubview(statusTag)
+      NSLayoutConstraint.activate([
+        statusTag.leadingAnchor.constraint(equalTo: statusHost.leadingAnchor),
+        statusTag.trailingAnchor.constraint(equalTo: statusHost.trailingAnchor),
+        statusTag.topAnchor.constraint(equalTo: statusHost.topAnchor),
+        statusTag.bottomAnchor.constraint(equalTo: statusHost.bottomAnchor),
+      ])
+    }
 
     var identity = row.model.isEmpty ? "—" : row.model
     if currentSubagents > 0 {

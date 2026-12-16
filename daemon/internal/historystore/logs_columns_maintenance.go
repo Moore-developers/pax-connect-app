@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+const pruneBulkChunk = 4096
+
 // Prune removes bounded facts and their query projections atomically. The
 // projector refreshes only groups touched by removed events or summaries.
 func (l *Logs) Prune(ctx context.Context, before time.Time, limits Limits) (Pruned, error) {
@@ -20,7 +22,7 @@ func (l *Logs) Prune(ctx context.Context, before time.Time, limits Limits) (Prun
 		cutoff := before.UnixMilli()
 		for _, kind := range []string{"connections", "events", "diagnostics"} {
 			for result.Deleted < limits.Rows && time.Now().Before(deadline) {
-				n, err := t.pruneColumnChunk(ctx, kind, cutoff, min(deleteChunk, limits.Rows-result.Deleted))
+				n, err := t.pruneColumnChunk(ctx, kind, cutoff, min(pruneBulkChunk, limits.Rows-result.Deleted))
 				if err != nil {
 					return err
 				}
@@ -52,91 +54,83 @@ func (l *Logs) Prune(ctx context.Context, before time.Time, limits Limits) (Prun
 	return result, err
 }
 
+// PruneOldest removes the oldest bounded chunk of log facts regardless of
+// timestamp, used to enforce the hard database size cap (e.g. 512 MiB).
+func (l *Logs) PruneOldest(ctx context.Context, limits Limits) (Pruned, error) {
+	if err := limits.validate(); err != nil {
+		return Pruned{}, err
+	}
+	var result Pruned
+	err := l.Update(ctx, func(t *LogsTx) error {
+		deadline := time.Now().Add(limits.Duration)
+		var maxRemovedMs int64
+		for _, kind := range []string{"events", "connections", "diagnostics"} {
+			for result.Deleted < limits.Rows && time.Now().Before(deadline) {
+				chunk := min(pruneBulkChunk, limits.Rows-result.Deleted)
+				cutoff, ok, err := t.oldestChunkCutoff(ctx, kind, chunk)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					break
+				}
+				n, err := t.pruneColumnChunk(ctx, kind, cutoff+1, chunk)
+				if err != nil {
+					return err
+				}
+				result.Deleted += n
+				if n > 0 && cutoff+1 > maxRemovedMs {
+					maxRemovedMs = cutoff + 1
+				}
+				if n < chunk {
+					break
+				}
+			}
+		}
+		if result.Deleted > 0 && maxRemovedMs > 0 {
+			if _, err := t.tx.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=CAST(max(CAST(value AS INTEGER),CAST(excluded.value AS INTEGER)) AS TEXT)`, MetaLogRemovalBefore, strconv.FormatInt(maxRemovedMs, 10)); err != nil {
+				return err
+			}
+		}
+		result.More = result.Deleted >= limits.Rows
+		return nil
+	})
+	return result, err
+}
+
+func (t *LogsTx) oldestChunkCutoff(ctx context.Context, kind string, limit int) (int64, bool, error) {
+	var q string
+	var nsToMs bool
+	switch kind {
+	case "connections":
+		q = "SELECT max(last_activity_ms) FROM (SELECT last_activity_ms FROM col_connections ORDER BY last_activity_ms LIMIT ?)"
+	case "events":
+		q = "SELECT max(at_ns) FROM (SELECT at_ns FROM col_events ORDER BY at_ns LIMIT ?)"
+		nsToMs = true
+	case "diagnostics":
+		q = "SELECT max(at_ms) FROM (SELECT at_ms FROM diagnostics ORDER BY at_ms LIMIT ?)"
+	default:
+		return 0, false, fmt.Errorf("historystore: unknown prune target %s", kind)
+	}
+	var v sql.NullInt64
+	if err := t.tx.QueryRowContext(ctx, q, limit).Scan(&v); err != nil {
+		return 0, false, err
+	}
+	if !v.Valid {
+		return 0, false, nil
+	}
+	if nsToMs {
+		return v.Int64 / int64(time.Millisecond), true, nil
+	}
+	return v.Int64, true, nil
+}
+
 func (t *LogsTx) pruneColumnChunk(ctx context.Context, kind string, cutoff int64, limit int) (int, error) {
 	switch kind {
 	case "connections":
-		rows, err := t.tx.QueryContext(ctx, "SELECT flow_key FROM col_connections WHERE last_activity_ms<? ORDER BY last_activity_ms LIMIT ?", cutoff, limit)
-		if err != nil {
-			return 0, err
-		}
-		keys, err := scanColumnKeys(rows)
-		if err != nil {
-			return 0, err
-		}
-		for _, key := range keys {
-			if t.columns != nil {
-				t.columns.removed = true
-			}
-			delete(t.summaries, key)
-			if t.batch != nil {
-				t.batch.RemovedConnections = append(t.batch.RemovedConnections, key)
-			}
-			if _, err = t.tx.ExecContext(ctx, "DELETE FROM col_connections WHERE flow_key=?", key); err != nil {
-				return 0, err
-			}
-			if _, err = t.tx.ExecContext(ctx, "DELETE FROM col_traffic WHERE flow_key=?", key); err != nil {
-				return 0, err
-			}
-			if _, err = t.tx.ExecContext(ctx, "DELETE FROM col_members WHERE flow_key=?", key); err != nil {
-				return 0, err
-			}
-			if _, err = t.tx.ExecContext(ctx, "DELETE FROM col_answers WHERE owner_kind=1 AND owner_key=?", key); err != nil {
-				return 0, err
-			}
-		}
-		return len(keys), nil
+		return t.pruneConnectionsBulk(ctx, cutoff, limit)
 	case "events":
-		rows, err := t.tx.QueryContext(ctx, "SELECT event_id FROM col_events WHERE at_ns<? ORDER BY at_ns LIMIT ?", columnMillisNS(cutoff), limit)
-		if err != nil {
-			return 0, err
-		}
-		keys, err := scanColumnKeys(rows)
-		if err != nil {
-			return 0, err
-		}
-		for _, key := range keys {
-			var index ColumnEventIndex
-			if err = t.tx.QueryRowContext(ctx, "SELECT activity,access,problem,operation FROM col_event_index WHERE event_id=?", key).Scan(&index.Activity, &index.Access, &index.Problem, &index.Operation); err != nil && err != sql.ErrNoRows {
-				return 0, err
-			}
-			// The removed event is supplied to production projection solely to identify
-			// touched group keys. Its body is never retained after this transaction.
-			e, eerr := scanColumnEvent(t.tx.QueryRowContext(ctx, columnEventSelect()+" WHERE e.event_id=?", key))
-			if eerr != nil {
-				return 0, eerr
-			}
-			e.Raw = nil
-			if eerr = columnEventChildren(ctx, t.tx, &e); eerr != nil {
-				return 0, eerr
-			}
-			if t.batch != nil {
-				t.batch.RemovedEvents = append(t.batch.RemovedEvents, e)
-			}
-			if t.columns != nil {
-				t.columns.removed = true
-			}
-			for _, table := range []string{"col_events", "col_event_index", "col_raw", "col_texts", "col_sections", "col_fields"} {
-				if _, err = t.tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE event_id=?", key); err != nil {
-					return 0, err
-				}
-			}
-			t.columns.rememberEvent(key, false)
-			if _, err = t.tx.ExecContext(ctx, "DELETE FROM col_answers WHERE owner_kind=0 AND owner_key=?", key); err != nil {
-				return 0, err
-			}
-			// Empty groups disappear immediately. Nonempty touched groups are refreshed
-			// by the same configured production projector before this commit.
-			for _, g := range [][3]string{{"activity", "activity", index.Activity}, {"access", "access", index.Access}, {"problems", "problem", index.Problem}, {"operations", "operation", index.Operation}} {
-				if g[2] == "" {
-					continue
-				}
-				q := `DELETE FROM col_groups WHERE view=? AND group_key=? AND NOT EXISTS(SELECT 1 FROM col_event_index WHERE ` + g[1] + `=? AND ` + g[1] + `<>'')`
-				if _, err = t.tx.ExecContext(ctx, q, g[0], g[2], g[2]); err != nil {
-					return 0, err
-				}
-			}
-		}
-		return len(keys), nil
+		return t.pruneEventsBulk(ctx, cutoff, limit)
 	case "diagnostics":
 		res, err := t.tx.ExecContext(ctx, "DELETE FROM diagnostics WHERE rowid IN(SELECT rowid FROM diagnostics WHERE at_ms<? LIMIT ?)", cutoff, limit)
 		if err != nil {
@@ -146,6 +140,175 @@ func (t *LogsTx) pruneColumnChunk(ctx context.Context, kind string, cutoff int64
 		return int(n), err
 	}
 	return 0, fmt.Errorf("historystore: unknown prune target %s", kind)
+}
+
+func (t *LogsTx) pruneConnectionsBulk(ctx context.Context, cutoff int64, limit int) (int, error) {
+	if _, err := t.tx.ExecContext(ctx, "CREATE TEMP TABLE IF NOT EXISTS _pax_prune_k(k TEXT PRIMARY KEY) WITHOUT ROWID"); err != nil {
+		return 0, err
+	}
+	if _, err := t.tx.ExecContext(ctx, "DELETE FROM _pax_prune_k"); err != nil {
+		return 0, err
+	}
+	res, err := t.tx.ExecContext(ctx, "INSERT OR IGNORE INTO _pax_prune_k(k) SELECT flow_key FROM col_connections WHERE last_activity_ms<? ORDER BY last_activity_ms LIMIT ?", cutoff, limit)
+	if err != nil {
+		return 0, err
+	}
+	inserted, err := res.RowsAffected()
+	if err != nil || inserted == 0 {
+		return 0, err
+	}
+	// Only connections that still have live events in col_event_index need projector group refresh.
+	// Uses partial covering index col_e_flow(flow_key, at_ns, event_id) WHERE flow_key<>''.
+	rows, err := t.tx.QueryContext(ctx, "SELECT k FROM _pax_prune_k WHERE EXISTS(SELECT 1 FROM col_event_index WHERE flow_key=k AND flow_key<>'')")
+	if err != nil {
+		return 0, err
+	}
+	liveKeys, err := scanColumnKeys(rows)
+	if err != nil {
+		return 0, err
+	}
+	if len(t.summaries) > 0 {
+		allRows, aerr := t.tx.QueryContext(ctx, "SELECT k FROM _pax_prune_k")
+		if aerr != nil {
+			return 0, aerr
+		}
+		allKeys, aerr := scanColumnKeys(allRows)
+		if aerr != nil {
+			return 0, aerr
+		}
+		for _, k := range allKeys {
+			delete(t.summaries, k)
+		}
+	}
+	for _, q := range [...]string{
+		"DELETE FROM col_connections WHERE flow_key IN(SELECT k FROM _pax_prune_k)",
+		"DELETE FROM col_traffic WHERE flow_key IN(SELECT k FROM _pax_prune_k)",
+		"DELETE FROM col_members WHERE flow_key IN(SELECT k FROM _pax_prune_k)",
+		"DELETE FROM col_answers WHERE owner_kind=1 AND owner_key IN(SELECT k FROM _pax_prune_k)",
+	} {
+		if _, err = t.tx.ExecContext(ctx, q); err != nil {
+			return 0, err
+		}
+	}
+	if t.columns != nil {
+		t.columns.removed = true
+	}
+	if t.batch != nil && len(liveKeys) > 0 {
+		t.batch.RemovedConnections = append(t.batch.RemovedConnections, liveKeys...)
+	}
+	return int(inserted), nil
+}
+
+func (t *LogsTx) pruneEventsBulk(ctx context.Context, cutoff int64, limit int) (int, error) {
+	if _, err := t.tx.ExecContext(ctx, "CREATE TEMP TABLE IF NOT EXISTS _pax_prune_k(k TEXT PRIMARY KEY) WITHOUT ROWID"); err != nil {
+		return 0, err
+	}
+	if _, err := t.tx.ExecContext(ctx, "DELETE FROM _pax_prune_k"); err != nil {
+		return 0, err
+	}
+	res, err := t.tx.ExecContext(ctx, "INSERT OR IGNORE INTO _pax_prune_k(k) SELECT event_id FROM col_events WHERE at_ns<? ORDER BY at_ns LIMIT ?", columnMillisNS(cutoff), limit)
+	if err != nil {
+		return 0, err
+	}
+	inserted, err := res.RowsAffected()
+	if err != nil || inserted == 0 {
+		return 0, err
+	}
+	// Capture only distinct flow_keys whose connection still survives in col_connections.
+	flowRows, err := t.tx.QueryContext(ctx, "SELECT DISTINCT i.flow_key FROM col_events e JOIN _pax_prune_k p ON p.k=e.event_id JOIN col_identities i ON i.id=e.identity_id WHERE i.flow_key<>'' AND EXISTS(SELECT 1 FROM col_connections c WHERE c.flow_key=i.flow_key)")
+	if err != nil {
+		return 0, err
+	}
+	survivingFlows, err := scanColumnKeys(flowRows)
+	if err != nil {
+		return 0, err
+	}
+	if _, err = t.tx.ExecContext(ctx, "CREATE TEMP TABLE IF NOT EXISTS _pax_prune_g(v TEXT NOT NULL, g TEXT NOT NULL, PRIMARY KEY(v, g)) WITHOUT ROWID"); err != nil {
+		return 0, err
+	}
+	if _, err = t.tx.ExecContext(ctx, "DELETE FROM _pax_prune_g"); err != nil {
+		return 0, err
+	}
+	if _, err = t.tx.ExecContext(ctx, `INSERT OR IGNORE INTO _pax_prune_g(v, g)
+		SELECT 'activity', activity FROM col_event_index WHERE event_id IN(SELECT k FROM _pax_prune_k) AND activity<>''
+		UNION ALL SELECT 'access', access FROM col_event_index WHERE event_id IN(SELECT k FROM _pax_prune_k) AND access<>''
+		UNION ALL SELECT 'problems', problem FROM col_event_index WHERE event_id IN(SELECT k FROM _pax_prune_k) AND problem<>''
+		UNION ALL SELECT 'operations', operation FROM col_event_index WHERE event_id IN(SELECT k FROM _pax_prune_k) AND operation<>''`); err != nil {
+		return 0, err
+	}
+	for _, q := range [...]string{
+		"DELETE FROM col_events WHERE event_id IN(SELECT k FROM _pax_prune_k)",
+		"DELETE FROM col_event_index WHERE event_id IN(SELECT k FROM _pax_prune_k)",
+		"DELETE FROM col_raw WHERE event_id IN(SELECT k FROM _pax_prune_k)",
+		"DELETE FROM col_texts WHERE event_id IN(SELECT k FROM _pax_prune_k)",
+		"DELETE FROM col_sections WHERE event_id IN(SELECT k FROM _pax_prune_k)",
+		"DELETE FROM col_fields WHERE event_id IN(SELECT k FROM _pax_prune_k)",
+		"DELETE FROM col_answers WHERE owner_kind=0 AND owner_key IN(SELECT k FROM _pax_prune_k)",
+	} {
+		if _, err = t.tx.ExecContext(ctx, q); err != nil {
+			return 0, err
+		}
+	}
+	// Bulk-delete completely empty groups directly in SQL using col_e_* partial indexes.
+	for _, q := range [...]string{
+		"DELETE FROM col_groups WHERE view='activity' AND group_key IN(SELECT g FROM _pax_prune_g WHERE v='activity') AND NOT EXISTS(SELECT 1 FROM col_event_index WHERE activity=col_groups.group_key)",
+		"DELETE FROM col_groups WHERE view='access' AND group_key IN(SELECT g FROM _pax_prune_g WHERE v='access') AND NOT EXISTS(SELECT 1 FROM col_event_index WHERE access=col_groups.group_key AND access<>'')",
+		"DELETE FROM col_groups WHERE view='problems' AND group_key IN(SELECT g FROM _pax_prune_g WHERE v='problems') AND NOT EXISTS(SELECT 1 FROM col_event_index WHERE problem=col_groups.group_key AND problem<>'')",
+		"DELETE FROM col_groups WHERE view='operations' AND group_key IN(SELECT g FROM _pax_prune_g WHERE v='operations') AND NOT EXISTS(SELECT 1 FROM col_event_index WHERE operation=col_groups.group_key AND operation<>'')",
+	} {
+		if _, err = t.tx.ExecContext(ctx, q); err != nil {
+			return 0, err
+		}
+	}
+	// Pass only the small set of surviving boundary groups to the projector for recount.
+	gRows, err := t.tx.QueryContext(ctx, `SELECT v, g FROM _pax_prune_g WHERE
+		(v='activity' AND EXISTS(SELECT 1 FROM col_event_index WHERE activity=g)) OR
+		(v='access' AND EXISTS(SELECT 1 FROM col_event_index WHERE access=g AND access<>'')) OR
+		(v='problems' AND EXISTS(SELECT 1 FROM col_event_index WHERE problem=g AND problem<>'')) OR
+		(v='operations' AND EXISTS(SELECT 1 FROM col_event_index WHERE operation=g AND operation<>''))`)
+	if err != nil {
+		return 0, err
+	}
+	var survivingGroups []ColumnEventIndex
+	for gRows.Next() {
+		var view, key string
+		if err = gRows.Scan(&view, &key); err != nil {
+			break
+		}
+		var idx ColumnEventIndex
+		switch view {
+		case "activity":
+			idx.Activity = key
+		case "access":
+			idx.Access = key
+		case "problems":
+			idx.Problem = key
+		case "operations":
+			idx.Operation = key
+		}
+		survivingGroups = append(survivingGroups, idx)
+	}
+	gErr := gRows.Err()
+	_ = gRows.Close()
+	if err != nil {
+		return 0, err
+	}
+	if gErr != nil {
+		return 0, gErr
+	}
+	if t.columns != nil {
+		t.columns.removed = true
+		t.columns.events = nil
+	}
+	if t.batch != nil {
+		if len(survivingFlows) > 0 {
+			t.batch.RemovedFlows = append(t.batch.RemovedFlows, survivingFlows...)
+		}
+		if len(survivingGroups) > 0 {
+			t.batch.RemovedGroups = append(t.batch.RemovedGroups, survivingGroups...)
+		}
+	}
+	return int(inserted), nil
 }
 
 func scanColumnKeys(rows *sql.Rows) ([]string, error) {

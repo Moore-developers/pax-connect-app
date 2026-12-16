@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -64,6 +65,36 @@ func (r *historyRead) columnTrafficOutputRow(ctx context.Context, row *pb.Traffi
 		if points, ok := r.cube.recentForFilter(f, r.deletionGeneration, r.meta.ClearGeneration); ok {
 			if len(points) > 20 {
 				points = points[len(points)-20:]
+			}
+			copy.RecentResponses = points
+			copy.RecentResponsesState, copy.RecentResponsesError = r.recentResponsesState, r.recentResponsesError
+			return copy, nil
+		}
+	}
+	if r.periodRecentComplete && row.Kind != "dns" {
+		cached := r.periodRecent[row.Id]
+		buckets, hasBuckets := r.ruleMemberBuckets[row.Id]
+		var filtered []historystore.ColumnTrafficRecent
+		if !hasBuckets {
+			filtered = cached
+		} else if len(cached) > 0 {
+			filtered = make([]historystore.ColumnTrafficRecent, 0, len(cached))
+			for _, pt := range cached {
+				if buckets[pt.At.Truncate(5*time.Minute).UnixMilli()] {
+					filtered = append(filtered, pt)
+				}
+			}
+		}
+		if !hasBuckets || len(filtered) == len(cached) || len(filtered) >= 20 {
+			if len(filtered) > 20 {
+				filtered = filtered[len(filtered)-20:]
+			}
+			points := make([]*pb.TrafficResponsePoint, len(filtered))
+			for i, v := range filtered {
+				points[i] = &pb.TrafficResponsePoint{ConnectionKey: v.Key, StartedAt: timestamppb.New(v.At), Milliseconds: v.Milliseconds}
+			}
+			if r.cube != nil {
+				r.cube.seedRecent(f, points, r.deletionGeneration, r.meta.ClearGeneration)
 			}
 			copy.RecentResponses = points
 			copy.RecentResponsesState, copy.RecentResponsesError = r.recentResponsesState, r.recentResponsesError
@@ -188,6 +219,11 @@ func (r *historyRead) columnPeriodDetail(ctx context.Context, token string, q *p
 		out.Window = "" // dnsTrafficDetail's existing non-aggregate response shape
 		return out, nil
 	}
+	// Target-group pagination/filtering requests only consume TargetGroups populated by
+	// targetConnectionDetail; skip the redundant full-window detail scan and timings query.
+	if q.GroupConnections && (q.Cursor != "" || q.RelatedId != "") {
+		return out, nil
+	}
 	f := r.columnTrafficFilter(row.Id)
 	bases := map[string]*pb.TrafficBasis{}
 	related := map[string]*pb.TrafficRelated{}
@@ -217,7 +253,9 @@ func (r *historyRead) columnPeriodDetail(ctx context.Context, token string, q *p
 			x = &pb.TrafficRelated{Id: key, Name: name}
 			related[key] = x
 		}
-		x.ConnectionKeys = append(x.ConnectionKeys, v.Key)
+		if !q.GroupConnections {
+			x.ConnectionKeys = append(x.ConnectionKeys, v.Key)
+		}
 		x.Download += v.Download
 		x.Connections++
 		return nil

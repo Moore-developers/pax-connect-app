@@ -23,7 +23,7 @@ func columnTrafficScope(f ColumnTrafficFilter, recent bool) (string, []any) {
 	from := `snap_col_traffic v CROSS JOIN traffic_clock t`
 	if f.Dimension == "dns" {
 		joined = false
-		cols += `,v.route_id AS member_route,v.direction AS member_direction,'dns' AS member_dimension,'dns' AS member_object,'域名解析' AS member_name,'dns' AS member_kind,'' AS member_search`
+		cols += `,0 AS member_object_id,v.route_id AS member_route,v.direction AS member_direction,'dns' AS member_dimension,'dns' AS member_object,'域名解析' AS member_name,'dns' AS member_kind,'' AS member_search`
 	} else if joined {
 		from = `snap_col_objects o JOIN snap_col_members m ON m.object_id=o.id JOIN snap_col_traffic v ON v.flow_key=m.flow_key CROSS JOIN traffic_clock t`
 		if f.stale && f.Object != "" && (f.Dimension != "ip" || f.Object != "unknown") {
@@ -40,9 +40,9 @@ func columnTrafficScope(f ColumnTrafficFilter, recent bool) (string, []any) {
 			from = `snap_col_objects o JOIN traffic_object_members m ON m.object_id=o.id JOIN (SELECT * FROM snap_col_traffic WHERE flow_key IN (SELECT flow_key FROM traffic_object_members)) v ON v.flow_key=m.flow_key CROSS JOIN traffic_clock t`
 			args = append(args, dim, f.Object)
 		}
-		cols += `,m.route AS member_route,m.direction AS member_direction,o.dimension AS member_dimension,o.object_key AS member_object,o.name AS member_name,o.kind AS member_kind,m.search AS member_search`
+		cols += `,o.id AS member_object_id,m.route AS member_route,m.direction AS member_direction,o.dimension AS member_dimension,o.object_key AS member_object,o.name AS member_name,o.kind AS member_kind,m.search AS member_search`
 	} else {
-		cols += `,'' AS member_route,'' AS member_direction,'' AS member_dimension,'' AS member_object,'' AS member_name,'' AS member_kind,'' AS member_search`
+		cols += `,0 AS member_object_id,'' AS member_route,'' AS member_direction,'' AS member_dimension,'' AS member_object,'' AS member_name,'' AS member_kind,'' AS member_search`
 	}
 	corrected := `v.correction_ns<>0 AND v.correction_ns<=t.detail_ns`
 	for _, v := range []struct{ raw, correct string }{{"direction", "corrected_direction"}, {"route_id", "corrected_route"}, {"route_name", "corrected_name"}, {"rule", "corrected_rule"}, {"rule_source", "corrected_source"}} {

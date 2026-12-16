@@ -36,7 +36,14 @@ public enum PaxRouteIcon {
       let url = Bundle.module.url(
         forResource: name, withExtension: "svg", subdirectory: "RouteIcons"),
       let vector = NSImage(contentsOf: url)
-    else { return PaxIcon.image(symbol, size: size) }
+    else {
+      if let fallback = PaxIcon.image(symbol, size: size) {
+        if cache.count >= 256 { cache.removeAll(keepingCapacity: true) }
+        cache[key] = fallback
+        return fallback
+      }
+      return nil
+    }
     let raster = rasterizeTemplate(vector, size: size) ?? vector
     raster.size = NSSize(width: size, height: size)
     raster.isTemplate = true

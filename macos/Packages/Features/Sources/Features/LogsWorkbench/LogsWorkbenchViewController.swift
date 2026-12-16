@@ -13,7 +13,7 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
   private let connection: ConnectionStore?
   private let session: WorkbenchDemoStore?
   let mode = PaxTabs(["代理", "直连"], style: .mode)
-  lazy var toolsHost = LogsFilterBar(level: level, range: range)
+  lazy var toolsHost = LogsFilterBar(level: level)
   let level = PaxTabs(["全部级别", "错误", "警告", "信息"])
   private var renderedDimension: LogsWorkbenchStore.Dimension?
 
@@ -43,7 +43,6 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
   var latestPendingGeneration: UInt64?
   let tabs = PaxTabs(["应用", "域名", "系统"])
   let search = PaxRouteSearchField()
-  let range = PaxRoutePicker(style: .toolbar)
   var loadTask: Task<Void, Never>?
   var detailTask: Task<Void, Never>?
   var detailGeneration: UInt64 = 0
@@ -309,7 +308,6 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
   }
   func render() {
     level.selectedIndex = store.level.rawValue
-    range.selectItem(at: store.rangeIndex)
     if let telemetry = store.telemetry {
       if store.privacyInvalid && detailInvalidation != telemetry.invalidationGeneration {
         detailInvalidation = telemetry.invalidationGeneration
@@ -579,11 +577,6 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
   @objc private func nextRecords() {
     closeInspector()
     store.changePage(1)
-  }
-  @objc func rangeChanged() {
-    closeInspector()
-    store.rangeIndex = range.indexOfSelectedItem
-    store.resetRange()
   }
   @objc private func loadMoreObjects() { store.scheduleReload(moreObjects: true) }
   @objc private func openContextDetail(_ sender: LogDetailMenuItem) { showDetail(sender.recordID) }

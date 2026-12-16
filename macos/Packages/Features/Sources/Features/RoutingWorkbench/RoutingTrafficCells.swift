@@ -240,9 +240,7 @@ func updateRoutingTrafficCell(
       return true
     }
     guard let dashboardTransfer = target as? DashboardTransferCell else { return false }
-    let maxBytes = store.livePage.items.reduce(UInt64(0)) { max($0, $1.upload &+ $1.download) }
-    let share = maxBytes > 0 ? Double(transfer.upload &+ transfer.download) / Double(maxBytes) : 0
-    dashboardTransfer.apply(transfer, share: share, context: context, animated: true)
+    dashboardTransfer.apply(transfer, share: 0, context: context, animated: true)
     return true
   default: return false
   }

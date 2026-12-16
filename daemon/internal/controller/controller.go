@@ -58,6 +58,7 @@ type Controller struct {
 	logHot                *logHotCache
 	logRing               *logHotRing
 	trafficCube           *trafficCube
+	routeUsageL0          routeUsageCache
 	dashModel             *dashboardReadModel
 	logsModel             *logsReadModel
 	logsChanged           chan struct{}

@@ -157,7 +157,7 @@ extension LogsWorkbenchStore {
           continue
         }
         let until = Date()
-        let from = until.addingTimeInterval(-[1800.0, 21600, 86400][min(2, max(0, targetRange))])
+        let from = until.addingTimeInterval(-10800.0)
         var q = LogFilter()
         q.scope = dim == .system ? "system" : "access"
         q.includeDNS = curDNS

@@ -273,6 +273,7 @@ func (c *Controller) proxyLoop() {
 			if intent.query != nil {
 				if intent.query.ctx.Err() == nil {
 					intent.query.apply(intent.query.ctx)
+					c.syncRouteHistoryReadView()
 				}
 				close(intent.query.done)
 				continue
@@ -399,8 +400,8 @@ func (c *Controller) proxyState(state paxv1.ProtectionStatus, reason string, rou
 		generation = c.proxy.runtimeEpoch
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.current.Status == state && c.current.DegradedReason.GetCode() == reason && route == nil && c.current.ConnectionSession == session && c.current.ConnectionGeneration == generation {
+		c.mu.Unlock()
 		return
 	}
 	telemetry.RecordDiagnostic(telemetry.Diagnostic{Stage: "proxy_state", Code: state.String() + ":" + reason})
@@ -429,6 +430,20 @@ func (c *Controller) proxyState(state paxv1.ProtectionStatus, reason string, rou
 		c.current.PendingTargetRouteId = ""
 	}
 	c.commitLocked()
+	c.mu.Unlock()
+	if job, err := c.logJob(); err == nil && job != nil {
+		job.setPruneFrozen(state == paxv1.ProtectionStatus_PROTECTION_STATUS_OFF)
+	}
+}
+
+func (c *Controller) logsRetentionFrozen() bool {
+	if c.proxy == nil {
+		return false
+	}
+	c.mu.Lock()
+	frozen := c.current.Status == paxv1.ProtectionStatus_PROTECTION_STATUS_OFF
+	c.mu.Unlock()
+	return frozen
 }
 func (c *Controller) completeOperation(id, label, failure string, params ...string) {
 	c.completeOperationWithRoutes(id, label, failure, "", "", params...)

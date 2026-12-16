@@ -9,7 +9,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   public let dashboard: WorkbenchDashboardViewController
   var menuConnection: ConnectionStore?
   private var liveTelemetry: TelemetryStore?
-  private let pages = NSTabViewController()
+  let pages = NSTabViewController()
   public let language: InterfaceLanguageStore?
   public var onPresentationChange: ((PresentationContext) -> Void)?
   private var presentationRevision: UInt64?
@@ -17,7 +17,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   let gettingStarted = GettingStartedView()
   let onboarding = OnboardingStore(
     key: "pax.first-run.v1." + (ProcessInfo.processInfo.environment["PAX_SOCKET"] ?? "production"))
-  private var _onboardingUsage: AIUsageViewController?
+  var _onboardingUsage: AIUsageViewController?
   var onboardingUsage: AIUsageViewController? {
     if _onboardingUsage == nil, let host = lazyTabs[4] {
       _onboardingUsage = host.materialize() as? AIUsageViewController
@@ -28,7 +28,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   var onboardingData: AIUsageDataStore?
 
   private let tooltip = PaxChartTooltipCoordinator()
-  private let objectIcons: WorkbenchObjectIcons
+  let objectIcons: WorkbenchObjectIcons
   private let navigation: WorkbenchNavigation
   private lazy var clipboardMonitor = WorkbenchClipboardMonitor(
     canImport: { [weak self] in self?.onboardingRoutes != nil || self?.demoStore != nil },
@@ -37,29 +37,31 @@ public final class WorkbenchShellViewController: NSSplitViewController {
       self.navigation.select(1)
       self.routes.showImport(initialInput: match.rawText)
     })
-  private var _routes: RouteWorkbenchViewController?
+  var _routes: RouteWorkbenchViewController?
+  var offscreenTabReleaseTasks: [Int: Task<Void, Never>] = [:]
   private var routes: RouteWorkbenchViewController {
     if let r = _routes { return r }
     let r = (lazyTabs[1]?.materialize() as? RouteWorkbenchViewController)!
     _routes = r
     return r
   }
-  private var _routing: RoutingWorkbenchViewController?
+  var _routing: RoutingWorkbenchViewController?
   private var routing: RoutingWorkbenchViewController? {
     if _routing == nil, let host = lazyTabs[2] {
       _routing = host.materialize() as? RoutingWorkbenchViewController
     }
     return _routing
   }
-  private var _logs: LogsWorkbenchViewController?
+  var _logs: LogsWorkbenchViewController?
   private var logs: LogsWorkbenchViewController? {
     if _logs == nil, let host = lazyTabs[3] {
       _logs = host.materialize() as? LogsWorkbenchViewController
     }
     return _logs
   }
-  private var _settings: SettingsWorkbenchViewController?
-  private var lazyTabs: [Int: LazyTabHostViewController] = [:]
+  var _settings: SettingsWorkbenchViewController?
+  var lazyTabs: [Int: LazyTabHostViewController] = [:]
+  var appliedTabLanguage: [Int: (InterfaceLanguage, UInt64, String?)] = [:]
   private weak var demoStore: WorkbenchDemoStore?
   public init(store: WorkbenchDemoStore, language: InterfaceLanguageStore? = nil) {
     self.language = language
@@ -124,11 +126,10 @@ public final class WorkbenchShellViewController: NSSplitViewController {
     super.init(nibName: nil, bundle: nil)
     pages.tabStyle = .unspecified
     pages.addTabViewItem(NSTabViewItem(viewController: dashboard))
+    let routeStore = RouteWorkbenchStore(routes: routes, connection: connection, refresh: refresh)
     let routesHost = LazyTabHostViewController { [weak self] in
       guard let self else { return NSViewController() }
-      let vc = RouteWorkbenchViewController(
-        store: RouteWorkbenchStore(routes: routes, connection: connection, refresh: refresh),
-        tooltip: self.tooltip)
+      let vc = RouteWorkbenchViewController(store: routeStore, tooltip: self.tooltip)
       self._routes = vc
       return vc
     }
@@ -279,13 +280,18 @@ public final class WorkbenchShellViewController: NSSplitViewController {
       if index >= 0 {
         self?.lazyTabs[index]?.materialize()
         self?.pages.selectedTabViewItemIndex = index
+        self?.handleOffscreenTabRetention(selectedIndex: index)
       }
       if let self, self.onboarding.path != nil {
         if index == 4 { self.onboarding.choose(.models) }
         if index == 1 { self.onboarding.choose(.network) }
       }
-      if let self, let context = self.language?.context {
-        self.pages.tabView.selectedTabViewItem?.viewController?.applyInterfaceLanguage(context)
+      if let self, index >= 0, let context = self.language?.context {
+        let stamp = (context.language, context.revision, context.customVersion)
+        if self.appliedTabLanguage[index].map({ $0 != stamp }) ?? true {
+          self.appliedTabLanguage[index] = stamp
+          self.pages.tabView.selectedTabViewItem?.viewController?.applyInterfaceLanguage(context)
+        }
       }
       self?.updateOnboarding()
     }
@@ -334,20 +340,6 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   }
   public func showDashboardPage() {
     navigation.select(0)
-  }
-  public func trimTransientMemory() {
-    objectIcons.trimMemory()
-    let windowHidden = !(view.window?.isVisible ?? false)
-    let activeIndex = pages.selectedTabViewItemIndex
-    // Release heavy offscreen tab view trees (Logs, AI Usage, About) to reclaim
-    // NSTableView, chart layers, and IOSurface backing stores without affecting active UX.
-    for idx in [3, 4, 6] {
-      if !windowHidden && idx == activeIndex { continue }
-      guard let host = lazyTabs[idx], host.content != nil else { continue }
-      host.releaseContent()
-      if idx == 3 { _logs = nil }
-      if idx == 4 { _onboardingUsage = nil }
-    }
   }
 
   public func showRoutes() {
@@ -468,7 +460,7 @@ private final class WorkbenchNavigation: NSViewController {
 
 /// Defers constructing non-initial tab controllers until first selection.
 @MainActor
-private final class LazyTabHostViewController: NSViewController {
+final class LazyTabHostViewController: NSViewController {
   private let factory: () -> NSViewController
   private(set) var content: NSViewController?
   private var pendingLanguage: PresentationContext?

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"time"
 )
 
 const (
@@ -39,7 +40,7 @@ type LogDiagnostic struct {
 	Text    string
 }
 
-// Logs is the 24-hour log database (logs.db).
+// Logs is the rolling log database (logs.db).
 type Logs struct {
 	*store
 	columns   *Columns
@@ -77,6 +78,15 @@ func (l *Logs) Columns() *Columns { return l.columns }
 // CommitSerial returns the monotonic write transaction counter for cache versioning.
 func (l *Logs) CommitSerial() uint64 { return l.columns.CommitSerial() }
 
+// ExpireIdleSnapshots closes stale or idle WAL read snapshots so checkpoints
+// can truncate logs.db-wal without starvation.
+func (l *Logs) ExpireIdleSnapshots(minIdle time.Duration) {
+	if l == nil || l.columns == nil {
+		return
+	}
+	l.columns.ExpireIdleSnapshots(minIdle)
+}
+
 // ConfigureColumnProjector installs the controller's production rules before the
 // owner starts. Its callback shares the fact transaction and may not reenter Logs.
 func (l *Logs) ConfigureColumnProjector(fn func(context.Context, *ColumnsTx, ColumnImportBatch) error) {
@@ -112,7 +122,7 @@ func (l *Logs) Update(ctx context.Context, fn func(*LogsTx) error) error {
 		if err := fn(t); err != nil {
 			return err
 		}
-		if l.projector != nil && (len(batch.Events) > 0 || len(batch.Connections) > 0 || len(batch.RemovedEvents) > 0 || len(batch.RemovedConnections) > 0) {
+		if l.projector != nil && (len(batch.Events) > 0 || len(batch.Connections) > 0 || len(batch.RemovedEvents) > 0 || len(batch.RemovedConnections) > 0 || len(batch.RemovedFlows) > 0 || len(batch.RemovedGroups) > 0) {
 			state, _, err := t.Meta(ctx, "column_projection_state")
 			if err != nil {
 				return err
@@ -123,8 +133,8 @@ func (l *Logs) Update(ctx context.Context, fn func(*LogsTx) error) error {
 				}
 			}
 		}
-		if len(batch.RemovedEvents) > 0 || len(batch.RemovedConnections) > 0 {
-			return ct.pruneColumnOrphans(ctx, 128)
+		if ct.removed || len(batch.RemovedEvents) > 0 || len(batch.RemovedConnections) > 0 {
+			return ct.pruneColumnOrphans(ctx, 256)
 		}
 		return nil
 	})

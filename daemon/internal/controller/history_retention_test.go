@@ -15,7 +15,7 @@ import (
 
 func TestHourlyRetentionPrunesAndSurvivesRestart(t *testing.T) {
 	t.Parallel()
-	for _, hours := range []uint32{1, 12, 24} {
+	for _, hours := range []uint32{3} {
 		t.Run(fmt.Sprint(hours), func(t *testing.T) {
 			ctx := context.Background()
 			dir := newLogsTestDir(t)
@@ -59,7 +59,7 @@ func TestHourlyRetentionPrunesAndSurvivesRestart(t *testing.T) {
 
 func TestLegacyRetentionNormalizesToSupportedHours(t *testing.T) {
 	t.Parallel()
-	for days, hours := range map[int]int{0: 24, 1: 24, 7: 24, 30: 24} {
+	for days, hours := range map[int]int{0: logsRetentionHours, 1: logsRetentionHours, 7: logsRetentionHours, 30: logsRetentionHours} {
 		meta := historyMetadata{Retention: days}
 		meta.normalizeRetention()
 		if meta.RetentionHours != hours {
@@ -100,7 +100,53 @@ func TestExistingLogsRetentionAbove24HoursIgnoresRetiredImportMetadata(t *testin
 	c, p := newLogsTestController(t, dir)
 	p.barrier()
 	meta, e := c.logs.logs.SnapshotMeta(ctx)
-	if e != nil || meta.RetentionHours != 24 {
+	if e != nil || meta.RetentionHours != logsRetentionHours {
 		t.Fatalf("stored unsupported retention survived: %+v %v", meta, e)
+	}
+}
+
+func TestLogsDirectModeFreezePreservesLogsUntilProxyEnabled(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, p := newLogsTestController(t, newLogsTestDir(t))
+	// Freeze retention (direct / proxy-off mode).
+	c.logs.setPruneFrozen(true)
+	oldAt := time.Now().Add(-6 * time.Hour)
+	if err := c.RecordEvent(ctx, config.HistoryEvent{ID: "frozen-6h", At: oldAt, Kind: "operation", Title: "frozen fixture", Level: "info"}); err != nil {
+		t.Fatal(err)
+	}
+	// Trigger maintenance via barrier while frozen: 6h-old log must remain preserved and readable.
+	p.barrier()
+	if _, err := c.GetLogDetail(ctx, &pb.LogDetailRequest{EventId: "frozen-6h"}); err != nil {
+		t.Fatalf("frozen direct-mode log detail was unexpectedly pruned or hidden: %v", err)
+	}
+	// Unfreeze (proxy enabled / switched): immediate rolling 3h prune removes 6h-old log.
+	c.logs.setPruneFrozen(false)
+	p.barrier()
+	p.barrier()
+	if _, err := c.GetLogDetail(ctx, &pb.LogDetailRequest{EventId: "frozen-6h"}); err == nil {
+		t.Fatal("expected 6h-old log pruned after unfreezing")
+	}
+}
+
+func TestReadTokenReleaseClosesColumnSnapshotImmediately(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, p := newLogsTestController(t, newLogsTestDir(t))
+	at := time.Now().Add(-time.Minute)
+	f := config.FlowFact{Key: "s/rel/1", StartedAt: at, Domain: "release.test", Direction: "direct"}
+	p.observe(config.ObservationBatch{Session: "s", HighWater: 1, Collecting: true, Records: []config.Observation{{Session: "s", Sequence: 1, Kind: "started", At: at, Flow: &f}}})
+	page, err := c.QueryLogs(ctx, &pb.LogQuery{View: "activity"})
+	if err != nil || page.ReadToken == "" {
+		t.Fatalf("QueryLogs failed: %v", err)
+	}
+	r, err := c.readTokens.take(page.ReadToken, "logs")
+	if err != nil || r.columnSnapshot == nil || !r.columnSnapshot.Valid() {
+		t.Fatalf("expected live column snapshot before release: %v", err)
+	}
+	snap := r.columnSnapshot
+	c.readTokens.release(page.ReadToken)
+	if snap.Valid() {
+		t.Fatal("ColumnSnapshot stayed open after readTokens.release")
 	}
 }

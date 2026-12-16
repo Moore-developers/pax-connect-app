@@ -4,7 +4,7 @@ import PaxUI
 
 @MainActor
 enum AIClientMark {
-  static func shortName(_ code: String) -> String {
+  nonisolated static func shortName(_ code: String) -> String {
     switch code {
     case "claude": "Claude"
     case "codex": "Codex"
@@ -14,21 +14,38 @@ enum AIClientMark {
     }
   }
   private static let brandIcon: CGFloat = 24
+  private static let imageCache: NSCache<NSString, NSImage> = {
+    let cache = NSCache<NSString, NSImage>()
+    cache.countLimit = 16
+    cache.totalCostLimit = 2 * 1024 * 1024
+    return cache
+  }()
   static func image(_ client: AIClient) -> NSImage? {
-    let name: String
+    let key = client.code as NSString
+    if let cached = imageCache.object(forKey: key) { return cached }
+    let resolved: NSImage?
     switch client {
-    case .claude: name = "claude"
-    case .codex: name = "codex"
-    case .harness: name = "harness"
+    case .claude:
+      resolved = loadBundledPNG("claude")
+        ?? NSImage(systemSymbolName: client.symbol, accessibilityDescription: client.rawValue)
+    case .codex:
+      resolved = loadBundledPNG("codex")
+        ?? NSImage(systemSymbolName: client.symbol, accessibilityDescription: client.rawValue)
+    case .harness:
+      resolved = loadBundledPNG("harness")
+        ?? NSImage(systemSymbolName: client.symbol, accessibilityDescription: client.rawValue)
     case .antigravity:
-      return NSImage(systemSymbolName: client.symbol, accessibilityDescription: client.rawValue)
+      resolved = NSImage(systemSymbolName: client.symbol, accessibilityDescription: client.rawValue)
     }
+    if let resolved { imageCache.setObject(resolved, forKey: key, cost: 64 * 64 * 4) }
+    return resolved
+  }
+  private static func loadBundledPNG(_ name: String) -> NSImage? {
     guard
       let url = Bundle.module.url(
         forResource: name, withExtension: "png", subdirectory: "AIClients")
     else { return nil }
-    return NSImage(contentsOf: url)
-      ?? NSImage(systemSymbolName: client.symbol, accessibilityDescription: client.rawValue)
+    return ImageIODownsampler.load(url: url, pointSize: brandIcon, maxPixels: 64)
   }
   static func client(for code: String) -> AIClient? {
     switch code {

@@ -164,6 +164,7 @@ func (c *Controller) publishCatalog(ctx context.Context) {
 		return
 	}
 	var routes []*paxv1.NodeProfile
+	configRevByID := make(map[string]uint64, len(c.routes.catalog.Routes))
 	visible := map[string]uint32{}
 	hidden := map[string]uint32{}
 	for _, record := range c.routes.catalog.Routes {
@@ -180,6 +181,7 @@ func (c *Controller) publishCatalog(ctx context.Context) {
 		}
 		node.Revision = record.Revision
 		node.ConfigRevision = connectionVersion(record, view)
+		configRevByID[record.Config.ID] = node.ConfigRevision
 		node.ExitSummary = c.routes.exitResults[record.Config.ID]
 		node.CfEntry = (record.Config.Transport == "ws" || record.Config.Transport == "httpupgrade") && cfoptimizer.IsAddress(record.Config.Server)
 		node.Transport = record.Config.Transport
@@ -265,7 +267,7 @@ func (c *Controller) publishCatalog(ctx context.Context) {
 		}
 		c.tests.mu.Unlock()
 	}
-	c.current.RouteMeasurementProgress = c.measurementProgress()
+	c.current.RouteMeasurementProgress = c.measurementProgress(configRevByID)
 	c.current.ExitPoolState = c.exitPoolProto()
 	c.current.Routes = routes
 	c.current.CatalogRevision = c.routes.catalog.Revision

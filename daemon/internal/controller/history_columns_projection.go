@@ -89,6 +89,11 @@ func indexColumnBatch(ctx context.Context, tx *historystore.ColumnsTx, b history
 			flows[e.Flow.Key] = true
 		}
 	}
+	for _, key := range b.RemovedFlows {
+		if key != "" {
+			flows[key] = true
+		}
+	}
 	for key := range flows {
 		s, ok := summaries[key]
 		var err error
@@ -149,6 +154,12 @@ func projectColumnBatch(ctx context.Context, tx *historystore.ColumnsTx, b histo
 		for _, view := range []string{"activity", "access", "problems", "operations"} {
 			add(view, logViewKey(e, view))
 		}
+	}
+	for _, g := range b.RemovedGroups {
+		add("activity", g.Activity)
+		add("access", g.Access)
+		add("problems", g.Problem)
+		add("operations", g.Operation)
 	}
 	for _, key := range b.RemovedConnections {
 		add("activity", accessRecordID(key))
