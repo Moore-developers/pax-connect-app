@@ -220,6 +220,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
       header.heightAnchor.constraint(equalToConstant: PaxTheme.Dashboard.pageHeader),
       content.heightAnchor.constraint(greaterThanOrEqualToConstant: PaxTheme.Routing.minimumTable),
     ])
+    applyLanguage()
     observe()
   }
   private func buildTraffic() {
@@ -273,6 +274,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     guard !rulesBuilt else { return }
     rulesBuilt = true
     let controller = packagesController
+    controller.applyInterfaceLanguage(interfaceCopy.context)
     addChild(controller)
     let page = controller.view
     page.translatesAutoresizingMaskIntoConstraints = false

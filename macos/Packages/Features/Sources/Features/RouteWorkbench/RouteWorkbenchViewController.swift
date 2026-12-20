@@ -74,6 +74,12 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       table: interfaceCopy.text("routes.table_ax"),
       latencyHelp: interfaceCopy.text("routes.latency_help"),
       speedHelp: interfaceCopy.text("routes.speed_help"))
+    let isEN = interfaceCopy.context.language == .english
+    selectButton.title =
+      batchSelectionMode ? (isEN ? "Done" : "退出多选") : (isEN ? "Select" : "多选")
+    foldTimedOutButton.title =
+      hideTimedOutNodes
+      ? (isEN ? "Show Timed Out" : "显示超时节点") : (isEN ? "Hide Timed Out" : "隐藏超时节点")
     render()
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
@@ -234,6 +240,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       list.heightAnchor.constraint(greaterThanOrEqualToConstant: PaxTheme.Routes.headerHeight),
     ])
     table.menuForRow = { [weak self] id in self?.menu(id) ?? NSMenu() }
+    applyLanguage()
     observe()
   }
   override func viewDidAppear() {

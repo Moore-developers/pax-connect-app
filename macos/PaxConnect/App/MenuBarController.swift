@@ -1,4 +1,5 @@
 import AppKit
+import Features
 import Foundation
 import Observation
 import PaxClient
@@ -22,6 +23,9 @@ final class MenuBarController: NSObject {
 
   private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   private let renderer = MenuBarSpeedImageRenderer()
+  private let updateOverlay = MenuBarUpdateOverlay()
+  private var updateObserverActive = false
+  private var boundUpdateStore: AppUpdateStore?
   private var liveShmReader: PaxLiveShmReader?
   private var shmDisplayTimer: DispatchSourceTimer?
   private var consecutiveZeroTicks: Int = 0
@@ -65,6 +69,9 @@ final class MenuBarController: NSObject {
 
   func stop() {
     stopped = true
+    updateObserverActive = false
+    boundUpdateStore = nil
+    updateOverlay.closeAll()
     NSWorkspace.shared.notificationCenter.removeObserver(self)
     appearanceObservation?.invalidate()
     appearanceObservation = nil
@@ -72,6 +79,31 @@ final class MenuBarController: NSObject {
     liveShmReader?.close()
     liveShmReader = nil
     NSStatusBar.system.removeStatusItem(statusItem)
+  }
+
+  /// Binds `AppUpdateStore` so new versions trigger the non-activating menu-bar banner
+  /// and 120fps confirmation/progress popover automatically.
+  func bindUpdateStore(_ updateStore: AppUpdateStore) {
+    guard !updateObserverActive else { return }
+    updateObserverActive = true
+    boundUpdateStore = updateStore
+    observeUpdateStore(updateStore)
+  }
+
+  private func observeUpdateStore(_ updateStore: AppUpdateStore) {
+    guard updateObserverActive, !stopped else { return }
+    withObservationTracking {
+      _ = updateStore.state
+      _ = updateStore.dismissedPromptVersion
+      _ = languageContext()
+    } onChange: { [weak self, weak updateStore] in
+      Task { @MainActor [weak self, weak updateStore] in
+        guard let self, let updateStore, self.updateObserverActive, !self.stopped else { return }
+        self.observeUpdateStore(updateStore)
+      }
+    }
+    updateOverlay.sync(
+      store: updateStore, statusButton: statusItem.button, context: languageContext())
   }
 
   private func configureStatusButton() {
@@ -296,6 +328,9 @@ final class MenuBarController: NSObject {
   }
 
   @objc private func openStatusMenu(_ sender: NSStatusBarButton) {
+    if updateOverlay.isPopoverShown {
+      updateOverlay.closeAll()
+    }
     shmIdleParked = false
     consecutiveZeroTicks = 0
     refreshStatusButton()

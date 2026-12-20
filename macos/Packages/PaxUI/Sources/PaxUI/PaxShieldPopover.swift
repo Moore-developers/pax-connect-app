@@ -66,7 +66,7 @@ private final class PaxShieldFloatingPanel: NSPanel {
 }
 
 @MainActor
-private final class PaxShieldPopoverView: NSView {
+final class PaxShieldPopoverView: NSView {
   private let model: PaxShieldStatusModel
   private let onAudit: () -> Void
   private let onSettings: () -> Void

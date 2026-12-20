@@ -27,7 +27,7 @@ final class RoutingWorkbenchStore {
     var basis: String {
       let en =
         title == "Priority Rule" || title == "Geo Baseline" || title == "Direct Rules"
-        || title == "None"
+        || title == "Google Services" || title == "Default Route" || title == "None"
       guard sourceID != nil else { return en ? "None" : "无" }
       let parts = signature?.split(separator: "|", maxSplits: 1).map(String.init) ?? []
       guard parts.count == 2, let method = Method(rawValue: parts[0]) else {
@@ -206,7 +206,7 @@ final class RoutingWorkbenchStore {
   private(set) var search = ""
   private(set) var rulesSearch = ""
   private(set) var scene: Scene = .normal
-  private(set) var connections: [Connection]
+  var connections: [Connection]
   var now: Date
   var packages: [RulePackage] = []
   var selectedPackageID = "priority"

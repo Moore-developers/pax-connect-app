@@ -172,7 +172,9 @@ extension RouteWorkbenchViewController {
   func updateBatchSelectionBar() {
     let deletable = selectedTableIDs.filter { !store.isCurrent($0) }
     let activeProtected = deletable.count < selectedTableIDs.count
-    selectButton.title = batchSelectionMode ? "退出多选" : "多选"
+    let isEN = interfaceCopy.context.language == .english
+    selectButton.title =
+      batchSelectionMode ? (isEN ? "Done" : "退出多选") : (isEN ? "Select" : "多选")
     batchBar.apply(
       batchMode: batchSelectionMode, selectedCount: selectedTableIDs.count,
       deletableCount: deletable.count, activeProtected: activeProtected, canDelete: store.canEdit)

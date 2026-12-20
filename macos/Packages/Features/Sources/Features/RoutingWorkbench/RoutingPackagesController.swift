@@ -333,6 +333,7 @@ final class RoutingPackagesController: NSViewController, InterfaceLanguageConsum
     ])
     routeSurface.identifier = .init("routing-route-surface")
     sidebarHeight.isActive = true
+    applyLanguage()
     observe()
   }
   private func ruleDivider() -> NSView {

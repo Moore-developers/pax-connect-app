@@ -18,7 +18,7 @@ public final class PaxCurrentRouteCard: PaxCard {
   public var onOpenSettings: (() -> Void)?
 
   private var copy = Copy()
-  private var model = PaxCurrentRouteModel()
+  var model = PaxCurrentRouteModel()
   private var hasApplied = false
   private var lastTrendColor: NSColor?
   private var lastTrendTitle: String?
@@ -52,7 +52,10 @@ public final class PaxCurrentRouteCard: PaxCard {
   private let exitRow = PaxText.label("", font: PaxTheme.Typography.label(size: 12, weight: .medium))
   private let protoLabel = PaxText.label(
     "", font: PaxTheme.Dashboard.readoutFont(size: 10.5), secondary: true)
-  private let shieldBadge = PaxShieldMicroBadge()
+  let shieldBadge = PaxShieldMicroBadge()
+  #if DEBUG
+    var demoShieldOverlay: PaxShieldPopoverView?
+  #endif
 
   // 底部平滑 RTT 曲线 + 右侧 Y 轴微刻度（无硬水平分隔线）
   private let trend = PaxTimeSeriesChart(
@@ -425,5 +428,8 @@ public final class PaxCurrentRouteCard: PaxCard {
     if !note.isHidden {
       note.frame = NSRect(x: padX, y: stripY + stripH - 2, width: w, height: 14)
     }
+    #if DEBUG
+      layoutDemoShieldOverlay()
+    #endif
   }
 }

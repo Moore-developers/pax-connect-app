@@ -2,6 +2,44 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.1.1",
+      "date": "2026-12-20",
+      "zh": {
+        "headline": "恢复菜单栏自动更新顶部提示条与 120fps 确认浮层，修复部分界面中英文切换漏翻，并更新随包安装说明至 GPL-3.0 口径",
+        "highlights": [
+          {
+            "title": "恢复菜单栏自动更新提示条与 120fps 更新浮层",
+            "detail": "将两段式菜单栏更新提示（顶部无焦点弹簧提示条 + 点击展开 120fps 更新确认与实时进度浮层）重新接回单进程常驻菜单栏，并在冷启动阶段即刻绑定更新检查，无需打开主窗口即可第一时间收到新版本提醒。"
+          },
+          {
+            "title": "修复路由与线路页中英文切换漏翻",
+            "detail": "补齐线路管理页「多选 / 退出多选」「隐藏超时节点」以及分流规则页冷启动语言刷新逻辑，确保切换界面语言后各工作台文案保持完全一致。"
+          },
+          {
+            "title": "同步随包安装说明许可与双语文档截图",
+            "detail": "将随 DMG 附带的安装说明由早期 PolyForm Noncommercial 更新为当前整库 GPL-3.0（api/ 为 MIT）与 macOS 15.0+ 口径，并同步刷新中英双语产品截图与 README 说明。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Restored the menu-bar update banner and 120fps confirmation popover, fixed remaining UI language-switching misses, and updated bundled install notes to GPL-3.0",
+        "highlights": [
+          {
+            "title": "Restored Menu-Bar Update Banner & 120fps Popover",
+            "detail": "Re-wired the two-stage menu-bar update prompt (non-activating top spring banner plus 120fps content-adaptive confirmation and live progress popover) into the single-process resident menu bar, binding AppUpdateStore at cold launch so new releases alert promptly even without opening the main window."
+          },
+          {
+            "title": "Fixed Remaining Bilingual UI Switching Misses",
+            "detail": "Localized batch-select and hide-timeout controls on the Routes screen and applied cold-start language updates across Routing views so switching between English and Chinese remains consistent."
+          },
+          {
+            "title": "Updated Bundled Install Notes & Bilingual Docs",
+            "detail": "Aligned the bundled DMG install guide with the current GPL-3.0 license (api/ MIT) and macOS 15.0+ requirement, and refreshed bilingual product screenshots and README documentation."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.0",
       "date": "2026-12-20",
       "zh": {

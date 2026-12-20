@@ -61,7 +61,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   var _settings: SettingsWorkbenchViewController?
   var lazyTabs: [Int: LazyTabHostViewController] = [:]
   var appliedTabLanguage: [Int: (InterfaceLanguage, UInt64, String?)] = [:]
-  private weak var demoStore: WorkbenchDemoStore?
+  weak var demoStore: WorkbenchDemoStore?
   public init(store: WorkbenchDemoStore, language: InterfaceLanguageStore? = nil) {
     self.language = language
     self.demoStore = store

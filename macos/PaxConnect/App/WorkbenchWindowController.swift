@@ -19,7 +19,15 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   var onWindowClosed: (@MainActor () -> Void)?
 
   convenience init(language: InterfaceLanguageStore? = nil) {
+    #if DEBUG
+      if let forced = ProcessInfo.processInfo.environment["PAX_DEMO_LANG"] {
+        language?.choose(forced == "en" ? .english : .chinese)
+      }
+    #endif
     let demo = WorkbenchDemoStore()
+    if let context = language?.context {
+      demo.refreshPresentationLanguage(context)
+    }
     self.init(shell: WorkbenchShellViewController(store: demo, language: language), store: demo)
   }
   convenience init(

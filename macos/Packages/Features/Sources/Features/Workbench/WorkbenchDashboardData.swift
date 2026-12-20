@@ -53,7 +53,10 @@ extension WorkbenchDemoStore {
       } : []
     return DashboardRouteProjection.card(
       route: route, badge: badge, exitIP: isRunning ? "203.0.113.8" : nil,
-      running: isRunning, history: history, context: presentationContext)
+      exitRegion: isRunning ? (isEnglish ? "Los Angeles" : "洛杉矶") : nil,
+      running: isRunning, history: history,
+      activeConnections: isRunning ? 18 : 0, activeConnectionsKnown: isRunning,
+      context: presentationContext)
   }
 
   var dashboardTrafficModel: PaxTodayTrafficModel {
@@ -192,6 +195,22 @@ extension WorkbenchDashboardViewController {
       DashboardTrafficProjection.totalCard(
         snapshot: demoSnap, todayPage: nil, monthTotals: nil,
         range: live.totalRange, activeFilter: live.totalFilter, context: interfaceCopy.context))
+    if isRunning && live.currentUploadBps == 0 && live.currentDownloadBps == 0 {
+      let upPts: [Double] = [
+        18, 22, 31, 24, 28, 42, 36, 25, 30, 48, 39, 27, 33, 52, 41, 29, 34, 46, 38, 26, 31, 44, 37,
+        24,
+      ].map { $0 * 1024 }
+      let dnPts: [Double] = [
+        95, 118, 162, 128, 145, 220, 184, 132, 156, 248, 205, 144, 168, 260, 198, 148, 175, 232,
+        192, 138, 158, 214, 186, 154,
+      ].map { $0 * 1024 }
+      live.uploadSpeedHistory = upPts
+      live.downloadSpeedHistory = dnPts
+      live.currentUploadBps = 24 * 1024
+      live.currentDownloadBps = 154 * 1024
+      live.peakUploadBps = 52 * 1024
+      live.peakDownloadBps = 260 * 1024
+    }
     applyLiveSpeedCards()
     changesCard.apply(
       PaxInsightModel(

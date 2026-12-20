@@ -331,6 +331,7 @@ extension WorkbenchDashboardViewController {
   }
 
   func applyTraffic() {
+    if let store { applyDemoOverview(store); return }
     onPresentRegion?("today")
     if live.monthTotals == nil { loadMonthTotalsIfNeeded(deferred: live.totalRange == .today) }
     let running =

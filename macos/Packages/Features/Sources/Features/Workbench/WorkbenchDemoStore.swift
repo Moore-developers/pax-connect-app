@@ -67,6 +67,10 @@ public final class WorkbenchDemoStore {
     commands.owner = self
     publishSnapshot()
   }
+  public func refreshPresentationLanguage(_ context: PresentationContext) {
+    presentationContext = context
+    publishSnapshot()
+  }
   public func perform(_ intent: Intent) {
     defer { publishSnapshot() }
     switch intent {

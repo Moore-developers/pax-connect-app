@@ -88,52 +88,87 @@ extension WorkbenchShellViewController {
     /// `WorkbenchDemoStore` data — zero real user data, zero Accessibility permission needed.
     public func captureDemoScreenshots(to directory: String) async {
       guard let win = view.window else { return }
-      win.setContentSize(NSSize(width: 1280, height: 788))
+      win.setContentSize(NSSize(width: 1280, height: 800))
       win.layoutIfNeeded()
       let fm = FileManager.default
-      let languages: [(String, InterfaceLanguageChoice)] = [("zh", .chinese), ("en", .english)]
+      let forcedLang = ProcessInfo.processInfo.environment["PAX_DEMO_LANG"]
+      let languages: [(String, InterfaceLanguageChoice)] =
+        forcedLang == "en" ? [("en", .english)]
+        : forcedLang == "zh" ? [("zh", .chinese)]
+        : [("zh", .chinese), ("en", .english)]
       let screens: [(String, @MainActor () -> Void)] = [
-        ("overview", { self.showDashboardPage() }),
-        ("connections", { self.showRoutes() }),
+        ("overview", {
+          self.showDashboardPage()
+        }),
+        ("connections", {
+          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
+          self.showRoutes()
+        }),
         ("traffic", {
+          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
           self.showTrafficAnalysis()
           self._routing?.store.perform(.tab(.traffic))
         }),
         ("routing", {
+          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
           self.showTrafficAnalysis()
           self._routing?.store.perform(.tab(.rules))
         }),
         ("ai-usage", {
+          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
           self.showAIUsage()
           self.onboardingUsage?.store.perform(.page(.overview))
         }),
         ("session-detail", {
+          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
           self.showAISessions()
         }),
         ("profiles", {
+          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
           self.showAIUsage()
           self.onboardingUsage?.store.perform(.page(.profiles))
         }),
       ]
       for (code, choice) in languages {
         language?.choose(choice)
+        if let ctx = language?.context {
+          demoStore?.refreshPresentationLanguage(ctx)
+        }
+        dashboard.analysisStore.refreshDemoLanguage()
+        _routing?.store.refreshDemoLanguage()
         let dir = URL(fileURLWithPath: directory).appendingPathComponent(code, isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? await Task.sleep(for: .milliseconds(300))
+        try? await Task.sleep(for: .milliseconds(350))
         for (name, navigate) in screens {
           navigate()
           win.layoutIfNeeded()
           try? await Task.sleep(for: .milliseconds(450))
+          if name == "overview" {
+            win.layoutIfNeeded()
+            self.dashboard.routeCard.setDemoShieldPopoverVisible(true)
+            try? await Task.sleep(for: .milliseconds(200))
+          }
           guard let rootView = win.contentView?.superview ?? win.contentView else { continue }
           rootView.layoutSubtreeIfNeeded()
-          let bounds = rootView.bounds
-          guard let rep = rootView.bitmapImageRepForCachingDisplay(in: bounds) else { continue }
-          rootView.cacheDisplay(in: bounds, to: rep)
-          if let png = rep.representation(using: .png, properties: [:]) {
-            try? png.write(to: dir.appendingPathComponent("\(name).png"))
+          let outURL = dir.appendingPathComponent("\(name).png")
+          let proc = Process()
+          proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+          proc.arguments = ["-x", "-o", "-l", String(win.windowNumber), outURL.path]
+          do {
+            try proc.run()
+            proc.waitUntilExit()
+          } catch {}
+          if !fm.fileExists(atPath: outURL.path) {
+            let bounds = rootView.bounds
+            guard let rep = rootView.bitmapImageRepForCachingDisplay(in: bounds) else { continue }
+            rootView.cacheDisplay(in: bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+              try? png.write(to: outURL)
+            }
           }
         }
       }
+      dashboard.routeCard.setDemoShieldPopoverVisible(false)
       NSApp.terminate(nil)
     }
   #endif

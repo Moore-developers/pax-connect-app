@@ -216,14 +216,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     if maybeRunSelfUpdateE2EHook() { return }
     do {
-      let initialLanguage = InterfaceLanguageStore.resolvedInitialLanguage()
-      let catalog = try LanguageCatalog.bundledFast(initialLanguage: initialLanguage)
-      let directory = try FileManager.default.url(
-        for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-      )
-      .appendingPathComponent("Pax Connect/LanguagePacks", isDirectory: true)
-      let repository = LanguagePackRepository(directory: directory, catalog: catalog)
-      let language = InterfaceLanguageStore(catalog: catalog, repository: repository)
+      #if DEBUG
+        let demoLang = ProcessInfo.processInfo.environment["PAX_DEMO_LANG"]
+        let initialLanguage: InterfaceLanguage =
+          demoLang == "en" ? .english
+          : demoLang == "zh" ? .chinese
+          : InterfaceLanguageStore.resolvedInitialLanguage()
+        let catalog = try LanguageCatalog.bundledFast(initialLanguage: initialLanguage)
+        let directory = try FileManager.default.url(
+          for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        .appendingPathComponent("Pax Connect/LanguagePacks", isDirectory: true)
+        let repository = LanguagePackRepository(directory: directory, catalog: catalog)
+        let defaults: UserDefaults =
+          demoLang != nil
+          ? (UserDefaults(suiteName: "dev.moore.PaxConnect.demo.lang.\(UUID().uuidString)") ?? .standard)
+          : .standard
+        let language = InterfaceLanguageStore(
+          catalog: catalog, repository: repository, defaults: defaults)
+        if let demoLang {
+          language.choose(demoLang == "en" ? .english : .chinese)
+        }
+      #else
+        let initialLanguage = InterfaceLanguageStore.resolvedInitialLanguage()
+        let catalog = try LanguageCatalog.bundledFast(initialLanguage: initialLanguage)
+        let directory = try FileManager.default.url(
+          for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        .appendingPathComponent("Pax Connect/LanguagePacks", isDirectory: true)
+        let repository = LanguagePackRepository(directory: directory, catalog: catalog)
+        let language = InterfaceLanguageStore(catalog: catalog, repository: repository)
+      #endif
       self.language = language
       Task { await language.loadInstalled() }
       finishLaunching()
@@ -265,6 +288,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       onToggleProxy: { [weak self] in self?.toggleProxyFromMenu() },
       onOpenDestination: { [weak self] dest in self?.openMainWindow(destination: dest) },
       onQuit: { NSApp.terminate(nil) })
+    if debugSocket == nil {
+      menuBarController?.bindUpdateStore(appUpdateStore)
+    }
 
     // Kick off single-engine connection concurrently with AppKit window layout & paint.
     recoverBackend()

@@ -35,6 +35,10 @@ extension WorkbenchDashboardViewController {
 
   func tickLiveSpeed() {
     guard pageVisible, telemetry?.windowVisible != false else { return }
+    if let store {
+      applyDemoOverview(store)
+      return
+    }
     let running =
       liveConnection.map { $0.status == .protected || $0.status == .degraded }
       ?? (store?.isRunning == true)
