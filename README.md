@@ -4,129 +4,145 @@
 
 # Pax Connect
 
-**A 24 MB pure AppKit Mac proxy & AI coding cockpit — zero YAML, leak-safe by default, 120Hz native.**
+**Native 22.8 MB macOS proxy client — an open-source Surge & Clash Verge alternative for Apple Silicon.**
 
-Built in Swift 6 and Go for Apple Silicon. Instant split routing, fail-closed pinned routes, 1-click Claude/browser leak checks, floating context-cost guard, and a 0.12 ms local MCP server — with zero Electron overhead.
+Pure AppKit (Swift 6) + embedded `sing-box 1.14.10` (`GPL-3.0`). Zero YAML, per-app & CLI TUN routing, 2-hop chains, fail-closed pinned routes, and 1-click DNS/WebRTC/egress checks — plus optional local AI coding cost tracking and a 0.12 ms MCP server.
 
 [![Platform](https://img.shields.io/badge/macOS_15.0%2B-Apple_Silicon-black?logo=apple)](#install)
 ![Pure AppKit](https://img.shields.io/badge/UI-Pure_AppKit_%C2%B7_120Hz_Liquid_Glass-0f766e)
-![Footprint](https://img.shields.io/badge/DMG-24_MB_%C2%B7_0.1%25_Idle_CPU-10b981)
-[![Built on sing-box](https://img.shields.io/badge/core-sing--box_1.14.8-5c6bc0)](https://github.com/SagerNet/sing-box)
+![Footprint](https://img.shields.io/badge/DMG-22.8_MB_%C2%B7_0.1%25_Idle_CPU-10b981)
+[![Built on sing-box](https://img.shields.io/badge/core-sing--box_1.14.10-5c6bc0)](https://github.com/SagerNet/sing-box)
 [![Latest release](https://img.shields.io/github/v/release/Moore-developers/pax-connect-app?include_prereleases&label=release)](https://github.com/Moore-developers/pax-connect-app/releases/latest)
 [![Stars](https://img.shields.io/github/stars/Moore-developers/pax-connect-app?style=flat&color=f59e0b)](https://github.com/Moore-developers/pax-connect-app/stargazers)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-[Download Latest DMG](https://github.com/Moore-developers/pax-connect-app/releases/latest) ·
+[Download DMG (22.8 MB)](https://github.com/Moore-developers/pax-connect-app/releases/latest) ·
 [Homebrew](#install) ·
+[Compare](#how-pax-compares) ·
 [Performance](#native-performance-built-for-apple-silicon) ·
-[Compare](#built-for-mac-developers-how-pax-compares) ·
-[Website](https://paxproxy.org) ·
+[Website](https://paxproxy.org/en/) ·
 [中文](README.zh-CN.md)
 
 </div>
+
+```sh
+brew install --cask moore-developers/tap/pax-connect
+```
+
+<div align="center">
+<sub>If Pax Connect replaces a heavy proxy or saves you hours of YAML tuning, please consider giving it a <a href="https://github.com/Moore-developers/pax-connect-app/stargazers"><b>Star</b></a> — at 75★ it qualifies for the official <code>homebrew-cask</code> catalog.</sub>
+</div>
+
+<br>
 
 https://github.com/user-attachments/assets/ff5f8fed-ce1c-40df-8d70-400bcb0355e1
 
 <div align="center">
 
-<sub>▶ 30s product preview (60fps) · Watch the full 37s Launch Film at <a href="https://paxproxy.org/en/">paxproxy.org</a> · <code>brew install --cask moore-developers/tap/pax-connect</code></sub>
+<sub>▶ 30s product preview (60fps) · Watch the full 37s Launch Film at <a href="https://paxproxy.org/en/">paxproxy.org/en/</a></sub>
 
 <br><br>
 
-<img src="docs/images/en/overview.webp" width="880" alt="Pax Connect overview: current route, daily traffic, AI model usage trend and ranking">
+<img src="docs/images/en/overview.webp" width="880" alt="Pax Connect overview: active route, daily traffic, routing breakdown and optional local AI usage">
 
-<sub>100% local · Zero telemetry · Demo mode with simulated data. Pax Connect ships no servers or nodes — bring your own routes and APIs.</sub>
+<sub>100% local · Zero telemetry · Demo mode uses simulated data. Pax Connect ships no servers or proxy nodes — bring your own subscriptions and routes.</sub>
 
 </div>
 
 ---
 
+## Why Pax Connect (v2.1)
+
+Most desktop proxies wrap Electron/Chromium or WebViews, consume 300–600+ MB idle RAM, and still force manual YAML rules when you need per-app routing, leak checks, or 2-hop residential chains. Pax Connect v2 is engineered as a **two-process, single-engine** native Mac client:
+
+- **Zero-drop background updates:** `pax-engine` has its own source/ruleset fingerprint decoupled from the app version. UI, AI usage, and MCP updates swap silently **without asking for your password or dropping your active proxy**.
+- **True native efficiency:** Closing the window tears down the AppKit view tree, closes read-only SQLite handles, and hides the Dock icon — leaving only the menu bar item and the single `pax-engine` process.
+- **Built for daily Mac proxy work first:** Import Clash/Mihomo YAML, `sing-box` JSON, Base64 subscriptions, or VLESS/REALITY/Hysteria2/VMess/Trojan/AnyTLS/Shadowsocks links directly — zero YAML editing required.
+
 ## Native performance, built for Apple Silicon
 
-Most cross-platform proxies wrap Chromium or WebViews, burn 300–600+ MB idle RAM, and stall when logs grow. Pax Connect is engineered natively down to macOS system frameworks (measured on Apple M1, `darwin/arm64`):
+Measured on Apple M1 (`darwin/arm64`):
 
 | Metric | Pax Connect | Engineering behind it |
 |---|---|---|
-| **Installer / `.app` size** | **24 MB DMG · 75 MB `.app`** | 4-in-1 unified Go binary + Swift WMO/Thin LTO + Apple `NIOTS` (zero BoringSSL) + ULMO LZMA |
-| **Idle CPU & daemon RAM** | **App 0.0% · Daemon 0.1% CPU · ~115 MB** | Native `/usr/lib/libsqlite3.dylib` + pure C UDFs (-67% to -76% daemon memory footprint) |
-| **Proxy toggle & routing** | **0.22 ms** (**1,600×** faster) | Zero-subprocess `SCPreferences` / `SCDynamicStore` / `PF_ROUTE` + automatic daemon self-heal |
-| **1M-row logs & 120Hz UI** | **< 15 ms tab switch · 0 white-flash** | In-memory rollups, sub-millisecond live log push, and ProMotion 120Hz GPU charts |
-| **Local MCP hot path** | **0.12 ms · 10 focused tools** | Persistent Unix socket HTTP/2 pool, zero subprocesses, 83% smaller LLM tool schema |
+| **Installer / `.app` size** | **22.8 MB DMG · 76 MB `.app`** | Two-process single-engine Go binary (`pax-engine`) + Swift WMO/Thin LTO + Apple `NIOTS` (zero BoringSSL) + ULMO LZMA |
+| **Idle CPU & daemon RAM** | **App 0.0% · Engine 0.1% CPU · ~115 MB** | Native `/usr/lib/libsqlite3.dylib` + pure C UDFs + window-destroy memory reclamation |
+| **Proxy toggle & routing** | **0.22 ms** (**1,600×** faster) | Zero-subprocess `SCPreferences` / `SCDynamicStore` / `PF_ROUTE` + on-demand LaunchDaemon Socket Activation |
+| **1M-row logs & 120Hz UI** | **< 15 ms tab switch · 0 white-flash** | `4 KB` shared-memory live feed + read-only SQLite WAL mmap + ProMotion 120Hz GPU charts |
+| **Local MCP hot path** | **0.12 ms · 10 core tools** | Persistent Unix socket HTTP/2 pool, zero subprocesses, 83% leaner LLM tool schema |
 
-> Open **About** inside Pax at any time to verify live CPU/memory charts and clean up local data per category.
+> Open **About** inside Pax at any time to inspect live CPU/memory charts and clean local data by category.
 
 ---
 
-## Built for Mac developers: how Pax compares
+## How Pax compares
 
-General-purpose proxies get traffic through, but leave terminal routing, leak verification, and AI spend control to scattered scripts. Pax unifies the entire workflow in one native Mac app:
-
-| | **Pax Connect** | **Clash Verge Rev / Clash** | **v2rayN** | **Surge** |
+| | **Pax Connect** | **Clash Verge Rev** | **v2rayN** | **Surge** |
 |---|---|---|---|---|
-| **Interface & footprint** | Pure AppKit · 120Hz Liquid Glass · **24 MB DMG** | Cross-platform WebView (Tauri) | Cross-platform (Avalonia) | Native macOS / iOS |
-| **Defaults** | Zero-YAML CN/overseas split + DoH/WebRTC guard | Rule templates & manual YAML | Manual routing & core setup | Power-user profiles & scripts |
-| **Terminal (`claude`, `codex`)** | TUN takeover + point-and-click `.app` / CLI rules | TUN or custom rules | TUN / system proxy | Enhanced Mode |
+| **UI & footprint** | Pure AppKit · **22.8 MB DMG** | Cross-platform WebView (Tauri) | Cross-platform (Avalonia) | Native macOS / iOS |
+| **Core & formats** | **`sing-box 1.14.10`** · imports Clash YAML, JSON, VLESS, Hysteria2 | Mihomo / Clash YAML | Xray / sing-box | Proprietary engine |
+| **Default routing** | Zero-YAML CN/overseas split + DoH/WebRTC guard | Rule templates & manual YAML | Manual routing & core setup | Power-user profiles & scripts |
+| **Per-app & CLI TUN** | Point-and-click `.app` / executable path rules | TUN or custom YAML | TUN / system proxy | Enhanced Mode |
+| **2-hop proxy chains** | Right-click 1-second relay → static/residential exit | Manual `dialer-proxy` YAML | Limited / manual | Policy / chaining |
 | **Pinned-route cutoff** | Built-in: blocks new traffic & drops stale sockets | Custom fallback rules | Not built-in | Policy / scripting |
-| **Browser & Claude check** | 1-click Mac vs. browser IP, 6 Claude checks, DNS/WebRTC | Not built-in | Not built-in | Not built-in |
-| **AI cost & context guard** | 4 tools locally + **floating context monitor** + profiles | Not built-in | Not built-in | Not built-in |
-| **Agent-native MCP** | **10 core tools · 0.12 ms** (4 AI clients) | Not built-in | Not built-in | Not built-in |
-| **Platform & price** | macOS 15.0+ (Apple Silicon) · Free & Open Source (GPL-3.0) | Win / Mac / Linux · Free | Win / Mac / Linux · Free | Mac / iOS · Paid (\$49.99+) |
+| **Leak & egress checks** | 1-click Mac vs. browser IP, DNS/WebRTC/IPv6, Claude 6-point audit | Not built-in | Not built-in | Not built-in |
+| **Non-disruptive updates** | UI/MCP updates apply without dropping active proxy | Full app restart | Full app restart | Native updates |
+| **Optional AI & MCP** | Local cost guard (4 tools) + 10-tool 0.12 ms MCP | Not built-in | Not built-in | Not built-in |
+| **Platform & price** | macOS 15.0+ (Apple Silicon) · Free & GPL-3.0 | Win / Mac / Linux · Free | Win / Mac / Linux · Free | Mac / iOS · Paid (\$49.99+) |
 
-> **Choosing the right fit:** Need Windows or Linux? Use **Clash Verge Rev** or **v2rayN**. Need iOS sync and HTTPS MITM debugging? Use **Surge**. On Apple Silicon Mac and want a fast, zero-YAML client purpose-built for AI coding? Try **Pax Connect**.
+> **Choosing the right fit:** Need Windows or Linux? Pick **Clash Verge Rev** or **v2rayN**. Need iOS sync and HTTPS MITM scripting? Pick **Surge**. On an Apple Silicon Mac and want a lightweight, open-source, zero-YAML `sing-box` client with built-in leak protection? Try **Pax Connect**.
 
 ---
 
-## 1. Leak-safe split routing & 1-click Claude check
+## 1. Zero-YAML split routing, 2-hop chains & leak checks
 
 <img src="docs/images/en/routing.webp" width="880" alt="Routing rules with built-in packages, application and process priority rules">
 
-- **Zero-YAML split routing from minute one:** Import share links, Base64 subscriptions, Clash YAML, sing-box JSON, or manual `SOCKS5`/`HTTP`/`HTTPS`. Bundled offline Geo rules route **LAN → Direct**, **Google → Proxy** (ahead of CN), **CN → Direct**, and **everything else → Proxy** (plus an optional ad-block package).
-- **DNS & WebRTC protection on by default:** Overseas DNS uses proxy DoH (`1.1.1.1`/`8.8.8.8`), domestic DNS uses CN DoH (`223.5.5.5`/`119.29.29.29`) with no plaintext fallback (or enable **Strict DNS Privacy**). Public WebRTC STUN routes through the proxy by default.
-- **Three safeguards for sensitive AI accounts:** Enable the built-in **Claude package** (core + Google login/Stripe/Persona); **pinned routes refuse new connections/DNS and close stale sockets** if unhealthy while TUN is active; and **2-hop chains** pair any relay with a clean static or residential exit.
-- **On-demand egress & Claude 6-point audit (zero background probing):** Runs a silent loopback check in your default browser to catch Mac-vs-browser IP mismatches, verifies Claude web & API egress, status, CF colo, HTTP/TLS, and local `Claude Code-doctor-probe` Keychain entries, plus multi-source IP & DNS/WebRTC/IPv6 leak checks.
+- **Instant CN/overseas split:** Import share links, Base64 subscriptions, Clash/Mihomo YAML, `sing-box` JSON, or manual `SOCKS5`/`HTTP`/`HTTPS`. Bundled offline Geo rules route **LAN → Direct**, **Google → Proxy** (ahead of CN), **CN → Direct**, and **everything else → Proxy** (plus optional ad-block).
+- **Per-app & CLI routing without global proxy:** Bind `.app` bundles or terminal executables (such as `claude`, `codex`, `agy` / Antigravity, browsers, or dev tools) directly to any exit — no `HTTP_PROXY` env vars required under TUN.
+- **2-hop chains & fail-closed pinned routes:** Right-click to pair any relay node with a clean static or residential exit. When TUN is active, **pinned routes refuse new connections/DNS and close stale sockets** if the bound node drops — no silent fallback to direct.
+- **DNS & WebRTC protection on by default:** Overseas DNS uses proxy DoH (`1.1.1.1`/`8.8.8.8`), domestic DNS uses CN DoH (`223.5.5.5`/`119.29.29.29`) with no plaintext fallback (or switch on **Strict DNS Privacy**). Public WebRTC STUN routes through the proxy.
+- **On-demand 1-click egress & Claude 6-point audit (zero background probing):** Compares Mac vs. default browser exit IPs via a silent loopback page, runs multi-source IP & DNS/WebRTC/IPv6 checks, and audits Claude web/API egress, status, CF colo, HTTP/TLS, and local Keychain probes.
 
 ---
 
-## 2. Routes, Cloudflare optimizer, and live traffic
+## 2. Routes, Cloudflare IP optimizer & 120Hz traffic monitor
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/en/connections.webp" alt="Routes list with groups, latency, download speed and daily traffic"><br><b>Routes, 2-hop chains &amp; daily traffic</b><br><sub>Independent latency, speed, and exit tests. Hover daily traffic for 5m / 1h(2h) / 24h thresholds and Top 3 targets.</sub></td>
+    <td width="50%"><img src="docs/images/en/connections.webp" alt="Routes list with groups, latency, download speed and daily traffic"><br><b>Routes, 2-hop chains &amp; daily traffic</b><br><sub>Independent latency, speed, and exit tests. Hover daily traffic for 5m / 1h(2h) / 24h breakdowns and Top 3 targets.</sub></td>
     <td width="50%"><img src="docs/images/en/traffic.webp" alt="Traffic monitoring by application with actual route and matched rule"><br><b>120Hz per-app traffic &amp; 1M-row logs</b><br><sub>Live exit route, matched rule, connections, and blocks per app, process, or domain — add rules in 1 click or filter millions of SQLite logs in &lt;15 ms.</sub></td>
   </tr>
 </table>
 
-- **Built-in Cloudflare IP optimizer:** Benchmark CF edge IPs directly for latency, region, and download speed, and validate candidates against your route draft before saving.
-- **Proactive alerts & unified menu bar:** Get macOS alerts on per-app traffic spikes. Toggle proxy, switch routes (auto-closing stale sockets), and glance at AI session status cleanly from the menu bar.
+- **Built-in Cloudflare IP optimizer:** Benchmark CF edge IPs for latency, region, and download speed, and validate candidates against your route draft before saving.
+- **Traffic alerts & unified menu bar:** Get macOS alerts on per-app spikes. Toggle proxy, switch routes (auto-closing stale sockets), and check status right from the menu bar.
 
 ---
 
-## 3. Catch context bloat early — before it burns your quota
+## 3. Optional developer toolkit (works even with proxy off)
+
+Everything below is strictly optional and **never intercepts AI prompts, API keys, or requests**. If you only want a pure Mac proxy, you can ignore it entirely.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/en/ai-usage.webp" alt="AI usage overview with estimated cost, tokens, requests and cache hit rate"><br><b>4 coding tools, one 100% local ledger</b><br><sub>Reads <b>Claude Code, Codex, DeepSeek Harness, and Antigravity</b> directly from disk — API-equivalent cost, tokens, cache hit rate, latency, and TPS. Prompts and keys never touch a gateway.</sub></td>
-    <td width="50%"><img src="docs/images/en/context-monitor.webp" alt="Floating session context monitor with Safe, Warning, and Over-Limit bands"><br><b>Floating context monitor &amp; savings advisor</b><br><sub>Stays docked while you code, tracking live context growth across <b>Safe / Warning / Over-Limit</b> bands and forecasting how much you save by starting a fresh session.</sub></td>
+    <td width="50%"><img src="docs/images/en/ai-usage.webp" alt="AI usage overview with estimated cost, tokens, requests and cache hit rate"><br><b>Local AI cost ledger (4 coding tools)</b><br><sub>Reads <b>Claude Code, Codex, DeepSeek Harness, and Antigravity</b> directly from disk — API-equivalent cost (incl. <b>Gemini Helium</b>), tokens, cache hit rate, latency, and TPS.</sub></td>
+    <td width="50%"><img src="docs/images/en/context-monitor.webp" alt="Floating session context monitor with Safe, Warning, and Over-Limit bands"><br><b>Floating context guard &amp; savings advisor</b><br><sub>Docks unobtrusively while you code (<code>Option+Shift+W</code>), tracking context growth across <b>Safe / Warning / Over-Limit</b> bands and estimating savings from starting fresh.</sub></td>
   </tr>
 </table>
 
 <details>
-<summary><b>See per-session cost &amp; subagent breakdown screenshot</b></summary>
+<summary><b>API Profiles workbench, session cost breakdown &amp; 0.12 ms local MCP (10 tools)</b></summary>
+<br>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/en/profiles.webp" alt="API profiles for Claude Code and Codex"><br><b>API profiles workbench</b><br><sub>Auto-detects official logins, APIs, and relays for Claude Code &amp; Codex with config validation, diff previews, clean apply, and 1-click reset.</sub></td>
+    <td width="50%"><b>Local MCP server (10 core tools · 0.12 ms)</b><br><br>1-click setup in <b>Settings → MCP</b> for <b>Claude Code, Codex, DeepSeek Harness, and Antigravity</b>.<br><br>• <b>83% leaner schema:</b> Trimmed from 59 to 10 focused tools (<code>read</code> default / opt-in <code>control</code>) to save input tokens.<br>• <b>Persistent UDS HTTP/2 pool:</b> 0.12–0.15 ms warm calls, zero subprocesses, full concurrent execution.<br><br><sub>Try asking: <i>"Check Pax logs for why Anthropic API timed out and run a route diagnostic."</i></sub></td>
+  </tr>
+</table>
 <br>
 <img src="docs/images/en/session-detail.webp" width="880" alt="Session costs showing Safe, Warning, and Over-Limit bands, cost ratio, and extra over-limit cost">
 </details>
-
----
-
-<a id="mcp-access"></a>
-## 4. API profiles workbench & 0.12 ms local MCP
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/en/profiles.webp" alt="API profiles for Claude Code and Codex"><br><b>Hardened API profiles workbench</b><br><sub>Auto-detects official logins, official APIs, and relays for Claude Code &amp; Codex. Save multiple endpoints, validate configs, preview diffs, apply cleanly, or reset in 1 click.</sub></td>
-    <td width="50%"><b>Local MCP server (10 core tools · 0.12 ms)</b><br><br>1-click setup in <b>Settings → MCP</b> for <b>Claude Code, Codex, DeepSeek Harness, and Antigravity</b> (with built-in Usage Guide &amp; copyable prompts).<br><br>• <b>83% leaner tool schema:</b> Trimmed from 59 to 10 focused tools across 2 tiers (<code>read</code> default / opt-in <code>control</code>) to save LLM input tokens.<br>• <b>Persistent UDS HTTP/2 pool:</b> 0.12–0.15 ms warm calls, zero subprocesses, full concurrent tool execution.<br><br><sub>Ask your agent directly:</sub><br><sub>• <i>"Check Pax logs for why Anthropic API timed out and run a route diagnostic."</i></sub><br><sub>• <i>"Which session had the highest over-limit context cost this week?"</i></sub></td>
-  </tr>
-</table>
 
 ---
 
@@ -134,26 +150,26 @@ General-purpose proxies get traffic through, but leave terminal routing, leak ve
 
 > **Requirements:** **Apple Silicon** Mac running **macOS 15.0 or later**. Intel Macs are not supported.
 
-### Option 1: Download Latest DMG *(always up to date)*
-1. Download the ~24 MB DMG from the [latest release](https://github.com/Moore-developers/pax-connect-app/releases/latest).
-2. Drag `PaxConnect.app` into **Applications**, eject the DMG, and launch it.
-3. **First launch (unnotarized beta):** Open **System Settings → Privacy & Security**, click **Open Anyway** next to Pax Connect, and confirm. *(Do not disable Gatekeeper.)*
-
-### Option 2: Homebrew Cask
+### Option 1: Homebrew Cask *(recommended)*
 ```sh
 brew install --cask moore-developers/tap/pax-connect
 ```
-<sub>Maintained at [Moore-developers/homebrew-tap](https://github.com/Moore-developers/homebrew-tap). If the tap lags slightly behind a fresh GitHub release, Pax Connect's built-in updater will bring you right up to date.</sub>
+<sub>Maintained at [Moore-developers/homebrew-tap](https://github.com/Moore-developers/homebrew-tap). Upgrade anytime with `brew upgrade --cask moore-developers/tap/pax-connect` or Pax's built-in updater.</sub>
 
-- **Built-in auto-updates:** Check for updates automatically or on demand — downloads stream directly to disk (0 RAM spike) with **Ed25519 signature verification**, SHA-256 checks, and atomic rollback.
+### Option 2: Download Latest DMG *(22.8 MB)*
+1. Download `PaxConnect-*-arm64.dmg` from the [latest release](https://github.com/Moore-developers/pax-connect-app/releases/latest).
+2. Drag `PaxConnect.app` into **Applications**, eject the DMG, and launch it.
+3. **First launch (unnotarized beta):** Open **System Settings → Privacy & Security**, click **Open Anyway** next to Pax Connect, and confirm. *(Do not disable Gatekeeper.)*
+
+- **Built-in updates (Ed25519 verified):** Streaming to disk with SHA-256 verification and atomic rollback. Starting from v2.1, UI/MCP-only updates apply without dropping your active proxy or prompting for a password. *(Upgrading from 1.x? Install 2.x once via Homebrew or DMG due to the unified `pax-engine` layout.)*
 
 <details>
-<summary><b>First-run notes &amp; local data</b></summary>
+<summary><b>First-run notes &amp; local data locations</b></summary>
 
-- **Admin password once to install the background engine:** Entered inside Pax to install the LaunchDaemon (`dev.moore.pax-engine`). Never modifies `sudoers` or caches your password.
-- **Disable other VPN / TUN apps** before enabling Pax TUN mode.
-- **Closing the window keeps Pax running** in the menu bar. Press **⌘Q** to quit completely; turning the proxy off restores your system network.
-- **Language & data:** Switch EN / 简体中文 live in Settings. Local data lives in `~/Library/Application Support/Pax Connect/` (`0600` private files — do not share); logs live in `~/Library/Logs/Pax Connect/`.
+- **One-time admin password for TUN:** Entered inside Pax to register the `dev.moore.pax-engine` LaunchDaemon (pure Socket Activation). Never modifies `sudoers` or caches your password.
+- **Disable other VPN / TUN apps** before turning on Pax TUN mode.
+- **Window close vs. quit:** Closing the window releases the UI and stays in the menu bar. Press **⌘Q** to quit completely; disabling the proxy restores system network settings.
+- **Language & data:** Switch EN / 简体中文 live in Settings. Local data lives in `~/Library/Application Support/Pax Connect/` (`0600` private permissions — do not share); logs live in `~/Library/Logs/Pax Connect/`.
 
 </details>
 
@@ -161,10 +177,10 @@ brew install --cask moore-developers/tap/pax-connect
 
 ## Privacy & boundaries
 
-- **Zero telemetry, bring your own routes.** Independent client (not an official sing-box app); provides no proxy servers or API credits.
+- **Zero telemetry, bring your own routes.** Independent client (not an official `sing-box` app); provides no proxy servers or API credits.
 - **Security boundaries:** Pinned-route cutoff operates while Pax and TUN are active (no OS crash firewall if Pax crashes or TUN exits); app-internal DoH and non-TUN traffic bypass TUN DNS.
 - **Cost & storage:** AI costs are local API-equivalent estimates, not provider bills. Credentials use `0600` file permissions, not an encrypted keychain vault.
-- **MCP:** Requires Pax to be running; tool results (logs, domains, sessions) may be sent to your AI client's provider. Details: [paxproxy.org/privacy](https://paxproxy.org/privacy/).
+- **MCP:** Requires Pax running; tool results (logs, domains, sessions) may be sent to your AI client's provider. Privacy policy: [paxproxy.org/en/privacy/](https://paxproxy.org/en/privacy/).
 
 ---
 
@@ -173,7 +189,7 @@ brew install --cask moore-developers/tap/pax-connect
 <details>
 <summary><b>Supported protocols &amp; import formats</b></summary>
 
-Share links, Base64 subscriptions, Clash/Mihomo YAML, sing-box JSON, or manual entry (see [`daemon/internal/importers`](daemon/internal/importers)):
+Share links, Base64 subscriptions, Clash/Mihomo YAML, `sing-box` JSON, or manual entry (see [`daemon/internal/importers`](daemon/internal/importers)):
 
 - **Tunnel protocols:** `VLESS` (REALITY, Vision, WebSocket, HTTPUpgrade, single-service gRPC with TLS/REALITY) · `VMess` · `Trojan` · `Hysteria2` (salamander) · `AnyTLS` · `Shadowsocks`
 - **Manual proxies:** `SOCKS5` · `HTTP` · `HTTPS` (optional auth and SNI)
@@ -182,22 +198,20 @@ Share links, Base64 subscriptions, Clash/Mihomo YAML, sing-box JSON, or manual e
 </details>
 
 <details>
-<summary><b>Architecture (strict privilege separation &amp; 4-in-1 binary)</b></summary>
+<summary><b>Two-process single-engine architecture (v2.x)</b></summary>
 
 ```mermaid
 flowchart LR
-    App["Pax Connect.app<br/>(Pure AppKit + Apple NIOTS, user)"]
-    MCP["pax-mcp<br/>(stdio MCP · 10 tools, user)"]
-    D["pax-engine<br/>(single Go engine · root LaunchDaemon / pre-auth unpriv)<br/>embedded patched sing-box 1.14.8 · TUN · DoH · rules · stats"]
-    C["pax-mcp / pax-ai-helper<br/>(standalone short-lived CLIs · 0 sing-box / gRPC)<br/>MCP adapter · AI usage ledger · AI profiles"]
-    App <-- "gRPC over Unix socket" --> D
-    MCP <-- "persistent HTTP/2 UDS" --> D
-    D -- "manages" --> C
+    App["PaxConnect.app<br/>(Pure AppKit + Apple NIOTS, user)<br/>resident menu bar + on-demand window"]
+    E["pax-engine<br/>(single Go engine · root LaunchDaemon)<br/>embedded patched sing-box 1.14.10 · TUN · DoH · rules · SQLite writer"]
+    CLI["pax-mcp / pax-ai-helper<br/>(standalone short-lived CLIs · 0 sing-box / gRPC)"]
+    App <-- "4 KB live.shm + 12B UDS frames + read-only SQLite WAL" --> E
+    CLI <-- "persistent HTTP/2 UDS" --> E
 ```
 
-- `pax-engine` unifies core forwarding and control plane in a single Go binary; `pax-mcp` (plus `pax-mcp-launcher` symlink) and `pax-ai-helper` ship as standalone lightweight CLIs with zero sing-box/gRPC dependencies.
-- `Pax Connect.app` runs as your user (resident menu bar + on-demand main window destroyed on close); `pax-engine` runs as a root LaunchDaemon only when authorized (embedding checksum-verified patched [sing-box](https://github.com/SagerNet/sing-box) 1.14.8).
-- UI and `pax-mcp` communicate solely via typed gRPC in [`api/`](api). Details: [`docs/architecture/runtime.md`](docs/architecture/runtime.md), [`docs/architecture/singbox.md`](docs/architecture/singbox.md).
+- `PaxConnect.app` owns the menu bar and on-demand window (destroyed on close to reclaim heap pages) and reads SQLite WAL / `live.shm` directly.
+- `pax-engine` unifies core forwarding and control plane in a single Go binary with an independent source/ruleset fingerprint and embeds checksum-verified patched [sing-box](https://github.com/SagerNet/sing-box) `1.14.10`.
+- `pax-mcp` and `pax-ai-helper` ship as standalone lightweight CLIs with zero `sing-box`/gRPC dependencies. Details: [`docs/architecture/runtime.md`](docs/architecture/runtime.md), [`docs/architecture/singbox.md`](docs/architecture/singbox.md).
 
 </details>
 
@@ -207,21 +221,21 @@ flowchart LR
 **Prerequisites:** Apple Silicon Mac (macOS 15.0+), Xcode 26+ (Swift 6), Go 1.26.x ([`daemon/go.mod`](daemon/go.mod)), Python 3, `patch`.
 
 ```sh
-make daemon                        # unified Go daemon/core binary (arm64) -> build/
-make app                           # builds daemon + AppKit app -> build/DerivedData/...
-python3 scripts/release.py 2.0.0 --local-only  # ad-hoc signed Release app + ULMO DMG -> build/releases/
+make daemon                                    # build pax-engine + CLIs (arm64) -> build/
+make app                                       # build engine + AppKit app -> build/DerivedData/...
+python3 scripts/release.py 2.1.0 --local-only  # ad-hoc signed Release app + ULMO DMG -> build/releases/
 ```
 
-Go builds run via `scripts/go.sh` (fetches pinned sing-box/sing-tun and applies checksum-verified [`patches/`](patches)). Override `GOPROXY` if needed: `GOPROXY=https://proxy.golang.org,direct make daemon`.
+Go builds run via `scripts/go.sh` (fetches pinned `sing-box`/`sing-tun` and applies checksum-verified [`patches/`](patches)). Override `GOPROXY` if needed: `GOPROXY=https://proxy.golang.org,direct make daemon`.
 
 | Path | Contents |
 |---|---|
-| `api/` | Protobuf definitions (`App/MCP ⇄ daemon`, `daemon ⇄ core`) |
+| `api/` | Protobuf definitions (`App/MCP ⇄ engine`) |
 | `daemon/` | Go: unified `pax-engine` + standalone `pax-mcp` / `pax-ai-helper` |
 | `macos/` | Pure AppKit app, Xcode project, Swift packages (`PaxUI`, `Features`, `PaxCore`, `PaxClient`) |
-| `patches/` | Checksum-verified patches for sing-box and sing-tun |
+| `patches/` | Checksum-verified patches for `sing-box` and `sing-tun` |
 | `rulesets/` | Bundled offline `.srs` rule sets and manifest |
-| `scripts/` | Build, packaging, and codegen scripts |
+| `scripts/` | Build, packaging, release, and codegen scripts |
 | `docs/` | Architecture notes, performance reports, and screenshots |
 
 </details>
@@ -237,6 +251,6 @@ See [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [T
 
 **Credits:** [sing-box](https://github.com/SagerNet/sing-box), [gRPC Swift](https://github.com/grpc/grpc-swift-2) & [SwiftNIO](https://github.com/apple/swift-nio), [v2fly domain-list-community](https://github.com/v2fly/domain-list-community), [MaxMind GeoLite2](https://www.maxmind.com/), [217heidai/adblockfilters](https://github.com/217heidai/adblockfilters), [Simple Icons](https://simpleicons.org/), [Lobe Icons](https://github.com/lobehub/lobe-icons), and [Lucide](https://lucide.dev/).
 
-If Pax Connect saves you time or AI quota, consider giving it a **Star** — or [open an issue](https://github.com/Moore-developers/pax-connect-app/issues) for protocol requests and bug reports.
+If Pax Connect helps you, consider giving it a **Star** — or [open an issue](https://github.com/Moore-developers/pax-connect-app/issues) for protocol requests and bug reports.
 
 Copyright (C) 2026 Moore-developers.
