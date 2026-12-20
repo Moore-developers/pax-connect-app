@@ -127,12 +127,12 @@ https://github.com/user-attachments/assets/4c396180-1d3d-4587-979a-04e9462e467e
 <table>
   <tr>
     <td width="50%"><img src="docs/images/zh/ai-usage.webp" alt="模型用量概览：估算费用、Token、请求数与缓存命中率"><br><b>4 款 AI 工具本地统一账本</b><br><sub>直读本机 <b>Claude Code、Codex、DeepSeek Harness、Antigravity</b> 日志，汇总 API 等值费用（内置 <b>Gemini Helium</b>）、Token、缓存率、耗时与 TPS。</sub></td>
-    <td width="50%"><img src="docs/images/zh/context-monitor.webp" alt="悬浮上下文监控窗：安全、预警、超限三段状态与省钱提示"><br><b>悬浮上下文监控窗与省钱顾问</b><br><sub>写代码时常驻一角（<code>Option+Shift+W</code>），按 <b>安全 / 预警 / 超限</b> 三段实时盯住长上下文倍增开销，提示何时新开会话以及预计可省金额。</sub></td>
+    <td width="50%"><img src="docs/images/zh/session-detail.webp" alt="会话开销分析：安全、预警、超限三段比例条与 3/10/20 步省钱对比"><br><b>主窗会话省钱参谋</b><br><sub>按 <b>安全 / 预警 / 超限</b> 三段分析长上下文倍增开销，同屏对比继续 / 压缩 / 新开 / 换低价模型的 3/10/20 步回本曲线与预计可省金额。</sub></td>
   </tr>
 </table>
 
 <details>
-<summary><b>展开查看 API Profile 工作台、会话开销明细与 0.12 ms 本地 MCP（10 核心工具）</b></summary>
+<summary><b>展开查看 API Profile 工作台与 0.12 ms 本地 MCP（10 核心工具）</b></summary>
 <br>
 <table>
   <tr>
@@ -140,8 +140,6 @@ https://github.com/user-attachments/assets/4c396180-1d3d-4587-979a-04e9462e467e
     <td width="50%"><b>本地 MCP（10 核心工具 · 0.12 ms）</b><br><br>在 <b>设置 → MCP</b> 一键接入 <b>Claude Code、Codex、DeepSeek Harness 与 Antigravity</b>。<br><br>• <b>工具面精简 83%：</b> 从 59 个收敛为 10 个高频核心工具（默认 <code>read</code> / 按需 <code>control</code>），大幅节省输入 Token。<br>• <b>持久化 UDS HTTP/2 长连接：</b> 热路径 0.12–0.15 ms、零子进程、支持多工具真并发。<br><br><sub>可尝试提问：<i>「查一下 Pax 日志，看看刚才 Anthropic API 为什么超时，并跑次线路诊断。」</i></sub></td>
   </tr>
 </table>
-<br>
-<img src="docs/images/zh/session-detail.webp" width="880" alt="会话开销分析：安全、预警、超限三段比例条与费用倍率、超限增费">
 </details>
 
 ---
