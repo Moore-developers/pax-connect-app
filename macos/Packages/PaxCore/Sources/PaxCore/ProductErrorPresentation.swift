@@ -236,6 +236,7 @@ public enum ProductErrorPresentation {
     case "target_connection_failed": context.text("error.target_connection_failed")
     case "tun_start_failed": context.text("error.tun_start_failed")
     case "core_required": context.text("error.core_required")
+    case "proxy_toggle_timeout": context.text("error.proxy_toggle_timeout")
     case "core_identity_mismatch": context.text("error.core_identity_mismatch")
     case "core_selection_unknown": context.text("error.core_selection_unknown")
     case "core_power_failed": context.text("error.core_power_failed")

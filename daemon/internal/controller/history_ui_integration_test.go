@@ -107,7 +107,6 @@ func TestHistoryNativeUIFixture(t *testing.T) {
 	}
 	defer func() { _ = listener.Close() }()
 	server := grpc.NewServer()
-	aiTick := configureAINativeUIFixture(t, c, ctx, canonical, server)
 	pb.RegisterPaxServiceServer(server, c)
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
@@ -123,7 +122,6 @@ func TestHistoryNativeUIFixture(t *testing.T) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			aiTick()
 			for _, action := range []string{"append-traffic", "append-log"} {
 				path := filepath.Join(canonical, action)
 				if _, err := os.Stat(path); os.IsNotExist(err) {

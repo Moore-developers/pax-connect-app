@@ -106,7 +106,7 @@ extension RouteWorkbenchStore {
       value.speed.time = MeasurementTimestamp.text(summary.at)
       if summary.testedConfigRevision != node.configRevision {
         value.speed.failure = context.text("model_copy.675fdb706e")
-      } else if routes.capabilities.contains("routes.measure.v2"), summary.method != "window6s-v2" {
+      } else if summary.method != "window6s-v2" {
         value.speed.historical = true
         if summary.success { value.speed.value = summary.bytesPerSecond / 1_000_000 }
       } else if summary.success {

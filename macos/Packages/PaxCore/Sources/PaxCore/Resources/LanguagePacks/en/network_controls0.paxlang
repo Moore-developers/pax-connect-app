@@ -108,6 +108,7 @@
     "network_controls.d261c58f51": "Configuration changed",
     "network_controls.1466c1f26f": "Current route",
     "network_controls.ee7a2a5cb4": "Reconnecting to backend…",
+    "network_controls.enabling_service": "Enabling background service…",
     "network_controls.d2d1752a0b": "Backend disconnected",
     "network_controls.2f13cbac4d": "Recover backend",
     "network_controls.c149957073": "View {arg0} issues",

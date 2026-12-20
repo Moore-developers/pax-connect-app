@@ -52,7 +52,7 @@ def backup():
             subprocess.run(['python3', str(ROOT / 'scripts/quiesce-build-app.py'), str(bundle)], check=True)
         # Refuse to copy if a separately launched product daemon is still writing.
         listing = subprocess.check_output(['ps', '-axo', 'comm='], text=True)
-        if any(Path(line.strip()).name in ('pax-connectd', 'pax-core') for line in listing.splitlines()):
+        if any(Path(line.strip()).name in ('pax-connectd', 'pax-core', 'pax-engine') for line in listing.splitlines()):
             raise RuntimeError('A Pax daemon/core is still running; refusing inconsistent backup')
         shutil.copytree(source, pending / 'Application Support/Pax Connect',
                         symlinks=True,

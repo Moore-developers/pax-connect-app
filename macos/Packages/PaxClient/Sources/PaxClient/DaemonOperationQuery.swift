@@ -1,5 +1,4 @@
 import Foundation
-import GRPCCore
 import PaxProto
 
 /// A readback fact; unknown does not imply that a mutation failed or rolled back.
@@ -62,9 +61,9 @@ extension DaemonConnection {
     daemonInstance: String, operationID: String
   ) async throws -> DaemonOperationState {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
-      let value = try await Pax_V1_PaxService.Client(wrapping: client).getOperation(
+      let value = try await PaxFrameService(client).getOperation(
         .with {
           $0.daemonInstance = daemonInstance
           $0.operationID = operationID

@@ -125,7 +125,7 @@ func (c *Controller) runPathCheck(job pathCheckJob) pathCheckDone {
 		if sample.generation != done.generation || sample.epoch != done.network {
 			done.result.State = "stale"
 			done.result.Cause = "network_changed"
-		} else if !sample.valid || time.Since(sample.at) > pathSampleFreshness {
+		} else if !sample.valid || !sample.isFresh(time.Now()) {
 			done.result.State = "inconclusive"
 			done.result.Cause = "network_unconfirmed"
 		}

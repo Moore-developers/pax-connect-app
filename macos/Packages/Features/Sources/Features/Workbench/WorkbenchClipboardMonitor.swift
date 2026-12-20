@@ -87,6 +87,11 @@ final class WorkbenchClipboardMonitor {
     }
   }
 
+  func detach() {
+    removeObservers()
+    hostWindow = nil
+  }
+
   private func removeObservers() {
     if let activeObserver {
       NotificationCenter.default.removeObserver(activeObserver)

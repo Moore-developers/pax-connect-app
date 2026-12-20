@@ -26,7 +26,12 @@ public struct DashboardSources: Sendable {
         }
       },
       aiUsage: { from, to in
-        try await connection.aiUsageBuckets(from: from, to: to, granularity: "hour", revision: nil)
+        if let local = await PaxAIUsageReadStore.shared.queryBuckets(
+          from: from, to: to, granularity: "hour", revision: nil)
+        {
+          return local
+        }
+        return AIUsageBucketPage(buckets: [], state: .init(), notModified: false)
       })
   }
 

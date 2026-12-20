@@ -3009,6 +3009,99 @@ func (x *DNSTrafficGroup) GetLatencyMs() uint64 {
 	return 0
 }
 
+// On-demand self-sampled pax-engine resource telemetry (zero background timers / zero STW).
+type EngineMetrics struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Pid                uint32                 `protobuf:"varint,1,opt,name=pid,proto3" json:"pid,omitempty"`
+	Privileged         bool                   `protobuf:"varint,2,opt,name=privileged,proto3" json:"privileged,omitempty"`
+	PhysFootprintBytes uint64                 `protobuf:"varint,3,opt,name=phys_footprint_bytes,json=physFootprintBytes,proto3" json:"phys_footprint_bytes,omitempty"`
+	CpuTimeNs          uint64                 `protobuf:"varint,4,opt,name=cpu_time_ns,json=cpuTimeNs,proto3" json:"cpu_time_ns,omitempty"`
+	GoHeapInuseBytes   uint64                 `protobuf:"varint,5,opt,name=go_heap_inuse_bytes,json=goHeapInuseBytes,proto3" json:"go_heap_inuse_bytes,omitempty"`
+	Goroutines         uint32                 `protobuf:"varint,6,opt,name=goroutines,proto3" json:"goroutines,omitempty"`
+	UptimeSeconds      uint64                 `protobuf:"varint,7,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *EngineMetrics) Reset() {
+	*x = EngineMetrics{}
+	mi := &file_traffic_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EngineMetrics) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EngineMetrics) ProtoMessage() {}
+
+func (x *EngineMetrics) ProtoReflect() protoreflect.Message {
+	mi := &file_traffic_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EngineMetrics.ProtoReflect.Descriptor instead.
+func (*EngineMetrics) Descriptor() ([]byte, []int) {
+	return file_traffic_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *EngineMetrics) GetPid() uint32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *EngineMetrics) GetPrivileged() bool {
+	if x != nil {
+		return x.Privileged
+	}
+	return false
+}
+
+func (x *EngineMetrics) GetPhysFootprintBytes() uint64 {
+	if x != nil {
+		return x.PhysFootprintBytes
+	}
+	return 0
+}
+
+func (x *EngineMetrics) GetCpuTimeNs() uint64 {
+	if x != nil {
+		return x.CpuTimeNs
+	}
+	return 0
+}
+
+func (x *EngineMetrics) GetGoHeapInuseBytes() uint64 {
+	if x != nil {
+		return x.GoHeapInuseBytes
+	}
+	return 0
+}
+
+func (x *EngineMetrics) GetGoroutines() uint32 {
+	if x != nil {
+		return x.Goroutines
+	}
+	return 0
+}
+
+func (x *EngineMetrics) GetUptimeSeconds() uint64 {
+	if x != nil {
+		return x.UptimeSeconds
+	}
+	return 0
+}
+
 var File_traffic_proto protoreflect.FileDescriptor
 
 const file_traffic_proto_rawDesc = "" +
@@ -3350,7 +3443,19 @@ const file_traffic_proto_rawDesc = "" +
 	"\alast_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x06lastAt\x12#\n" +
 	"\rlatency_known\x18\b \x01(\bR\flatencyKnown\x12\x1d\n" +
 	"\n" +
-	"latency_ms\x18\t \x01(\x04R\tlatencyMsB$Z\"pax-connect/daemon/gen/proto/paxv1b\x06proto3"
+	"latency_ms\x18\t \x01(\x04R\tlatencyMs\"\x89\x02\n" +
+	"\rEngineMetrics\x12\x10\n" +
+	"\x03pid\x18\x01 \x01(\rR\x03pid\x12\x1e\n" +
+	"\n" +
+	"privileged\x18\x02 \x01(\bR\n" +
+	"privileged\x120\n" +
+	"\x14phys_footprint_bytes\x18\x03 \x01(\x04R\x12physFootprintBytes\x12\x1e\n" +
+	"\vcpu_time_ns\x18\x04 \x01(\x04R\tcpuTimeNs\x12-\n" +
+	"\x13go_heap_inuse_bytes\x18\x05 \x01(\x04R\x10goHeapInuseBytes\x12\x1e\n" +
+	"\n" +
+	"goroutines\x18\x06 \x01(\rR\n" +
+	"goroutines\x12%\n" +
+	"\x0euptime_seconds\x18\a \x01(\x04R\ruptimeSecondsB$Z\"pax-connect/daemon/gen/proto/paxv1b\x06proto3"
 
 var (
 	file_traffic_proto_rawDescOnce sync.Once
@@ -3364,7 +3469,7 @@ func file_traffic_proto_rawDescGZIP() []byte {
 	return file_traffic_proto_rawDescData
 }
 
-var file_traffic_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_traffic_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_traffic_proto_goTypes = []any{
 	(*TrafficAlertNotice)(nil),       // 0: pax.v1.TrafficAlertNotice
 	(*TrafficAlertState)(nil),        // 1: pax.v1.TrafficAlertState
@@ -3389,40 +3494,41 @@ var file_traffic_proto_goTypes = []any{
 	(*TrafficDetail)(nil),            // 20: pax.v1.TrafficDetail
 	(*TrafficRelated)(nil),           // 21: pax.v1.TrafficRelated
 	(*DNSTrafficGroup)(nil),          // 22: pax.v1.DNSTrafficGroup
-	(*timestamppb.Timestamp)(nil),    // 23: google.protobuf.Timestamp
-	(*TrafficAlertSettings)(nil),     // 24: pax.v1.TrafficAlertSettings
+	(*EngineMetrics)(nil),            // 23: pax.v1.EngineMetrics
+	(*timestamppb.Timestamp)(nil),    // 24: google.protobuf.Timestamp
+	(*TrafficAlertSettings)(nil),     // 25: pax.v1.TrafficAlertSettings
 }
 var file_traffic_proto_depIdxs = []int32{
-	23, // 0: pax.v1.TrafficAlertNotice.until:type_name -> google.protobuf.Timestamp
-	24, // 1: pax.v1.TrafficAlertState.settings:type_name -> pax.v1.TrafficAlertSettings
+	24, // 0: pax.v1.TrafficAlertNotice.until:type_name -> google.protobuf.Timestamp
+	25, // 1: pax.v1.TrafficAlertState.settings:type_name -> pax.v1.TrafficAlertSettings
 	0,  // 2: pax.v1.TrafficAlertState.notices:type_name -> pax.v1.TrafficAlertNotice
-	23, // 3: pax.v1.HistoryState.coverage_start:type_name -> google.protobuf.Timestamp
-	23, // 4: pax.v1.HistoryState.aggregate_coverage_start:type_name -> google.protobuf.Timestamp
+	24, // 3: pax.v1.HistoryState.coverage_start:type_name -> google.protobuf.Timestamp
+	24, // 4: pax.v1.HistoryState.aggregate_coverage_start:type_name -> google.protobuf.Timestamp
 	3,  // 5: pax.v1.HistoryState.sqlite_storage:type_name -> pax.v1.SQLiteStorageUsage
-	23, // 6: pax.v1.FlowRecord.started_at:type_name -> google.protobuf.Timestamp
-	23, // 7: pax.v1.FlowRecord.closed_at:type_name -> google.protobuf.Timestamp
-	23, // 8: pax.v1.FlowRecord.observed_until:type_name -> google.protobuf.Timestamp
+	24, // 6: pax.v1.FlowRecord.started_at:type_name -> google.protobuf.Timestamp
+	24, // 7: pax.v1.FlowRecord.closed_at:type_name -> google.protobuf.Timestamp
+	24, // 8: pax.v1.FlowRecord.observed_until:type_name -> google.protobuf.Timestamp
 	5,  // 9: pax.v1.FlowRecord.dns:type_name -> pax.v1.DNSRecord
-	23, // 10: pax.v1.TrafficQuery.until:type_name -> google.protobuf.Timestamp
-	23, // 11: pax.v1.TrafficResponsePoint.started_at:type_name -> google.protobuf.Timestamp
-	23, // 12: pax.v1.TrafficRoutingMatch.at:type_name -> google.protobuf.Timestamp
+	24, // 10: pax.v1.TrafficQuery.until:type_name -> google.protobuf.Timestamp
+	24, // 11: pax.v1.TrafficResponsePoint.started_at:type_name -> google.protobuf.Timestamp
+	24, // 12: pax.v1.TrafficRoutingMatch.at:type_name -> google.protobuf.Timestamp
 	9,  // 13: pax.v1.TrafficRow.latest_match:type_name -> pax.v1.TrafficRoutingMatch
 	8,  // 14: pax.v1.TrafficRow.exits:type_name -> pax.v1.TrafficExit
 	7,  // 15: pax.v1.TrafficRow.recent_responses:type_name -> pax.v1.TrafficResponsePoint
 	15, // 16: pax.v1.TrafficRow.latency_samples:type_name -> pax.v1.TrafficLatencySample
 	14, // 17: pax.v1.TrafficRow.bases:type_name -> pax.v1.TrafficBasis
-	23, // 18: pax.v1.TrafficRow.latest_latency_at:type_name -> google.protobuf.Timestamp
-	23, // 19: pax.v1.TrafficPoint.at:type_name -> google.protobuf.Timestamp
+	24, // 18: pax.v1.TrafficRow.latest_latency_at:type_name -> google.protobuf.Timestamp
+	24, // 19: pax.v1.TrafficPoint.at:type_name -> google.protobuf.Timestamp
 	10, // 20: pax.v1.TrafficPage.items:type_name -> pax.v1.TrafficRow
-	23, // 21: pax.v1.TrafficPage.as_of:type_name -> google.protobuf.Timestamp
-	23, // 22: pax.v1.TrafficPage.from:type_name -> google.protobuf.Timestamp
+	24, // 21: pax.v1.TrafficPage.as_of:type_name -> google.protobuf.Timestamp
+	24, // 22: pax.v1.TrafficPage.from:type_name -> google.protobuf.Timestamp
 	11, // 23: pax.v1.TrafficPage.trend:type_name -> pax.v1.TrafficPoint
 	2,  // 24: pax.v1.TrafficPage.history:type_name -> pax.v1.HistoryState
 	10, // 25: pax.v1.TrafficPage.unknown_source:type_name -> pax.v1.TrafficRow
 	10, // 26: pax.v1.TrafficPage.dns_summary:type_name -> pax.v1.TrafficRow
 	6,  // 27: pax.v1.TrafficDetailRequest.fallback_query:type_name -> pax.v1.TrafficQuery
-	23, // 28: pax.v1.TrafficLatencySample.at:type_name -> google.protobuf.Timestamp
-	23, // 29: pax.v1.TrafficConnectionGroup.last_at:type_name -> google.protobuf.Timestamp
+	24, // 28: pax.v1.TrafficLatencySample.at:type_name -> google.protobuf.Timestamp
+	24, // 29: pax.v1.TrafficConnectionGroup.last_at:type_name -> google.protobuf.Timestamp
 	14, // 30: pax.v1.TrafficConnectionGroup.rules:type_name -> pax.v1.TrafficBasis
 	8,  // 31: pax.v1.TrafficConnectionGroup.exits:type_name -> pax.v1.TrafficExit
 	7,  // 32: pax.v1.TrafficConnectionGroup.recent_responses:type_name -> pax.v1.TrafficResponsePoint
@@ -3436,14 +3542,14 @@ var file_traffic_proto_depIdxs = []int32{
 	10, // 40: pax.v1.TrafficDetail.summary:type_name -> pax.v1.TrafficRow
 	4,  // 41: pax.v1.TrafficDetail.items:type_name -> pax.v1.FlowRecord
 	14, // 42: pax.v1.TrafficDetail.basis:type_name -> pax.v1.TrafficBasis
-	23, // 43: pax.v1.TrafficDetail.as_of:type_name -> google.protobuf.Timestamp
-	23, // 44: pax.v1.TrafficDetail.from:type_name -> google.protobuf.Timestamp
+	24, // 43: pax.v1.TrafficDetail.as_of:type_name -> google.protobuf.Timestamp
+	24, // 44: pax.v1.TrafficDetail.from:type_name -> google.protobuf.Timestamp
 	2,  // 45: pax.v1.TrafficDetail.history:type_name -> pax.v1.HistoryState
 	21, // 46: pax.v1.TrafficDetail.related:type_name -> pax.v1.TrafficRelated
 	4,  // 47: pax.v1.TrafficDetail.timings:type_name -> pax.v1.FlowRecord
 	11, // 48: pax.v1.TrafficDetail.trend:type_name -> pax.v1.TrafficPoint
 	22, // 49: pax.v1.TrafficDetail.dns_groups:type_name -> pax.v1.DNSTrafficGroup
-	23, // 50: pax.v1.DNSTrafficGroup.last_at:type_name -> google.protobuf.Timestamp
+	24, // 50: pax.v1.DNSTrafficGroup.last_at:type_name -> google.protobuf.Timestamp
 	51, // [51:51] is the sub-list for method output_type
 	51, // [51:51] is the sub-list for method input_type
 	51, // [51:51] is the sub-list for extension type_name
@@ -3463,7 +3569,7 @@ func file_traffic_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_traffic_proto_rawDesc), len(file_traffic_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

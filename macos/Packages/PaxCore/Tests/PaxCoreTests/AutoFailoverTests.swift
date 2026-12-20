@@ -65,5 +65,16 @@ struct AutoFailoverTests {
         capabilities: ["connection.current_path.v1"]),
       snapshot: snap)
     #expect(store.currentPathSummary(context: .chinese) == "当前通道可用")
+    #expect(store.currentPathBadgeState == .success)
+
+    var recoveringSnap = snap
+    recoveringSnap.currentPathCheck.state = "stale"
+    recoveringSnap.currentPathCheck.cause = "network_changed"
+    store.markHandshaked(
+      DaemonHandshake(
+        daemonVersion: "test", protocolVersion: 22, snapshotSeq: 3,
+        capabilities: ["connection.current_path.v1"]),
+      snapshot: recoveringSnap)
+    #expect(store.currentPathBadgeState == .working)
   }
 }

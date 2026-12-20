@@ -27,10 +27,10 @@ public final class WorkbenchShellViewController: NSSplitViewController {
   var onboardingRoutes: RoutesStore?
   var onboardingData: AIUsageDataStore?
 
-  private let tooltip = PaxChartTooltipCoordinator()
+  let tooltip = PaxChartTooltipCoordinator()
   let objectIcons: WorkbenchObjectIcons
-  private let navigation: WorkbenchNavigation
-  private lazy var clipboardMonitor = WorkbenchClipboardMonitor(
+  let navigation: WorkbenchNavigation
+  lazy var clipboardMonitor = WorkbenchClipboardMonitor(
     canImport: { [weak self] in self?.onboardingRoutes != nil || self?.demoStore != nil },
     onImport: { [weak self] match in
       guard let self else { return }
@@ -38,7 +38,6 @@ public final class WorkbenchShellViewController: NSSplitViewController {
       self.routes.showImport(initialInput: match.rawText)
     })
   var _routes: RouteWorkbenchViewController?
-  var offscreenTabReleaseTasks: [Int: Task<Void, Never>] = [:]
   private var routes: RouteWorkbenchViewController {
     if let r = _routes { return r }
     let r = (lazyTabs[1]?.materialize() as? RouteWorkbenchViewController)!
@@ -108,7 +107,8 @@ public final class WorkbenchShellViewController: NSSplitViewController {
     routes: RoutesStore, connection: ConnectionStore, telemetry: TelemetryStore? = nil,
     aiProfiles: AIProfilesStore? = nil, aiUsage: AIUsageDataStore? = nil,
     dashboardSources: DashboardSources? = nil, refresh: PaxRefresh? = nil,
-    mcpAccess: MCPAccessActions? = nil, language: InterfaceLanguageStore? = nil,
+    mcpAccess: MCPAccessActions? = nil, engineService: EngineServiceActions? = nil,
+    language: InterfaceLanguageStore? = nil,
     trafficAlerts: TrafficAlertsStore? = nil, appUpdate: AppUpdateStore? = nil
   ) {
     self.language = language
@@ -118,6 +118,9 @@ public final class WorkbenchShellViewController: NSSplitViewController {
     onboardingData = aiUsage
     liveTelemetry = telemetry
     menuConnection = connection
+    PaxLiveHub.shared.start()
+    PaxStorageWatcher.shared.start()
+    PaxStorageWatcher.shared.setPaused(false)
     telemetry?.selectPage(.dashboard)
     dashboard = WorkbenchDashboardViewController(
       routes: routes, connection: connection, telemetry: telemetry, sources: dashboardSources,
@@ -205,13 +208,15 @@ public final class WorkbenchShellViewController: NSSplitViewController {
     }
     let settingsHost = LazyTabHostViewController { [weak self] in
       let vc = SettingsWorkbenchViewController(
-        measurement: MeasurementSettingsViewController(routes: routes), telemetry: telemetry,
-        privacyRoutes: routes, mcpAccess: mcpAccess, connection: connection, language: language,
+        measurementFactory: { MeasurementSettingsViewController(routes: routes) },
+        telemetry: telemetry,
+        privacyRoutes: routes, mcpAccess: mcpAccess, engineService: engineService,
+        connection: connection, language: language,
         trafficAlerts: trafficAlerts)
       self?._settings = vc
       return vc
     }
-    let aboutHost = LazyTabHostViewController {
+    let aboutHost = LazyTabHostViewController { [weak self] in
       AboutViewController(
         store: AboutStore(
           connection: connection, telemetry: telemetry, update: appUpdate,
@@ -278,9 +283,10 @@ public final class WorkbenchShellViewController: NSSplitViewController {
       self?.liveTelemetry?.selectPage(
         index == 0 ? .dashboard : index == 2 ? .traffic : index == 3 ? .logs : nil)
       if index >= 0 {
+        // 先销毁旧离屏重页再物化新页，避免两套重视图树叠加撑大 Malloc Small 内存池。
+        self?.releaseOtherHeavyTabs(except: index)
         self?.lazyTabs[index]?.materialize()
         self?.pages.selectedTabViewItemIndex = index
-        self?.handleOffscreenTabRetention(selectedIndex: index)
       }
       if let self, self.onboarding.path != nil {
         if index == 4 { self.onboarding.choose(.models) }
@@ -419,7 +425,7 @@ public final class WorkbenchShellViewController: NSSplitViewController {
 }
 
 @MainActor
-private final class WorkbenchNavigation: NSViewController {
+final class WorkbenchNavigation: NSViewController {
   var onNavigate: ((Int) -> Void)?
   private var selectedIndex = 0
   override func loadView() {

@@ -61,6 +61,14 @@ func (t *historyTraffic) maintain(ctx context.Context) time.Duration {
 	return 0
 }
 
+type trafficMemoryShrinkStore interface {
+	ShrinkMemory(ctx context.Context)
+}
+
+type trafficSearchCompactor interface {
+	CompactSearchEvidence(ctx context.Context) (bool, error)
+}
+
 // idleMaintenance runs at most once a minute and is best-effort: a busy checkpoint simply retries
 // later, and neither action affects writes.
 func (t *historyTraffic) idleMaintenance(ctx context.Context) {
@@ -69,8 +77,17 @@ func (t *historyTraffic) idleMaintenance(ctx context.Context) {
 		return
 	}
 	t.lastVacuum = now
-	_ = t.store.IncrementalVacuum(ctx, trafficVacuumPages)
+	vacuumPages := trafficVacuumPages
+	if compactor, ok := t.store.(trafficSearchCompactor); ok {
+		if compacted, err := compactor.CompactSearchEvidence(ctx); err == nil && compacted {
+			vacuumPages = 2048
+		}
+	}
+	_ = t.store.IncrementalVacuum(ctx, vacuumPages)
 	_, _ = t.store.Checkpoint(ctx)
+	if shrinker, ok := t.store.(trafficMemoryShrinkStore); ok {
+		shrinker.ShrinkMemory(ctx)
+	}
 }
 
 // bumpDeletion records that stored traffic was deleted: the generation and the revision move in one

@@ -69,13 +69,13 @@ func TestPhysicalObserverIdleSamplesOnlyAtFallbackFrequencyYetStaysFresh(t *test
 		for range 5 * 60 {
 			time.Sleep(time.Second)
 			sample, _ := f.c.physical.localSnapshot()
-			if !sample.valid || time.Since(sample.at) > pathSampleFreshness {
+			if !sample.valid || !sample.isFresh(time.Now()) {
 				t.Fatal("downstream freshness contract broken while idle", time.Since(sample.at))
 			}
 		}
-		// startup + one fallback per minute, not one per 2s (150).
-		if got := f.samples.Load(); got < 5 || got > 7 {
-			t.Fatal("idle sampling is not at fallback frequency", got)
+		// Pure PF_ROUTE event-driven: only startup (+ optional verify after exit-IP probe), zero idle polling.
+		if got := f.samples.Load(); got < 1 || got > 2 {
+			t.Fatal("healthy route watch polled while idle", got)
 		}
 	})
 }

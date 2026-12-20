@@ -1,7 +1,7 @@
 # Pax Connect 构建入口（架构 §17、AGENTS.md「常用命令」）
 #
 #   make gen      生成 proto 两侧代码（Go + Swift）
-#   make daemon   编译 pax-connectd、pax-core 与两个 MCP 入口（arm64）
+#   make daemon   编译统一引擎 pax-engine 与独立 pax-mcp（arm64）
 #   make app      构建 AppKit App（需要 macos/PaxConnect.xcodeproj，见 macos/README.md）
 #   make lint     lint-size + lint-go + lint-swift 的合集
 #   make lint-size / lint-go / lint-swift   check-size（--changed）/ gofmt+go vet+golangci-lint / swift-format，可单跑
@@ -39,7 +39,7 @@ RUN ?=
 FILTER ?=
 FULL_REASON ?=
 
-.PHONY: all gen daemon app lint lint-size lint-go lint-swift test test-go test-swift check relaunch fast demo ai-usage-rebuild hooks clean
+.PHONY: all gen daemon app lint lint-size lint-go lint-swift test test-go test-swift check perf-gate relaunch fast demo ai-usage-rebuild hooks clean
 
 all: daemon
 
@@ -109,8 +109,11 @@ check:
 	./scripts/check.sh
 	@[ -n "$$CHECK_PLAN" ] || ./scripts/worktree-hash.sh > "$$(git rev-parse --git-path pax-check-ok)"
 
+perf-gate:
+	./scripts/perf-gate.sh $(PERF_ARGS)
+
 ai-usage-rebuild:
-	cd daemon && ../scripts/go.sh run ./cmd/pax-ai-usage-rebuild $(ARGS)
+	cd daemon && ../scripts/go.sh run -tags nogrpc ./cmd/pax-ai-usage-rebuild $(ARGS)
 
 relaunch:
 	./scripts/relaunch.sh
@@ -125,6 +128,6 @@ hooks:
 	@echo "仓库不启用提交前检查；请手动运行 make lint / check / test"
 
 clean:
-	rm -rf build macos/.build
+	rm -rf build
 	@for package in $(SWIFT_PACKAGES); do rm -rf "$$package/.build"; done
-	@echo "已清理 build/、macos/.build/ 与各 package 的 .build/"
+	@echo "已清理 build/ 与各 package 的 .build/"

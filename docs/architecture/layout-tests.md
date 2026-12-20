@@ -20,9 +20,9 @@ pax-connect/
 ├── daemon/
 │   ├── go.mod                           # 锁定 sing-box Go module
 │   ├── go.sum
-│   ├── cmd/pax-core/                    # root StartedService + PaxCore
-│   ├── cmd/pax-core-probe/              # 手动root验收客户端，direct-only
-│   ├── cmd/pax-connectd/                # --user 默认装配；旧root/App-session兼容入口
+│   ├── cmd/pax-engine/                  # 统一引擎（内嵌 sing-box core + controller + MemoryJournal）
+│   ├── cmd/pax-ai-helper/               # 短命无特权 AI 用量与配置 CLI（零 sing-box / gRPC）
+│   ├── cmd/pax-ai-helper/               # 短命无特权用户态 AI 用量/Profile CLI（用完即退，零常驻内存）
 │   ├── cmd/pax-mcp/                     # stdio入口；八组授权意图，不拉起App或daemon
 │   ├── cmd/pax-mcp-launcher/            # 用户稳定入口与App显式安装/已有登记刷新
 │   ├── cmd/pax-ai-usage-rebuild/        # 重建ai_usage.db（make ai-usage-rebuild）：备份、seed切换记录、同一流水线重扫、对账、替换
@@ -31,7 +31,7 @@ pax-connect/
 │   ├── internal/core/                   # root RPC、受保护资源、watchdog、残留代理清理、只读归属
 │   ├── internal/processidentity/        # core/用户paxd复用PID、UID、内核启动时间
 │   ├── internal/coreclient/             # paxd 调 root core 的内部 RPC、内核身份与会话（只依赖 config 标准值）
-│   ├── internal/entrypoints/            # 多入口统一二进制分发（pax-connectd / pax-core / pax-mcp / pax-mcp-launcher）
+│   ├── internal/entrypoints/            # 多入口统一二进制分发（pax-engine / pax-mcp / pax-mcp-launcher）
 │   ├── internal/controller/             # 产品状态机、操作队列、保护检查、流量提醒（traffic_alerts*.go）、错误解释
 │   ├── internal/mcpserver/              # MCP schema/RPC映射、脱敏和有界查询续页
 │   ├── internal/config/                 # 生成、校验、版本和回滚；routing_claude.go 提供内置 Claude 名单
@@ -45,7 +45,7 @@ pax-connect/
 │   ├── internal/siteicon/               # 在线对象图标的安全解码与私有缓存
 │   ├── internal/aiusage/                # 本机CLI解析、按请求时间归属、分项计价、session_limits_*上限投影、ai_usage.db（v8，<5提示重建；5–7追加分析表、cursor首次补读）、单一写入流水线与Rebuild
 │   ├── internal/aiprofile/              # AI 客户端 profile / CLI绑定 / profile_events.db切换时间线（Timeline）与重建用History
-│   ├── internal/routing/                # rule-set 和规则匹配
+│   ├── internal/routing/                # 已移除（规则编译与匹配收归 config / singbox）
 │   ├── internal/telemetry/              # 产品事实转换
 │   ├── internal/errorlog/               # 本机存储错误轮转sink
 │   ├── internal/stats/                  # 5分钟桶聚合纯函数
@@ -58,17 +58,16 @@ pax-connect/
 │   ├── PaxConnect.xcodeproj
 │   ├── PaxConnect/                      # App target
 │   │   ├── App/                         # AppDelegate、WorkbenchWindowController、MenuBarController、菜单
-│   │   ├── Daemon/                      # PaxdLauncher/CoreLauncher/PowerEventForwarder、bundle校验
+│   │   ├── Daemon/                      # EngineDaemonInstaller/DaemonInstaller/MCPInstaller/PowerEventForwarder、bundle校验
 │   │   └── Resources/                   # Assets.xcassets/AppIcon（云团图标）、LaunchDaemon plist
 │   └── Packages/
 │       ├── PaxProto/                    # 纯生成物包，不设测试target；由PaxClient依赖编译
 │       ├── PaxClient/                   # DaemonConnection、ConnectionSession、产品事件信封与 ClientError
-│       ├── PaxCore/                     # ConnectionStore、TrafficAlertsStore、DaemonSetupStore、NetworkDiagnosticHistory与系统服务协议
-│       ├── PaxUI/                       # Theme、Components（PaxTabs独立文件）、PaxCharts、PaxMenuBarIcon 云团状态图标
+│       ├── PaxCore/                     # ConnectionStore、TrafficAlertsStore、NetworkDiagnosticHistory与系统服务协议
+│       ├── PaxUI/                       # Theme、Components（PaxTabs独立文件）、PaxCharts
 │       └── Features/                    # 各页（Dashboard/Routes/RouteWorkbench（NetworkDiagnostic*环境摘要与主题卡片、Report实际证据报告）/RoutingWorkbench/LogsWorkbench/SettingsWorkbench/AIUsage/About）、Workbench共享壳、MenuBar（P06）
-├── configs/                             # 默认配置和测试 fixture
 ├── rulesets/                            # 默认规则和测试 fixture
-├── scripts/                             # package-release.sh / release-materials.py下载候选、create-release-dmg.py / dmg-background.swift安装界面、backup-release-data.py私有备份；构建；migrate-root-data.sh/.py、test-migrate-root-data.py
+├── scripts/                             # release.py / release-materials.py发布与下载候选、create-release-dmg.py / dmg-background.swift安装界面、backup-release-data.py私有备份；构建；migrate-root-data.sh/.py、test-migrate-root-data.py
 ├── tests/                               # 真实宿主验收脚本；settings-autosave/设置自动保存证据；paxd-user/{MIGRATION,RUN,RESULTS}.md
 └── third_party/licenses/
 ```
@@ -116,6 +115,8 @@ MCP AI查询：mcpserver/ai_usage.go映射AIUsageService，ai_usage_schema.go与
 MCP网络工具：mcpserver/network.go负责受控RPC映射、依赖与typed结果脱敏；network_schema.go负责权限与schema；tests/pax-mcp/network_acceptance.py及first_permission_acceptance.py保留真实stdio/socket/浏览器与首次权限证据，network_evidence.py仅压缩有界回执。
 
 MCP网络操作：controller/operation_network.go复用现有testOwner/pathDiagnostics异步诊断；operation_measurements.go保留批次逐项终态，不从当前目录反推。PaxClient/DaemonNetworkOperation.swift映射typed结果与可选进度；network_operations_test.go及NetworkOperationMappingTests.swift覆盖断线、取消、并发准入与字段存在性。
+
+统一实时架构与直读底座（M1/M2）：通道 A 沿 `core/frame_live.go` 与 `PaxCore/PaxLiveHub/PaxLiveHub.swift`（含 `PaxLiveCounterAnchor`）直推 1Hz 瞬时标量与逐线路字节计数；通道 B 沿 `PaxCore/PaxReadStore/{PaxStorageWatcher,PaxLogsReadStore*,PaxTrafficReadStore*,PaxRoutesReadStore}.swift` 与 `PaxRefresh` 经 macOS `kqueue` 监听 WAL/JSON 直读本地库；`PaxUI/{PaxAnimatedMetricLabel,PaxRouteUsageCell,PaxTriSegmentBarView,PaxDataTable+Viewport}.swift` 承接 120Hz 指标动效与视口稳定更新。
 
 ## 18. 测试与验证
 

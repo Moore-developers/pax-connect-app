@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把已编译的 pax-connectd / pax-core / MCP 放进 App bundle 的 Contents/MacOS/ 并重新签名。
+# 把已编译的 pax-engine / pax-mcp / pax-mcp-launcher 放进 App bundle 的 Contents/MacOS/ 并重新签名。
 #
 # 由 Xcode 的 Run Script 阶段调用（架构 §17：由内向外签名 daemon → App）：
 #   "${SRCROOT}/../scripts/bundle-daemon.sh"
@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SOURCE="${SOURCE:-build/pax-connectd}"
+SOURCE="${SOURCE:-build/pax-engine}"
 : "${BUILT_PRODUCTS_DIR:?需要在 Xcode 构建环境里运行（或手动设置 BUILT_PRODUCTS_DIR）}"
 : "${CONTENTS_FOLDER_PATH:?需要在 Xcode 构建环境里运行（或手动设置 CONTENTS_FOLDER_PATH）}"
 
@@ -19,7 +19,7 @@ IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
 [ -n "${IDENTITY}" ] || IDENTITY="-"
 CONFIG="${CONFIGURATION:-${PAX_BUILD_CONFIGURATION:-Debug}}"
 
-for bin in "${SOURCE}" build/pax-core build/pax-mcp build/pax-mcp-launcher; do
+for bin in "${SOURCE}" build/pax-mcp build/pax-mcp-launcher build/pax-ai-helper; do
   if [ ! -x "$bin" ]; then
     echo "error: 找不到 ${bin}；先运行 make daemon" >&2
     exit 1
@@ -34,7 +34,7 @@ from pathlib import Path
 source, identity, dst, res = sys.argv[1:5]
 h = hashlib.sha256(f"{identity}\0{dst}\0{res}\0".encode())
 files = [
-    Path(source), Path("build/pax-core"), Path("build/pax-mcp"), Path("build/pax-mcp-launcher"),
+    Path(source), Path("build/pax-mcp"), Path("build/pax-mcp-launcher"), Path("build/pax-ai-helper"),
     Path("macos/PaxConnect/Resources/LaunchDaemons/dev.moore.pax-connect.daemon.plist"),
     Path("scripts/bundle-daemon.sh"), Path("scripts/mcp-notices.py"),
     Path("daemon/go.mod"), Path("daemon/go.sum"),
@@ -53,8 +53,9 @@ PY
 
 if [ "$CONFIG" != "Release" ] \
   && [ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE")" = "$BUNDLE_STAMP" ] \
-  && [ -x "${DESTINATION}/pax-connectd" ] && [ -x "${DESTINATION}/pax-core" ] \
+  && [ -x "${DESTINATION}/pax-engine" ] \
   && [ -x "${DESTINATION}/pax-mcp" ] && [ -x "${DESTINATION}/pax-mcp-launcher" ] \
+  && [ -x "${DESTINATION}/pax-ai-helper" ] \
   && [ -f "${RESOURCES}/core-fingerprint.txt" ] && [ -f "${RESOURCES}/daemon-fingerprint.txt" ] \
   && [ -f "${RESOURCES}/daemon-version.txt" ] && [ -f "${RESOURCES}/kernel-version.txt" ] \
   && [ -f "${RESOURCES}/mcp-fingerprints.json" ] && [ -f "${RESOURCES}/licenses/mcp/inventory.json" ]; then
@@ -69,13 +70,20 @@ clone_file() {
 
 mkdir -p "${DESTINATION}" "${RESOURCES}/rulesets" "${RESOURCES}/licenses"
 
-# 1. APFS CoW 克隆多入口统一二进制 pax-connectd 并签名，其余 3 个入口以相对软链共享同一二进制（省 ~60 MB）。
-clone_file "${SOURCE}" "${DESTINATION}/pax-connectd"
-echo "codesign embedded multi-call binary with identity=${IDENTITY}"
-codesign --force --options runtime --timestamp=none --sign "${IDENTITY}" "${DESTINATION}/pax-connectd"
-for name in pax-core pax-mcp pax-mcp-launcher; do
-  ln -sf "pax-connectd" "${DESTINATION}/${name}"
-done
+# 1. APFS CoW 克隆双权限统一引擎 pax-engine 并签名；
+#    pax-mcp（含 pax-mcp-launcher 与 pax-ai-helper 软链）共享单一轻量二进制（零 sing-box / gRPC）。
+rm -f "${DESTINATION}/pax-connectd" "${DESTINATION}/pax-core" "${DESTINATION}/pax-ai-helper" "${DESTINATION}/pax-mcp-launcher"
+clone_file "${SOURCE}" "${DESTINATION}/pax-engine"
+echo "codesign embedded pax-engine binary with identity=${IDENTITY}"
+codesign --force --options runtime --timestamp=none --sign "${IDENTITY}" "${DESTINATION}/pax-engine"
+clone_file "build/pax-mcp" "${DESTINATION}/pax-mcp"
+codesign --force --options runtime --timestamp=none --sign "${IDENTITY}" "${DESTINATION}/pax-mcp"
+ln -sf "pax-mcp" "${DESTINATION}/pax-mcp-launcher"
+ln -sf "pax-mcp" "${DESTINATION}/pax-ai-helper"
+
+# 1b. 单 UI 进程架构下不再嵌入独立 PaxMenuAgent.app；主动清理历史增量构建残留。
+HELPERS="${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/Helpers"
+rm -rf "${HELPERS}/PaxMenuAgent.app"
 
 # 2. 静态路由规则与许可（使用 APFS 克隆，极低 I/O）。
 for f in rulesets/*.srs rulesets/manifest.json; do
@@ -102,21 +110,18 @@ def sha256(*paths):
     return h.hexdigest()
 
 plist = Path('macos/PaxConnect/Resources/LaunchDaemons/dev.moore.pax-connect.daemon.plist')
-(res / 'core-fingerprint.txt').write_text(sha256(dst / 'pax-core') + '\n')
-(res / 'daemon-fingerprint.txt').write_text(sha256(dst / 'pax-connectd', plist) + '\n')
+(res / 'core-fingerprint.txt').write_text(sha256(dst / 'pax-engine') + '\n')
+(res / 'daemon-fingerprint.txt').write_text(sha256(dst / 'pax-engine', plist) + '\n')
 
-daemon_ver = subprocess.check_output([str(dst / 'pax-connectd'), '--version'], text=True).strip()
+daemon_ver = subprocess.check_output([str(dst / 'pax-engine'), '--version'], text=True).strip()
 if not daemon_ver:
-    raise SystemExit('error: embedded daemon version is empty')
+    raise SystemExit('error: embedded pax-engine version is empty')
 (res / 'daemon-version.txt').write_text(daemon_ver + '\n')
 
-daemon_kernel = subprocess.check_output([str(dst / 'pax-connectd'), '--kernel-version'], text=True).strip()
-core_kernel = subprocess.check_output([str(dst / 'pax-core'), '--kernel-version'], text=True).strip()
-if daemon_kernel != core_kernel:
-    raise SystemExit('error: embedded kernel versions differ')
-(res / 'kernel-version.txt').write_text(daemon_kernel + '\n')
+core_kernel = subprocess.check_output([str(dst / 'pax-engine'), '--kernel-version'], text=True).strip()
+(res / 'kernel-version.txt').write_text(core_kernel + '\n')
 
-mcp_hashes = {name: sha256(dst / name) for name in ('pax-mcp', 'pax-mcp-launcher')}
+mcp_hashes = {name: sha256(dst / name) for name in ('pax-mcp', 'pax-mcp-launcher', 'pax-ai-helper')}
 (res / 'mcp-fingerprints.json').write_text(json.dumps(mcp_hashes, indent=2) + '\n')
 PY
 

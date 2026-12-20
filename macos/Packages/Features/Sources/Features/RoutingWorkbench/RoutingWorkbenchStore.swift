@@ -157,8 +157,10 @@ final class RoutingWorkbenchStore {
   }
   var livePage: TrafficPage {
     get {
-      if liveDataInvalid { return TrafficPage() }
-      return liveNeedsRead ? savedLivePage.withoutLogEvidence : savedLivePage
+      // Stale-While-Revalidate: keep last-known-good snapshot across proxy switches and tab
+      // transitions; only clear on calendar day rollover when no new read has landed.
+      if liveDayChanged { return TrafficPage() }
+      return savedLivePage
     }
     set {
       savedLivePage = newValue

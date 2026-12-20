@@ -12,52 +12,46 @@ public final class AIProfilesStore {
   public func error(context: PresentationContext) -> String? {
     errorMeaning.map { ProductTextPresentation.text($0, original: "—", context: context) }
   }
-  public private(set) var historySupported = false
+  public private(set) var historySupported = true
   public private(set) var available: Bool
-  private let connection: DaemonConnection?
-  private var backendConnected = true
+  private let helper: PaxAIUsageHelper?
+  private let dataDir: URL?
   private var generation: UInt64 = 0
-  private var backendGeneration: UInt64 = 0
   private var mutating = false
   private var refreshTask: Task<AIProfilesWorkspace, any Error>?
-  public init(connection: DaemonConnection? = nil, preview: AIProfilesWorkspace? = nil) {
-    self.connection = connection
-    available = connection != nil || preview != nil
+  private var hasBackend: Bool { helper != nil }
+  public init(preview: AIProfilesWorkspace? = nil) {
+    self.helper = nil
+    self.dataDir = nil
+    available = preview != nil
     if let preview { workspace = preview }
   }
-  public func consume(_ update: ConnectionUpdate) {
-    guard connection != nil else { return }
-    switch update {
-    case .ready(let handshake, _):
-      historySupported = handshake.capabilities.contains("ai.profiles.history.v1")
-      backendConnected = true
-      available = true
-    case .connecting, .retrying, .failed, .disconnected:
-      historySupported = false
-      backendGeneration += 1
-      backendConnected = false
-      available = false
-      cancelRefresh()
-    case .events: break
-    }
+  /// Standalone unprivileged mode backed directly by short-lived `pax-ai-helper`.
+  /// Completely decoupled from `pax-engine` connection state.
+  public init(helper: PaxAIUsageHelper, dataDir: URL? = nil) {
+    self.helper = helper
+    self.dataDir = dataDir
+    available = true
   }
   public func clientHistory(_ client: AIClient, before: AIProfileHistoryPage.Cursor?)
     async throws -> AIProfileHistoryPage
   {
-    guard historySupported, let connection else { throw ClientError.unavailable }
-    let generation = backendGeneration
-    let page = try await connection.aiProfileHistory(client, before: before)
-    guard generation == backendGeneration, !Task.isCancelled else { throw CancellationError() }
+    guard historySupported, let helper else { throw ClientError.unavailable }
+    let page = try await helper.aiProfileHistory(client, before: before, dataDir: dataDir)
+    guard !Task.isCancelled else { throw CancellationError() }
     return page
   }
   public func refresh() async {
-    guard let connection, backendConnected, !mutating else { return }
+    guard let helper, !mutating else { return }
     let task: Task<AIProfilesWorkspace, any Error>
     if let current = refreshTask {
       task = current
     } else {
       generation += 1
-      task = Task { try await connection.aiProfiles() }
+      let dataDir = self.dataDir
+      task = Task {
+        try await helper.aiProfiles(dataDir: dataDir)
+      }
       refreshTask = task
       loading = true
     }
@@ -87,7 +81,7 @@ public final class AIProfilesStore {
     loading = mutating
   }
   private func commit(_ action: () async throws -> AIProfilesWorkspace) async -> Bool {
-    guard backendConnected else {
+    guard helper != nil else {
       errorMeaning = ProductText(code: "profile_error.backend_disconnected")
       return false
     }
@@ -117,12 +111,14 @@ public final class AIProfilesStore {
     }
   }
   public func save(_ p: AIProfile, key: String) async -> Bool {
-    if let connection { return await commit { try await connection.saveAIProfile(p, key: key) } }
+    if let helper {
+      return await commit { try await helper.saveAIProfile(p, key: key, dataDir: dataDir) }
+    }
     return savePreview(p, key: key)
   }
   @discardableResult
   public func savePreview(_ p: AIProfile, key: String = "") -> Bool {
-    guard connection == nil, available else {
+    guard !hasBackend, available else {
       errorMeaning = ProductText(code: "profile_error.service_disconnected")
       return false
     }
@@ -152,12 +148,12 @@ public final class AIProfilesStore {
     return true
   }
   public func delete(_ p: AIProfile) async -> Bool {
-    if let connection { return await commit { try await connection.deleteAIProfile(p) } }
+    if let helper { return await commit { try await helper.deleteAIProfile(p, dataDir: dataDir) } }
     return deletePreview(p)
   }
   @discardableResult
   public func deletePreview(_ p: AIProfile) -> Bool {
-    guard connection == nil, available else { return false }
+    guard !hasBackend, available else { return false }
     guard !workspace.bindings.values.contains(where: { $0.profileID == p.id }) else {
       errorMeaning = ProductText(code: "profile_error.ai_profile_in_use")
       return false
@@ -169,18 +165,20 @@ public final class AIProfilesStore {
   public func importCurrent(
     _ cli: AIClient, name: String? = nil, multiplier: Double = 1, initialize: Bool = false
   ) async -> Bool {
-    guard !cli.isUsageOnly, let connection, let binding = workspace.bindings[cli] else {
+    guard !cli.isUsageOnly, hasBackend, let binding = workspace.bindings[cli] else {
       return false
     }
+    let resolvedName =
+      name ?? cli.rawValue + " · " + Date().formatted(date: .omitted, time: .standard)
     return await commit {
-      try await connection.importAIProfile(
-        cli, inspection: binding.inspectionID,
-        name: name ?? cli.rawValue + " · " + Date().formatted(date: .omitted, time: .standard),
-        initialize: initialize, multiplier: multiplier)
+      guard let helper else { throw ClientError.unavailable }
+      return try await helper.importAIProfile(
+        cli, inspection: binding.inspectionID, name: resolvedName,
+        initialize: initialize, multiplier: multiplier, dataDir: dataDir)
     }
   }
   public func refreshMissingModels() async {
-    guard connection != nil, !loading, !mutating else { return }
+    guard hasBackend, !loading, !mutating else { return }
     let ids = workspace.profiles.filter { $0.kind != "native" && $0.modelsState.isEmpty }.map(\.id)
     for id in ids {
       guard !Task.isCancelled else { return }
@@ -188,13 +186,13 @@ public final class AIProfilesStore {
     }
   }
   public func refreshModels(_ id: String) async -> Bool {
-    guard let connection else { return false }
-    return await commit { try await connection.refreshAIProfileModels(id) }
+    guard let helper else { return false }
+    return await commit { try await helper.refreshAIProfileModels(id, dataDir: dataDir) }
   }
   public func validate(_ cli: AIClient, profileID: String = "") async -> AIProfileValidationResult?
   {
-    guard backendConnected, !cli.isUsageOnly, let connection else { return nil }
-    return try? await connection.validateAIProfile(cli, profileID: profileID)
+    guard !cli.isUsageOnly, let helper else { return nil }
+    return try? await helper.validateAIProfile(cli, profileID: profileID, dataDir: dataDir)
   }
   public func plan(
     _ cli: AIClient, profile: AIProfile?, restore: Bool = false, clearLocal: Bool = false,
@@ -203,11 +201,11 @@ public final class AIProfilesStore {
   ) async
     -> AIProfilePlan?
   {
-    guard backendConnected else {
+    guard let helper else {
       errorMeaning = ProductText(code: "profile_error.backend_disconnected")
       return nil
     }
-    guard !cli.isUsageOnly, let connection, let binding = workspace.bindings[cli] else {
+    guard !cli.isUsageOnly, let binding = workspace.bindings[cli] else {
       errorMeaning = ProductText(code: "profile_error.client_unavailable")
       return nil
     }
@@ -216,29 +214,21 @@ public final class AIProfilesStore {
       return nil
     }
     errorMeaning = nil
-    let token = backendGeneration
     do {
-      let plan = try await connection.planAIProfile(
+      return try await helper.planAIProfile(
         cli, profile: profile, binding: binding, restore: restore, clearLocal: clearLocal,
         wipeDirectory: wipeDirectory, backupDirectory: backupDirectory,
-        initialize: initialize, modelID: modelID)
-      guard token == backendGeneration, backendConnected else {
-        self.errorMeaning = ProductText(code: "profile_error.backend_changed")
-        return nil
-      }
-      return plan
+        initialize: initialize, modelID: modelID, dataDir: dataDir)
     } catch {
-      guard token == backendGeneration, backendConnected else {
-        self.errorMeaning = ProductText(code: "profile_error.backend_changed")
-        return nil
-      }
       self.errorMeaning = Self.failureMeaning(error)
       return nil
     }
   }
   public func apply(_ plan: AIProfilePlan) async -> Bool {
-    guard !plan.cli.isUsageOnly, let connection else { return false }
-    let success = await commit { try await connection.applyAIProfile(plan) }
+    guard !plan.cli.isUsageOnly, let helper else { return false }
+    let success = await commit {
+      try await helper.applyAIProfile(plan, dataDir: dataDir)
+    }
     if !success {
       let meaning = errorMeaning
       await refresh()
@@ -247,11 +237,11 @@ public final class AIProfilesStore {
     return success
   }
   public func previewBind(_ cli: AIClient, profile: AIProfile) {
-    guard !cli.isUsageOnly, connection == nil, available else { return }
+    guard !cli.isUsageOnly, !hasBackend, available else { return }
     workspace.bindings[cli] = .init(profileID: profile.id, state: "applied")
   }
   public func previewUnbind(_ cli: AIClient) {
-    guard !cli.isUsageOnly, connection == nil, available else { return }
+    guard !cli.isUsageOnly, !hasBackend, available else { return }
     workspace.bindings[cli] = .init(profileID: "", state: "missing")
   }
 }

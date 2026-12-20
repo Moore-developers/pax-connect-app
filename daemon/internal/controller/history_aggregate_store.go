@@ -44,10 +44,10 @@ func aggregateIdentities(f config.FlowFact) []aggregateIdentity {
 		v.Name = name
 		result = append(result, v)
 	}
-	if source.Kind == "app" {
+	if source.Kind == "app" || source.Kind == "tool" {
 		add("application", source.ID, source.Name)
 	}
-	if source.Kind == "system" || source.Kind == "tool" {
+	if source.Kind == "system" {
 		add("system", source.ID, source.Name)
 	}
 	if source.Kind == "unknown" {

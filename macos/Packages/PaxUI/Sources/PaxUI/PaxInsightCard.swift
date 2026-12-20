@@ -320,9 +320,13 @@ public final class PaxActivityStrip: PaxCard {
     }
     var ordered: [ActivitySlot] = []
     var newlyInserted: [ActivitySlot] = []
+    var updatedExisting: [ActivitySlot] = []
     for item in incoming {
       if let reused = byID.removeValue(forKey: item.id) {
-        if reused.item != item { reused.apply(item) }
+        if reused.item != item {
+          reused.apply(item)
+          updatedExisting.append(reused)
+        }
         ordered.append(reused)
       } else if let slot = free.popLast() {
         slot.apply(item)
@@ -335,7 +339,9 @@ public final class PaxActivityStrip: PaxCard {
       ordered.append(leftover)
     }
     slots = ordered
-    layoutSlots(animated: hadItems && window != nil, newlyInserted: newlyInserted)
+    layoutSlots(
+      animated: hadItems && window != nil, newlyInserted: newlyInserted,
+      updatedExisting: updatedExisting)
   }
   public override func updateLayer() {
     super.updateLayer()
@@ -363,11 +369,14 @@ public final class PaxActivityStrip: PaxCard {
       height: messageHeight)
     layoutSlots(animated: false, newlyInserted: [])
   }
-  private func layoutSlots(animated: Bool, newlyInserted: [ActivitySlot]) {
+  private func layoutSlots(
+    animated: Bool, newlyInserted: [ActivitySlot], updatedExisting: [ActivitySlot] = []
+  ) {
     let pad = PaxTheme.Dashboard.inset
     var x = heading.frame.maxX + 12
     let visible = slots.filter { !$0.isHidden }
     let insertedSet = Set(newlyInserted.map(ObjectIdentifier.init))
+    let updatedSet = Set(updatedExisting.map(ObjectIdentifier.init))
     for (index, slot) in visible.enumerated() {
       let width = min(
         slot.intrinsicContentSize.width,
@@ -375,6 +384,7 @@ public final class PaxActivityStrip: PaxCard {
       let nextFrame = NSRect(x: x, y: 0, width: width, height: bounds.height)
       let oldPos = slot.layer?.presentation()?.position ?? slot.layer?.position
       let isNew = insertedSet.contains(ObjectIdentifier(slot))
+      let isUpdated = updatedSet.contains(ObjectIdentifier(slot))
       slot.wantsLayer = true
       CATransaction.begin()
       CATransaction.setDisableActions(true)
@@ -385,6 +395,10 @@ public final class PaxActivityStrip: PaxCard {
           PaxMotion.animateLayer(
             layer, keyPath: "opacity", from: Float(0), to: Float(1), preset: .snappy,
             key: "pax.activity.fade")
+        } else if isUpdated {
+          PaxMotion.animateLayer(
+            layer, keyPath: "opacity", from: Float(0.50), to: Float(1), preset: .snappy,
+            key: "pax.activity.pulse")
         } else if let oldPos, oldPos != layer.position {
           PaxMotion.animateLayer(
             layer, keyPath: "position", from: oldPos, to: layer.position, preset: .snappy,

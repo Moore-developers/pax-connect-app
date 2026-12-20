@@ -27,15 +27,22 @@ extension RoutingTrafficList {
       capturedDimension == .system ? .system : capturedDimension == .domain ? .domain : .application
     return Task { [weak self] in
       do {
-        // 单次无状态直达 RPC：readToken 有效走快路径，为空或过期由 daemon 用 fallbackQuery 当场冻结新详情快照。
-        let detail = try await telemetry.trafficDetail(query)
+        // 优先直读 traffic.db + logs.db（零 RPC）；DNS/minute 等特例自动回退 daemon。
+        let detail: TrafficDetail
+        if let direct = await PaxTrafficReadStore.shared.queryTrafficDetail(
+          query: query, history: telemetry.history)
+        {
+          detail = direct
+        } else {
+          detail = try await telemetry.trafficDetail(query)
+        }
         guard let self, !Task.isCancelled, telemetry.isShown(page, focus: false),
           self.store.dimension == capturedDimension
         else { return }
         present(
           WorkbenchTrafficDetailController(
             detail: detail, dimension: dimension, telemetry: telemetry, tooltip: self.tooltip,
-            icons: self.icons, ruleStore: self.store, context: self.context))
+            icons: self.icons, ruleStore: self.store, sourceQuery: query, context: self.context))
       } catch {
         if !Task.isCancelled, self?.store.dimension == capturedDimension {
           fail(ProductErrorPresentation.display(error))

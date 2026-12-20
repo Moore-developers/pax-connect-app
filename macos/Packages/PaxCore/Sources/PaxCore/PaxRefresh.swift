@@ -48,7 +48,7 @@ public struct RefreshSignal: Equatable, Sendable {
 }
 
 public enum RefreshPage: String, CaseIterable, Hashable, Sendable {
-  case dashboard, traffic, logs, aiOverview, aiSessions, aiLogs, aiProfiles,
+  case dashboard, routes, traffic, logs, aiOverview, aiSessions, aiLogs, aiProfiles,
     routeDetail, cfTask
 }
 
@@ -58,18 +58,38 @@ public struct RefreshPolicy: Sendable {
   public let minInterval: TimeInterval
   /// `SetViewVisibility` id; nil for pages the daemon does not track.
   public let viewID: String?
+  /// Pages backed solely by local SQLite direct reads + `pax-ai-helper` stay active even when
+  /// the control-plane connection to `pax-engine` is disconnected.
+  public let requiresConnection: Bool
+  public init(
+    domains: Set<RefreshDomain>, minInterval: TimeInterval, viewID: String?,
+    requiresConnection: Bool = true
+  ) {
+    self.domains = domains
+    self.minInterval = minInterval
+    self.viewID = viewID
+    self.requiresConnection = requiresConnection
+  }
   public static func of(_ page: RefreshPage) -> RefreshPolicy {
     switch page {
     case .dashboard:
       return .init(
         domains: [.traffic, .logs, .routeHistory, .aiUsage], minInterval: 10, viewID: "dashboard")
-    case .traffic: return .init(domains: [.traffic], minInterval: 60, viewID: "traffic")
+    case .routes: return .init(domains: [.traffic], minInterval: 1.5, viewID: "routes")
+    case .traffic: return .init(domains: [.traffic], minInterval: 1.5, viewID: "traffic")
     case .logs: return .init(domains: [.logs], minInterval: 5, viewID: "logs")
-    case .aiOverview: return .init(domains: [.aiUsage], minInterval: 5, viewID: "ai_overview")
+    case .aiOverview:
+      return .init(
+        domains: [.aiUsage], minInterval: 2, viewID: "ai_overview", requiresConnection: false)
     case .aiSessions:
-      return .init(domains: [.aiUsage, .aiSessionCatalog], minInterval: 3, viewID: "ai_sessions")
-    case .aiLogs: return .init(domains: [.aiUsage], minInterval: 10, viewID: "ai_logs")
-    case .aiProfiles: return .init(domains: [], minInterval: 0, viewID: "ai_profiles")
+      return .init(
+        domains: [.aiUsage, .aiSessionCatalog], minInterval: 3, viewID: "ai_sessions",
+        requiresConnection: false)
+    case .aiLogs:
+      return .init(domains: [.aiUsage], minInterval: 3, viewID: "ai_logs", requiresConnection: false)
+    case .aiProfiles:
+      return .init(
+        domains: [.aiUsage], minInterval: 3, viewID: "ai_profiles", requiresConnection: false)
     case .routeDetail: return .init(domains: [.traffic], minInterval: 60, viewID: nil)
     case .cfTask: return .init(domains: [.cfTask], minInterval: 1, viewID: nil)
     }
@@ -144,6 +164,8 @@ public struct RefreshPolicy: Sendable {
   private var seen: [RefreshDomain: RefreshSignal] = [:]
   private var cfVersion: UInt64 = 0
   private var reportTail: Task<Void, Never>?
+  private let storageWatcher: PaxStorageWatcher?
+  private var watchingStorage = false
   public private(set) var connected = false
   public private(set) var windowVisible = true
 
@@ -151,16 +173,45 @@ public struct RefreshPolicy: Sendable {
   public init(
     clock: RefreshClock = .system,
     signals: @escaping @MainActor () -> [RefreshDomain: RefreshSignal],
-    report: @escaping @Sendable ([String]) async -> Void
+    report: @escaping @Sendable ([String]) async -> Void,
+    storageWatcher: PaxStorageWatcher? = nil
   ) {
     self.clock = clock
     self.signals = signals
     self.report = report
+    self.storageWatcher = storageWatcher
+    startStorageObservationIfNeeded()
   }
   public convenience init(connection: DaemonConnection, telemetry: TelemetryStore) {
     self.init(
       signals: { telemetry.signals },
-      report: { try? await connection.setViewVisibility($0) })
+      report: { try? await connection.setViewVisibility($0) },
+      storageWatcher: .shared)
+  }
+
+  /// Bridges OS-level `kqueue` (`PaxStorageWatcher`) directly into `PaxRefresh` so all
+  /// persisted pages (AI Overview/Sessions/Profiles/Logs, Dashboard, Traffic, Logs) wake
+  /// immediately on local WAL/JSON commits with zero dependency on daemon Watch `.events`.
+  private func startStorageObservationIfNeeded() {
+    guard storageWatcher != nil, !watchingStorage else { return }
+    watchingStorage = true
+    observeStorageWatcher()
+  }
+
+  private func observeStorageWatcher() {
+    guard let watcher = storageWatcher, watchingStorage else { return }
+    withObservationTracking {
+      _ = (
+        watcher.trafficVersion, watcher.logsVersion,
+        watcher.aiUsageVersion, watcher.routesVersion
+      )
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.watchingStorage else { return }
+        self.observe(self.signals())
+        self.observeStorageWatcher()
+      }
+    }
   }
 
   /// Registers the fetch for a page; it runs on entry, on signal changes and on return to
@@ -203,6 +254,20 @@ public struct RefreshPolicy: Sendable {
     gates[page]?.setActive(false)
     for consumer in consumers[page, default: [:]].values { consumer.setActive(false) }
     reportVisibility()
+  }
+  /// Releases all page gates and consumers when the main window is torn down so closures
+  /// tied to destroyed view controllers are never retained while running menu-bar-only.
+  public func clearBindings() {
+    for gate in gates.values { gate.setActive(false) }
+    gates.removeAll(keepingCapacity: false)
+    for pageConsumers in consumers.values {
+      for consumer in pageConsumers.values { consumer.setActive(false) }
+    }
+    consumers.removeAll(keepingCapacity: false)
+    if !shown.isEmpty {
+      shown.removeAll(keepingCapacity: false)
+      reportVisibility()
+    }
   }
   public func setWindowVisible(_ value: Bool) {
     guard windowVisible != value else { return }
@@ -247,7 +312,7 @@ public struct RefreshPolicy: Sendable {
   }
 
   private func isActive(_ page: RefreshPage) -> Bool {
-    shown.contains(page) && windowVisible && connected
+    shown.contains(page) && windowVisible && (connected || !RefreshPolicy.of(page).requiresConnection)
   }
   private func syncActivity() {
     for (page, gate) in gates { gate.setActive(isActive(page)) }

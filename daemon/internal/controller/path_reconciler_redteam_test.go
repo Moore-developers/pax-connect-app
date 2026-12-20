@@ -178,7 +178,9 @@ func TestRedTeamExternalTUNPausesAndAutoReclaimsOnClear(t *testing.T) {
 		awaitResult(t, results, on.OperationId)
 		waitPathState(t, c, "passed")
 		defer func() { _ = c.CloseProxy(context.Background()) }()
-		c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool { return false }
+		_ = c.query(context.Background(), func(context.Context) {
+			c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool { return false }
+		})
 
 		// External VPN (utun8) takes over default route while probes fail.
 		c.setExternalTUN(&pb.ExternalTUN{Interface: "utun8", Target: "default"})
@@ -239,7 +241,9 @@ func TestRedTeamLostCoreBindingRevivesWhileDesired(t *testing.T) {
 		awaitResult(t, results, on.OperationId)
 		waitPathState(t, c, "passed")
 		defer func() { _ = c.CloseProxy(context.Background()) }()
-		c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool { return false }
+		_ = c.query(context.Background(), func(context.Context) {
+			c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool { return false }
+		})
 
 		// Simulate core crash/restart into IDLE + lost running binding while desired == true.
 		_ = c.query(context.Background(), func(context.Context) {

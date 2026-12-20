@@ -59,11 +59,47 @@ func guardFile(path string, owner uint32) error {
 	if err = file.Chmod(0600); err != nil {
 		return fmt.Errorf("%w: chmod: %v", ErrUnsafeFile, err)
 	}
+	if os.Geteuid() == 0 && owner != 0 {
+		if err = file.Chown(int(owner), -1); err != nil {
+			return fmt.Errorf("%w: chown: %v", ErrUnsafeFile, err)
+		}
+	}
 	info, err := file.Stat()
 	if err != nil {
 		return fmt.Errorf("%w: stat: %v", ErrUnsafeFile, err)
 	}
 	return checkInfo(info, owner)
+}
+
+// ensureSidecarOwner keeps SQLite WAL companion files (-wal/-shm) readable by the desktop
+// user when pax-engine writes SQLite directly as root (Stage 1 single-process engine).
+// Fast-paths via Lstat so already-owned 0600 sidecars pay 1 read-only syscall instead of
+// open + fchown + fchmod + close on every SQLite commit.
+func ensureSidecarOwner(path string, owner uint32) {
+	if os.Geteuid() != 0 || owner == 0 {
+		return
+	}
+	for _, suffix := range sidecars {
+		p := path + suffix
+		info, err := os.Lstat(p)
+		if err != nil {
+			continue
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid == owner && info.Mode().Perm() == 0600 {
+			continue
+		}
+		fd, err := syscall.Open(p, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			continue
+		}
+		f := os.NewFile(uintptr(fd), p)
+		_ = f.Chown(int(owner), -1)
+		_ = f.Chmod(0600)
+		_ = f.Close()
+	}
 }
 
 // quarantine renames path and its companions to <name>.<tag>-<UTC timestamp>

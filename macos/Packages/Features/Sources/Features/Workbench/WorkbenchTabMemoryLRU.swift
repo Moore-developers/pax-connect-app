@@ -4,9 +4,8 @@ import PaxCore
 
 extension WorkbenchShellViewController {
   func releaseHeavyTab(_ idx: Int) {
-    offscreenTabReleaseTasks[idx]?.cancel()
-    offscreenTabReleaseTasks.removeValue(forKey: idx)
     guard let host = lazyTabs[idx], host.content != nil else { return }
+    if idx == 1 { onboardingRoutes?.trimDetailMemory() }
     host.releaseContent()
     appliedTabLanguage.removeValue(forKey: idx)
     if idx == 1 { _routes = nil }
@@ -17,6 +16,22 @@ extension WorkbenchShellViewController {
       _onboardingUsage = nil
     }
     if idx == 5 { _settings = nil }
+  }
+
+  /// 切页前先释放其他离屏重页视图树并归还堆页，保证同一时刻内存里最多只有 1 个重页视图树，
+  /// 避免多页 Auto Layout / CoreAnimation 叠加把 `Malloc Small` 撑大且无法收缩；
+  /// 轻量 Store 数据与快照缓存保持常暖，切回只需原地重建视图。
+  func releaseOtherHeavyTabs(except selectedIndex: Int) {
+    var releasedAny = false
+    for idx in [1, 2, 3, 4, 5, 6] where idx != selectedIndex {
+      if lazyTabs[idx]?.content != nil {
+        releaseHeavyTab(idx)
+        releasedAny = true
+      }
+    }
+    if releasedAny {
+      malloc_zone_pressure_relief(nil, 0)
+    }
   }
 
   public func ensureSelectedTabMaterialized() {
@@ -43,28 +58,29 @@ extension WorkbenchShellViewController {
       if !windowHidden && idx == activeIndex { continue }
       releaseHeavyTab(idx)
     }
+    Task.detached(priority: .utility) {
+      await PaxAIUsageReadStore.shared.shrinkMemory()
+      await PaxTrafficReadStore.shared.shrinkMemory()
+      await PaxLogsReadStore.shared.shrinkMemory()
+    }
     malloc_zone_pressure_relief(nil, 0)
   }
 
-  /// 离屏重页延时自动释放视图树与 CoreAnimation 图层（保留轻量数据 Store 与快照缓存）：
-  /// 线路页 10 秒，其余重页（流量/日志/模型用量/设置/关于）30 秒，短时间内切回零重建。
-  func handleOffscreenTabRetention(selectedIndex: Int) {
-    offscreenTabReleaseTasks[selectedIndex]?.cancel()
-    offscreenTabReleaseTasks.removeValue(forKey: selectedIndex)
+  /// Full teardown executed when the main window closes so `WorkbenchShellViewController`,
+  /// `WorkbenchDashboardViewController`, and all tab trees deallocate with zero background CPU.
+  public func teardownForWindowClose() {
     for idx in [1, 2, 3, 4, 5, 6] {
-      guard idx != selectedIndex, lazyTabs[idx]?.content != nil else { continue }
-      guard offscreenTabReleaseTasks[idx] == nil else { continue }
-      let delaySeconds = idx == 1 ? 10 : 30
-      offscreenTabReleaseTasks[idx] = Task { @MainActor [weak self] in
-        do { try await Task.sleep(for: .seconds(delaySeconds)) } catch { return }
-        guard let self else { return }
-        self.offscreenTabReleaseTasks.removeValue(forKey: idx)
-        guard self.pages.selectedTabViewItemIndex != idx else { return }
-        if idx == 1 { self.onboardingRoutes?.trimDetailMemory() }
-        self.releaseHeavyTab(idx)
-        malloc_zone_pressure_relief(nil, 0)
-      }
+      releaseHeavyTab(idx)
     }
+    lazyTabs.removeAll()
+    tooltip.close()
+    objectIcons.trimMemory()
+    clipboardMonitor.detach()
+    dashboard.teardownForWindowClose()
+    onPresentationChange = nil
+    navigation.onNavigate = nil
+    PaxLiveHub.shared.stop()
+    PaxStorageWatcher.shared.setPaused(true)
   }
 
   #if DEBUG

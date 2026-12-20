@@ -346,107 +346,14 @@ final class PaxRouteSectionHeaderRow: NSView {
   @objc private func refreshClicked() { onRefresh?() }
 }
 
-/// Zero-constraint, zero-allocation reusable today-usage cell for PaxRouteTable column 6.
-@MainActor
-final class PaxRouteUsageCell: NSView {
-  private let upLabel = PaxText.label("", font: PaxTheme.Typography.metric(size: PaxTheme.Routes.bodyFont))
-  private let downLabel = PaxText.label("", font: PaxTheme.Typography.metric(size: PaxTheme.Routes.bodyFont))
-  private let warnLabel = PaxText.label("", font: PaxTheme.Typography.caption())
-
-  override var isFlipped: Bool { true }
-  override var intrinsicContentSize: NSSize {
-    NSSize(width: NSView.noIntrinsicMetric, height: PaxTheme.Routes.rowHeight - 10)
-  }
-
-  init() {
-    super.init(frame: .zero)
-    for label in [upLabel, downLabel, warnLabel] {
-      label.alignment = .center
-      label.lineBreakMode = .byTruncatingTail
-      label.maximumNumberOfLines = 1
-      addSubview(label)
-    }
-    upLabel.textColor = PaxTheme.DashboardColor.amber
-    downLabel.textColor = PaxTheme.DashboardColor.green
-  }
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
-
-  func apply(_ item: PaxRouteTableRow) {
-    var dirty = false
-    let upText = "↑ " + item.uploadText
-    let downText = "↓ " + item.downloadText
-    if upLabel.stringValue != upText {
-      upLabel.stringValue = upText
-      dirty = true
-    }
-    if downLabel.stringValue != downText {
-      downLabel.stringValue = downText
-      dirty = true
-    }
-    let upColor = item.upload > 0 ? PaxTheme.DashboardColor.amber : PaxTheme.Routes.muted
-    let downColor = item.download > 0 ? PaxTheme.DashboardColor.green : PaxTheme.Routes.muted
-    if upLabel.textColor != upColor { upLabel.textColor = upColor }
-    if downLabel.textColor != downColor { downLabel.textColor = downColor }
-
-    if let warning = item.usageWarning, !warning.isEmpty {
-      if warnLabel.stringValue != warning {
-        warnLabel.stringValue = warning
-        dirty = true
-      }
-      let wc = item.usageWarningCritical ? PaxTheme.Color.error : PaxTheme.Color.warning
-      if warnLabel.textColor != wc { warnLabel.textColor = wc }
-      if warnLabel.isHidden {
-        warnLabel.isHidden = false
-        dirty = true
-      }
-    } else if !warnLabel.isHidden {
-      warnLabel.isHidden = true
-      dirty = true
-    }
-    if dirty { needsLayout = true }
-  }
-
-  override func layout() {
-    super.layout()
-    let w = bounds.width
-    let h = bounds.height
-    let upW = ceil(upLabel.fittingSize.width)
-    let downW = ceil(downLabel.fittingSize.width)
-    let lineH = max(15, ceil(upLabel.fittingSize.height))
-    let gap: CGFloat = 8
-    let stacked = (upW + gap + downW) > w
-    let hasWarn = !warnLabel.isHidden
-    let warnH = hasWarn ? max(13, ceil(warnLabel.fittingSize.height)) : 0
-    let vGap = PaxTheme.Spacing.xs
-
-    if !stacked {
-      let totalH = lineH + (hasWarn ? vGap + warnH : 0)
-      let y = max(0, floor((h - totalH) / 2))
-      let pairW = upW + gap + downW
-      let startX = max(0, floor((w - pairW) / 2))
-      upLabel.frame = NSRect(x: startX, y: y, width: upW, height: lineH)
-      downLabel.frame = NSRect(x: startX + upW + gap, y: y, width: downW, height: lineH)
-      if hasWarn {
-        warnLabel.frame = NSRect(x: 0, y: y + lineH + vGap, width: w, height: warnH)
-      }
-    } else {
-      let totalH = lineH * 2 + (hasWarn ? vGap + warnH : 0)
-      let y = max(0, floor((h - totalH) / 2))
-      upLabel.frame = NSRect(x: 0, y: y, width: w, height: lineH)
-      downLabel.frame = NSRect(x: 0, y: y + lineH, width: w, height: lineH)
-      if hasWarn {
-        warnLabel.frame = NSRect(x: 0, y: y + lineH * 2 + vGap, width: w, height: warnH)
-      }
-    }
-  }
-}
-
 /// Zero-constraint reusable value+caption cell for PaxRouteTable columns 0, 3, 4, 5.
 @MainActor
 final class PaxRouteValueCell: NSView {
-  private let value = PaxText.label(
-    "", font: PaxTheme.Typography.metric(size: PaxTheme.Routes.bodyFont))
+  private let value = PaxAnimatedMetricLabel(
+    font: PaxTheme.Typography.metric(size: PaxTheme.Routes.bodyFont), alignment: .center)
   private let caption = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
+  private var lastRowID: String?
+  private var lastText = ""
   override var isFlipped: Bool { true }
   override var intrinsicContentSize: NSSize {
     let vh = ceil(value.fittingSize.height)
@@ -458,7 +365,7 @@ final class PaxRouteValueCell: NSView {
   }
   init() {
     super.init(frame: .zero)
-    for label in [value, caption] {
+    for label in [value, caption] as [NSTextField] {
       label.alignment = .center
       label.lineBreakMode = .byTruncatingTail
       label.maximumNumberOfLines = 1
@@ -481,14 +388,27 @@ final class PaxRouteValueCell: NSView {
       caption.frame = NSRect(x: 0, y: top + vh + gap, width: w, height: ch)
     }
   }
-  func apply(text: String, caption: String, font: NSFont, color: NSColor, toolTip: String?) {
+  func apply(
+    rowID: String = "", text: String, caption: String, font: NSFont, color: NSColor,
+    toolTip: String?, animateLatency: Bool = false
+  ) {
+    let sameRow = !rowID.isEmpty && lastRowID == rowID
+    lastRowID = rowID
     var metricsChanged = false
-    if value.stringValue != text {
-      value.stringValue = text
-      metricsChanged = true
-    }
     if value.font != font {
       value.font = font
+      metricsChanged = true
+    }
+    if lastText != text {
+      lastText = text
+      if animateLatency, text.hasSuffix(" ms"),
+        let ms = Double(text.dropLast(3).trimmingCharacters(in: .whitespaces)), ms.isFinite
+      {
+        value.valueFormatter = { "\(Int($0.rounded())) ms" }
+        _ = value.setNumericValue(ms, fallback: text, animated: sameRow)
+      } else {
+        _ = value.setNumericValue(nil, fallback: text, animated: false)
+      }
       metricsChanged = true
     }
     if value.textColor != color { value.textColor = color }

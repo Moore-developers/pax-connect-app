@@ -3,7 +3,7 @@ import PaxCore
 
 extension RouteWorkbenchStore {
   var canCreateProxy: Bool {
-    canEdit && (routes?.capabilities.contains("routes.proxy.create") ?? false)
+    canEdit && routes != nil
   }
   func createProxy(_ value: ProxyRouteDraft, requestID: String) async throws -> String {
     guard canCreateProxy, let routes else { throw EditError("当前后台不支持新增代理线路") }

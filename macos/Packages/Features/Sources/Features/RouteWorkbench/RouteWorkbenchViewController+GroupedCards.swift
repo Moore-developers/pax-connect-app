@@ -37,6 +37,38 @@ extension RouteWorkbenchViewController {
       } ?? p.cfIP
     let exitRegion =
       p.exitLocation.map { ExitLocationPresentation.region($0, context: context) } ?? ""
+    let monitor = store.routes?.usageMonitor
+    // Dual-layer latency (col 4):
+    // 1. Primary line: strictly same-probe https204 benchmark (manual test or fresher 60s
+    //    auto-probe from route-history.json covering primary + active rule-matched routes).
+    // 2. Secondary caption: live real-connection response latency from traffic_5m (1.5s cadence).
+    var latencyText = p.latency.display(.latency, context: context)
+    var latencyColor = p.latency.latencyColor
+    var latencyCaption = stale.latency
+    if !p.latency.running,
+      let auto = monitor?.latestAutoLatency(
+        for: n.id, configRevision: n.configRevision, network: store.physicalNetwork)
+    {
+      let manualAt = n.testSummary?.at ?? .distantPast
+      if auto.at > manualAt || p.latency.value == nil {
+        if let formatted = MeasurementFormatting.latency(auto.milliseconds) {
+          latencyText = formatted.text
+        } else {
+          latencyText = "\(Int(auto.milliseconds.rounded())) ms"
+        }
+        switch MeasurementFormatting.latencyGrade(auto.milliseconds) {
+        case .good: latencyColor = PaxTheme.Color.healthy
+        case .moderate: latencyColor = PaxTheme.Color.warning
+        case .slow: latencyColor = PaxTheme.Color.error
+        case .unknown: latencyColor = PaxTheme.Color.textSecondary
+        }
+      }
+    }
+    if store.isRunning, let liveMS = monitor?.recentRealLatency(for: n.id) {
+      let prefix = context.language == .english ? "Live " : "实连 "
+      latencyCaption = prefix + "\(liveMS) ms"
+    }
+
     var row = PaxRouteTableRow(
       id: n.id, name: n.name,
       connection: ProxyRoutePresentation.connection(n),
@@ -51,12 +83,14 @@ extension RouteWorkbenchViewController {
       addressCaption: [exitRegion, stale.exit]
         .filter { !$0.isEmpty }
         .joined(separator: " · "),
-      latency: p.latency.display(.latency, context: context),
-      latencyCaption: stale.latency,
+      latency: latencyText,
+      latencyCaption: latencyCaption,
       speed: p.speed.display(.speed, context: context),
-      latencyColor: p.latency.latencyColor)
+      latencyColor: latencyColor)
     row.newlyImported = currentRecentIDs.contains(n.id)
-    if let summary = store.routes?.usageMonitor.summary(n.id) {
+    if let summary = monitor?.liveSummary(
+      for: n.id, proxyRunning: store.isRunning, isPrimary: store.isCurrent(n.id))
+    {
       row.uploadText = TrafficFormatting.compactBytes(summary.todayUpload)
       row.downloadText = TrafficFormatting.compactBytes(summary.todayDownload)
       row.upload = Double(summary.todayUpload)

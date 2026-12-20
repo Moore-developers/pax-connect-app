@@ -54,6 +54,7 @@ func (s *Store) Configure(ctx context.Context) error {
 	s.cancel = cancel
 	s.done = make(chan struct{})
 	var lastWrote bool
+	var dirtySinceShrink bool
 	loop := cadence.Loop{
 		Name: "ai_usage",
 		Interval: func() time.Duration {
@@ -73,6 +74,13 @@ func (s *Store) Configure(ctx context.Context) error {
 			}
 			after := s.State()
 			lastWrote = after.Revision != before.Revision
+			if lastWrote {
+				dirtySinceShrink = true
+			} else if dirtySinceShrink && err == nil {
+				dirtySinceShrink = false
+				s.CheckpointPassive(ctx)
+				s.ShrinkMemory(ctx)
+			}
 			return after != before, err
 		},
 	}

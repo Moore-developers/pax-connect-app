@@ -143,5 +143,43 @@ class ReleaseTests(unittest.TestCase):
             server.server_close()
 
 
+METRICS_SCRIPT = Path(__file__).resolve().parent / 'release_metrics.py'
+METRICS_SPEC = importlib.util.spec_from_file_location('pax_release_metrics', METRICS_SCRIPT)
+assert METRICS_SPEC and METRICS_SPEC.loader
+metrics_mod = importlib.util.module_from_spec(METRICS_SPEC)
+METRICS_SPEC.loader.exec_module(metrics_mod)
+
+
+class ReleaseMetricsTests(unittest.TestCase):
+    def test_step_recorder_and_report_table(self):
+        rec = metrics_mod.StepRecorder()
+        with rec.step('build.daemon', 'stage1') as meta:
+            meta['cacheHit'] = False
+        rec.add_external_step(
+            'build.go.pax-ai-helper', 'stage1',
+            wall_ms=420.5, cache_hit=False, artifact_bytes=10 * 1024 * 1024,
+        )
+        parsed = metrics_mod.parse_build_daemon_metrics(
+            'noise\nbuild-metric: name=pax-engine wall_ms=1250 cache=miss bytes=50331648\n'
+            'build-metric: name=pax-mcp wall_ms=0 cache=hit bytes=11534336\n'
+        )
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[0]['name'], 'pax-engine')
+        self.assertFalse(parsed[0]['cacheHit'])
+        self.assertTrue(parsed[1]['cacheHit'])
+
+        report = metrics_mod.build_metrics_report(
+            version='2.0.0', build=2000, recorder=rec,
+            artifacts={'dmg': 22_000_000, 'pax-ai-helper': 10_000_000},
+            previous={'version': '1.14.0', 'artifacts': {'dmg': 20_000_000}},
+        )
+        self.assertEqual(report['artifactDeltas']['dmg']['deltaBytes'], 2_000_000)
+        self.assertEqual(report['artifactDeltas']['dmg']['deltaPct'], 10.0)
+        table = metrics_mod.format_metrics_table(report)
+        self.assertIn('Release Metrics v2.0.0', table)
+        self.assertIn('build.go.pax-ai-helper', table)
+        self.assertIn('+1.91 MB', table)
+
+
 if __name__ == '__main__':
     unittest.main()

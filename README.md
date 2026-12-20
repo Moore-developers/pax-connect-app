@@ -150,7 +150,7 @@ brew install --cask moore-developers/tap/pax-connect
 <details>
 <summary><b>First-run notes &amp; local data</b></summary>
 
-- **Admin password once per proxy start:** Entered inside Pax to launch `pax-core` as root. Never modifies `sudoers` or caches your password.
+- **Admin password once to install the background engine:** Entered inside Pax to install the LaunchDaemon (`dev.moore.pax-engine`). Never modifies `sudoers` or caches your password.
 - **Disable other VPN / TUN apps** before enabling Pax TUN mode.
 - **Closing the window keeps Pax running** in the menu bar. Press **⌘Q** to quit completely; turning the proxy off restores your system network.
 - **Language & data:** Switch EN / 简体中文 live in Settings. Local data lives in `~/Library/Application Support/Pax Connect/` (`0600` private files — do not share); logs live in `~/Library/Logs/Pax Connect/`.
@@ -188,15 +188,15 @@ Share links, Base64 subscriptions, Clash/Mihomo YAML, sing-box JSON, or manual e
 flowchart LR
     App["Pax Connect.app<br/>(Pure AppKit + Apple NIOTS, user)"]
     MCP["pax-mcp<br/>(stdio MCP · 10 tools, user)"]
-    D["pax-connectd<br/>(user daemon · native libsqlite3)<br/>routes · rules · AI ledger · stats"]
-    C["pax-core<br/>(root, on demand)<br/>embedded patched sing-box 1.14.8<br/>TUN · system proxy · DoH · WebRTC · routing"]
+    D["pax-engine<br/>(single Go engine · root LaunchDaemon / pre-auth unpriv)<br/>embedded patched sing-box 1.14.8 · TUN · DoH · rules · stats"]
+    C["pax-mcp / pax-ai-helper<br/>(standalone short-lived CLIs · 0 sing-box / gRPC)<br/>MCP adapter · AI usage ledger · AI profiles"]
     App <-- "gRPC over Unix socket" --> D
     MCP <-- "persistent HTTP/2 UDS" --> D
     D -- "manages" --> C
 ```
 
-- `pax-connectd`, `pax-core`, `pax-mcp`, and `pax-mcp-launcher` ship as a **4-in-1 unified Go binary** dispatched by `argv[0]` via symlinks.
-- `Pax Connect.app` runs as your user; `pax-core` runs as root only while proxy is on, embedding checksum-verified patched [sing-box](https://github.com/SagerNet/sing-box) 1.14.8.
+- `pax-engine` unifies core forwarding and control plane in a single Go binary; `pax-mcp` (plus `pax-mcp-launcher` symlink) and `pax-ai-helper` ship as standalone lightweight CLIs with zero sing-box/gRPC dependencies.
+- `Pax Connect.app` runs as your user (resident menu bar + on-demand main window destroyed on close); `pax-engine` runs as a root LaunchDaemon only when authorized (embedding checksum-verified patched [sing-box](https://github.com/SagerNet/sing-box) 1.14.8).
 - UI and `pax-mcp` communicate solely via typed gRPC in [`api/`](api). Details: [`docs/architecture/runtime.md`](docs/architecture/runtime.md), [`docs/architecture/singbox.md`](docs/architecture/singbox.md).
 
 </details>
@@ -209,7 +209,7 @@ flowchart LR
 ```sh
 make daemon                        # unified Go daemon/core binary (arm64) -> build/
 make app                           # builds daemon + AppKit app -> build/DerivedData/...
-scripts/package-release.sh 1.6.2   # ad-hoc signed Release app + ULMO DMG -> build/releases/
+python3 scripts/release.py 2.0.0 --local-only  # ad-hoc signed Release app + ULMO DMG -> build/releases/
 ```
 
 Go builds run via `scripts/go.sh` (fetches pinned sing-box/sing-tun and applies checksum-verified [`patches/`](patches)). Override `GOPROXY` if needed: `GOPROXY=https://proxy.golang.org,direct make daemon`.
@@ -217,7 +217,7 @@ Go builds run via `scripts/go.sh` (fetches pinned sing-box/sing-tun and applies 
 | Path | Contents |
 |---|---|
 | `api/` | Protobuf definitions (`App/MCP ⇄ daemon`, `daemon ⇄ core`) |
-| `daemon/` | Go: unified `pax-connectd` / `pax-core` / `pax-mcp` |
+| `daemon/` | Go: unified `pax-engine` + standalone `pax-mcp` / `pax-ai-helper` |
 | `macos/` | Pure AppKit app, Xcode project, Swift packages (`PaxUI`, `Features`, `PaxCore`, `PaxClient`) |
 | `patches/` | Checksum-verified patches for sing-box and sing-tun |
 | `rulesets/` | Bundled offline `.srs` rule sets and manifest |

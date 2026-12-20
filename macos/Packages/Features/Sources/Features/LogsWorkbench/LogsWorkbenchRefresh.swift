@@ -43,9 +43,6 @@ extension LogsWorkbenchViewController {
     else { return }
     let invalid = store.privacyInvalid
     let entry = entryPending
-    if !entry, !invalid, store.canConsumeLivePush {
-      return
-    }
     if !entry, !invalid,
       store.requestedObject != nil
         || (store.followsLatestPage && (store.pageLoading || store.isLoading))

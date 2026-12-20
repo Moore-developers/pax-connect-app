@@ -17,7 +17,6 @@ import (
 
 	pb "pax-connect/daemon/gen/proto/paxv1"
 	"pax-connect/daemon/internal/historystore"
-	"pax-connect/daemon/internal/storage"
 )
 
 const (
@@ -248,23 +247,10 @@ func (c *Controller) LoadLogsSnap() bool {
 	return true
 }
 
-func (c *Controller) persistLogsSnap(d *pb.LogsDigest) {
-	if d == nil {
-		return
-	}
-	path, owner, ok := c.logsSnapPath()
-	if !ok {
-		return
-	}
-	raw, err := encodeLogsSnap(d)
-	if err != nil || len(raw) == 0 {
-		return
-	}
-	if err := storage.PreparePrivateDirectory(filepath.Dir(path), owner); err != nil {
-		return
-	}
-	_ = storage.NewPrivateFile(path, owner, logsSnapMaxSize).Write(context.Background(), raw)
-}
+// persistLogsSnap is a no-op since Pax Connect 2.0 M2: Swift LogsWorkbench now
+// hydrates directly from logs.db WAL (PaxLogsReadStore) and live Watch pushes,
+// eliminating duplicate cache/logs.snap disk writes.
+func (c *Controller) persistLogsSnap(_ *pb.LogsDigest) {}
 
 func (c *Controller) removeLogsSnap() {
 	path, _, ok := c.logsSnapPath()
@@ -449,43 +435,22 @@ func (c *Controller) StartLogsReadModel(ctx context.Context) {
 		}
 	}
 
-	refreshTicker := time.NewTicker(logsReadModelRefresh)
-	defer refreshTicker.Stop()
-	snapTicker := time.NewTicker(logsReadModelSnapEvery)
-	defer snapTicker.Stop()
-
-	var lastPersistedEpoch uint64
+	// Event-driven wake (M2/M4): LogsWorkbench now reads SQLite WAL directly via PaxLogsReadStore.
+	// Only hydrate on demand when the Logs view is actually visible, with zero idle ticker wakeups.
 	var lastHydrated time.Time
 	if cur := c.logsModel.current(); cur != nil {
-		lastPersistedEpoch = cur.Epoch
 		lastHydrated = time.Now()
 	}
 
 	for {
 		select {
 		case <-ctx.Done():
-			if cur := c.logsModel.current(); cur != nil && cur.Epoch != lastPersistedEpoch {
-				c.persistLogsSnap(cur)
-			}
 			return
 		case <-c.logsModel.wake:
-			// Hydrate immediately when the user switches into Logs and data is dirty;
-			// while Logs is not visible, skip background SQLite scans completely.
 			if c.logsViewVisible() && c.logsModel.isDirty() && time.Since(lastHydrated) >= logsReadModelRefresh {
 				if c.hydrateLogsReadModel(ctx) {
 					lastHydrated = time.Now()
 				}
-			}
-		case <-refreshTicker.C:
-			if c.logsViewVisible() && c.logsModel.isDirty() {
-				if c.hydrateLogsReadModel(ctx) {
-					lastHydrated = time.Now()
-				}
-			}
-		case <-snapTicker.C:
-			if cur := c.logsModel.current(); cur != nil && cur.Epoch != lastPersistedEpoch {
-				c.persistLogsSnap(cur)
-				lastPersistedEpoch = cur.Epoch
 			}
 		}
 	}

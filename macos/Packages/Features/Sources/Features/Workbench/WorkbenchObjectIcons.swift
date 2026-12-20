@@ -46,7 +46,8 @@ import PaxUI
 
   public convenience init(telemetry: TelemetryStore? = nil) {
     self.init(applicationIcon: nil, telemetry: telemetry)
-    appIconEngine.warmUpInstalledApplicationsIfNeeded()
+    // 应用图标改由 cachedImage()（0.5 µs mmap 图集）与 resolveAsync() 纯按需加载，
+    // 不再在启动期预扫 /Applications 下 96 个无关 .app 造成 Info.plist / CGImage 分配峰值。
     siteAtlas?.warmExistingPagesAsync()
   }
   init(

@@ -38,26 +38,16 @@ struct BackendRecoveryTests {
     #expect(store.status == .degraded)
   }
 
-  @Test("AI配置断线禁写；恢复首帧后重新开放读取")
-  func profilesFollowBackend() async {
-    let store = AIProfilesStore(connection: .init(socketPath: "/unused"))
-    store.consume(.disconnected)
-    #expect(!store.available)
-    #expect(
-      await store.save(
-        .init(id: "profile", name: "test", endpoint: "https://example.invalid", multiplier: 1),
-        key: "") == false)
-    #expect(store.error == "后台连接已断开，请恢复后台后重试")
-    let plan = await store.plan(.codex, profile: nil)
-    #expect(plan == nil)
-    #expect(store.error == "后台连接已断开，请恢复后台后重试")
-    store.consume(
-      .ready(
-        .init(daemonVersion: "new", protocolVersion: 40, snapshotSeq: 0),
-        .init(
-          snapshotVersion: 0, status: .off, routes: [], currentRoute: nil, todayTraffic: .zero,
-          settings: .init(autoConnect: false), recentLogs: [])))
+  @Test("AI配置与后台引擎解耦，默认由短生命周期 pax-ai-helper 独立可用")
+  func profilesDecoupledFromEngine() async {
+    let store = AIProfilesStore(helper: .shared)
     #expect(store.available)
+    #expect(store.historySupported)
+    let preview = AIProfilesStore(preview: nil)
+    #expect(!preview.available)
+    let plan = await preview.plan(.codex, profile: nil)
+    #expect(plan == nil)
+    #expect(preview.error == "后台连接已断开，请恢复后台后重试")
   }
 
   @Test("首次冷启动期间抑制断连告警，首帧就绪或失败后自动复位")

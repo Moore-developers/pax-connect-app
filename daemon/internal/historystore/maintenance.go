@@ -32,11 +32,13 @@ type Pruned struct {
 }
 
 // pruneTarget deletes rows of table whose time column is below before (and match where, if set).
+// rowValueCols enables WITHOUT ROWID tables to batch-delete by primary key tuple instead of rowid.
 type pruneTarget struct {
 	table, column string
 	removalMeta   string
 	before        int64
 	where         string
+	rowValueCols  string
 }
 
 func (t pruneTarget) condition() string {
@@ -59,7 +61,13 @@ func (s *store) prune(ctx context.Context, targets []pruneTarget, limits Limits)
 		for _, t := range targets {
 			for result.Deleted < limits.Rows && time.Now().Before(deadline) {
 				chunk := min(deleteChunk, limits.Rows-result.Deleted)
-				res, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %[1]s WHERE rowid IN (SELECT rowid FROM %[1]s WHERE %[2]s LIMIT ?)", t.table, t.condition()), t.before, chunk)
+				var stmt string
+				if t.rowValueCols != "" {
+					stmt = fmt.Sprintf("DELETE FROM %[1]s WHERE (%[3]s) IN (SELECT %[3]s FROM %[1]s WHERE %[2]s LIMIT ?)", t.table, t.condition(), t.rowValueCols)
+				} else {
+					stmt = fmt.Sprintf("DELETE FROM %[1]s WHERE rowid IN (SELECT rowid FROM %[1]s WHERE %[2]s LIMIT ?)", t.table, t.condition())
+				}
+				res, err := tx.ExecContext(ctx, stmt, t.before, chunk)
 				if err != nil {
 					return fmt.Errorf("historystore: prune %s: %w", t.table, err)
 				}

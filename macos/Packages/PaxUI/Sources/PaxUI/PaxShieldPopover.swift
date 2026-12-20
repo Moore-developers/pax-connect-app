@@ -54,6 +54,7 @@ private final class PaxShieldFloatingPanel: NSPanel {
       backing: .buffered, defer: false)
     isOpaque = false
     backgroundColor = .clear
+    appearance = NSAppearance(named: .aqua)
     hasShadow = true
     level = .floating
     hidesOnDeactivate = true
@@ -95,6 +96,7 @@ private final class PaxShieldPopoverView: NSView {
     self.onSettings = onSettings
     self.onHoverChanged = onHoverChanged
     super.init(frame: .zero)
+    appearance = NSAppearance(named: .aqua)
     wantsLayer = true
     cardLayerView.wantsLayer = true
     cardLayerView.layer?.cornerRadius = 14
@@ -366,6 +368,7 @@ final class PaxShieldMicroBadge: NSView {
     let frame = NSRect(origin: NSPoint(x: originX, y: originY), size: size)
 
     let pop = PaxShieldFloatingPanel(contentRect: frame)
+    pop.appearance = NSAppearance(named: .aqua)
     pop.contentView = content
     hostWindow.addChildWindow(pop, ordered: .above)
     pop.orderFront(nil)

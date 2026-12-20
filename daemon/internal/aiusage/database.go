@@ -18,23 +18,23 @@ import (
 
 // Store owns one writer, a small read pool and the bounded collector lifecycle.
 type Store struct {
-	w, r         *sql.DB
-	options      Options
-	mu           sync.Mutex
-	scanMu       sync.Mutex
-	state        State
-	foreground   func() bool
-	wake         chan struct{}
-	changed      chan struct{}
-	scanned      bool
-	lastPrune    time.Time // guarded by scanMu
-	stamps             map[string]stamp
-	stampMu            sync.Mutex
-	catalogStamp       uint64 // guarded by scanMu
-	catalogStampValid  bool   // guarded by scanMu
-	baselinesCache     *limitBaselinesCache
-	cancel             context.CancelFunc
-	done         chan struct{}
+	w, r              *sql.DB
+	options           Options
+	mu                sync.Mutex
+	scanMu            sync.Mutex
+	state             State
+	foreground        func() bool
+	wake              chan struct{}
+	changed           chan struct{}
+	scanned           bool
+	lastPrune         time.Time // guarded by scanMu
+	stamps            map[string]stamp
+	stampMu           sync.Mutex
+	catalogStamp      uint64 // guarded by scanMu
+	catalogStampValid bool   // guarded by scanMu
+	baselinesCache    *limitBaselinesCache
+	cancel            context.CancelFunc
+	done              chan struct{}
 }
 
 // schemaVersion is PRAGMA user_version. A database from before version 5 is never migrated
@@ -96,14 +96,28 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 	if e != nil {
 		return nil, ErrUnavailable
 	}
+	if os.Geteuid() == 0 && o.Owner != 0 {
+		_ = f.Chown(int(o.Owner), -1)
+		_ = f.Chmod(0600)
+	}
 	if e = f.Close(); e != nil {
 		return nil, ErrUnavailable
 	}
+	fastTest := os.Getenv("PAX_FAST_TEST_DB") == "1"
 	syncMode := "NORMAL"
-	if os.Getenv("PAX_FAST_TEST_DB") == "1" {
+	if fastTest {
 		syncMode = "OFF"
 	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=synchronous(" + syncMode + ")&_txlock=immediate"}
+	wQuery := url.Values{}
+	wQuery.Add("_pragma", "busy_timeout(5000)")
+	wQuery.Add("_pragma", "synchronous("+syncMode+")")
+	wQuery.Add("_pragma", "cache_size(-2048)")
+	wQuery.Add("_pragma", "temp_store(MEMORY)")
+	if !fastTest {
+		wQuery.Add("_pragma", "mmap_size(67108864)")
+	}
+	wQuery.Set("_txlock", "immediate")
+	u := url.URL{Scheme: "file", Path: path, RawQuery: wQuery.Encode()}
 	w, e := sql.Open("sqlite", u.String())
 	if e != nil {
 		return nil, ErrUnavailable
@@ -199,7 +213,16 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 		}
 	}
 
-	u.RawQuery = "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"
+	rQuery := url.Values{}
+	rQuery.Set("mode", "ro")
+	rQuery.Add("_pragma", "query_only(1)")
+	rQuery.Add("_pragma", "busy_timeout(5000)")
+	rQuery.Add("_pragma", "cache_size(-2048)")
+	rQuery.Add("_pragma", "temp_store(MEMORY)")
+	if !fastTest {
+		rQuery.Add("_pragma", "mmap_size(67108864)")
+	}
+	u.RawQuery = rQuery.Encode()
 	s.r, e = sql.Open("sqlite", u.String())
 	if e != nil {
 		return fail()
@@ -298,7 +321,31 @@ func (s *Store) Close(ctx context.Context) error {
 	if s.RebuildRequired() {
 		return nil
 	}
-	return errors.Join(s.r.Close(), s.w.Close())
+	rErr := s.r.Close()
+	_, _ = s.w.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)")
+	return errors.Join(rErr, s.w.Close())
+}
+
+// ShrinkMemory asks SQLite to release unused page cache memory on writer and
+// reader connections back to the allocator / OS.
+func (s *Store) ShrinkMemory(ctx context.Context) {
+	if s == nil || s.RebuildRequired() {
+		return
+	}
+	if s.w != nil {
+		_, _ = s.w.ExecContext(ctx, "PRAGMA shrink_memory")
+	}
+	if s.r != nil {
+		_, _ = s.r.ExecContext(ctx, "PRAGMA shrink_memory")
+	}
+}
+
+// CheckpointPassive best-effort checkpoints ai_usage.db-wal without blocking readers.
+func (s *Store) CheckpointPassive(ctx context.Context) {
+	if s == nil || s.RebuildRequired() || s.w == nil {
+		return
+	}
+	_, _ = s.w.ExecContext(ctx, "PRAGMA wal_checkpoint(PASSIVE)")
 }
 
 // StorageLocation returns the private data directory and owner UID backing ai_usage.db.

@@ -47,6 +47,7 @@ type proxyOwner struct {
 	pathCheck          *pathCheckState
 	pathRequests       map[string]pathCheckRequest
 	measurementSignal  chan struct{}
+	failoverSignal     chan struct{}
 	routeCancels       map[string]context.CancelFunc
 	desired            atomic.Bool
 	runtimeEpoch       uint64
@@ -70,7 +71,7 @@ type proxyOwner struct {
 // cannot run a TUN; all networking lifecycle goes through its authenticated core.
 func (c *Controller) ConfigureOperations(lifetime context.Context, load func() (config.DebugProfile, error)) {
 	ctx, cancel := context.WithCancel(lifetime)
-	c.proxy = &proxyOwner{networkSignal: make(chan struct{}, 1), pathJobs: make(chan pathCheckJob, 1), pathCompleted: make(chan pathCheckDone, 2), pathWorkerDone: make(chan struct{}), lifetime: ctx, cancel: cancel, load: load, measurementSignal: make(chan struct{}, 1), queue: make(chan proxyIntent, 32), finished: make(chan struct{}), initialized: make(chan struct{})}
+	c.proxy = &proxyOwner{networkSignal: make(chan struct{}, 1), pathJobs: make(chan pathCheckJob, 1), pathCompleted: make(chan pathCheckDone, 2), pathWorkerDone: make(chan struct{}), lifetime: ctx, cancel: cancel, load: load, measurementSignal: make(chan struct{}, 1), failoverSignal: make(chan struct{}, 1), queue: make(chan proxyIntent, 32), finished: make(chan struct{}), initialized: make(chan struct{})}
 	go c.currentPathWorker()
 	go c.proxyLoop()
 	<-c.proxy.initialized
@@ -209,10 +210,11 @@ func (c *Controller) proxyLoop() {
 	}()
 	for {
 		if refresh == nil && c.needsProxyRefresh() {
+			delay := c.nextProxyRefreshDelay()
 			if refreshTimer == nil {
-				refreshTimer = time.NewTimer(cadence.ProxyRefresh)
+				refreshTimer = time.NewTimer(delay)
 			} else {
-				refreshTimer.Reset(cadence.ProxyRefresh)
+				refreshTimer.Reset(delay)
 			}
 			refresh = refreshTimer.C
 		}
@@ -258,6 +260,12 @@ func (c *Controller) proxyLoop() {
 			c.scheduleRoutingAutomatic()
 		case <-p.networkSignal:
 			c.localNetworkChanged()
+		case <-p.failoverSignal:
+			if refreshTimer != nil {
+				refreshTimer.Stop()
+			}
+			refresh = nil
+			c.tickAutoFailover()
 		case done := <-p.pathCompleted:
 			c.finishCurrentPath(done)
 		case <-p.measurementSignal:
@@ -366,6 +374,7 @@ func (c *Controller) proxyLoop() {
 			refresh = nil
 			c.resumeWakeFollowup()
 			c.tickReconciler()
+			c.tickAutoFailover()
 			if c.routes != nil && (len(c.routes.testing) > 0 || len(c.routes.downloading) > 0 || len(c.routes.exiting) > 0) {
 				// Mutations and terminal callbacks publish their own catalog changes. Only
 				// in-flight progress needs periodic projection; an idle tick must not parse
@@ -376,10 +385,10 @@ func (c *Controller) proxyLoop() {
 	}
 }
 
-// needsProxyRefresh reports whether the 1 s refresh has work: a measurement in flight or a wake
-// follow-up waiting for the network to settle. Owner goroutine only.
+// needsProxyRefresh reports whether the refresh timer has work: a measurement in flight,
+// a wake/reconciler follow-up, or an active L3/primary-return failover schedule. Owner goroutine only.
 func (c *Controller) needsProxyRefresh() bool {
-	if c.proxy.wakeFollowup != nil || c.reconcileHasWork() {
+	if c.proxy.wakeFollowup != nil || c.reconcileHasWork() || c.autoFailoverHasBackgroundWork() {
 		return true
 	}
 	return c.routes != nil && (len(c.routes.testing) > 0 || len(c.routes.downloading) > 0 || len(c.routes.exiting) > 0)

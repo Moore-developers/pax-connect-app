@@ -1,5 +1,4 @@
 import Foundation
-import GRPCCore
 import PaxProto
 
 extension DaemonConnection {
@@ -26,10 +25,10 @@ extension DaemonConnection {
     -> String
   {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       do {
-        let ack = try await Pax_V1_PaxService.Client(wrapping: client).testRoute(
+        let ack = try await PaxFrameService(client).testRoute(
           .with {
             if batch {
               $0.targets = routes.map { route in
@@ -48,13 +47,13 @@ extension DaemonConnection {
             $0.kind = exit ? "exit" : download ? "download" : diagnostic ? "diagnostic" : "latency"
           }, options: options)
         return ack.operationID
-      } catch let error as RPCError {
+      } catch let error as PaxFrameError {
         let known: Set<String> = [
           "download_busy", "download_unavailable", "exit_unavailable", "route_stale",
           "route_not_found",
           "tls_confirmation_required", "test_unavailable", "test_batch_invalid", "operation_busy",
         ]
-        if known.contains(error.message) { throw ProductError(code: error.message) }
+        if known.contains(error.remoteMessage) { throw ProductError(code: error.remoteMessage) }
         throw ClientError.classify(error)
       } catch { throw ClientError.classify(error) }
     }

@@ -46,21 +46,32 @@ extension WorkbenchDashboardViewController {
       }
     }
   }
-  /// 真实数据由概览自己的刷新循环重读；演示数据随 Store 变化即时重绘。
+  /// 真实数据由 PaxTrafficReadStore 同步首帧 + PaxLiveHub 1Hz 热增量驱动，零闪白。
   func changeAnalysis(_ intent: RoutingWorkbenchStore.Intent) {
     analysisStore.perform(intent)
-    if let digest = telemetry?.dashboardDigest, digest.hydrated, analysisStore.search.isEmpty {
-      analysisStore.applyDashboardDigest(digest)
-      presentAnalysis()
-      return
-    }
     if telemetry != nil, !analysisStore.tabCacheState.lastSwitchFreshHit {
+      var filter = TrafficFilter()
+      filter.window = "today"
+      filter.dimension = ["application", "domain", "system"][analysisStore.dimension.rawValue]
+      filter.direction = ["all", "proxy", "direct"][analysisStore.direction.rawValue]
+      filter.search = analysisStore.search
+      filter.limit = UInt32(max(analysisStore.livePageLimit, 15))
+      if let page = PaxTrafficReadStore.shared.queryTrafficPageSync(
+        filter: filter, history: telemetry?.history ?? HistoryState())
+      {
+        analysisStore.livePage = page
+        analysisStore.liveLoading = false
+        presentAnalysis()
+        return
+      }
       restartTelemetry()
     }
   }
   func renderAnalysis() {
     analysisList.render(
-      in: analysis, enabled: liveRoutes == nil || telemetry?.trafficAvailable == true)
+      in: analysis,
+      enabled: liveRoutes == nil || telemetry?.trafficAvailable == true
+        || !PaxDataDirectory.directSQLiteDisabled)
   }
   public func focusSearch() {
     tooltip.close()

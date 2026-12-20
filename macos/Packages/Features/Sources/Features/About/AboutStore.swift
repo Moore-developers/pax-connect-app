@@ -27,7 +27,7 @@ final class AboutStore {
 
   private let onTrimCache: (() -> Void)?
   @ObservationIgnored private let sampler = SystemPerformanceSampler()
-  @ObservationIgnored private var sampleTimer: Timer?
+  @ObservationIgnored private var monitorTask: Task<Void, Never>?
   @ObservationIgnored private var isMonitoring = false
 
   private(set) var performance: SystemPerformanceSnapshot = .empty
@@ -80,28 +80,31 @@ final class AboutStore {
         : context.text("about.disconnected")
   }
 
-  /// Starts 1s in-process sampling ONLY while the About page is visibly shown.
+  /// Starts 1s in-process + on-demand engine sampling ONLY while the About page is visibly shown.
   func startMonitoring() {
     guard !isMonitoring else { return }
     isMonitoring = true
-    performance = sampler.sample()
     refreshTempCacheSizes()
-    let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-      Task { @MainActor [weak self] in
-        guard let self, self.isMonitoring else { return }
-        self.performance = self.sampler.sample()
+    monitorTask?.cancel()
+    monitorTask = Task { @MainActor [weak self] in
+      while let self, self.isMonitoring, !Task.isCancelled {
+        let engineMetrics = await self.telemetry?.queryEngineMetrics()
+        guard self.isMonitoring, !Task.isCancelled else { break }
+        self.performance = self.sampler.sample(engineMetrics: engineMetrics)
+        do {
+          try await Task.sleep(for: .seconds(1))
+        } catch {
+          break
+        }
       }
     }
-    timer.tolerance = 0.15
-    RunLoop.main.add(timer, forMode: .common)
-    sampleTimer = timer
   }
 
   /// Immediately stops sampling when leaving About or hiding the window (0 CPU / 0 wakeups).
   func stopMonitoring() {
     isMonitoring = false
-    sampleTimer?.invalidate()
-    sampleTimer = nil
+    monitorTask?.cancel()
+    monitorTask = nil
   }
 
   func refreshTempCacheSizes() {

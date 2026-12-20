@@ -5,17 +5,132 @@ import (
 	"fmt"
 	"time"
 
+	"pax-connect/daemon/internal/cadence"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/network"
 	"pax-connect/daemon/internal/telemetry"
 )
 
-const hotRebuildTimeout = 5 * time.Second
+const (
+	hotRebuildTimeout        = 5 * time.Second
+	slaacRebuildGrace        = 2500 * time.Millisecond
+	physicalWarmupMaxRetries = 8
+	physicalProbeTimeout     = 600 * time.Millisecond
+)
 
 var reconcileBackoffSchedule = []time.Duration{
-	400 * time.Millisecond,
+	350 * time.Millisecond,
+	700 * time.Millisecond,
+	1500 * time.Millisecond,
+}
+
+var physicalWarmupSchedule = []time.Duration{
+	500 * time.Millisecond,
 	1 * time.Second,
+	1500 * time.Millisecond,
 	2 * time.Second,
+}
+
+// ConfigureCoreNetworkReset wires the in-process core Level-0 network reset
+// hook so offline->online Wi-Fi return immediately flushes stale sockets and
+// clears offline-induced 30s DoH cooldowns even when rejoining the same SSID/IP.
+func (c *Controller) ConfigureCoreNetworkReset(fn func(context.Context, string, bool) error) {
+	c.mu.Lock()
+	c.coreNetworkReset = fn
+	c.mu.Unlock()
+}
+
+// ConfigurePhysicalInternetCheck wires a fast direct-physical reachability
+// probe used during Wi-Fi reconnect to distinguish router DHCP/ARP warmup
+// (no physical forwarding yet) from genuine proxy-node failure.
+func (c *Controller) ConfigurePhysicalInternetCheck(fn func(context.Context, network.Physical) bool) {
+	c.mu.Lock()
+	c.physicalInternetCheck = fn
+	c.mu.Unlock()
+}
+
+// ConfigureCoreInterfaceReady wires a zero-alloc check against sing-box's
+// internal DefaultInterfaceMonitor so Wi-Fi reconnect stays in warmup while
+// sing-tun's 1s route debounce still reports a nil default interface.
+func (c *Controller) ConfigureCoreInterfaceReady(fn func() bool) {
+	c.mu.Lock()
+	c.coreInterfaceReady = fn
+	c.mu.Unlock()
+}
+
+func (c *Controller) resetCoreNetwork(reason string, force bool) {
+	if c == nil || c.proxy == nil {
+		return
+	}
+	c.mu.Lock()
+	fn := c.coreNetworkReset
+	c.mu.Unlock()
+	if fn == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.proxy.lifetime, 2*time.Second)
+	defer cancel()
+	_ = fn(ctx, reason, force)
+}
+
+// ProbePhysicalInternet races two fast TCP SYN/ACK dials directly over the
+// physical interface (zero DNS lookup) to verify whether the Wi-Fi router is
+// actively forwarding Internet packets yet.
+func ProbePhysicalInternet(ctx context.Context, physical network.Physical) bool {
+	if physical.Name == "" || physical.Index <= 0 {
+		return false
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, physicalProbeTimeout)
+	defer cancel()
+	targets := []string{"223.5.5.5:443", "1.1.1.1:443"}
+	results := make(chan bool, len(targets))
+	for _, addr := range targets {
+		go func(target string) {
+			conn, err := network.DialPhysical(probeCtx, physical, "tcp4", target)
+			if err == nil && conn != nil {
+				_ = conn.Close()
+				results <- true
+				return
+			}
+			results <- false
+		}(addr)
+	}
+	for range targets {
+		if <-results {
+			cancel()
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Controller) isPhysicalNetworkOnline() bool {
+	if c == nil || c.physical == nil {
+		return true
+	}
+	sample, _ := c.physical.localSnapshot()
+	return sample.valid
+}
+
+func (c *Controller) isPhysicalInternetReady() bool {
+	if c == nil || c.physical == nil {
+		return true
+	}
+	sample, _ := c.physical.localSnapshot()
+	if !sample.valid {
+		return false
+	}
+	c.mu.Lock()
+	coreReady := c.coreInterfaceReady
+	fn := c.physicalInternetCheck
+	c.mu.Unlock()
+	if coreReady != nil && !coreReady() {
+		return false
+	}
+	if fn == nil {
+		return true
+	}
+	return fn(c.proxy.lifetime, sample.physical)
 }
 
 func isRecoveryTrigger(trigger string) bool {
@@ -28,13 +143,17 @@ func isRecoveryTrigger(trigger string) bool {
 }
 
 type pathReconciler struct {
-	consecutiveFailures int
-	hotRebuildGen       uint64
-	retryAt             time.Time
-	backoffStep         int
-	captiveBypass       bool
-	captiveCheckedGen   uint64
-	captiveCheck        func(context.Context, network.Physical) bool
+	consecutiveFailures   int
+	hotRebuildGen         uint64
+	retryAt               time.Time
+	backoffStep           int
+	switchConfirmPending  bool
+	networkReturnedAt     time.Time
+	physicalWarmupRetries int
+	waitingPhysicalWarmup bool
+	captiveBypass         bool
+	captiveCheckedGen     uint64
+	captiveCheck          func(context.Context, network.Physical) bool
 }
 
 func (c *Controller) ensureReconciler() *pathReconciler {
@@ -51,6 +170,9 @@ func (c *Controller) resetReconcileBackoff() {
 	r.consecutiveFailures = 0
 	r.backoffStep = 0
 	r.retryAt = time.Time{}
+	r.switchConfirmPending = false
+	r.physicalWarmupRetries = 0
+	r.waitingPhysicalWarmup = false
 }
 
 func (c *Controller) reconcilePassed() {
@@ -58,6 +180,9 @@ func (c *Controller) reconcilePassed() {
 	r.consecutiveFailures = 0
 	r.backoffStep = 0
 	r.retryAt = time.Time{}
+	r.switchConfirmPending = false
+	r.physicalWarmupRetries = 0
+	r.waitingPhysicalWarmup = false
 	r.captiveBypass = false
 }
 
@@ -73,6 +198,42 @@ func (c *Controller) reconcileHasWork() bool {
 	}
 	r := c.proxy.reconcile
 	return !r.retryAt.IsZero() || r.captiveBypass || (c.proxy.desired.Load() && !c.proxy.sleeping && !c.proxy.running.valid() && c.coreSession != nil && !c.hasExternalTUN())
+}
+
+// nextProxyRefreshDelay computes the tightest required delay for active work so
+// fast recovery retries fire in ~250ms while L3/primary-return backoff sleeps
+// cleanly without unnecessary 1 Hz wakeups. Owner goroutine only.
+func (c *Controller) nextProxyRefreshDelay() time.Duration {
+	const minDelay = 50 * time.Millisecond
+	hasOneSecWork := c.proxy.wakeFollowup != nil ||
+		(c.routes != nil && (len(c.routes.testing) > 0 || len(c.routes.downloading) > 0 || len(c.routes.exiting) > 0))
+	var best time.Duration
+	pick := func(d time.Duration) {
+		if d < minDelay {
+			d = minDelay
+		}
+		if best == 0 || d < best {
+			best = d
+		}
+	}
+	if hasOneSecWork {
+		pick(cadence.ProxyRefresh)
+	}
+	if r := c.proxy.reconcile; r != nil {
+		if r.captiveBypass || (c.proxy.desired.Load() && !c.proxy.sleeping && !c.proxy.running.valid() && c.coreSession != nil && !c.hasExternalTUN()) {
+			pick(cadence.ProxyRefresh)
+		}
+		if !r.retryAt.IsZero() {
+			pick(time.Until(r.retryAt))
+		}
+	}
+	if d := c.nextAutoFailoverDelay(); d > 0 {
+		pick(d)
+	}
+	if best == 0 {
+		return cadence.ProxyRefresh
+	}
+	return best
 }
 
 func (c *Controller) tickReconciler() {
@@ -120,12 +281,23 @@ func (c *Controller) tickReconciler() {
 		return
 	}
 	r.retryAt = time.Time{}
-	c.beginPathCheck("", "reconcile_retry", false, time.Now())
+	trigger := "reconcile_retry"
+	if r.switchConfirmPending {
+		r.switchConfirmPending = false
+		trigger = "switch_confirm"
+	} else if r.waitingPhysicalWarmup {
+		if c.isPhysicalInternetReady() {
+			r.waitingPhysicalWarmup = false
+			r.physicalWarmupRetries = 0
+			c.resetCoreNetwork("physical_ready", true)
+		}
+	}
+	c.beginPathCheck("", trigger, false, time.Now())
 }
 
 func (c *Controller) scheduleReconcileBackoff(r *pathReconciler) {
 	delay := reconcileBackoffSchedule[min(r.backoffStep, len(reconcileBackoffSchedule)-1)]
-	if r.backoffStep < len(reconcileBackoffSchedule)-1 {
+	if r.backoffStep < len(reconcileBackoffSchedule) {
 		r.backoffStep++
 	}
 	r.retryAt = time.Now().Add(delay)
@@ -177,11 +349,32 @@ func (c *Controller) reconcileFailure(result config.CurrentPathResult, trigger s
 		return false
 	}
 
+	// During Wi-Fi reconnect / wake recovery, verify whether the physical router
+	// is actually forwarding Internet packets before blaming the proxy route or
+	// tearing down TUN for a hot rebuild.
+	if isRecoveryTrigger(trigger) && !c.isPhysicalInternetReady() {
+		if r.physicalWarmupRetries < physicalWarmupMaxRetries {
+			delay := physicalWarmupSchedule[min(r.physicalWarmupRetries, len(physicalWarmupSchedule)-1)]
+			r.physicalWarmupRetries++
+			r.waitingPhysicalWarmup = true
+			r.retryAt = time.Now().Add(delay)
+			return true
+		}
+		r.waitingPhysicalWarmup = false
+	} else if r.waitingPhysicalWarmup {
+		r.waitingPhysicalWarmup = false
+		r.physicalWarmupRetries = 0
+		c.resetCoreNetwork("physical_ready", true)
+	}
+
 	r.consecutiveFailures++
 	currentGen := p.networkGeneration
 
-	// Always rebuild immediately on lost core binding or physical IPv6 address-family drift.
-	if !p.running.valid() || (r.hotRebuildGen != currentGen && c.needsAddressFamilyRebuild()) {
+	// Always rebuild immediately on lost core binding; for IPv6 address-family
+	// drift, honor slaacRebuildGrace right after offline->online Wi-Fi return so
+	// IPv4 arriving 0.5-1.5s before IPv6 SLAAC never causes a bogus T=5ms TUN teardown.
+	inSLAACGrace := !r.networkReturnedAt.IsZero() && time.Since(r.networkReturnedAt) < slaacRebuildGrace
+	if !p.running.valid() || (!inSLAACGrace && r.hotRebuildGen != currentGen && c.needsAddressFamilyRebuild()) {
 		r.hotRebuildGen = currentGen
 		if c.hotRebuildCurrentRoute() {
 			c.beginPathCheck("", "hot_rebuild", false, time.Now())
@@ -194,14 +387,30 @@ func (c *Controller) reconcileFailure(result config.CurrentPathResult, trigger s
 		return false
 	}
 
-	// Only auto-retry during genuine network/wake recovery (not when user selected a dead route).
+	// On initial route switch / proxy ON failure onto a dead route, schedule 1 fast
+	// confirmation check (~250ms) unless the failure is already deterministic, so
+	// switching onto a dead node auto-fails over cleanly within ~1.5s without
+	// false-triggering on transient 1-packet handshake jitter.
+	if (trigger == "switch" || trigger == "on") && (result.State == "failed" || isUnreachableInconclusive(result)) {
+		if isDeterministicNodeFailure(result.Cause) {
+			return false
+		}
+		if !r.switchConfirmPending && c.hasAlternativeFailoverCandidateLocked(p.running.route) {
+			r.switchConfirmPending = true
+			r.retryAt = time.Now().Add(autoFailoverSwitchConfirmGap)
+			return true
+		}
+		return false
+	}
+
+	// Only auto-retry during genuine network/wake recovery (not on manual diagnostic checks).
 	if !isRecoveryTrigger(trigger) {
 		return false
 	}
 
-	// On 2nd failure during network recovery, do one same-route hot rebuild to clear any stale
-	// TUN/socket state left by Wi-Fi reconnect before the next probe.
-	if r.consecutiveFailures == 2 && r.hotRebuildGen != currentGen {
+	// On >=2nd failure during network recovery after SLAAC grace, do one same-route
+	// hot rebuild to clear any stale TUN/socket state left by Wi-Fi reconnect.
+	if !inSLAACGrace && r.consecutiveFailures >= 2 && r.hotRebuildGen != currentGen {
 		r.hotRebuildGen = currentGen
 		if c.hotRebuildCurrentRoute() {
 			c.beginPathCheck("", "hot_rebuild", false, time.Now())
@@ -212,6 +421,18 @@ func (c *Controller) reconcileFailure(result config.CurrentPathResult, trigger s
 	if r.backoffStep < len(reconcileBackoffSchedule) {
 		c.scheduleReconcileBackoff(r)
 		return true
+	}
+	return false
+}
+
+func (c *Controller) hasAlternativeFailoverCandidateLocked(excludeID string) bool {
+	if c.routes == nil || c.routes.loadError != nil {
+		return false
+	}
+	for _, rec := range c.routes.catalog.Routes {
+		if !rec.Hidden && !rec.SourceRemoved && rec.Config.ID != excludeID && !rec.Config.TLSResolved.NeedsConfirmation {
+			return true
+		}
 	}
 	return false
 }

@@ -18,6 +18,7 @@ type Options struct {
 	BundleCodeHash string
 	ClientID       string
 	Allow          string
+	DataDir        string
 }
 
 // Server owns a persistent multiplexed gRPC connection to pax-connectd and
@@ -164,6 +165,32 @@ func (s *Server) register(spec toolSpec) {
 }
 
 func (s *Server) dispatch(ctx context.Context, spec toolSpec, args map[string]any) (map[string]any, error) {
+	switch spec.name {
+	case "pax_ai_usage":
+		if analysis := stringArg(args, "analysis", ""); analysis != "" && analysis != "context" && analysis != "limits" {
+			return nil, errors.New("invalid_argument")
+		}
+		if out, ok := s.tryDirectAIUsage(ctx, args); ok {
+			return out, nil
+		}
+		return nil, errors.New("capability_unavailable")
+	case "pax_ai_sessions":
+		if mode := stringArg(args, "mode", "sessions"); mode != "sessions" && mode != "logs" {
+			return nil, errors.New("invalid_argument")
+		}
+		if out, ok := s.tryDirectAISessions(ctx, args); ok {
+			return out, nil
+		}
+		return nil, errors.New("capability_unavailable")
+	case "pax_traffic":
+		if out, ok := s.tryDirectTraffic(ctx, args); ok {
+			return out, nil
+		}
+	case "pax_logs":
+		if out, ok := s.tryDirectLogs(ctx, args); ok {
+			return out, nil
+		}
+	}
 	return s.withBackend(ctx, spec.readOnly, func(b *backend) (map[string]any, error) {
 		switch spec.name {
 		case "pax_status":
@@ -176,10 +203,6 @@ func (s *Server) dispatch(ctx context.Context, spec toolSpec, args map[string]an
 			return s.handleTraffic(ctx, b, args)
 		case "pax_logs":
 			return s.handleLogs(ctx, b, args)
-		case "pax_ai_usage":
-			return s.handleAIUsage(ctx, b, args)
-		case "pax_ai_sessions":
-			return s.handleAISessions(ctx, b, args)
 		case "pax_proxy_set":
 			return s.handleProxySet(ctx, b, args)
 		case "pax_route_select":

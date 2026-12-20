@@ -106,14 +106,27 @@ func (c *Controller) publishHistory(ctx context.Context) {
 	defer cancel()
 	h := c.history
 	h.lastPublished = time.Now()
-	if h.storageDirectory != "" && h.lastPublished.Sub(h.storageSampledAt) >= historyStorageSampleInterval {
-		h.storageSampledAt = h.lastPublished
-		h.sqliteStorage = readSQLiteStorage(h.storageDirectory, h.storageOwner)
+	var sqliteStorage *pb.SQLiteStorageUsage
+	if h.storageDirectory != "" {
+		h.appMu.Lock()
+		stale := h.sqliteStorage == nil || h.lastPublished.Sub(h.storageSampledAt) >= historyStorageSampleInterval
+		if !stale {
+			sqliteStorage = h.sqliteStorage
+		}
+		dir, owner := h.storageDirectory, h.storageOwner
+		h.appMu.Unlock()
+		if stale {
+			sqliteStorage = readSQLiteStorage(dir, owner)
+			h.appMu.Lock()
+			h.storageSampledAt = h.lastPublished
+			h.sqliteStorage = sqliteStorage
+			h.appMu.Unlock()
+		}
 	}
 	logMeta, hasLogs := c.logStateSnapshot()
 	trafficMeta := c.publishedTrafficMeta()
 	history := historyState(trafficMeta)
-	history.SqliteStorage = h.sqliteStorage
+	history.SqliteStorage = sqliteStorage
 	history.RouteHistoryRevision = c.routeHistoryRevision()
 	if hasLogs {
 		history = mergeLogHistory(history, logMeta)
@@ -195,7 +208,11 @@ func (c *Controller) publishHistory(ctx context.Context) {
 	}
 	if settingsChanged {
 		c.commitLocked()
-	} else {
+	} else if !(len(c.subscribers) > 0 && c.views != nil && len(c.views) == 0) {
+		// When the App explicitly reported zero visible views (e.g. Routing/Settings page
+		// or closed window), keep server state current without emitting a HistoryDelta or
+		// bumping snapshotSeq; incrementing snapshotSeq without fanout would cause an
+		// eventGap disconnect on the next incremental WatchEvent (e.g. routing_changed).
 		c.snapshotSeq++
 		c.current.SnapshotVersion = c.snapshotSeq
 		c.fanoutLocked(&pb.WatchEvent{Seq: c.snapshotSeq, SnapshotVersion: c.snapshotSeq, Payload: &pb.WatchEvent_HistoryDelta{HistoryDelta: delta}})

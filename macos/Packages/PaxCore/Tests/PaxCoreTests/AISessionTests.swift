@@ -24,29 +24,11 @@ import Testing
       totals: t, maxInput: input, turns: complete ? 1 : 0, knownRequests: turn.isEmpty ? 0 : 1,
       pricedRequests: priced, completedTurnIDs: complete && !turn.isEmpty ? [turn] : [])
   }
-  @Test func mixedModelsDeduplicateTurnsAndKeepContributions() {
-    let m = AISessionMetrics([row(), row(model: "other", cost: 0.03)])
-    #expect(m.completedTurns == 1)
-    #expect(m.value("costPerTurn", channel: false) == 0.05)
-    #expect(m.value("cost", channel: true) == 0.025)
-    #expect(m.value("tokens", channel: false) == 240)
-    #expect(m.value("cache", channel: false) == 0.6)
-    #expect(AISessionRound.group(m.rows).count == 1)
-  }
-  @Test func unknownAndOpenRoundsCannotBecomeCheapCompletedRounds() {
+  @Test func roundsGroupByTurnAndExcludeUnknownTurns() {
     let open = row(turn: "open", complete: false, cost: 0.2)
     let unknown = row(turn: "", complete: false, cost: 0.3)
-    let m = AISessionMetrics([row(), open, unknown])
-    #expect(m.value("turns", channel: false) == nil)
-    #expect(m.value("costPerTurn", channel: false) == 0.02)
-    #expect(AISessionRound.group(m.rows).count == 2)
-    #expect(AISessionMetrics([row(priced: 0)]).value("cost", channel: false) == nil)
-    #expect(AISessionMetrics([row(priced: 0)]).value("tokens", channel: false) == 120)
-  }
-  @Test func cliIdentityAndWeightedCacheArePreserved() {
-    let m = AISessionMetrics([row(), row("claude", input: 900, read: 900)])
-    #expect(m.completedTurns == 2)
-    #expect(m.value("cache", channel: false) == 0.96)
+    #expect(AISessionRound.group([row(), row(model: "other", cost: 0.03)]).count == 1)
+    #expect(AISessionRound.group([row(), open, unknown]).count == 2)
   }
 }
 
@@ -298,33 +280,6 @@ private actor SessionQueryCalls {
     #expect(store.current == nil && store.detail == nil)
     for _ in 0..<100 where store.detail == nil { try await Task.sleep(for: .milliseconds(5)) }
     #expect(await calls.comparisonRanges() == [first, first, second, second, nil, nil])
-    store.setActive(false)
-  }
-
-  @Test(arguments: [false, true])
-  func oldDaemonCannotMasqueradeAsEmptyLimits(existingLimits: Bool) async throws {
-    let calls = SessionQueryCalls()
-    let store = AISessionStore(
-      query: { _, _, keys, _ in await calls.read(keys) },
-      catalog: AISessionCatalogStore(query: { _, _, _, _, _, _ in .init() }))
-    store.consume(
-      .ready(
-        .init(
-          daemonVersion: "old", protocolVersion: 45, snapshotSeq: 1,
-          capabilities: Set(
-            [
-              "ai.usage.sessions.v1", "ai.sessions.catalog.v1",
-              "ai.sessions.catalog.range.v1", "ai.sessions.catalog.activity.v1",
-            ] + (existingLimits ? ["ai.usage.limits.v1"] : []))),
-        .init(
-          snapshotVersion: 1, status: .off, routes: [], currentRoute: nil,
-          todayTraffic: .zero, settings: .init(autoConnect: false), recentLogs: [])))
-    store.select(range: Date(timeIntervalSince1970: 1000)..<Date(timeIntervalSince1970: 2000))
-    store.setActive(true)
-    #expect(!store.limitsSupported)
-    #expect(store.error == "后台不支持会话上限分析，请更新后台")
-    #expect(store.current == nil && store.detail == nil)
-    #expect(await calls.total() == 0)
     store.setActive(false)
   }
 

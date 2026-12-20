@@ -69,7 +69,8 @@ extension RoutingWorkbenchStore {
     scheduleLive(force: true, more: true)
   }
   func reloadLive(more: Bool = false, force: Bool = true, automatic: Bool = false) async {
-    guard let telemetry, telemetry.trafficAvailable, tab == .traffic else { return }
+    guard let telemetry, tab == .traffic else { return }
+    let directOnly = !telemetry.trafficAvailable || !telemetry.connected
     if more && !liveNeedsRead && livePage.nextCursor.isEmpty {
       return
     }
@@ -78,7 +79,10 @@ extension RoutingWorkbenchStore {
     if rebuilding { pendingLivePage = nil }
     liveGeneration &+= 1
     let generation = liveGeneration
-    liveLoading = true
+    // Silent background WAL refresh never flashes a loading indicator when valid rows exist.
+    if !automatic || previous.items.isEmpty {
+      liveLoading = true
+    }
     if rebuilding || previous.items.isEmpty { liveError = "" }
     let session = telemetry.sessionGeneration
     let invalidation = telemetry.trafficInvalidationGeneration
@@ -120,12 +124,12 @@ extension RoutingWorkbenchStore {
       expanded.cursor = ""
       expanded.readToken = ""
       expanded.limit = UInt32(min(100, previous.items.count + livePageLimit))
-      return try await telemetry.traffic(expanded, force: true)
+      return try await fetchTraffic(expanded, force: true)
     }
     do {
       var page: TrafficPage
       do {
-        page = try await telemetry.traffic(filter, force: force)
+        page = try await fetchTraffic(filter, force: force)
       } catch {
         if !Task.isCancelled,
           let product = error as? ProductError,
@@ -136,7 +140,7 @@ extension RoutingWorkbenchStore {
             page = try await fetchExpandedSnapshot()
           } else if !more {
             // Fresh page-1 query without cursor: retry once transparently instead of showing expired banner.
-            page = try await telemetry.traffic(filter, force: true)
+            page = try await fetchTraffic(filter, force: true)
           } else {
             throw error
           }
@@ -145,7 +149,7 @@ extension RoutingWorkbenchStore {
         }
       }
       guard !Task.isCancelled, generation == liveGeneration, session == telemetry.sessionGeneration,
-        telemetry.connected, invalidation == telemetry.trafficInvalidationGeneration,
+        (directOnly || telemetry.connected), invalidation == telemetry.trafficInvalidationGeneration,
         period != .day || day == Calendar.current.startOfDay(for: Date())
       else { return }
       if more {
@@ -153,7 +157,7 @@ extension RoutingWorkbenchStore {
           if previous.readToken != page.readToken || previous.asOf != page.asOf {
             page = try await fetchExpandedSnapshot()
             guard !Task.isCancelled, generation == liveGeneration,
-              session == telemetry.sessionGeneration, telemetry.connected,
+              session == telemetry.sessionGeneration, (directOnly || telemetry.connected),
               invalidation == telemetry.trafficInvalidationGeneration,
               period != .day || day == Calendar.current.startOfDay(for: Date())
             else { return }
@@ -165,9 +169,23 @@ extension RoutingWorkbenchStore {
         livePaginated = true
         liveFrozen = true
       } else if automatic && !rebuilding && (livePaginated || liveFrozen) {
-        // Keep the complete old token/cursor/count snapshot while user is reading or paginated.
-        // Resume adopts this candidate once scrolled back to top without clobbering nextCursor.
+        // Keep row order and pagination token/cursor stable while user is reading/scrolled,
+        // while updating visible rows' upload/download/latency/connection metrics in place.
         pendingLivePage = page
+        if !livePaginated && !livePage.items.isEmpty && !page.items.isEmpty {
+          let freshByID = Dictionary(
+            page.items.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+          var merged = livePage
+          merged.asOf = page.asOf
+          merged.upload = max(merged.upload, page.upload)
+          merged.download = max(merged.download, page.download)
+          merged.connections = max(merged.connections, page.connections)
+          merged.items = livePage.items.map { existing in
+            freshByID[existing.id] ?? existing
+          }
+          livePage = merged
+          now = page.asOf
+        }
         liveError = ""
         return
       } else {
@@ -214,6 +232,19 @@ extension RoutingWorkbenchStore {
     liveQueryTask?.cancel()
     liveQueryTask = nil
     liveGeneration &+= 1
+  }
+
+  /// Direct SQLite WAL read (`PaxTrafficReadStore`, single enriched source of truth)
+  /// with RPC fallback only when local DB is unavailable or `window == "minute"`.
+  func fetchTraffic(_ filter: TrafficFilter, force: Bool) async throws -> TrafficPage {
+    let history = telemetry?.history ?? HistoryState()
+    if let direct = await PaxTrafficReadStore.shared.queryTrafficPage(
+      filter: filter, history: history)
+    {
+      return direct
+    }
+    guard let telemetry, telemetry.trafficAvailable else { throw ClientError.unavailable }
+    return try await telemetry.traffic(filter, force: force)
   }
 
 }

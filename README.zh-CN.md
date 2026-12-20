@@ -150,7 +150,7 @@ brew install --cask moore-developers/tap/pax-connect
 <details>
 <summary><b>首次使用注意事项 &amp; 本机数据位置</b></summary>
 
-- **首次开代理输一次管理员密码：** 在 Pax 安全输入框中输入，用于以 root 启动 `pax-core`。不改 `sudoers`，不缓存密码。
+- **首次授权输一次管理员密码：** 在 Pax 安全输入框中输入，用于安装 LaunchDaemon（`dev.moore.pax-engine`）。不改 `sudoers`，不缓存密码。
 - **开启 TUN 前请先关闭其他 VPN / TUN 软件。**
 - **关闭窗口不退出应用**（保留菜单栏常驻）。按 **⌘Q** 彻底退出 Pax 及全部后台；关闭代理即还原系统网络。
 - **语言与数据：** 设置中可即时切换 简体中文 / English。本机数据保存在 `~/Library/Application Support/Pax Connect/`（`0600` 私有权限，含凭据请勿分享）；错误日志在 `~/Library/Logs/Pax Connect/`。
@@ -188,15 +188,15 @@ brew install --cask moore-developers/tap/pax-connect
 flowchart LR
     App["Pax Connect.app<br/>（纯 AppKit + Apple NIOTS，当前用户）"]
     MCP["pax-mcp<br/>（stdio MCP · 10 工具，当前用户）"]
-    D["pax-connectd<br/>（用户态后台 · 原生 libsqlite3）<br/>线路 · 规则 · AI 账本 · 统计"]
-    C["pax-core<br/>（root，按需启动）<br/>内嵌打补丁 sing-box 1.14.8<br/>TUN · 系统代理 · DoH · WebRTC · 分流"]
+    D["pax-engine<br/>（统一 Go 单引擎 · root LaunchDaemon / 冷启动免密态）<br/>内嵌打补丁 sing-box 1.14.8 · TUN · DoH · 分流 · 统计"]
+    C["pax-mcp / pax-ai-helper<br/>（独立短命 CLI · 零 sing-box / gRPC）<br/>MCP 适配 · AI 用量账本 · AI 配置"]
     App <-- "Unix socket 上的 gRPC" --> D
     MCP <-- "持久化 HTTP/2 UDS" --> D
     D -- "管理" --> C
 ```
 
-- `pax-connectd`、`pax-core`、`pax-mcp` 与 `pax-mcp-launcher` 打包为 **Go 4 合 1 统一二进制**，通过软链按 `argv[0]` 分发入口。
-- `Pax Connect.app` 以普通用户运行；`pax-core` 仅在开代理时以 root 启动，内嵌经校验的打补丁 [sing-box](https://github.com/SagerNet/sing-box) 1.14.8，随 App 退出。
+- `pax-engine` 合流核心转发与控制面为单一 Go 二进制；`pax-mcp`（含 `pax-mcp-launcher` 软链）与 `pax-ai-helper` 作为独立轻量 CLI 打包（零 sing-box / gRPC 依赖）。
+- `Pax Connect.app` 以普通用户运行（常驻菜单栏 + 按需创建、关窗销毁主窗）；`pax-engine` 授权后以 root LaunchDaemon 常驻，内嵌经校验的打补丁 [sing-box](https://github.com/SagerNet/sing-box) 1.14.8。
 - 界面和 `pax-mcp` 均通过 [`api/`](api) 的 gRPC 接口通信。详见 [`docs/architecture/runtime.md`](docs/architecture/runtime.md)、[`docs/architecture/singbox.md`](docs/architecture/singbox.md)。
 
 </details>
@@ -209,7 +209,7 @@ flowchart LR
 ```sh
 make daemon                        # 构建 4 合 1 Go 后台与内核（arm64）-> build/
 make app                           # 构建 daemon + AppKit App -> build/DerivedData/...
-scripts/package-release.sh 1.6.2   # 生成临时签名 Release App + ULMO DMG -> build/releases/
+python3 scripts/release.py 2.0.0 --local-only  # 生成临时签名 Release App + ULMO DMG -> build/releases/
 ```
 
 Go 构建经由 `scripts/go.sh` 拉取固定版本 sing-box/sing-tun 并应用经校验的 [`patches/`](patches) 补丁。可覆盖 `GOPROXY`：`GOPROXY=https://proxy.golang.org,direct make daemon`。
@@ -217,7 +217,7 @@ Go 构建经由 `scripts/go.sh` 拉取固定版本 sing-box/sing-tun 并应用�
 | 路径 | 内容 |
 |---|---|
 | `api/` | Protobuf 定义（`App/MCP ⇄ 后台`、`后台 ⇄ 内核`） |
-| `daemon/` | Go：4 合 1 统一 `pax-connectd` / `pax-core` / `pax-mcp` |
+| `daemon/` | Go：统一 `pax-engine` + 独立 `pax-mcp` / `pax-ai-helper` |
 | `macos/` | 纯 AppKit App、Xcode 工程与 Swift 包（`PaxUI`、`Features`、`PaxCore`、`PaxClient`） |
 | `patches/` | 给 sing-box 与 sing-tun 的校验补丁 |
 | `rulesets/` | 内置离线 `.srs` 规则集与清单 |

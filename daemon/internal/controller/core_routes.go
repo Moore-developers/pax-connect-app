@@ -74,13 +74,6 @@ func (c *Controller) applyCore(ctx context.Context, p config.RouteConfig) error 
 	return c.coreSession.Apply(ctx, p)
 }
 
-func (c *Controller) selectCoreRoute(ctx context.Context, record config.RouteRecord) error {
-	c.mu.Lock()
-	operation := c.catalogPending
-	c.mu.Unlock()
-	return c.selectCoreRouteWithID(ctx, operation, record)
-}
-
 func hasPublishedRouteLocked(routes []*pb.NodeProfile, id string) bool {
 	for _, r := range routes {
 		if r.GetId() == id {

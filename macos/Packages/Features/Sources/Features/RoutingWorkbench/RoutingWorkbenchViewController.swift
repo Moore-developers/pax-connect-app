@@ -32,6 +32,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
   private var rulesBuilt = false
   private var lastAppliedDigestEpoch: UInt64 = 0
   private var lastAppliedDigestHydrated = false
+  private var lastWatchedTrafficVersion: UInt64 = 0
   private lazy var packagesController = RoutingPackagesController(
     store: store, objectIcons: objectIcons)
   private let dnsSummary = RoutingDNSSummary(frame: .zero)
@@ -82,6 +83,14 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     store.bind(telemetry, connection)
     liveConnection = connection
     list.collecting = { [weak connection] in connection?.proxyEnabled == true }
+    list.availableRoutes = { [weak connection] in connection?.routes ?? [] }
+    list.onQuickRouteFeedback = { [weak self] message in
+      guard let self else { return }
+      self.notice.stringValue = message
+      self.notice.toolTip = message.isEmpty ? nil : message
+      self.notice.isHidden = message.isEmpty
+      self.footer.isHidden = false
+    }
     pageRefresh = refresh
     refresh?.bind(.traffic) { [weak self] in self?.fetchLive() }
   }
@@ -96,6 +105,8 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     detailTask?.cancel()
     super.viewWillDisappear()
     pageVisible = false
+    tooltip.close()
+    list.closePopovers()
     pageRefresh?.pageDidDisappear(.traffic)
     syncLiveRefresh()
   }
@@ -108,12 +119,9 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
       if entry {
         store.liveFrozen = false
         store.livePaginated = false
-      }
-      if let digest = telemetry.dashboardDigest, digest.hydrated,
-        store.search.isEmpty, store.period == .day, !store.livePaginated
-      {
-        store.applyDashboardDigest(digest)
-        return
+        if store.libraryRevision == 0 {
+          store.reloadLibrary()
+        }
       }
       store.scheduleLive(force: true, automatic: !entry)
     } else if entry {
@@ -137,11 +145,8 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     if pageRefresh != nil && !wasVisible { return }
     if store.tab == .traffic {
       store.liveFrozen = false
-      if let digest = telemetry.dashboardDigest, digest.hydrated,
-        store.search.isEmpty, store.period == .day, !store.livePaginated
-      {
-        store.applyDashboardDigest(digest)
-        return
+      if store.libraryRevision == 0 {
+        store.reloadLibrary()
       }
       store.scheduleLive(force: true)
     } else {
@@ -298,14 +303,14 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
   private func observe() {
     withObservationTracking { [weak self] in
       guard let self else { return }
-      if let digest = self.store.telemetry?.dashboardDigest,
-        (digest.epoch != self.lastAppliedDigestEpoch || digest.hydrated != self.lastAppliedDigestHydrated),
-        self.store.tab == .traffic, self.store.search.isEmpty,
-        self.store.period == .day, !self.store.livePaginated
-      {
-        self.lastAppliedDigestEpoch = digest.epoch
-        self.lastAppliedDigestHydrated = digest.hydrated
-        self.store.applyDashboardDigest(digest)
+      let walVer = PaxStorageWatcher.shared.trafficVersion
+      if walVer != self.lastWatchedTrafficVersion {
+        self.lastWatchedTrafficVersion = walVer
+        if self.pageVisible, self.store.tab == .traffic, self.store.period != .yesterday,
+          !self.store.livePaginated
+        {
+          self.store.scheduleLive(force: true, automatic: true)
+        }
       }
       self.syncLiveRefresh()
       self.render()

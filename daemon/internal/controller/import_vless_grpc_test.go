@@ -56,15 +56,15 @@ func TestVLESSGRPCTLSRefreshKeepsIDsAndServiceNameOverrides(t *testing.T) {
 		t.Fatal("import did not keep source names")
 	}
 
-	view := func(id string) *pb.RouteEditView {
+	view := func(id string) *pb.RouteEditor {
 		t.Helper()
-		v, err := c.GetRouteEditView(ctx, &pb.GetRouteEditorRequest{RouteId: id})
+		v, err := c.GetRouteEditor(ctx, &pb.GetRouteEditorRequest{RouteId: id})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return v
 	}
-	serviceName := func(v *pb.RouteEditView) string {
+	serviceName := func(v *pb.RouteEditor) string {
 		t.Helper()
 		var doc struct {
 			Transport struct {
@@ -76,37 +76,31 @@ func TestVLESSGRPCTLSRefreshKeepsIDsAndServiceNameOverrides(t *testing.T) {
 		}
 		return doc.Transport.ServiceName
 	}
-	editor, err := c.GetRouteEditor(ctx, &pb.GetRouteEditorRequest{RouteId: first.Id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	editor := view(first.Id)
 	editor.Fields.Name = "Local name"
 	rename, err := c.UpdateRoute(ctx, editor.Fields)
 	if err != nil || !awaitResult(t, results, rename.OperationId).Ok {
 		t.Fatal("rename failed", err)
 	}
 	renamed := view(first.Id)
-	if renamed.Name != "Local name" || serviceName(renamed) != "Original" || renamed.ConfigRevision != editor.ConfigRevision {
-		t.Fatal("rename changed connection parameters")
+	if renamed.Fields.Name != "Local name" || serviceName(renamed) != "Original" || renamed.ConfigRevision != editor.ConfigRevision {
+		t.Fatalf("rename changed connection parameters: name=%q service=%q cfgRev=%d want=%d doc=%s", renamed.Fields.Name, serviceName(renamed), renamed.ConfigRevision, editor.ConfigRevision, renamed.DocumentJson)
 	}
-	editor, err = c.GetRouteEditor(ctx, &pb.GetRouteEditorRequest{RouteId: first.Id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	editor = view(first.Id)
 	editor.Fields.Fingerprint = "invalid-fixture-fingerprint"
 	rejected, err := c.UpdateRoute(ctx, editor.Fields)
 	if err != nil || awaitResult(t, results, rejected.OperationId).GetError().GetCode() != "unsupported_field" {
 		t.Fatal("typed edit bypassed kernel validation", err)
 	}
-	if view(first.Id).Revision != renamed.Revision {
+	if view(first.Id).Fields.ExpectedRevision != renamed.Fields.ExpectedRevision {
 		t.Fatal("invalid edit changed the saved record")
 	}
 
 	// An explicitly empty ALPN list uses the kernel default and survives the
-	// private App edit and redacted readback without introducing a null field.
+	// private App edit and readback without introducing a null field.
 	emptyALPN := strings.Replace(editor.DocumentJson, `"alpn":["h2"]`, `"alpn":[]`, 1)
 	saved, err := c.UpdateRoute(ctx, &pb.RouteEditRequest{
-		RouteId: first.Id, ExpectedRevision: renamed.Revision, Name: renamed.Name, DocumentJson: emptyALPN,
+		RouteId: first.Id, ExpectedRevision: renamed.Fields.ExpectedRevision, Name: renamed.Fields.Name, DocumentJson: emptyALPN,
 	})
 	if err != nil || !awaitResult(t, results, saved.OperationId).Ok {
 		t.Fatal("edit with default ALPN failed", err)
@@ -117,8 +111,8 @@ func TestVLESSGRPCTLSRefreshKeepsIDsAndServiceNameOverrides(t *testing.T) {
 	}
 
 	previous := view(second.Id)
-	override, err := c.SaveRouteEdit(ctx, &pb.SaveRouteEditRequest{
-		RouteId: second.Id, ExpectedRevision: previous.Revision, Name: previous.Name,
+	override, err := c.UpdateRoute(ctx, &pb.RouteEditRequest{
+		RouteId: second.Id, ExpectedRevision: previous.Fields.ExpectedRevision, Name: previous.Fields.Name,
 		DocumentJson: strings.Replace(previous.DocumentJson, `"service_name":"Original"`, `"service_name":"Local/Case+"`, 1),
 	})
 	if err != nil || !awaitResult(t, results, override.OperationId).Ok {
@@ -145,13 +139,17 @@ func TestVLESSGRPCTLSRefreshKeepsIDsAndServiceNameOverrides(t *testing.T) {
 	if len(refreshed.Routes) != 3 {
 		t.Fatalf("refresh changed number of routes: %d", len(refreshed.Routes))
 	}
-	if v := view(first.Id); v.Name != "Local name" || serviceName(v) != "Updated" || v.ConfigRevision == withDefaultALPN.ConfigRevision {
+	if v := view(first.Id); v.Fields.Name != "Local name" || serviceName(v) != "Updated" || v.ConfigRevision == withDefaultALPN.ConfigRevision {
 		t.Fatal("untouched service name failed to follow its source on the same route")
 	}
 	if v := view(second.Id); serviceName(v) != "Local/Case+" || v.ConfigRevision != edited.ConfigRevision {
 		t.Fatal("refresh changed the effective local override")
 	}
-	if v := view(third.Id); serviceName(v) != "Kept" || v.SourceRemoved {
+	refreshedByID := make(map[string]*pb.NodeProfile, len(refreshed.Routes))
+	for _, r := range refreshed.Routes {
+		refreshedByID[r.Id] = r
+	}
+	if v := view(third.Id); v.Fields.Name != "Kept" || refreshedByID[third.Id].GetSourceRemoved() {
 		t.Fatal("partial refresh discarded the previously valid route")
 	}
 }

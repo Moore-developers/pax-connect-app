@@ -217,17 +217,6 @@ func (c *Controller) cancelOperation(ctx context.Context, req *paxv1.CancelOpera
 	if terminal {
 		return &paxv1.OperationAck{OperationId: req.OperationId}, nil
 	}
-	if s := c.profileOperations; s != nil {
-		s.tasks.mu.Lock()
-		cancel := s.tasks.jobs[req.OperationId].cancel
-		if cancel != nil {
-			cancel()
-		}
-		s.tasks.mu.Unlock()
-		if cancel != nil {
-			return &paxv1.OperationAck{OperationId: req.OperationId}, nil
-		}
-	}
 	if path && c.proxy != nil {
 		found := false
 		if err := c.query(ctx, func(context.Context) {

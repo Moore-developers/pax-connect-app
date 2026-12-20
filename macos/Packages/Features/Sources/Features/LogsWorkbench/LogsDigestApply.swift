@@ -117,4 +117,41 @@ extension LogsWorkbenchStore {
       && selectedObject == "all" && pageIndex == 0 && requestedObject == nil
       && dimension != .ip
   }
+
+  /// Cold-start direct SQLite WAL hydration (`PaxLogsReadStore`, ~0.5ms, 0 RPC)
+  /// replacing legacy `cache/logs.snap` disk persistence before Watch push arrives.
+  func seedFromDirectSQLite() {
+    guard !initialized, !privacyInvalid else { return }
+    let now = Date()
+    let from = now.addingTimeInterval(-10_800)
+    let targetDim = dimension
+    let dimName: String? =
+      switch targetDim {
+      case .application: "application"
+      case .domain: "domain"
+      case .system: "system"
+      case .ip: nil
+      }
+    Task { @MainActor [weak self] in
+      guard let dimName else { return }
+      guard
+        let objects = await PaxLogsReadStore.shared.queryRecentObjects(
+          dimension: dimName, from: from, to: now, limit: 40),
+        !objects.isEmpty
+      else { return }
+      guard let self, !self.initialized, !self.privacyInvalid else { return }
+      let rows = objects.map {
+        ObjectRow(
+          id: $0.id, title: $0.key, count: $0.count,
+          symbol: $0.id.hasPrefix("tool:") ? "terminal" : "")
+      }
+      self.rangeStart = from
+      self.rangeEnd = now
+      self.directoryStart = from
+      self.directoryEnd = now
+      self.directoryOrder = rows.map(\.id)
+      if self.liveObjects != rows { self.liveObjects = rows }
+      self.liveTotal = UInt64(objects.reduce(0) { $0 + $1.count })
+    }
+  }
 }

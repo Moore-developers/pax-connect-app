@@ -13,7 +13,12 @@ func (r *historyRead) materializeRecord(record *pb.LogRecord) *pb.LogRecord {
 	out.AsOf = timestamppb.New(r.until)
 	if out.Flow != nil {
 		if app, ok := r.userApplications[out.RecordId]; ok {
-			out.CategoryName, out.CategorySymbol = app.Name, "app"
+			out.CategoryName = app.Name
+			if app.Bundle {
+				out.CategorySymbol = "app"
+			} else {
+				out.CategorySymbol = "terminal"
+			}
 		} else {
 			_, out.CategoryName = logSystemSource(out)
 			out.CategorySymbol = "gearshape"

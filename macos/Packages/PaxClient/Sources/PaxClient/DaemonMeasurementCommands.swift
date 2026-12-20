@@ -1,14 +1,12 @@
 import Foundation
-import GRPCCore
-import GRPCNIOTransportHTTP2TransportServices
 import PaxProto
 
 extension DaemonConnection {
   public func measurement(_ request: MeasurementRequest) async throws -> MeasurementReply {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(15)
-      let rpc = Pax_V1_PaxService.Client(wrapping: client)
+      let rpc = PaxFrameService(client)
       do {
         switch request {
         case .refreshEgress:
@@ -81,7 +79,7 @@ extension DaemonConnection {
             }, options: options)
           return .candidate(CFCandidate(proto: result))
         }
-      } catch let error as RPCError {
+      } catch let error as PaxFrameError {
         let codes: Set<String> = [
           "route_stale", "route_invalid", "cf_ip_invalid", "cf_unavailable", "network_changed",
           "physical_network_unavailable", "measurement_preferences_invalid",
@@ -91,7 +89,7 @@ extension DaemonConnection {
           "network_privacy_save_failed",
           "cf_candidate_limit", "cf_cache_invalid", "cf_cache_save_failed",
         ]
-        if codes.contains(error.message) { throw ProductError(code: error.message) }
+        if codes.contains(error.remoteMessage) { throw ProductError(code: error.remoteMessage) }
         throw ClientError.classify(error)
       } catch { throw ClientError.classify(error) }
     }
@@ -99,12 +97,12 @@ extension DaemonConnection {
 
   public func trafficPathDiagnostics(recheck: Bool = false) async throws -> TrafficPathDiagnostics {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(18)
       do {
         var request = Pax_V1_ConnectionDiagnosticRequest()
         request.recheck = recheck
-        let response = try await Pax_V1_PaxService.Client(wrapping: client)
+        let response = try await PaxFrameService(client)
           .diagnoseConnection(request, options: options)
         return TrafficPathDiagnostics(proto: response)
       } catch { throw ClientError.classify(error) }

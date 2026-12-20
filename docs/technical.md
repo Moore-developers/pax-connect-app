@@ -17,7 +17,7 @@ Pax Connect 是一个个人 macOS 桌面应用，目标是让用户通过一个�
 
 ## 2. 总体架构
 
-（2026-10-16 安装／归属校注：当前 App 通过 sudo 安装临时 root 会话；[进程模型决策](changes/pax-connect-network-control-plane/decisions/core-process-model.md)的目标为用户级 paxd + sudo-once pax-core，数据迁至 `~/Library/Application Support/Pax Connect/`、私有文件 0600；目标为 planned。） 以下保留原有记录。
+（当前基线：单 UI 进程 `PaxConnect` + 统一 Go 引擎 `pax-engine`，数据目录 `~/Library/Application Support/Pax Connect/`、私有文件 0600。）
 
 ```text
 ┌──────────────────────────────────────────┐
@@ -76,7 +76,7 @@ Pax Connect 是一个个人 macOS 桌面应用，目标是让用户通过一个�
 
 ### Go Controller Daemon（`pax-connectd`）
 
-（2026-10-16 安装／归属校注：当前 App 通过 sudo 安装临时 root 会话；[进程模型决策](changes/pax-connect-network-control-plane/decisions/core-process-model.md)的目标为用户级 paxd + sudo-once pax-core，数据迁至 `~/Library/Application Support/Pax Connect/`、私有文件 0600；目标为 planned。） 以下保留原有记录。
+（当前基线：单 UI 进程 `PaxConnect` + 统一 Go 引擎 `pax-engine`，数据目录 `~/Library/Application Support/Pax Connect/`、私有文件 0600。）
 
 以 root 运行，由 launchd 托管（`SMAppService.daemon` 注册为 LaunchDaemon）。负责：
 
@@ -152,7 +152,7 @@ ROLLING_BACK ─────────────► RUNNING / ERROR
 
 ### 配置目录
 
-（2026-10-16 安装／归属校注：当前 App 通过 sudo 安装临时 root 会话；[进程模型决策](changes/pax-connect-network-control-plane/decisions/core-process-model.md)的目标为用户级 paxd + sudo-once pax-core，数据迁至 `~/Library/Application Support/Pax Connect/`、私有文件 0600；目标为 planned。） 以下保留原有记录。
+（当前基线：单 UI 进程 `PaxConnect` + 统一 Go 引擎 `pax-engine`，数据目录 `~/Library/Application Support/Pax Connect/`、私有文件 0600。）
 
 ```text
 /Library/Application Support/Pax Connect/      # root 所有，0700
@@ -233,7 +233,7 @@ sing-box 的简单 `ReloadService` 不能代替 Pax Connect 的 `ApplyConfig`，
 - 可能与其他 VPN、虚拟网卡或防火墙冲突。
 - 需要处理睡眠唤醒、切网和异常退出后的恢复。
 
-个人版本暂不采用 Packet Tunnel Provider；TUN 由 root LaunchDaemon 中的 daemon 统一管理，不引入独立 sing-box Helper。权限模型与 root 攻击面收窄措施见 §12，后续如确有权限隔离需要，再单独评估通用网络权限组件。（2026-10-16 安装／归属校注：当前 App 通过 sudo 安装临时 root 会话；[进程模型决策](changes/pax-connect-network-control-plane/decisions/core-process-model.md)的目标为用户级 paxd + sudo-once pax-core，数据迁至 `~/Library/Application Support/Pax Connect/`、私有文件 0600；目标为 planned。）
+个人版本暂不采用 Packet Tunnel Provider；TUN 由 root LaunchDaemon 中的 daemon 统一管理，不引入独立 sing-box Helper。权限模型与 root 攻击面收窄措施见 §12，后续如确有权限隔离需要，再单独评估通用网络权限组件。（当前基线：单 UI 进程 `PaxConnect` + 统一 Go 引擎 `pax-engine`，数据目录 `~/Library/Application Support/Pax Connect/`、私有文件 0600。）
 
 ## 9. 网络监控与健康检查
 
@@ -330,11 +330,11 @@ Dashboard 只显示最近几条重要日志。异常不单独建立一级“问�
 - 所有外部规则集下载使用 HTTPS，并校验版本或签名。
 - 不默认上传用户的域名、连接或流量统计。
 
-daemon 以 root LaunchDaemon 运行（`SMAppService.daemon` 注册，首次在系统设置批准一次），但仍然不引入独立 sing-box Helper。收窄攻击面：gRPC 方法白名单、订阅只允许 HTTPS、导入内容严格按 `NodeProfile` 解析（不接受路径和命令）、日志不写密钥。TUN、路由、DNS 和系统代理操作由 daemon 统一管理；如果后续权限隔离要求改变，再单独评估通用权限组件。（2026-10-16 安装／归属校注：当前 App 通过 sudo 安装临时 root 会话；[进程模型决策](changes/pax-connect-network-control-plane/decisions/core-process-model.md)的目标为用户级 paxd + sudo-once pax-core，数据迁至 `~/Library/Application Support/Pax Connect/`、私有文件 0600；目标为 planned。）
+daemon 以 root LaunchDaemon 运行（`SMAppService.daemon` 注册，首次在系统设置批准一次），但仍然不引入独立 sing-box Helper。收窄攻击面：gRPC 方法白名单、订阅只允许 HTTPS、导入内容严格按 `NodeProfile` 解析（不接受路径和命令）、日志不写密钥。TUN、路由、DNS 和系统代理操作由 daemon 统一管理；如果后续权限隔离要求改变，再单独评估通用权限组件。（当前基线：单 UI 进程 `PaxConnect` + 统一 Go 引擎 `pax-engine`，数据目录 `~/Library/Application Support/Pax Connect/`、私有文件 0600。）
 
 ## 13. macOS 打包与启动
 
-（2026-10-16 安装／归属校注：当前 App 通过 sudo 安装临时 root 会话；[进程模型决策](changes/pax-connect-network-control-plane/decisions/core-process-model.md)的目标为用户级 paxd + sudo-once pax-core，数据迁至 `~/Library/Application Support/Pax Connect/`、私有文件 0600；目标为 planned。） 以下保留原有记录。
+（当前基线：单 UI 进程 `PaxConnect` + 统一 Go 引擎 `pax-engine`，数据目录 `~/Library/Application Support/Pax Connect/`、私有文件 0600。）
 
 推荐 App 内嵌 Go daemon：
 
@@ -342,9 +342,9 @@ daemon 以 root LaunchDaemon 运行（`SMAppService.daemon` 注册，首次在�
 Pax Connect.app/
 └── Contents/
     ├── MacOS/PaxConnect
-    ├── MacOS/pax-connectd                # Go daemon，不是 sing-box Helper
+    ├── MacOS/pax-engine                  # 统一 Go 引擎（内嵌 sing-box）
     ├── Library/LaunchDaemons/
-    │   └── com.paxconnect.daemon.plist   # BundleProgram 指向 Contents/MacOS/pax-connectd
+    │   └── dev.moore.pax-engine.plist    # 动态安装至 /Library/LaunchDaemons/
     ├── Resources/
     └── Info.plist
 ```
@@ -467,7 +467,7 @@ snapshotVersion      # 与 WatchEvent 一起，标记该事件基于哪份快照
 ```text
 PaxConnectApp → Features → PaxUI / PaxCore → PaxClient → PaxProto
                                         │
-                                        └─ gRPC（Unix Socket）→ pax-connectd → SingBoxAdapter → sing-box
+                                        └─ 12B UDS 裸帧 → pax-engine → SingBoxAdapter → sing-box
 ```
 
 App 各模块不引用 sing-box 类型，业务代码不复制 sing-box 源码，上游 API 变化集中在 `SingBoxAdapter` 处理；Pax Connect gRPC 与 sing-box gRPC 是两个不同的协议边界，不能因为名称相同而复用接口或共享业务模型（细则见 `docs/architecture.md` §5、§7）。

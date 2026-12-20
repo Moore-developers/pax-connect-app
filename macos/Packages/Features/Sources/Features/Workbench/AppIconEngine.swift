@@ -11,7 +11,6 @@ final class AppIconEngine: @unchecked Sendable {
   private var resolved: [String: CGImage] = [:]
   private var missing: Set<String> = []
   private var inflight: [String: [@MainActor @Sendable (NSImage?) -> Void]] = [:]
-  private var warmedUp = false
   private let atlas: AppIconAtlas? = AppIconAtlas.defaultPath().map { AppIconAtlas(path: $0) }
 
   static func cacheKey(id: String, name: String) -> String {
@@ -108,62 +107,10 @@ final class AppIconEngine: @unchecked Sendable {
     }
   }
 
-  /// 后台低优先级预热常见已安装应用，消除首次打开工作台时的冷提取延迟。
-  func warmUpInstalledApplicationsIfNeeded() {
-    lock.lock()
-    if warmedUp {
-      lock.unlock()
-      return
-    }
-    warmedUp = true
-    lock.unlock()
-
-    DispatchQueue.global(qos: .utility).async { [weak self] in
-      guard let self else { return }
-      let roots = [
-        "/Applications",
-        NSHomeDirectory() + "/Applications",
-        "/System/Applications",
-      ]
-      let fm = FileManager.default
-      var warmed = 0
-      for root in roots {
-        guard let items = try? fm.contentsOfDirectory(atPath: root) else { continue }
-        for item in items where item.hasSuffix(".app") {
-          if warmed >= 96 { return }
-          let fullPath = (root as NSString).appendingPathComponent(item)
-          let appName = String(item.dropLast(4))
-          let bundleID = Bundle(path: fullPath)?.bundleIdentifier
-          let pathKey = Self.cacheKey(id: fullPath, name: appName)
-          let bundleKey = bundleID.flatMap { $0.isEmpty ? nil : Self.cacheKey(id: $0, name: appName) }
-          if let hit = self.atlas?.lookup(key: bundleKey ?? pathKey) {
-            self.lock.lock()
-            if let bundleKey { self.resolved[bundleKey] = hit }
-            self.resolved[pathKey] = hit
-            self.lock.unlock()
-            warmed += 1
-            continue
-          }
-          guard let extracted = Self.rasterizeBGRA(atPath: fullPath) else { continue }
-          if let bundleKey {
-            self.atlas?.store(key: bundleKey, mtime: extracted.mtime, bgra64: extracted.bgra64)
-          }
-          self.atlas?.store(key: pathKey, mtime: extracted.mtime, bgra64: extracted.bgra64)
-          self.lock.lock()
-          if let bundleKey { self.resolved[bundleKey] = extracted.cgImage }
-          self.resolved[pathKey] = extracted.cgImage
-          self.lock.unlock()
-          warmed += 1
-        }
-      }
-    }
-  }
-
   func trimMemory() {
     lock.lock()
     resolved.removeAll(keepingCapacity: false)
     missing.removeAll(keepingCapacity: false)
-    warmedUp = false
     lock.unlock()
   }
 

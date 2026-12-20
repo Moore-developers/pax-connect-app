@@ -15,6 +15,7 @@ import (
 	"pax-connect/daemon/internal/cadence"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/historystore"
+	"pax-connect/daemon/internal/ipc"
 )
 
 const (
@@ -414,7 +415,7 @@ func (c *Controller) ConfigureHistoryTraffic(ctx context.Context, directory stri
 		}
 	}
 
-	journal, err := historystore.OpenJournal(historyDir, owner)
+	journal, err := c.openTrafficJournal(historyDir, owner)
 	if err != nil {
 		_ = store.Close()
 		return err
@@ -438,6 +439,7 @@ func (c *Controller) ConfigureHistoryTraffic(ctx context.Context, directory stri
 	t.route = c.mapHistoryRoute
 	t.live = c.liveView.Load
 	t.changed = func() {
+		c.BroadcastStoreCommitted(ipc.StoreDomainTraffic, t.state.revision)
 		select {
 		case c.logsChanged <- struct{}{}:
 		default:

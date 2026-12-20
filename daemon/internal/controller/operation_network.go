@@ -55,16 +55,6 @@ func (c *Controller) observeOperation(op *pb.OperationState) {
 		}
 		c.cf.mu.Unlock()
 	}
-	if s := c.profileOperations; s != nil && strings.HasPrefix(op.Kind, "profile.") {
-		s.tasks.mu.Lock()
-		job, ok := s.tasks.jobs[op.OperationId]
-		s.tasks.mu.Unlock()
-		if ok {
-			op.State = "running"
-			op.Progress.Phase = "running"
-			op.Cancellable = job.cancel != nil
-		}
-	}
 	if c.proxy != nil {
 		c.proxy.mu.Lock()
 		active := c.proxy.activeIntent.Load()

@@ -36,7 +36,7 @@ SWIFT_ORDER=(PaxClient PaxCore)
 # 选中的包记在变量 hit_<包名>（因何选中），兼容 macOS 自带 bash 3.2（无关联数组）
 hit() { local v="hit_$1"; printf %s "${!v:-}"; }
 want_go= want_ui_acceptance= want_lint_go= want_lint_swift= want_syntax= count=0 docs=0 tooling=0
-want_migration= want_quiesce= want_proxy_probe=
+want_migration= want_quiesce= want_proxy_probe= want_release=
 
 mark_swift() { # $1=包名 $2=路径；沿下游传播
   local pkg=$1 path=$2
@@ -58,6 +58,8 @@ while IFS= read -r -d '' path; do
       tooling=$((tooling + 1)); want_migration=1; want_syntax=1 ;;
     scripts/quiesce-build-app.py|scripts/test-quiesce-build-app.py|scripts/build-app.sh|scripts/relaunch.sh|scripts/backup-release-data.py)
       tooling=$((tooling + 1)); want_quiesce=1; want_syntax=1 ;;
+    scripts/release.py|scripts/release_lib.py|scripts/release_metrics.py|scripts/release-materials.py|scripts/test-release.py|scripts/build-daemon.sh|scripts/bundle-daemon.sh|scripts/clean-after-release.sh)
+      tooling=$((tooling + 1)); want_release=1; want_syntax=1 ;;
     tests/proxy-session/probe.py|tests/proxy-session/test_probe.py|tests/proxy-session/accept.sh)
       tooling=$((tooling + 1)); want_proxy_probe=1; want_syntax=1 ;;
     Makefile|scripts/check.sh|scripts/commit.sh|scripts/worktree-hash.sh|scripts/check-size.sh|scripts/size-baseline.txt|scripts/ui-shot.sh|scripts/ui-shot.swift|.githooks/*|.gitignore|.gitattributes|.zcodeignore)
@@ -92,7 +94,7 @@ while IFS= read -r -d '' path; do
       case "$path" in daemon/*|patches/*|*.go|go.mod|go.sum) [ -n "$want_lint_go" ] || want_lint_go=$path ;; esac
       case "$path" in
         *.sh|*.py) want_syntax=1 ;;
-        daemon/cmd/pax-connectd/main.go|daemon/internal/config/catalog.go|daemon/internal/config/catalog_document.go|daemon/internal/config/catalog_store.go|\
+        daemon/cmd/pax-engine/main.go|daemon/internal/config/catalog.go|daemon/internal/config/catalog_document.go|daemon/internal/config/catalog_store.go|\
         daemon/internal/config/measurement_exit.go|daemon/internal/config/measurement_store.go|daemon/internal/config/measurement_preferences.go|\
         daemon/internal/config/tlspolicy.go|daemon/internal/config/tlspolicy_store.go|daemon/internal/cfoptimizer/catalog.go|daemon/internal/storage/private_file.go)
           want_migration=1 ;;
@@ -108,6 +110,7 @@ steps=("make lint-size")
 [ -z "$want_migration" ] || steps+=("python3 -B scripts/test-migrate-root-data.py")
 [ -z "$want_quiesce" ] || steps+=("python3 -B scripts/test-quiesce-build-app.py")
 [ -z "$want_proxy_probe" ] || steps+=("python3 -B tests/proxy-session/test_probe.py")
+[ -z "$want_release" ] || steps+=("python3 -B scripts/test-release.py")
 [ -z "$want_go" ] || steps+=("make test-go")
 swift_pkgs=()
 for p in "${SWIFT_ORDER[@]}"; do [ -z "$(hit "$p")" ] || swift_pkgs+=("macos/Packages/$p"); done

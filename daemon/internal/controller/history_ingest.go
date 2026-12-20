@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -247,7 +246,13 @@ func (in *historyIngest) runStream(ctx context.Context, streamer observationStre
 		return nil
 	})
 	if errors.Is(err, coreclient.ErrStreamUnsupported) {
-		in.streamUnsupported = true
+		// Only permanently disable streaming once past initial seeding/session handoff.
+		// During seeding (ResetToken != "") or before a session is known, SHM ring
+		// intentionally falls back once; once step() catches up, the next iteration
+		// can attach to the zero-copy SHM ring.
+		if !in.seeding && q.ResetToken == "" && q.Session != "" {
+			in.streamUnsupported = true
+		}
 		return 0, false
 	}
 	if ctx.Err() != nil {
@@ -424,31 +429,6 @@ func (in *historyIngest) plan(b config.ObservationBatch) ingestPlan {
 	return p
 }
 
-// trackSpan folds one successful read into the coverage span. A change of session or collecting flag,
-// or a pause longer than trafficPollSpacing, ends the span (queued for the next commit when it proved
-// collection) and starts a new one at this read.
-func (in *historyIngest) trackSpan(session string, collecting bool, now time.Time) {
-	s := &in.span
-	defer func() {
-		if in.pending != nil {
-			s.runFrom = now
-		}
-		value := *s
-		in.coverage.Store(&value)
-	}()
-	if s.valid && (s.session != session || s.collecting != collecting || now.Sub(s.last) > trafficPollSpacing) {
-		if s.collecting && s.last.After(s.start) {
-			in.closed = append(in.closed, journalPoll{Session: s.session, Collecting: true, AtMs: s.last.UnixMilli(), FromMs: s.start.UnixMilli()})
-		}
-		s.valid = false
-	}
-	if !s.valid {
-		*s = coverageSpan{valid: true, session: session, collecting: collecting, start: now, last: now, runFrom: now}
-		return
-	}
-	s.last = now
-}
-
 // commit appends the page, any pending gap rows, the poll rows and the cursor in one journal transaction,
 // or nothing when there is nothing to record (empty page, no gap, no ended span, flush not due).
 // Ended spans come first and the current span's poll row last, so a gap row in the same commit lies
@@ -531,14 +511,14 @@ func (b *backoff) next() time.Duration {
 
 func (b *backoff) reset() { b.cur = 0 }
 
-// ConfigureHistoryIngest opens <directory>/history/journal and starts the capture goroutine.
-// The core session must already be configured. It is the sole production observation reader.
+// ConfigureHistoryIngest opens <directory>/history/journal (or attaches the configured
+// in-memory journal) and starts the capture goroutine.
 func (c *Controller) ConfigureHistoryIngest(ctx context.Context, directory string, owner uint32) error {
 	pager, ok := c.coreSession.(observationPager)
 	if !ok {
 		return errIngestUnavailable
 	}
-	journal, err := historystore.OpenJournal(filepath.Join(directory, "history"), owner)
+	journal, err := c.openIngestJournal(directory, owner)
 	if err != nil {
 		return err
 	}
@@ -550,18 +530,23 @@ func (c *Controller) ConfigureHistoryIngest(ctx context.Context, directory strin
 	}
 	c.consumers = in.consumers
 	in.pollInterval = func() time.Duration {
-		if c.ViewVisible("dashboard") || c.ViewVisible("traffic") {
+		if c.ViewVisible("dashboard") || c.ViewVisible("traffic") || c.ViewVisible("routes") {
 			return cadence.HistoryIngestVisible
 		}
 		return ingestPollInterval
 	}
+	inMemory := c.memoryJournal != nil
 	in.onRows = func() {
 		if l, err := c.logJob(); err == nil && l != nil {
 			l.poke()
 		}
-		if c.ViewVisible("dashboard") || c.ViewVisible("traffic") {
+		if inMemory || c.ViewVisible("dashboard") || c.ViewVisible("traffic") || c.ViewVisible("routes") {
 			if t := c.trafficJob(); t != nil {
-				t.pokeThrottled(cadence.HistoryTrafficVisible)
+				interval := cadence.HistoryTrafficVisible
+				if inMemory && !c.ViewVisible("dashboard") && !c.ViewVisible("traffic") && !c.ViewVisible("routes") {
+					interval = 1500 * time.Millisecond
+				}
+				t.pokeThrottled(interval)
 			}
 		}
 	}

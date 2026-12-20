@@ -2,8 +2,6 @@ package paxobs
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -17,11 +15,7 @@ func BeginDNS(parent context.Context, query *dns.Msg, network, inbound, process 
 	if parent.Value(sinkKey{}) == nil || len(query.Question) == 0 {
 		return parent, func(*dns.Msg, error) {}
 	}
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return parent, func(*dns.Msg, error) {}
-	}
-	s := &flowState{id: hex.EncodeToString(b[:])}
+	s := &flowState{id: nextFlowID()}
 	if p, ok := parent.Value(flowKey{}).(*flowState); ok {
 		p.mu.Lock()
 		s.process, s.processStatus, s.rule = p.process, p.processStatus, p.rule

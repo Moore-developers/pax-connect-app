@@ -57,7 +57,7 @@ func Verify(ctx context.Context, path string) (Bundle, error) {
 		return Bundle{}, errors.New("app_mismatch")
 	}
 	hash := sha256.New()
-	if err = hashFileInto(hash, filepath.Join(contents, "MacOS/pax-connectd")); err != nil {
+	if err = hashFileInto(hash, filepath.Join(contents, "MacOS/pax-engine")); err != nil {
 		return Bundle{}, errors.New("app_unavailable")
 	}
 	if err = hashFileInto(hash, filepath.Join(contents, "Library/LaunchDaemons/dev.moore.pax-connect.daemon.plist")); err != nil {
@@ -73,9 +73,23 @@ func Verify(ctx context.Context, path string) (Bundle, error) {
 	if err != nil || json.Unmarshal(manifest, &hashes) != nil {
 		return Bundle{}, errors.New("app_mismatch")
 	}
-	for _, name := range []string{"pax-mcp", "pax-mcp-launcher"} {
-		actual, e := fileHash(filepath.Join(contents, "MacOS", name))
-		if e != nil || hashes[name] != actual {
+	hashedByRealPath := map[string]string{}
+	for _, name := range []string{"pax-mcp", "pax-mcp-launcher", "pax-ai-helper"} {
+		binPath := filepath.Join(contents, "MacOS", name)
+		realPath, rErr := filepath.EvalSymlinks(binPath)
+		if rErr != nil {
+			return Bundle{}, errors.New("app_mismatch")
+		}
+		actual, ok := hashedByRealPath[realPath]
+		if !ok {
+			var e error
+			actual, e = fileHash(realPath)
+			if e != nil {
+				return Bundle{}, errors.New("app_mismatch")
+			}
+			hashedByRealPath[realPath] = actual
+		}
+		if hashes[name] != actual {
 			return Bundle{}, errors.New("app_mismatch")
 		}
 	}
@@ -149,18 +163,28 @@ func fileHash(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Socket resolves the canonical user socket path in-process using the exact same
-// rule as pax-connectd (--print-user-socket), avoiding a subprocess per call.
-func (b Bundle) Socket(_ context.Context) (string, error) {
+// EngineSockets returns candidate pax-engine UDS paths in priority order matching
+// Swift EngineDaemonInstaller: system root LaunchDaemon socket (when using default
+// data dir), isolated root engine.sock, and unprivileged cold-start engine-unpriv.sock.
+func (b Bundle) EngineSockets(_ context.Context) ([]string, error) {
 	dir, err := userDataDirectory()
 	if err != nil {
-		return "", errors.New("app_unavailable")
+		return nil, errors.New("app_unavailable")
 	}
-	path, err := ipc.UserSocketPath(dir, os.TempDir())
-	if err != nil || !filepath.IsAbs(path) || len(path) >= 104 {
-		return "", errors.New("app_unavailable")
+	var candidates []string
+	if os.Getenv("PAX_DATA_DIR") == "" {
+		candidates = append(candidates, ipc.DefaultEngineSocket)
 	}
-	return path, nil
+	for _, name := range []string{"engine.sock", "engine-unpriv.sock"} {
+		p := filepath.Join(dir, "run", name)
+		if filepath.IsAbs(p) && len(p) < 104 {
+			candidates = append(candidates, p)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, errors.New("app_unavailable")
+	}
+	return candidates, nil
 }
 
 func userDataDirectory() (string, error) {

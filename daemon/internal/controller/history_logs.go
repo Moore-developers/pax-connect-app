@@ -12,6 +12,7 @@ import (
 	"pax-connect/daemon/internal/cadence"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/historystore"
+	"pax-connect/daemon/internal/ipc"
 )
 
 const (
@@ -460,7 +461,7 @@ func (c *Controller) ConfigureHistoryLogs(ctx context.Context, directory string,
 		}
 	}
 
-	journal, err := historystore.OpenJournal(historyDir, owner)
+	journal, err := c.openLogsJournal(historyDir, owner)
 	if err != nil {
 		_ = logs.Close()
 		return err
@@ -505,6 +506,7 @@ func (c *Controller) acceptLogMeta(m historystore.LogsMeta) {
 	if prev := c.logState.Swap(&m); prev != nil && *prev == m {
 		return // nothing a reader could see moved
 	}
+	c.BroadcastStoreCommitted(ipc.StoreDomainLogs, m.LogsRevision)
 	if c.logHot != nil {
 		c.logHot.invalidate(m)
 	}

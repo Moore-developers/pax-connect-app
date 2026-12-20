@@ -31,15 +31,21 @@ type CoreRuntime struct {
 	fixedNetwork   uint64
 	recovery       *recoveryGuard
 	blackhole      *passiveBlackholeGuard
+	proxyDNS       *proxyDNSRegistry
+	onBlackhole    atomic.Pointer[func(routeTag string, directHealthy bool)]
 	routingProfile string
 	pathMu         sync.Mutex
 	pathVersion    atomic.Uint64
 	pathLease      *currentPathLease
+	raceMu         sync.Mutex
+	raceSeq        uint64
+	raceCancels    map[uint64]context.CancelFunc
 	mixedAddress   string
 	pathDetours    map[string]string
 	pathTarget     string
 	pathTLS        *tls.Config
 	observations   *coreObservations
+	maintainWake   chan struct{}
 	physical       string
 	mu             sync.RWMutex
 	svc            *daemon.StartedService
@@ -53,20 +59,25 @@ type CoreRuntime struct {
 func NewCoreRuntime(ctx context.Context) *CoreRuntime {
 	ctx = runtimeContext(ctx)
 	h := &corePlatform{}
-	r := &CoreRuntime{observations: newCoreObservations(), ctx: ctx, handler: h, recovery: &recoveryGuard{}, blackhole: &passiveBlackholeGuard{}}
+	r := &CoreRuntime{observations: newCoreObservations(), maintainWake: make(chan struct{}, 1), ctx: ctx, handler: h, recovery: &recoveryGuard{}, blackhole: &passiveBlackholeGuard{}, proxyDNS: &proxyDNSRegistry{}}
+	r.observations.onFirstDirty = r.signalMaintain
 	r.observations.onProxyOutcome = func(ok bool) {
 		if ok {
 			r.blackhole.recordSuccess()
 		} else if !r.fixedPaused {
-			r.blackhole.recordFailure(time.Now())
+			if r.blackhole.recordFailure(time.Now()) {
+				r.signalMaintain()
+			}
 		}
 	}
 	r.fixed = newFixedRouteProtection(r)
 	r.fixedHealth = newFixedHealth(ctx)
 	ctx = paxgate.WithGuard(ctx, r.fixed.gate.acquire)
 	ctx = context.WithValue(ctx, coreRouteGateKey{}, r.fixed.gate)
+	ctx = context.WithValue(ctx, coreProxyDNSRegistryKey{}, r.proxyDNS)
 	ctx = paxobs.WithRuleNames(ctx)
 	ctx = paxobs.WithSink(ctx, r.observations.capture)
+	ctx = paxobs.WithByteBinder(ctx, r.observations.bindFlowBytes)
 	r.ctx = ctx
 	r.svc = daemon.NewStartedService(daemon.ServiceOptions{Context: ctx, Handler: h, Debug: true, LogMaxLines: 256})
 	return r
@@ -80,13 +91,17 @@ func (r *CoreRuntime) Register(s grpc.ServiceRegistrar) {
 // Apply replaces the instance using upstream reload semantics.
 func (r *CoreRuntime) Apply(profile string) error {
 	r.cancelCurrentPath(true)
+	r.cancelRaces()
 	r.fixedHealth.drain()
 	r.fixedNetwork = 0
 	if r.blackhole != nil {
 		r.blackhole.reset()
 	}
-	r.observations.collecting.Store(false)
-	defer func() { r.observations.collecting.Store(r.Status() == "STARTED") }()
+	if r.proxyDNS != nil {
+		r.proxyDNS.clear()
+	}
+	r.observations.setCollecting(false)
+	defer func() { r.observations.setCollecting(r.Status() == "STARTED") }()
 	var opts option.Options
 	if err := opts.UnmarshalJSONContext(r.ctx, []byte(profile)); err != nil {
 		return err
@@ -151,6 +166,7 @@ func (r *CoreRuntime) Apply(profile string) error {
 func (r *CoreRuntime) Clear() error {
 	r.routingProfile = ""
 	r.cancelCurrentPath(true)
+	r.cancelRaces()
 	r.fixedHealth.drain()
 	r.fixed.gate.reset()
 	r.fixed.blocked = map[string]bool{}
@@ -158,8 +174,11 @@ func (r *CoreRuntime) Clear() error {
 	r.fixed.baseProfile = ""
 	r.fixed.status = map[string]*fixedRouteClosure{}
 	r.fixed.dirty, r.fixedPaused, r.fixedNetwork = false, false, 0
-	r.observations.collecting.Store(false)
+	r.observations.setCollecting(false)
 	r.retired = nil
+	if r.proxyDNS != nil {
+		r.proxyDNS.clear()
+	}
 	current := r.current()
 	// Upstream CloseService rejects FATAL, even when it still owns an instance.
 	// Retire that service and its subscriptions only after closing its instance.
@@ -221,6 +240,7 @@ func (r *CoreRuntime) current() *daemon.StartedService {
 // Close releases service observers after all RPCs have drained.
 func (r *CoreRuntime) Close() {
 	r.cancelCurrentPath(true)
+	r.cancelRaces()
 	r.fixedHealth.cancel()
 	r.fixed.gate.reset()
 	r.current().Close()

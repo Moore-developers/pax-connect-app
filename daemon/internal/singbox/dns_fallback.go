@@ -24,6 +24,64 @@ const dnsTotalBudget = 3 * time.Second
 const dnsOverseasPrimaryBudget = 4 * time.Second
 const dnsOverseasTotalBudget = 8 * time.Second
 
+type coreProxyDNSRegistryKey struct{}
+
+// proxyDNSRegistry tracks product-owned encrypted DNS pools so SelectRoute can
+// reset only "proxy"-detour pools without disturbing domestic/fixed pools, while
+// ResetNetworkState resets all pools (clearing 30s domestic/overseas cooldowns).
+type proxyDNSRegistry struct {
+	mu    sync.Mutex
+	pools []*encryptedPool
+}
+
+func (r *proxyDNSRegistry) add(p *encryptedPool) {
+	if r == nil || p == nil {
+		return
+	}
+	r.mu.Lock()
+	r.pools = append(r.pools, p)
+	r.mu.Unlock()
+}
+
+func (r *proxyDNSRegistry) clear() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.pools = nil
+	r.mu.Unlock()
+}
+
+func (r *proxyDNSRegistry) resetProxy() int {
+	if r == nil {
+		return 0
+	}
+	r.mu.Lock()
+	pools := append([]*encryptedPool(nil), r.pools...)
+	r.mu.Unlock()
+	count := 0
+	for _, p := range pools {
+		if p.outbound == "proxy" {
+			p.Reset()
+			count++
+		}
+	}
+	return count
+}
+
+func (r *proxyDNSRegistry) resetAll() int {
+	if r == nil {
+		return 0
+	}
+	r.mu.Lock()
+	pools := append([]*encryptedPool(nil), r.pools...)
+	r.mu.Unlock()
+	for _, p := range pools {
+		p.Reset()
+	}
+	return len(pools)
+}
+
 // Only product-owned encrypted pools get a backup; arbitrary transports retain upstream behavior.
 func newEncryptedPool(ctx context.Context, logger log.ContextLogger, tag string, o option.RemoteHTTPSDNSServerOptions) (adapter.DNSTransport, error) {
 	primary, e := transport.NewHTTPS(ctx, logger, tag, o)
@@ -59,7 +117,11 @@ func newEncryptedPool(ctx context.Context, logger log.ContextLogger, tag string,
 		outbound = "direct"
 	}
 	gate, _ := ctx.Value(coreRouteGateKey{}).(*routeGate)
-	return &encryptedPool{gate: gate, pool: pool, outbound: outbound, primaryServer: o.Server, backupServer: backup.Server, TransportAdapter: boxdns.NewTransportAdapterWithRemoteOptions("https", tag, o.RemoteDNSServerOptions), primary: primary, backup: secondary}, nil
+	ep := &encryptedPool{gate: gate, pool: pool, outbound: outbound, primaryServer: o.Server, backupServer: backup.Server, TransportAdapter: boxdns.NewTransportAdapterWithRemoteOptions("https", tag, o.RemoteDNSServerOptions), primary: primary, backup: secondary}
+	if reg, ok := ctx.Value(coreProxyDNSRegistryKey{}).(*proxyDNSRegistry); ok {
+		reg.add(ep)
+	}
+	return ep, nil
 }
 
 type encryptedPool struct {

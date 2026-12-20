@@ -85,6 +85,11 @@ func (s *PrivateFile) Write(ctx context.Context, data []byte) error {
 			_ = file.Close()
 			return ErrPrivateFile
 		}
+	} else if os.Geteuid() == 0 {
+		if file.Chown(int(s.owner), -1) != nil || file.Chmod(0600) != nil {
+			_ = file.Close()
+			return ErrPrivateFile
+		}
 	}
 	if _, err := file.Write(data); err != nil {
 		_ = file.Close()

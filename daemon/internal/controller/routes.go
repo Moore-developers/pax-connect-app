@@ -498,12 +498,11 @@ func (c *Controller) PreviewRoutes(ctx context.Context, req *paxv1.PreviewRoutes
 			return nil, err
 		}
 		// 订阅下载在 owner 之外完成：慢请求不阻塞既有 Stop/CRUD。
-		fetched, parsedBatch, pErr, fetchErr := c.fetchAndParseSubscription(ctx, sourceText)
+		_, parsedBatch, pErr, fetchErr := c.fetchAndParseSubscription(ctx, sourceText)
 		if fetchErr != nil {
 			code, message := fetchFailure(fetchErr)
 			return nil, status.Error(code, message)
 		}
-		body = fetched
 		batch, parseErr = parsedBatch, pErr
 		source = sourceFor(sourceText, req.SourceName)
 	} else {

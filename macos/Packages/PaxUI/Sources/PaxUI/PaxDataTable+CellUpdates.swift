@@ -3,18 +3,22 @@ import AppKit
 extension PaxDataTable {
   /// Identity-based incremental row updates (`removeRows` / `moveRow` / `insertRows`) so
   /// untouched rows keep their exact NSView & CALayer instances without redrawing or morphing.
-  func applyIdentityDiff(from previousIDs: [String], to nextIDs: [String], animated: Bool) {
+  func applyIdentityDiff(
+    from previousIDs: [String], to nextIDs: [String], animated: Bool,
+    pinOrigin: NSPoint? = nil, userScrollToken: UInt64 = 0
+  ) {
     let nextSet = Set(nextIDs)
     var working = previousIDs
     var removals = IndexSet()
     for (index, id) in previousIDs.enumerated() where !nextSet.contains(id) {
       removals.insert(index)
     }
+    let shouldAnimate = animated && !PaxMotion.reducesMotion
     let applyUpdates = {
       self.table.beginUpdates()
       if !removals.isEmpty {
         for index in removals.reversed() { working.remove(at: index) }
-        self.table.removeRows(at: removals, withAnimation: animated ? .effectFade : [])
+        self.table.removeRows(at: removals, withAnimation: shouldAnimate ? .effectFade : [])
       }
       var indexByID = Dictionary<String, Int>(minimumCapacity: working.count)
       for (i, id) in working.enumerated() { indexByID[id] = i }
@@ -32,17 +36,24 @@ extension PaxDataTable {
           working.insert(id, at: targetIndex)
           for i in targetIndex..<working.count { indexByID[working[i]] = i }
           self.table.insertRows(
-            at: IndexSet(integer: targetIndex), withAnimation: animated ? .effectFade : [])
+            at: IndexSet(integer: targetIndex), withAnimation: shouldAnimate ? .effectFade : [])
         }
       }
       self.table.endUpdates()
     }
-    if animated {
-      NSAnimationContext.runAnimationGroup { ctx in
-        ctx.duration = 0.22
-        ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-        applyUpdates()
-      }
+    if shouldAnimate {
+      NSAnimationContext.runAnimationGroup(
+        { ctx in
+          ctx.duration = 0.24
+          ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+          applyUpdates()
+        },
+        completionHandler: { [weak self] in
+          guard let self, let pinOrigin else { return }
+          Task { @MainActor [weak self] in
+            self?.pinViewportOrigin(pinOrigin, expectedUserScrollToken: userScrollToken)
+          }
+        })
     } else {
       applyUpdates()
     }

@@ -32,7 +32,7 @@ type ringServer struct {
 	closed     bool
 }
 
-func startRingServer(o Options, r Runtime) (*ringServer, error) {
+func startRingServer(o Options, r Runtime, extraSink func(config.Observation)) (*ringServer, error) {
 	rr, ok := r.(observationRingRuntime)
 	if !ok || o.Socket == "" {
 		return nil, nil
@@ -62,6 +62,9 @@ func startRingServer(o Options, r Runtime) (*ringServer, error) {
 	rr.SetObservationRingSink(func(obs config.Observation) {
 		ring.SetCollecting(true)
 		ring.WriteObservation(&obs)
+		if extraSink != nil {
+			extraSink(obs)
+		}
 		select {
 		case rs.notify <- struct{}{}:
 		default:

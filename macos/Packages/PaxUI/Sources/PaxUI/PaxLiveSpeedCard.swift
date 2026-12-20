@@ -38,8 +38,8 @@ public final class PaxLiveSpeedCard: PaxCard {
   private let dot = NSView()
   private let titleLabel = PaxText.label(
     "", font: PaxTheme.Typography.label(size: 11.5, weight: .medium), secondary: true)
-  private let valueLabel = PaxText.label(
-    "0", font: NSFont.monospacedDigitSystemFont(ofSize: 24, weight: .semibold))
+  private let valueLabel = PaxAnimatedMetricLabel(
+    font: NSFont.monospacedDigitSystemFont(ofSize: 24, weight: .semibold))
   private let unitLabel = PaxText.label(
     "KB/s", font: PaxTheme.Typography.label(size: 11.5, weight: .medium), secondary: true)
   private let peakLabel = PaxText.label(
@@ -85,8 +85,8 @@ public final class PaxLiveSpeedCard: PaxCard {
       titleLabel.stringValue = model.title
       layoutChanged = true
     }
-    if first || prev.value != model.value {
-      valueLabel.stringValue = model.value
+    if first || prev.value != model.value || prev.unit != model.unit {
+      valueLabel.setDisplayNumber(model.value, animated: !first && prev.unit == model.unit)
       layoutChanged = true
     }
     if first || prev.unit != model.unit {
@@ -150,6 +150,7 @@ private final class PaxLiveSparklineView: NSView {
   private let fillMask = CAShapeLayer()
   private let gradientLayer = CAGradientLayer()
   private var lastPathSize: CGSize = .zero
+  private var lastSampleCount = 0
   private var pathDirty = true
 
   override var isFlipped: Bool { true }
@@ -253,10 +254,38 @@ private final class PaxLiveSparklineView: NSView {
     area.addLine(to: CGPoint(x: pts[0].x, y: h))
     area.closeSubpath()
 
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    lineLayer.path = line
-    fillMask.path = area
-    CATransaction.commit()
+    let canAnimatePath =
+      window != nil && !PaxMotion.reducesMotion && lastSampleCount == samples.count
+      && samples.count >= 2 && lineLayer.path != nil && fillMask.path != nil
+    lastSampleCount = samples.count
+
+    if canAnimatePath {
+      let prevLine = lineLayer.presentation()?.path ?? lineLayer.path
+      let prevArea = fillMask.presentation()?.path ?? fillMask.path
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      lineLayer.path = line
+      fillMask.path = area
+      CATransaction.commit()
+      let timing = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+      let lineAnim = CABasicAnimation(keyPath: "path")
+      lineAnim.fromValue = prevLine
+      lineAnim.toValue = line
+      lineAnim.duration = 0.20
+      lineAnim.timingFunction = timing
+      lineLayer.add(lineAnim, forKey: "pax.spark.line")
+      let areaAnim = CABasicAnimation(keyPath: "path")
+      areaAnim.fromValue = prevArea
+      areaAnim.toValue = area
+      areaAnim.duration = 0.20
+      areaAnim.timingFunction = timing
+      fillMask.add(areaAnim, forKey: "pax.spark.area")
+    } else {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      lineLayer.path = line
+      fillMask.path = area
+      CATransaction.commit()
+    }
   }
 }

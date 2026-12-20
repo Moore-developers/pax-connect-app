@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 )
 
@@ -14,6 +15,51 @@ type Columns struct {
 	owner        *Logs
 	snapshots    *columnSnapshots
 	commitSerial atomic.Uint64
+
+	identityCacheMu sync.Mutex
+	identityCache   map[[32]byte]int64
+}
+
+const columnCrossTxIdentityLimit = 4096
+
+func (c *Columns) lookupIdentityCache(key [32]byte) (int64, bool) {
+	if c == nil {
+		return 0, false
+	}
+	c.identityCacheMu.Lock()
+	id, ok := c.identityCache[key]
+	c.identityCacheMu.Unlock()
+	return id, ok
+}
+
+func (c *Columns) mergeIdentityCache(entries map[[32]byte]int64) {
+	if c == nil || len(entries) == 0 {
+		return
+	}
+	c.identityCacheMu.Lock()
+	defer c.identityCacheMu.Unlock()
+	if c.identityCache == nil {
+		c.identityCache = make(map[[32]byte]int64, min(len(entries), columnCrossTxIdentityLimit))
+	}
+	if len(c.identityCache)+len(entries) > columnCrossTxIdentityLimit {
+		// Simple O(1) epoch reset when the bounded cache fills.
+		clear(c.identityCache)
+	}
+	for k, v := range entries {
+		if len(c.identityCache) >= columnCrossTxIdentityLimit {
+			break
+		}
+		c.identityCache[k] = v
+	}
+}
+
+func (c *Columns) clearIdentityCache() {
+	if c == nil {
+		return
+	}
+	c.identityCacheMu.Lock()
+	clear(c.identityCache)
+	c.identityCacheMu.Unlock()
 }
 
 // CommitSerial increases monotonically after every committed write transaction,
@@ -27,13 +73,15 @@ func (c *Columns) CommitSerial() uint64 {
 
 // ColumnsTx is valid only during Columns.Update; facts and projections share it.
 type ColumnsTx struct {
-	tx         *sql.Tx
-	prepared   map[string]*sql.Stmt
-	identities map[[32]byte]int64
-	objects    map[columnObjectKey]int64
-	events     map[string]bool
-	optionIDs  map[string]int64
-	removed    bool
+	tx            *sql.Tx
+	owner         *Columns
+	prepared      map[string]*sql.Stmt
+	identities    map[[32]byte]int64
+	newIdentities map[[32]byte]int64
+	objects       map[columnObjectKey]int64
+	events        map[string]bool
+	optionIDs     map[string]int64
+	removed       bool
 }
 
 // Ordinary owner batches contain128 observations. Gap repair can touch more

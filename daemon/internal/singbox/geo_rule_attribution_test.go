@@ -46,6 +46,7 @@ func TestCatalogRuleConditionsExactlyMatchCompiledEvidence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		compiled, _ = config.ApplyFakeIPDirectResolve(compiled, nil, p.NetworkPrivacy.DNSMode)
 		// Canonical JSON removes []string/[]any and integer representation differences.
 		data, _ := json.Marshal(compiled)
 		var typed []option.Rule
@@ -98,10 +99,11 @@ func TestCatalogPublicGeoAndPrivateMatchesHaveDistinctEvidence(t *testing.T) {
 		if err = boxjson.UnmarshalContext(ctx, []byte(raw), &options); err != nil {
 			t.Fatal(err)
 		}
-		_, labels, err := config.CompileRoutingEvidence(library, nil, nil, true)
+		compiled, labels, err := config.CompileRoutingEvidence(library, nil, nil, true)
 		if err != nil {
 			t.Fatal(err)
 		}
+		_, labels = config.ApplyFakeIPDirectResolve(compiled, labels, p.NetworkPrivacy.DNSMode)
 		for _, sample := range []struct{ domain, ip, pack, target string }{
 			{"public.fixture.cn", "1.1.1.1", "geosite-cn", "中国域名 / IP 规则"},
 			{"", "93.184.216.34", "geoip-cn", "中国域名 / IP 规则"},

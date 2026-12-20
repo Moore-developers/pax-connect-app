@@ -37,4 +37,25 @@ extension TelemetryStore {
       && history.logDeletionGeneration == 0
       && (!next.summaryGeneration.isEmpty || !next.journalGeneration.isEmpty || next.logsRevision > 0)
   }
+
+  /// Per-domain refresh signals for `PaxRefresh`, combining Watch revisions with
+  /// OS-level `kqueue` WAL/JSON file updates (`PaxStorageWatcher`).
+  public var signals: [RefreshDomain: RefreshSignal] {
+    let w = PaxStorageWatcher.shared
+    return [
+      .logs: .init(
+        version: history.logsRevision &+ w.logsVersion, generation: invalidationGeneration),
+      .traffic: .init(
+        version: history.trafficRevision &+ w.trafficVersion,
+        generation: trafficInvalidationGeneration),
+      .trafficData: .init(
+        version: history.trafficRevision &+ w.trafficVersion,
+        generation: trafficDataInvalidationGeneration),
+      .routeHistory: .init(version: history.routeHistoryRevision &+ w.routesVersion),
+      .aiUsage: .init(
+        version: (aiUsage?.revision ?? 0) &+ w.aiUsageVersion,
+        generation: aiUsage?.generation ?? 0),
+      .aiSessionCatalog: .init(version: (aiUsage?.catalogRevision ?? 0) &+ w.aiUsageVersion),
+    ]
+  }
 }

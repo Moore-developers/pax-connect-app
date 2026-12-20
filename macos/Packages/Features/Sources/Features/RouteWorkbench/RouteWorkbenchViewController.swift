@@ -241,6 +241,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     hasAppeared = true
     isViewVisible = true
     store.routes?.usageMonitor.setPageVisible(true)
+    store.refresh?.pageDidAppear(.routes, refreshOnEntry: false)
     displayedOrder = []
     orderingKey = ""
     readingList = false
@@ -258,6 +259,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     searchDebounceTask?.cancel()
     searchDebounceTask = nil
     store.routes?.usageMonitor.setPageVisible(false)
+    store.refresh?.pageDidDisappear(.routes)
     table.closeUsageReadout()
     store.routes?.clearRecentImport()
   }
@@ -281,14 +283,16 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     }
   }
   func render() {
+    // Explicitly subscribe to usage WAL overview, route-history auto-latency, and 1Hz PaxLiveHub
+    // ticks so both latency (col 4) and today usage (col 6) update live across primary + rule routes.
+    _ = store.routes?.usageMonitor.overview
+    _ = store.routes?.usageMonitor.autoLatencyRevision
+    if store.isRunning { _ = PaxLiveHub.shared.tickRevision }
     reconnectButton.isEnabled = store.connectionStore?.canReconnect == true
     reconnectButton.isHidden = store.connectionStore?.proxyEnabled != true
     pathButton.isEnabled =
       store.connectionStore?.trafficPathStore != nil
       && store.connectionStore?.connection == .connected
-      && store.connectionStore?.routesStore?.capabilities.contains(
-        "network.connection_diagnostics.v1")
-        == true
     table.setSortIndicator(column: store.sortColumn, ascending: store.sortAscending)
     resetSort.isEnabled = store.sort != .source
     let displayGroups = store.displayGroups

@@ -73,7 +73,7 @@
 			<string>1</string>
 			<key>inputPaths</key>
 			<array>
-				<string>$(SRCROOT)/../build/pax-connectd</string>
+				<string>$(SRCROOT)/../build/pax-engine</string>
 			</array>
 			<key>isa</key>
 			<string>PBXShellScriptBuildPhase</string>
@@ -81,7 +81,7 @@
 			<string>Bundle daemon</string>
 			<key>outputPaths</key>
 			<array>
-				<string>$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/pax-connectd</string>
+				<string>$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/pax-engine</string>
 			</array>
 			<key>shellPath</key>
 			<string>/bin/bash</string>

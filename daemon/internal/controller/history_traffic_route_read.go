@@ -15,12 +15,12 @@ func (c *Controller) trafficRouteUsage(ctx context.Context, q *pb.RouteHistoryRe
 	if err := c.waitTrafficReady(ctx); err != nil {
 		return nil, historyError(err)
 	}
+	at := c.now()
 	var proof *coverageSpan
 	if in := c.ingest.Load(); q.Window == "today" && in != nil {
 		// A successful poll publishes its live rows before publishing the proof.
-		proof = in.coverage.Load()
+		proof = in.currentCoverage(at)
 	}
-	at := c.now()
 	cacheKey, cacheable := c.routeUsageKey(q, at, proof)
 	if cacheable {
 		if cached := c.routeUsageL0.get(cacheKey, at); cached != nil {

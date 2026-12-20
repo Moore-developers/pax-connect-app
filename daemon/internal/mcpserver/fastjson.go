@@ -8,10 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"pax-connect/daemon/internal/ipc"
 )
 
 const wireResponseLimit = 256 << 10
@@ -171,26 +170,29 @@ func errorCode(err error) string {
 		"capability_unavailable", "route_not_found", "daemon_restarted", "timeout":
 		return msg
 	}
-	st := status.Convert(err)
-	if strings.HasPrefix(st.Message(), "protocol version mismatch:") {
+	if errors.Is(err, ipc.ErrFrameClosed) {
+		return "daemon_unavailable"
+	}
+	code, detail := ipc.SplitFrameError(msg)
+	if strings.HasPrefix(detail, "protocol version mismatch:") {
 		return "protocol_mismatch"
 	}
-	switch st.Code() {
-	case codes.Unavailable:
+	switch code {
+	case "unavailable":
 		return "daemon_unavailable"
-	case codes.DeadlineExceeded, codes.Canceled:
+	case "deadline_exceeded", "canceled":
 		return "timeout"
-	case codes.PermissionDenied, codes.Unauthenticated:
+	case "permission_denied", "unauthenticated":
 		return "permission_denied"
-	case codes.ResourceExhausted:
+	case "resource_exhausted":
 		return "busy"
-	case codes.Unimplemented:
+	case "unimplemented":
 		return "capability_unavailable"
 	}
-	if codePattern.MatchString(st.Message()) && st.Message() != "" {
-		return st.Message()
+	if codePattern.MatchString(detail) && detail != "" {
+		return detail
 	}
-	if st.Code() == codes.InvalidArgument {
+	if code == "invalid_argument" {
 		return "invalid_argument"
 	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

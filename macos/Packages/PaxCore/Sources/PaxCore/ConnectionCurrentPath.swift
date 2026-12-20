@@ -1,7 +1,25 @@
 import Foundation
 import PaxClient
 
+public enum CurrentPathBadgeState: Equatable, Sendable {
+  case warning, working, success, idle
+}
+
 extension ConnectionStore {
+  public var currentPathBadgeState: CurrentPathBadgeState {
+    let state = currentPathCheck.state
+    let cause = currentPathCheck.cause
+    let isOffline =
+      (state == "waiting_network" && cause != "captive_portal")
+      || (state == "inconclusive"
+        && ["physical_network_wait", "wifi_disconnected"].contains(cause))
+    let isCaptive = state == "waiting_network" && cause == "captive_portal"
+    if isOffline || isCaptive { return .warning }
+    if state == "passed" || (state == "stale" && cause == "routing_changed") { return .success }
+    if state == "checking" || state == "stale" { return .working }
+    return .idle
+  }
+
   public var canCheckCurrentPath: Bool {
     connection == .connected && proxyEnabled && status != .starting && currentPathCommand != nil
       && currentPathSupported && !currentPathRequesting && currentPathCheck.state != "checking"

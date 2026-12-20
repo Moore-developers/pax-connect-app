@@ -314,7 +314,7 @@ func TestReadPoolPageCacheIsBoundedAndQueryOnly(t *testing.T) {
 	if err := s.Reader().QueryRowContext(ctx, "PRAGMA query_only").Scan(&queryOnly); err != nil {
 		t.Fatal(err)
 	}
-	if cache != -4096 || queryOnly != 1 {
+	if cache != -2048 || queryOnly != 1 {
 		t.Fatalf("reader cache/query_only=%d/%d", cache, queryOnly)
 	}
 }

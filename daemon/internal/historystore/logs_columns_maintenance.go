@@ -20,6 +20,21 @@ func (l *Logs) Prune(ctx context.Context, before time.Time, limits Limits) (Prun
 	err := l.Update(ctx, func(t *LogsTx) error {
 		deadline := time.Now().Add(limits.Duration)
 		cutoff := before.UnixMilli()
+		if limits.Rows >= pruneBulkChunk {
+			fast, total, ferr := t.tryPruneAllExpired(ctx, cutoff)
+			if ferr != nil {
+				return ferr
+			}
+			if fast {
+				result.Deleted = total
+				if total > 0 {
+					if _, err := t.tx.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=CAST(max(CAST(value AS INTEGER),CAST(excluded.value AS INTEGER)) AS TEXT)`, MetaLogRemovalBefore, strconv.FormatInt(cutoff, 10)); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+		}
 		for _, kind := range []string{"connections", "events", "diagnostics"} {
 			for result.Deleted < limits.Rows && time.Now().Before(deadline) {
 				n, err := t.pruneColumnChunk(ctx, kind, cutoff, min(pruneBulkChunk, limits.Rows-result.Deleted))
@@ -96,6 +111,38 @@ func (l *Logs) PruneOldest(ctx context.Context, limits Limits) (Pruned, error) {
 		return nil
 	})
 	return result, err
+}
+
+func (t *LogsTx) tryPruneAllExpired(ctx context.Context, cutoff int64) (bool, int, error) {
+	var hasSurviving bool
+	if err := t.tx.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM col_connections WHERE last_activity_ms>=?)
+		     OR EXISTS(SELECT 1 FROM col_events WHERE at_ns>=?)
+		     OR EXISTS(SELECT 1 FROM diagnostics WHERE at_ms>=?)`,
+		cutoff, columnMillisNS(cutoff), cutoff,
+	).Scan(&hasSurviving); err != nil {
+		return false, 0, err
+	}
+	if hasSurviving {
+		return false, 0, nil
+	}
+	var total int
+	if err := t.tx.QueryRowContext(ctx,
+		`SELECT (SELECT count(*) FROM col_connections) + (SELECT count(*) FROM col_events) + (SELECT count(*) FROM diagnostics)`,
+	).Scan(&total); err != nil {
+		return false, 0, err
+	}
+	if total == 0 {
+		return true, 0, nil
+	}
+	if err := t.ClearLogTables(ctx); err != nil {
+		return false, 0, err
+	}
+	// All log and projection tables were just truncated; no orphan scan needed.
+	if t.columns != nil {
+		t.columns.removed = false
+	}
+	return true, total, nil
 }
 
 func (t *LogsTx) oldestChunkCutoff(ctx context.Context, kind string, limit int) (int64, bool, error) {

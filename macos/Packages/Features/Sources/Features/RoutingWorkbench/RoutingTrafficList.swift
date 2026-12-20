@@ -74,7 +74,7 @@ final class RoutingTrafficList: NSObject {
   private let hoverReadout = PaxHoverReadout(
     interactive: false, cardStyle: .standard,
     hoverDelay: 0.16, warmSwitchDelay: 0.05, animatePresentation: true)
-  private var renderedRows: [PaxCore.TrafficRow] = []
+  var renderedRows: [PaxCore.TrafficRow] = []
   private var renderedScope: String?
   private var renderedHasMore = false
   private var renderedLoadingMore = false
@@ -84,6 +84,7 @@ final class RoutingTrafficList: NSObject {
   weak var endOfListLabel: NSTextField?
   private var atTop = true
   private var selectedID: String?
+  let reorderGuard = TrafficReorderGuard()
   var quickRouteTask: Task<Void, Never>?
   var quickRouteToken: UInt64 = 0
   var activeTable: PaxDataTable { store.dimension == .system ? systemTable : table }
@@ -285,11 +286,13 @@ final class RoutingTrafficList: NSObject {
         $0.objectID != "target:ip-only" && DomainIconCanonicalizer.canonicalDomain(for: $0.name) != nil
       }
       : page.items
-    let rows = Array(filtered.prefix(limit))
+    let rawRows = Array(filtered.prefix(limit))
     let hasMore = style.paging && !page.nextCursor.isEmpty
     let loadingMore = hasMore && store.liveLoading
     let scope = self.scope
     let scopeChanged = scope != renderedScope
+    let rows = reorderGuard.stabilize(
+      incoming: rawRows, previous: renderedRows, scopeChanged: scopeChanged)
     let rowsChanged = rows != renderedRows
     let structureChanged =
       scopeChanged || hasMore != renderedHasMore || minimumRows != renderedMinimumRows
@@ -326,34 +329,7 @@ final class RoutingTrafficList: NSObject {
     return structureChanged
   }
 
-  private func changedCells(
-    in rows: [PaxCore.TrafficRow], columns: [Int], scope: String, scopeChanged: Bool
-  ) -> [String: IndexSet] {
-    if scopeChanged {
-      // A reattached table can still have cells created in its previous query.
-      let allColumns = IndexSet(integersIn: columns.indices)
-      return Dictionary(uniqueKeysWithValues: rows.map { ($0.id, allColumns) })
-    }
-    let previousRows = Dictionary(uniqueKeysWithValues: renderedRows.map { ($0.id, $0) })
-    var changes: [String: IndexSet] = [:]
-    for row in rows {
-      guard let previous = previousRows[row.id], row != previous else { continue }
-      let dimension = store.dimension
-      let pinKey = trafficPinKey(id: row.id, scope: scope)
-      let changed = IndexSet(
-        columns.indices.filter { index in
-          let column = columns[index]
-          return routingTrafficCellKey(
-            row, column: column, dimension: dimension, pinKey: pinKey, store: store)
-            != routingTrafficCellKey(
-              previous, column: column, dimension: dimension, pinKey: pinKey, store: store)
-        })
-      if !changed.isEmpty { changes[row.id] = changed }
-    }
-    return changes
-  }
-
-  private func trafficPinKey(id: String, scope: String) -> String {
+  func trafficPinKey(id: String, scope: String) -> String {
     "traffic-list-\(scope)-\(id)"
   }
 
@@ -400,6 +376,12 @@ final class RoutingTrafficList: NSObject {
         },
         makeContent: { self.cell(id, column: column, key: key) ?? NSView() })
     }
+    table.onHoverChange = { [weak self] hovered in
+      guard let self else { return }
+      if self.reorderGuard.setPointerHovered(hovered) {
+        self.render(emptyMessage: self.renderedEmptyMessage)
+      }
+    }
     if style.freezesLive {
       table.onScrollPosition = { [weak self] atTop in
         guard let self, self.store.telemetry != nil else { return }
@@ -444,6 +426,10 @@ final class RoutingTrafficList: NSObject {
 
   private func updateReading() {
     if atTop && selectedID == nil { store.resumeLiveStructure() } else { store.liveFrozen = true }
+  }
+
+  func closePopovers() {
+    hoverReadout.close()
   }
 
   @objc private func openContextDetail(_ item: NSMenuItem) {

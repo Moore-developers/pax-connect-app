@@ -32,11 +32,17 @@ except FileNotFoundError:
 PY
 }
 
+# 清理历史遗留的独立 PaxMenuAgent 进程（现已合并进 PaxConnect 单 UI 进程）
+pkill -f "PaxMenuAgent.app/Contents/MacOS/PaxMenuAgent" 2>/dev/null || true
+
 if [ ! -d "$BUNDLE" ] || [ "$DEMO_REBUILD" = "1" ]; then
   if [ -d "$BUNDLE" ]; then
     VERSION=0.1.0-dev ./scripts/build-daemon.sh
     BUILT_PRODUCTS_DIR="$(dirname "$BUNDLE")" CONTENTS_FOLDER_PATH="PaxConnect.app/Contents" CONFIGURATION=Debug ./scripts/bundle-daemon.sh
-    ./scripts/fast-relaunch.sh
+    python3 scripts/fast-dev.py
+    if ! codesign --verify --deep --strict "$BUNDLE" >/dev/null 2>&1; then
+      codesign --force --sign - "$BUNDLE"
+    fi
   else
     make app
   fi
@@ -73,12 +79,6 @@ if [ "$DEMO_SOURCE" = "real" ]; then
   for d in AIProfiles LanguagePacks diagnostics; do
     [ -d "$REAL_DIR/$d" ] && cp -Rp "$REAL_DIR/$d" "$DEMO_DIR/"
   done
-  for snap in traffic_warm.bin dashboard.snap logs.snap; do
-    if [ -f "$REAL_DIR/cache/$snap" ]; then
-      mkdir -p -m 700 "$DEMO_DIR/cache"
-      cp -p "$REAL_DIR/cache/$snap" "$DEMO_DIR/cache/$snap"
-    fi
-  done
   if [ -f "$REAL_DIR/ai_usage.db" ]; then
     sqlite3 "$REAL_DIR/ai_usage.db" ".timeout 5000" ".backup '${DEMO_DIR}/ai_usage.db'"
     chmod 600 "$DEMO_DIR/ai_usage.db"
@@ -98,20 +98,28 @@ if [ "$DEMO_SCALE" -gt 0 ] 2>/dev/null; then
   python3 scripts/scale-demo-logs.py "$DEMO_DIR/history/logs.db" "$DEMO_SCALE"
 fi
 
-if [ "${PAX_UPDATE_DEMO_PROGRESS:-0}" = "1" ]; then
-  open --env "PAX_DATA_DIR=${DEMO_DIR}" --env "PAX_UPDATE_DEMO_PROGRESS=1" "$BUNDLE"
-else
-  open --env "PAX_DATA_DIR=${DEMO_DIR}" "$BUNDLE"
+# 二进程单引擎模式启动：冷启动自动拉起临时 --unprivileged 引擎（engine-unpriv.sock，零密码弹窗），
+# 点「开启代理」时先立后破替换为单一隔离 root pax-engine（engine.sock，含 live.shm）。
+DEMO_SOCK="${DEMO_DIR}/run/engine.sock"
+DEMO_UNPRIV_SOCK="${DEMO_DIR}/run/engine-unpriv.sock"
+mkdir -p -m 755 "${DEMO_DIR}/run"
+if sudo -n true 2>/dev/null; then
+  sudo -n pkill -f "pax-engine --engine.*--socket ${DEMO_SOCK}" 2>/dev/null || true
+  sudo -n rm -f "${DEMO_SOCK}" "${DEMO_UNPRIV_SOCK}"
 fi
 
-# 等待 Debug App 拉起内嵌 pax-connectd 并监听 Demo socket，确保真机确实连上了 Demo 数据
-DEMO_SOCK="${DEMO_DIR}/run/paxd.sock"
+if [ "${PAX_UPDATE_DEMO_PROGRESS:-0}" = "1" ]; then
+  open -n --env "PAX_DATA_DIR=${DEMO_DIR}" --env "PAX_UPDATE_DEMO_PROGRESS=1" "$BUNDLE"
+else
+  open -n --env "PAX_DATA_DIR=${DEMO_DIR}" "$BUNDLE"
+fi
+
 for _ in $(seq 1 40); do
-  [ -S "$DEMO_SOCK" ] && break
+  if [ -S "$DEMO_SOCK" ] || [ -S "$DEMO_UNPRIV_SOCK" ]; then break; fi
   sleep 0.2
 done
-if [ ! -S "$DEMO_SOCK" ]; then
-  echo "error: Debug App 启动后未检测到 Demo socket: ${DEMO_SOCK}" >&2
+if [ ! -S "$DEMO_SOCK" ] && [ ! -S "$DEMO_UNPRIV_SOCK" ]; then
+  echo "error: Debug App 启动后未检测到 Demo socket: ${DEMO_SOCK} / ${DEMO_UNPRIV_SOCK}" >&2
   exit 1
 fi
-echo "demo: 已启动 Debug App (${EXPECTED_ID}, build $(plist_value CFBundleVersion))，PAX_DATA_DIR=${DEMO_DIR}（socket 就绪）"
+echo "demo: 已以单 UI 进程 + 冷启动免密单引擎模式启动 Debug App (${EXPECTED_ID}, build $(plist_value CFBundleVersion))，PAX_DATA_DIR=${DEMO_DIR}（点开启代理时先立后破升级为单一 root pax-engine）"

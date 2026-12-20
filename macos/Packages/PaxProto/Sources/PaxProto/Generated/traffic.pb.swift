@@ -1459,6 +1459,31 @@ public nonisolated struct Pax_V1_DNSTrafficGroup: Sendable {
   fileprivate var _lastAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
+/// On-demand self-sampled pax-engine resource telemetry (zero background timers / zero STW).
+public nonisolated struct Pax_V1_EngineMetrics: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var pid: UInt32 = 0
+
+  public var privileged: Bool = false
+
+  public var physFootprintBytes: UInt64 = 0
+
+  public var cpuTimeNs: UInt64 = 0
+
+  public var goHeapInuseBytes: UInt64 = 0
+
+  public var goroutines: UInt32 = 0
+
+  public var uptimeSeconds: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "pax.v1"
@@ -3981,6 +4006,66 @@ nonisolated extension Pax_V1_DNSTrafficGroup: SwiftProtobuf.Message, SwiftProtob
     if lhs._lastAt != rhs._lastAt {return false}
     if lhs.latencyKnown != rhs.latencyKnown {return false}
     if lhs.latencyMs != rhs.latencyMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pax_V1_EngineMetrics: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".EngineMetrics"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}pid\0\u{1}privileged\0\u{3}phys_footprint_bytes\0\u{3}cpu_time_ns\0\u{3}go_heap_inuse_bytes\0\u{1}goroutines\0\u{3}uptime_seconds\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.pid) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.privileged) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.physFootprintBytes) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.cpuTimeNs) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self.goHeapInuseBytes) }()
+      case 6: try { try decoder.decodeSingularUInt32Field(value: &self.goroutines) }()
+      case 7: try { try decoder.decodeSingularUInt64Field(value: &self.uptimeSeconds) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.pid != 0 {
+      try visitor.visitSingularUInt32Field(value: self.pid, fieldNumber: 1)
+    }
+    if self.privileged != false {
+      try visitor.visitSingularBoolField(value: self.privileged, fieldNumber: 2)
+    }
+    if self.physFootprintBytes != 0 {
+      try visitor.visitSingularUInt64Field(value: self.physFootprintBytes, fieldNumber: 3)
+    }
+    if self.cpuTimeNs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.cpuTimeNs, fieldNumber: 4)
+    }
+    if self.goHeapInuseBytes != 0 {
+      try visitor.visitSingularUInt64Field(value: self.goHeapInuseBytes, fieldNumber: 5)
+    }
+    if self.goroutines != 0 {
+      try visitor.visitSingularUInt32Field(value: self.goroutines, fieldNumber: 6)
+    }
+    if self.uptimeSeconds != 0 {
+      try visitor.visitSingularUInt64Field(value: self.uptimeSeconds, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_EngineMetrics, rhs: Pax_V1_EngineMetrics) -> Bool {
+    if lhs.pid != rhs.pid {return false}
+    if lhs.privileged != rhs.privileged {return false}
+    if lhs.physFootprintBytes != rhs.physFootprintBytes {return false}
+    if lhs.cpuTimeNs != rhs.cpuTimeNs {return false}
+    if lhs.goHeapInuseBytes != rhs.goHeapInuseBytes {return false}
+    if lhs.goroutines != rhs.goroutines {return false}
+    if lhs.uptimeSeconds != rhs.uptimeSeconds {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

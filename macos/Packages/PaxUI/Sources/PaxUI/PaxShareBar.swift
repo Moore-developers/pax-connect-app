@@ -70,6 +70,12 @@ public final class PaxShareBar: NSView {
     }
   }
   deinit { animLink?.invalidate() }
+  public override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil {
+      stopAnimLink()
+    }
+  }
   private func startAnimLink() {
     if let existing = animLink {
       if existing.isPaused { existing.isPaused = false }

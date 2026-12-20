@@ -170,8 +170,8 @@ extension LogsWorkbenchStore {
         q.applicationWorkbenchPage = (dim == .application && usesViewsNow && appPagesSupported)
         let frozenQ = q
         do {
-          async let dirReq = tel.objects(frozenQ, force: false)
-          async let pageReq = tel.logs(frozenQ, force: false)
+          async let dirReq = self.fetchObjects(frozenQ, force: false)
+          async let pageReq = self.fetchLogs(frozenQ, force: false)
           let (directory, page) = try await (dirReq, pageReq)
           guard !Task.isCancelled,
             tel.invalidationGeneration == invGen, tel.sessionGeneration == sessGen,

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import PaxClient
 
 /// Fixed-capacity 48-slot ring buffer for sparklines (48 * 8 B = 384 B, never grows).
 public struct FixedSampleRing: Equatable, Sendable {
@@ -35,11 +36,14 @@ public struct SystemPerformanceSnapshot: Equatable, Sendable {
   public let appCPUPercent: Double
   public let daemonCPUPercent: Double
   public let systemCPUPercent: Double
-  public let topCPUProcesses: [TopCPUProcess]
   public let appMemoryBytes: UInt64
   public let daemonMemoryBytes: UInt64
   public let totalPhysicalMemoryBytes: UInt64
   public let daemonFound: Bool
+  public let enginePID: UInt32
+  public let enginePrivileged: Bool
+  public let engineGoHeapBytes: UInt64
+  public let engineGoroutines: UInt32
   public let cpuTempCelsius: Double?
   public let thermalState: ProcessInfo.ThermalState
   public let rxBytesPerSec: Double
@@ -60,10 +64,12 @@ public struct SystemPerformanceSnapshot: Equatable, Sendable {
   public var totalThroughputBytesPerSec: Double { rxBytesPerSec + txBytesPerSec }
 
   public static let empty = SystemPerformanceSnapshot(
-    appCPUPercent: 0, daemonCPUPercent: 0, systemCPUPercent: 0, topCPUProcesses: [],
+    appCPUPercent: 0, daemonCPUPercent: 0, systemCPUPercent: 0,
     appMemoryBytes: 0, daemonMemoryBytes: 0,
     totalPhysicalMemoryBytes: ProcessInfo.processInfo.physicalMemory,
-    daemonFound: false, cpuTempCelsius: nil, thermalState: .nominal,
+    daemonFound: false, enginePID: 0, enginePrivileged: false,
+    engineGoHeapBytes: 0, engineGoroutines: 0,
+    cpuTempCelsius: nil, thermalState: .nominal,
     rxBytesPerSec: 0, txBytesPerSec: 0,
     cpuHistory: [], systemCPUHistory: [], appCPUHistory: [], daemonCPUHistory: [],
     memoryMBHistory: [], appMemoryMBHistory: [], daemonMemoryMBHistory: [],
@@ -137,7 +143,7 @@ public final class SystemPerformanceSampler {
     hasFastNetBaseline = false
   }
 
-  public func sample() -> SystemPerformanceSnapshot {
+  public func sample(engineMetrics: EngineMetricsSample? = nil) -> SystemPerformanceSnapshot {
     let nowNS = DispatchTime.now().uptimeNanoseconds
     let dtNS = lastWallNS > 0 && nowNS > lastWallNS ? (nowNS - lastWallNS) : 0
     let dtSec = Double(dtNS) / 1_000_000_000.0
@@ -155,14 +161,23 @@ public final class SystemPerformanceSampler {
     var daemonMem: UInt64 = 0
     var daemonCPU: Double = 0
     var daemonFound = false
-    if let dpid = findChildDaemonPID(), let (mem, cpuNS) = readProcessRusage(pid: dpid) {
+    var enginePID: UInt32 = 0
+    var enginePrivileged = false
+    var engineGoHeap: UInt64 = 0
+    var engineGoroutines: UInt32 = 0
+    if let em = engineMetrics, em.pid > 0 {
       daemonFound = true
-      daemonMem = mem
-      if dpid == lastDaemonPID && dtNS > 0 && lastDaemonCPUNS > 0 && cpuNS >= lastDaemonCPUNS {
-        daemonCPU = min(Double(cpuNS - lastDaemonCPUNS) / Double(dtNS) * 100.0, 1600.0)
+      daemonMem = em.physFootprintBytes
+      enginePID = em.pid
+      enginePrivileged = em.privileged
+      engineGoHeap = em.goHeapInuseBytes
+      engineGoroutines = em.goroutines
+      let dpid = pid_t(em.pid)
+      if dpid == lastDaemonPID && dtNS > 0 && lastDaemonCPUNS > 0 && em.cpuTimeNS >= lastDaemonCPUNS {
+        daemonCPU = min(Double(em.cpuTimeNS - lastDaemonCPUNS) / Double(dtNS) * 100.0, 1600.0)
       }
       lastDaemonPID = dpid
-      lastDaemonCPUNS = cpuNS
+      lastDaemonCPUNS = em.cpuTimeNS
     } else {
       lastDaemonPID = 0
       lastDaemonCPUNS = 0
@@ -182,7 +197,7 @@ public final class SystemPerformanceSampler {
     let temp = thermalReader.readAverageCelsius()
     let thermal = ProcessInfo.processInfo.thermalState
 
-    let (sysCPU, topProcesses) = systemCPUCollector.sample(dtNS: dtNS)
+    let sysCPU = systemCPUCollector.sample(dtNS: dtNS)
 
     let totalCPU = appCPU + daemonCPU
     let appMemMB = Double(appMem) / (1024.0 * 1024.0)
@@ -203,11 +218,14 @@ public final class SystemPerformanceSampler {
       appCPUPercent: appCPU,
       daemonCPUPercent: daemonCPU,
       systemCPUPercent: sysCPU,
-      topCPUProcesses: topProcesses,
       appMemoryBytes: appMem,
       daemonMemoryBytes: daemonMem,
       totalPhysicalMemoryBytes: physicalMemoryBytes,
       daemonFound: daemonFound,
+      enginePID: enginePID,
+      enginePrivileged: enginePrivileged,
+      engineGoHeapBytes: engineGoHeap,
+      engineGoroutines: engineGoroutines,
       cpuTempCelsius: temp,
       thermalState: thermal,
       rxBytesPerSec: rxRate,
@@ -248,39 +266,6 @@ public final class SystemPerformanceSampler {
       return (footprint > 0 ? footprint : rusage.ri_phys_footprint, cpuNS)
     }
     return (footprint, 0)
-  }
-
-  private func findChildDaemonPID() -> pid_t? {
-    var pids = [pid_t](repeating: 0, count: 32)
-    // proc_listchildpids returns the number of PIDs (not bytes), unlike proc_listpids.
-    let count = Int(
-      proc_listchildpids(getpid(), &pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
-    guard count > 0 else { return nil }
-    var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-    for i in 0..<min(count, pids.count) {
-      let pid = pids[i]
-      guard pid > 0 else { continue }
-      let len = proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count))
-      if len > 0 {
-        let path = String(
-          decoding: pathBuf.prefix(Int(len)).map(UInt8.init(bitPattern:)), as: UTF8.self)
-        if path.hasSuffix("/pax-connectd") { return pid }
-      }
-    }
-    return nil
-  }
-
-  private func readProcessRusage(pid: pid_t) -> (memoryBytes: UInt64, cpuNS: UInt64)? {
-    var info = rusage_info_v4()
-    let res = withUnsafeMutablePointer(to: &info) { ptr in
-      proc_pid_rusage(
-        pid, RUSAGE_INFO_V4,
-        UnsafeMutableRawPointer(ptr).assumingMemoryBound(to: rusage_info_t?.self))
-    }
-    guard res == 0 else { return nil }
-    let machTicks = info.ri_user_time &+ info.ri_system_time
-    let cpuNS = machTicks / timebaseDenom * timebaseNumer
-    return (info.ri_phys_footprint, cpuNS)
   }
 
   private func readPhysicalInterfaceBytes() -> (rx: UInt64, tx: UInt64) {

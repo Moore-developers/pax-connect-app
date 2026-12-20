@@ -6,6 +6,7 @@ import PaxClient
 @MainActor @Observable
 public final class TelemetryStore {
   @ObservationIgnored private let queries = TelemetryQueries()
+  @ObservationIgnored private var trimmedForWindowClose = false
   public private(set) var visiblePage: TelemetryPage? = nil
   public private(set) var windowVisible = false
   public private(set) var appActive = false
@@ -14,11 +15,15 @@ public final class TelemetryStore {
   public func setPresentation(page: TelemetryPage?, windowVisible: Bool, appActive: Bool) {
     visiblePage = page
     self.windowVisible = windowVisible
+    if windowVisible { trimmedForWindowClose = false }
     self.appActive = appActive
   }
   public func selectPage(_ page: TelemetryPage?) { visiblePage = page }
   public func setAppActive(_ active: Bool) { appActive = active }
-  public func setWindowVisible(_ visible: Bool) { windowVisible = visible }
+  public func setWindowVisible(_ visible: Bool) {
+    windowVisible = visible
+    if visible { trimmedForWindowClose = false }
+  }
   public func setTrafficTabActive(_ active: Bool) { trafficTabActive = active }
   public func isPageVisible(_ page: TelemetryPage) -> Bool {
     visiblePage == page && windowVisible && appActive
@@ -26,10 +31,8 @@ public final class TelemetryStore {
   public func isVisible(_ page: TelemetryPage) -> Bool {
     isPageVisible(page) && (page != .traffic || trafficTabActive)
   }
-  public var refreshV2: Bool { capabilities.contains("history.refresh.v2") }
-  public var liveLogPushAvailable: Bool {
-    connected && capabilities.contains("history.logs.live_push.v1")
-  }
+  public var refreshV2: Bool { true }
+  public var liveLogPushAvailable: Bool { connected }
   @ObservationIgnored public var onLiveLogDelta: (@MainActor (LogLiveDelta) -> Void)?
   public func queryCounts() -> (requests: Int, cancellations: Int) {
     (queries.requests, queries.cancellations)
@@ -72,6 +75,7 @@ public final class TelemetryStore {
   private let batchIconsQuery: @Sendable ([String], Bool, UInt64) async throws -> [ObjectIconResult]
   private let clearCommand: @Sendable (String, Date) async throws -> String
   private let retentionCommand: @Sendable (UInt32, UInt64, String, Date) async throws -> String
+  private let engineMetricsQuery: (@Sendable () async throws -> EngineMetricsSample)?
 
   public init(
     geoRules: @escaping @Sendable (String, UInt32) async throws -> GeoRulesPage = { _, _ in
@@ -120,7 +124,8 @@ public final class TelemetryStore {
     },
     retention: @escaping @Sendable (UInt32, UInt64, String, Date) async throws -> String = {
       _, _, _, _ in throw ClientError.unavailable
-    }
+    },
+    engineMetrics: (@Sendable () async throws -> EngineMetricsSample)? = nil
   ) {
     geoQuery = geoRules
     libraryQuery = routingLibrary
@@ -145,6 +150,7 @@ public final class TelemetryStore {
     }
     recordDetailQuery = recordDetail
     updatesQuery = updates
+    engineMetricsQuery = engineMetrics
     logsQuery = logs
     objectsQuery = objects
     detailQuery = detail
@@ -177,8 +183,9 @@ public final class TelemetryStore {
         case .snapshot(let snapshot): accept(snapshot)
         case .historyDelta(let delta):
           acceptHistory(delta.history)
-          if delta.replaceRecentLogs { recentLogs = delta.recentLogs }
+          if !trimmedForWindowClose && delta.replaceRecentLogs { recentLogs = delta.recentLogs }
         case .logLiveDelta(let delta):
+          guard !trimmedForWindowClose else { continue }
           if delta.logDeletionGeneration == history.logDeletionGeneration
             && (history.summaryGeneration.isEmpty || delta.summaryGeneration == history.summaryGeneration)
             && (history.journalGeneration.isEmpty || delta.journalGeneration == history.journalGeneration)
@@ -186,9 +193,9 @@ public final class TelemetryStore {
             onLiveLogDelta?(delta)
           }
         case .dashboardDigest(let digest):
-          acceptDashboardDigest(digest)
+          if !trimmedForWindowClose { acceptDashboardDigest(digest) }
         case .logsDigest(let digest):
-          acceptLogsDigest(digest)
+          if !trimmedForWindowClose { acceptLogsDigest(digest) }
         case .aiUsage(let state): aiUsage = state
         default: break
         }
@@ -244,26 +251,13 @@ public final class TelemetryStore {
     }
     if history != next { history = next }
   }
-  /// Per-domain refresh signals for `PaxRefresh`.
-  public var signals: [RefreshDomain: RefreshSignal] {
-    [
-      .logs: .init(version: history.logsRevision, generation: invalidationGeneration),
-      .traffic: .init(
-        version: history.trafficRevision, generation: trafficInvalidationGeneration),
-      .trafficData: .init(
-        version: history.trafficRevision, generation: trafficDataInvalidationGeneration),
-      .routeHistory: .init(version: history.routeHistoryRevision),
-      .aiUsage: .init(version: aiUsage?.revision ?? 0, generation: aiUsage?.generation ?? 0),
-      .aiSessionCatalog: .init(version: aiUsage?.catalogRevision ?? 0),
-    ]
-  }
   public func logsInvalidated(since previous: HistoryState, from: Date?) -> Bool {
     refreshV2
       ? history.invalidatesLogs(since: previous, from: from)
       : history.clearGeneration != previous.clearGeneration
   }
-  public var available: Bool { connected && capabilities.contains("history.logs.v1") }
-  public var trafficAvailable: Bool { connected && capabilities.contains("history.traffic.v1") }
+  public var available: Bool { connected }
+  public var trafficAvailable: Bool { connected }
   public func loadLogs(_ q: LogFilter) async {
     generation &+= 1
     let token = generation
@@ -300,11 +294,9 @@ public final class TelemetryStore {
     guard available, refreshV2 else { throw ClientError.unavailable }
     return try await updatesQuery(q)
   }
-  public var logSummaryAvailable: Bool { capabilities.contains("history.summary.v1") }
-  public var logViewsAvailable: Bool { capabilities.contains("history.views.v1") }
-  public var applicationWorkbenchPageAvailable: Bool {
-    capabilities.contains("history.application_workbench_page.v1")
-  }
+  public var logSummaryAvailable: Bool { true }
+  public var logViewsAvailable: Bool { true }
+  public var applicationWorkbenchPageAvailable: Bool { true }
   public func recordDetail(_ q: LogDetailFilter) async throws -> HistoryLogDetail {
     guard available, logViewsAvailable else { throw ClientError.unavailable }
     let session = sessionGeneration
@@ -347,9 +339,7 @@ public final class TelemetryStore {
     guard connected, session == sessionGeneration else { throw CancellationError() }
     return value
   }
-  public var routingRulesAvailable: Bool {
-    connected && capabilities.contains("routing.rules.read.v1")
-  }
+  public var routingRulesAvailable: Bool { connected }
   public func routingRules() async throws -> RoutingRulesSnapshot {
     guard routingRulesAvailable else { throw ClientError.unavailable }
     let session = sessionGeneration
@@ -358,7 +348,7 @@ public final class TelemetryStore {
     guard connected, session == sessionGeneration else { throw CancellationError() }
     return value
   }
-  public var iconsAvailable: Bool { connected && capabilities.contains("objects.icons.v1") }
+  public var iconsAvailable: Bool { connected }
   public func objectIcon(host: String, fetch: Bool) async throws -> ObjectIconResult {
     guard iconsAvailable else { throw ClientError.unavailable }
     let session = sessionGeneration
@@ -417,13 +407,16 @@ public final class TelemetryStore {
 }
 
 extension TelemetryStore {
+  public func queryEngineMetrics() async -> EngineMetricsSample? {
+    guard connected, let engineMetricsQuery else { return nil }
+    return try? await engineMetricsQuery()
+  }
+
   public func geoRules(search: String, offset: UInt32) async throws -> GeoRulesPage {
     guard routingLibraryAvailable else { throw ClientError.unavailable }
     return try await geoQuery(search, offset)
   }
-  public var routingLibraryAvailable: Bool {
-    connected && capabilities.contains("routing.library.v1")
-  }
+  public var routingLibraryAvailable: Bool { connected }
   public func routingLibrary() async throws -> RoutingLibrarySnapshot {
     guard routingLibraryAvailable else { throw ClientError.unavailable }
     return try await libraryQuery()
@@ -444,5 +437,16 @@ extension TelemetryStore {
   {
     guard routingLibraryAvailable else { throw ClientError.unavailable }
     return try await libraryMutation(command)
+  }
+
+  /// Releases in-memory query caches and digest snapshots when the main window is destroyed.
+  public func trimMemory() {
+    trimmedForWindowClose = true
+    queries.invalidate(logs: true, traffic: true, trafficFacts: true)
+    logPage = HistoryLogPage()
+    recentLogs.removeAll(keepingCapacity: false)
+    dashboardDigest = nil
+    logsDigest = nil
+    onLiveLogDelta = nil
   }
 }

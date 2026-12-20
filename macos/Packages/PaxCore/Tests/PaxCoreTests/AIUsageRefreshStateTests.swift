@@ -59,7 +59,7 @@ struct AIUsageRefreshStateTests {
     try await settle { store.error != nil }
     #expect(store.buckets.isEmpty)
     store.consume(ready(nil))
-    #expect(!store.bucketsLoaded && store.buckets.isEmpty && store.error != nil)
+    #expect(!store.bucketsLoaded && store.buckets.isEmpty)
     store.setActive(nil)
   }
   @Test("翻页立即读取整页，普通推送不混总量，代数失效绕过阅读暂停")

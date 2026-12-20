@@ -180,7 +180,8 @@ public struct AIProfilePlan: Sendable, Equatable {
   public let initializes: Bool
   public let targetPath: String
   public let backupPath: String
-  init(_ p: Pax_V1_AIProfilePlan) throws {
+  internal let planRequest: Pax_V1_AIProfilePlanRequest?
+  init(_ p: Pax_V1_AIProfilePlan, planRequest: Pax_V1_AIProfilePlanRequest? = nil) throws {
     guard let cli = AIClient(code: p.cli) else { throw ClientError.invalidEvent }
     initializes = p.initializes
     targetPath = p.targetPath
@@ -190,6 +191,7 @@ public struct AIProfilePlan: Sendable, Equatable {
     profileID = p.profileID
     endpoint = p.baseURL
     expires = Date(timeIntervalSince1970: Double(p.expiresUnix))
+    self.planRequest = planRequest
   }
 }
 public struct AIProfileValidationResult: Sendable, Equatable {

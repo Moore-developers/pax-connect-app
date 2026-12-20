@@ -15,6 +15,7 @@
     "error.resource_unavailable": "A required connection component is missing. Quit and reopen Pax Connect.",
     "error.configuration_rejected": "The current route or routing rule has an error. Check it and try again.",
     "error.protection_unverified": "Proxy is on. Confirming network connectivity…",
-    "error.service_privileges_required": "Turning on the proxy needs administrator authorization; routes, subscriptions, and tests still work."
+    "error.service_privileges_required": "Turning on the proxy needs administrator authorization; routes, subscriptions, and tests still work.",
+    "error.proxy_toggle_timeout": "Enabling the proxy timed out before the engine confirmed. Diagnostics were recorded; please try again."
   }
 }

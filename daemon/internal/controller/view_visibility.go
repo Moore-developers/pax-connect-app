@@ -11,7 +11,7 @@ import (
 )
 
 // viewIDs are the App pages a Watch subscriber may report as visible (protocol.md §4.2 R7).
-var viewIDs = map[string]bool{"dashboard": true, "traffic": true, "logs": true, "ai_sessions": true, "ai_overview": true, "ai_logs": true, "ai_profiles": true}
+var viewIDs = map[string]bool{"dashboard": true, "routes": true, "traffic": true, "logs": true, "ai_sessions": true, "ai_overview": true, "ai_logs": true, "ai_profiles": true}
 
 // SetViewVisibility replaces the reported visible page set. With no Watch subscriber the set
 // is treated as empty; the last subscriber leaving clears it. The AI usage cadence reads it
@@ -26,18 +26,19 @@ func (c *Controller) SetViewVisibility(_ context.Context, req *paxv1.ViewVisibil
 	}
 	c.mu.Lock()
 	hasSubscribers := len(c.subscribers) > 0
+	prevAny := len(c.views) > 0
 	prevDashboard := c.views["dashboard"]
-	prevTraffic := prevDashboard || c.views["traffic"]
+	prevTraffic := prevDashboard || c.views["traffic"] || c.views["routes"]
 	prevTrafficPage := c.views["traffic"]
 	prevLogs := c.views["logs"]
 	c.views = next
+	nextAny := len(next) > 0
 	nextDashboard := next["dashboard"]
-	nextTraffic := nextDashboard || next["traffic"]
+	nextTraffic := nextDashboard || next["traffic"] || next["routes"]
 	nextTrafficPage := next["traffic"]
 	nextLogs := next["logs"]
 	c.mu.Unlock()
-	c.aiUsageViewsChanged()
-	if hasSubscribers && nextDashboard && !prevDashboard {
+	if hasSubscribers && ((nextDashboard && !prevDashboard) || (nextAny && !prevAny)) {
 		c.triggerAutoLatencySample("switch")
 	}
 	if hasSubscribers && ((nextDashboard && !prevDashboard) || (nextTrafficPage && !prevTrafficPage)) {

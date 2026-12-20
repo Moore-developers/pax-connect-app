@@ -22,11 +22,11 @@
 
 ## 调试连接
 
-1. 先执行 `mkdir -p /tmp/pax-dev && chmod 700 /tmp/pax-dev`；仓库根目录执行 `./build/pax-connectd --socket /tmp/pax-dev/pax.sock`（T1 骨架不启动 TUN，无需 root）。
+1. 仓库根目录执行 `make demo`（或 `DEMO_REBUILD=1 make demo`），以只读热备份隔离 `PAX_DATA_DIR=build/demo-data` 启动 Debug App + 免密 `pax-engine`；点开启代理后自动升级为隔离 root `pax-engine`。
 2. Xcode 打开上述工程，Product → Scheme → Edit Scheme → Run → Arguments，勾选已有的 `PAX_SOCKET=/tmp/pax-dev/pax.sock` 环境变量。
 3. Run：收到订阅首帧后显示“已关闭 / 当前线路：未选择 / 后台服务已连接”。停止 daemon 后显示“后台服务未连接，正在重试”，保留最后快照；同 socket 重启 daemon 后自动恢复。未连接时可点“重试连接”立即尝试。
 
-不设置 PAX_SOCKET 且非 demo 时，App 校验 bundle 后直接以 Process 启动 bundled `pax-connectd --user --owner-pid <App pid> --socket <path>`，启动无需密码，保持直连。socket 路径由 daemon 的 `--print-user-socket` 查询，优先用户数据目录 run/paxd.sock，超长时回落到用户私有 TMPDIR，目录0700/socket0600/每次连接核对 euid。外部 PAX_SOCKET 的 daemon 由开发者管理，不随 UI 退出。
+不设置 PAX_SOCKET 且非 demo 时，App 优先直连已安装的 root `pax-engine`（`/var/run/pax-engine/engine.sock`）；未安装时以冷启动免密模式拉起 `pax-engine --engine --unprivileged`，点击开启代理再先立后破升级为单一 root LaunchDaemon（`dev.moore.pax-engine`）。
 
 ## 验证边界
 
@@ -73,9 +73,7 @@ root core 首次 ON 授权、复用与 TUN 开关已于票50实现，真实验�
 
 ## 当前默认代理路径：slice 3（2026-10-16）
 
-本节取代以上 slice 2 关于 ON 尚未接入的说明。make app 现在签名并打包 pax-core 及 core-fingerprint.txt；App 启动仍无密码。ON 缺 core 时才授权，本次会话内 core 复用；回直连释放 TUN/系统代理，退出 App 排空 core 和 paxd。取消及迟到授权不重新开启。未验证连接使用 protection_unverified，不以 STARTED 宣称出口已验证。真实操作步骤见 [RUN.md](../tests/proxy-session/RUN.md)。外部 PAX_SOCKET 仍由开发者管理。
-
-2026-10-17运行路径：默认App→当前用户paxd→sudo-once root pax-core；旧AppSessionLauncher及root/App-session CLI已移除。App以NSWorkspace电源通知通过PowerEventForwarder/NotifyPowerEvent发送有序Pause/Wake；失败重试最新状态，退出取消。运行中切线能力沿Hello通告，入口不再因新版缺能力而禁用。原生构建与真机验收分开，见tests/proxy-runtime/RUN.md。
+> 历史说明：原 `pax-connectd` + `pax-core` 双 daemon 链路已收拢至统一 Go 引擎 `pax-engine`（`make demo` 为默认隔离体验入口）。App 以 `NSWorkspace` 电源通知通过 `PowerEventForwarder`/`NotifyPowerEvent` 发送有序 Pause/Wake。
 
 2026-10-19 当前通道与刷新：启用/切线提交后异步检查实际mixed出口；结果独立于ProtectionStatus，“未确认”保持安静，真实TLS/网络降级保留。日志默认快照＋新增提示，显式跟随最多500行；前台一分钟排行5秒、今日卡合计与趋势同响应30秒，24小时/详情保持快照。隐藏/失焦停止重查询，阅读暂停不阻止隐私清理。协议6/core3；正式bundle及受控窗口证据、真实网络待验项见[RESULTS](../tests/current-path-refresh/RESULTS.md)，步骤见[RUN](../tests/current-path-refresh/RUN.md)。
 

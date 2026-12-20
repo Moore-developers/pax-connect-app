@@ -8,8 +8,9 @@ const (
 	HistoryIngestVisible  = 1 * time.Second        // faster observation poll while dashboard/traffic is visible
 	HistoryLogsFallback   = 60 * time.Second       // log maintenance safety net; ingest wakes it on new rows
 	HistoryTraffic        = 60 * time.Second       // traffic aggregation while hidden
-	HistoryTrafficVisible = 1 * time.Second        // minimum gap between foreground incremental traffic commits
-	HistoryPublish        = 150 * time.Millisecond // coalesced history change publish
+	HistoryTrafficVisible  = 1 * time.Second        // minimum gap between foreground incremental traffic commits
+	HistoryPublish         = 150 * time.Millisecond // coalesced history change publish spacing
+	HistoryPublishFallback = 60 * time.Second       // idle fallback for calendar day rollover & storage sample
 	TrafficAlerts        = 30 * time.Second // independent of App page visibility
 	RouteAutoLatency        = 30 * time.Second // automatic latency probe round
 	RouteAutoLatencyVisible = 10 * time.Second // faster RTT probe while dashboard is visible

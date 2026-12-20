@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/coreclient"
 )
 
 func TestIngestRunWaitsFivePollsAndExitsOnCancel(t *testing.T) {
@@ -95,5 +96,61 @@ func TestRetiredSourceDoesNotDelayCaptureStartup(t *testing.T) {
 	defer func() { _ = c.CloseHistoryIngest(context.Background()) }()
 	if time.Since(began) > time.Second {
 		t.Fatal("retired source delayed capture")
+	}
+}
+
+type seedFallbackStreamer struct {
+	*fakeCore
+	streamCalls    []config.ObservationRead
+	steadyAttached chan struct{}
+}
+
+func (s *seedFallbackStreamer) StreamObservations(ctx context.Context, q config.ObservationRead, onBatch func(config.ObservationBatch) error) error {
+	s.streamCalls = append(s.streamCalls, q)
+	if q.ResetToken != "" || q.Session == "" {
+		return coreclient.ErrStreamUnsupported
+	}
+	b, err := s.ReadObservationPage(ctx, q)
+	if err != nil {
+		return err
+	}
+	if err := onBatch(b); err != nil {
+		return err
+	}
+	select {
+	case s.steadyAttached <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestIngestStreamResumesSHMAfterInitialSeedFallback(t *testing.T) {
+	t.Parallel()
+	h := newIngestHarness(t)
+	h.core.add(testEpoch, "started", flow("a"), 0, 0)
+	s := &seedFallbackStreamer{fakeCore: h.core, steadyAttached: make(chan struct{}, 1)}
+	h.in.core = s
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.in.done = make(chan struct{})
+	go func() {
+		select {
+		case <-s.steadyAttached:
+		case <-time.After(2 * time.Second):
+		}
+		cancel()
+	}()
+	h.in.run(ctx)
+
+	if h.in.streamUnsupported {
+		t.Fatal("streamUnsupported must stay false after initial seeding fallback")
+	}
+	if len(s.streamCalls) < 2 {
+		t.Fatalf("expected steady-state stream re-entry after seeding, got %d calls", len(s.streamCalls))
+	}
+	if s.streamCalls[0].ResetToken == "" || s.streamCalls[1].ResetToken != "" || s.streamCalls[1].Session != "S1" {
+		t.Fatalf("unexpected stream call sequence: %+v", s.streamCalls)
 	}
 }

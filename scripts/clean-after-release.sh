@@ -93,9 +93,11 @@ for target in \
   "$ROOT/build/DerivedData/Index.noindex" \
   "$ROOT/build/DerivedData/Logs" \
   "$ROOT/build/pax-connectd" \
+  "$ROOT/build/pax-engine" \
   "$ROOT/build/pax-core" \
   "$ROOT/build/pax-mcp" \
   "$ROOT/build/pax-mcp-launcher" \
+  "$ROOT/build/pax-ai-helper" \
   "$ROOT/build/ui-shot" \
   "$ROOT/build/.daemon-stamp" \
   "$ROOT/build/.bundle-stamp-Debug" \

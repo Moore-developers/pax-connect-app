@@ -111,9 +111,8 @@ public final class ConnectionStore {
 
   /// 握手成功后：标记已连接并灌入第一份快照。
   public func markHandshaked(_ handshake: DaemonHandshake, snapshot: DaemonSnapshot) {
-    initialInstall =
-      handshake.capabilities.contains("onboarding.v1") ? handshake.initialInstall : false
-    currentPathSupported = handshake.capabilities.contains("connection.current_path.v1")
+    initialInstall = handshake.initialInstall
+    currentPathSupported = true
     connection = .connected
     clientError = nil
     apply(.snapshot(snapshot))
@@ -122,8 +121,12 @@ public final class ConnectionStore {
   }
 
   /// 连接断开：保留状态，只改连接标记。
+  /// 提权交接（`engineUpgrading == true`）期间保留授权令牌，防止断线重连误杀待续接的开启意图。
   public func markDisconnected() {
-    cancelCoreAuthorization()
+    if !engineUpgrading {
+      cancelCoreAuthorization()
+    }
+    cancelProxyToggleWatchdog()
     connection = .disconnected
     requesting = false
     enablingRequest = false
@@ -145,7 +148,7 @@ public final class ConnectionStore {
 
   /// Both workbench pages use the same admission and authoritative Watch state.
   public var proxyEnabled: Bool {
-    status != .off || proxyStarting || (needsServiceAuthorization && coreAuthorizationRoute != nil)
+    status != .off || proxyStarting
   }
   /// 快照里的第三方 TUN 观测；nil 表示没有。
   public private(set) var externalTUN: ExternalTUN?
@@ -167,12 +170,18 @@ public final class ConnectionStore {
   public var requestBackendRecovery: (@MainActor () -> Void)?
   public private(set) var backendRecoveryInProgress = false
   public private(set) var initialBackendLaunchInProgress = false
+  public private(set) var engineUpgrading = false
   public var backendRecoveryWaitTimeout: Duration = .seconds(3)
+  public var proxyToggleWatchdogTimeout: Duration = .seconds(8)
   var backendReadyWaiters: [CheckedContinuation<Bool, Never>] = []
+  var toggleSequence: UInt64 = 0
+  var activeToggleID: UInt64 = 0
+  var toggleWatchdogTask: Task<Void, Never>?
   public func setBackendRecoveryInProgress(_ value: Bool) { backendRecoveryInProgress = value }
   public func setInitialBackendLaunchInProgress(_ value: Bool) {
     initialBackendLaunchInProgress = value
   }
+  public func setEngineUpgrading(_ value: Bool) { engineUpgrading = value }
   public var requestAuthorization: (@MainActor () -> Void)?
   public var needsServiceAuthorization = false
   public var authorizationSheetPresented = false
@@ -235,52 +244,6 @@ public final class ConnectionStore {
     else { return nil }
     return route
   }
-  public var proxyMessage: String { proxyMessage(context: .chinese) }
-  public func proxyMessage(context: PresentationContext) -> String {
-    if connection != .connected {
-      return clientError.map { ProductErrorPresentation.message($0, context: context) }
-        ?? context.text("network_controls.d2d1752a0b")
-    }
-    if let operationError {
-      return ProductErrorPresentation.message(operationError, context: context)
-    }
-    if let degradedReason {
-      if status == .degraded && activeTLS?.skipped == true {
-        let others = degradedReasons.filter { $0.code != "tls_unverified" }
-        let suffix =
-          others.isEmpty && degradedReason.code != "tls_unverified"
-          ? " · " + ProductErrorPresentation.message(degradedReason, context: context)
-          : others.map { " · " + ProductErrorPresentation.message($0, context: context) }.joined()
-        return context.text("dashboard.proxy_tls_skipped") + suffix
-      }
-      return ProductErrorPresentation.message(degradedReason, context: context)
-    }
-    if let clientError { return ProductErrorPresentation.message(clientError, context: context) }
-    if proxyStarting { return context.text("dashboard.proxy_connecting") }
-    if status == .protected { return context.text("network_controls.94dcb4778e") }
-    if proxyConfirmationRoute != nil { return context.text("dashboard.proxy_confirm_tls") }
-    return routesStore?.selectedRoute == nil
-      ? context.text("dashboard.proxy_choose_route") : context.text("network_controls.29a31f33c0")
-  }
-  public func setProxyFromWorkbench(_ enabled: Bool) async {
-    if connection != .connected, !serviceUpdating, requestBackendRecovery != nil {
-      guard await ensureBackendReadyForProxyToggle() else { return }
-    }
-    if !enabled && needsServiceAuthorization {
-      cancelCoreAuthorization()
-      await perform(.setProxyEnabled(false))
-      return
-    }
-    if enabled && needsServiceAuthorization {
-      requestAuthorization?()
-      return
-    }
-    guard canRequestProxy(enabled),
-      !enabled || proxyConfirmationRoute == nil
-    else { return }
-    routesStore?.clearSelectionFeedback()
-    await perform(.setProxyEnabled(enabled))
-  }
 
   public var canEditTLS: Bool {
     connection == .connected && !requesting && !serviceUpdating && !tlsSaving
@@ -315,7 +278,10 @@ public final class ConnectionStore {
       tlsSaveError = nil
     }
     requesting = true
-    if case .setProxyEnabled(false) = intent { pendingEnableID = nil }
+    if case .setProxyEnabled(false) = intent {
+      cancelProxyToggleWatchdog()
+      pendingEnableID = nil
+    }
     if case .setProxyEnabled(let enabled) = intent {
       enablingRequest = enabled
     } else if case .reconnect = intent {
@@ -365,7 +331,10 @@ public final class ConnectionStore {
       }
       if !completedIDs.contains(id) && !reconciled {
         pendingOperationID = id
-        if case .setProxyEnabled(true) = intent, status == .off { pendingEnableID = id }
+        if case .setProxyEnabled(true) = intent, status == .off {
+          pendingEnableID = id
+          armProxyToggleWatchdog(operationID: id)
+        }
         if case .reconnect = intent { pendingEnableID = id }
       }
     } catch {
@@ -437,6 +406,9 @@ public final class ConnectionStore {
         pendingOperationID != pendingEnableID || status == .protected || status == .degraded
       {
         self.pendingEnableID = nil
+        if status == .protected || status == .degraded {
+          settleProxyToggleWatchdog(status: status)
+        }
       }
       if routes.map({ $0.tlsPolicy }) != snapshot.routes.map({ $0.tlsPolicy }) {
         tlsSaveMessage = nil
@@ -466,6 +438,7 @@ public final class ConnectionStore {
       if ownedOperationIDs.remove(result.operationID) != nil {
         lastProxyResultID = result.operationID
         operationError = result.ok ? nil : result.error
+        recordProxyOperationResult(result)
         offerCoreAuthorization(result)
       }
       if tlsOperationIDs.remove(result.operationID) != nil {

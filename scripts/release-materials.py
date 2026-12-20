@@ -70,7 +70,7 @@ def gather_notices(destination):
 
     modules = run('./../scripts/go.sh', 'list', '-deps', '-tags', TAGS,
                   '-f', '{{if .Module}}{{.Module.Dir}}{{end}}',
-                  './cmd/pax-connectd', './cmd/pax-core', './cmd/pax-mcp', './cmd/pax-mcp-launcher', cwd=ROOT / 'daemon')
+                  './cmd/pax-engine', './cmd/pax-mcp', cwd=ROOT / 'daemon')
     dirs = {Path(line) for line in modules.splitlines() if line}
     dirs.discard(ROOT / 'daemon')
     checkouts = ROOT / 'build/DerivedData/SourcePackages/checkouts'
@@ -113,8 +113,8 @@ def main():
     if info['LSMinimumSystemVersion'] != '15.0':
         raise SystemExit('unexpected minimum system')
 
-    binaries = ('PaxConnect', 'pax-connectd', 'pax-core', 'pax-mcp', 'pax-mcp-launcher')
-    go_binaries = ('pax-connectd', 'pax-core', 'pax-mcp', 'pax-mcp-launcher')
+    binaries = ('PaxConnect', 'pax-engine', 'pax-mcp', 'pax-mcp-launcher', 'pax-ai-helper')
+    go_binaries = ('pax-engine', 'pax-mcp', 'pax-mcp-launcher', 'pax-ai-helper')
     resources = contents / 'Resources'
     plist = contents / 'Library/LaunchDaemons/dev.moore.pax-connect.daemon.plist'
 
@@ -141,7 +141,7 @@ def main():
             for target in unique_go
         }
         bin_sha_futs = {target: pool.submit(digest, target) for target in unique_go}
-        daemon_fp_fut = pool.submit(digest, contents / 'MacOS/pax-connectd', plist)
+        daemon_fp_fut = pool.submit(digest, contents / 'MacOS/pax-engine', plist)
         notices_fut = pool.submit(gather_notices, output / 'licenses')
 
         for fut in verify_futs:
@@ -152,10 +152,10 @@ def main():
             (output / f'{name}-buildinfo.txt').write_text(buildinfos[resolved_bins[name]] + '\n')
         bin_shas = {target: fut.result() for target, fut in bin_sha_futs.items()}
         checks = {
-            'core-fingerprint.txt': bin_shas[resolved_bins['pax-core']],
+            'core-fingerprint.txt': bin_shas[resolved_bins['pax-engine']],
             'daemon-fingerprint.txt': daemon_fp_fut.result(),
         }
-        computed_mcp = {name: bin_shas[resolved_bins[name]] for name in ('pax-mcp', 'pax-mcp-launcher')}
+        computed_mcp = {name: bin_shas[resolved_bins[name]] for name in ('pax-mcp', 'pax-mcp-launcher', 'pax-ai-helper')}
         missing = notices_fut.result()
 
     mcp_hashes = json.loads((resources / 'mcp-fingerprints.json').read_text())
@@ -166,13 +166,45 @@ def main():
         if (resources / name).read_text().strip() != expected:
             raise SystemExit(f'fingerprint mismatch: {name}')
     version = info['CFBundleShortVersionString']
-    daemon_version = run(str(contents / 'MacOS/pax-connectd'), '--version')
+    daemon_version = run(str(contents / 'MacOS/pax-engine'), '--version')
     if daemon_version != version:
         raise SystemExit(f'daemon version mismatch: {daemon_version}')
     kernels = [run(str(contents / 'MacOS' / name), '--kernel-version')
-               for name in ('pax-connectd', 'pax-core')]
+               for name in ('pax-engine',)]
     if len(set(kernels)) != 1 or kernels[0] != (resources / 'kernel-version.txt').read_text().strip():
         raise SystemExit('kernel version mismatch')
+
+    # Fail-closed isolation check: standalone CLIs must link zero gRPC / sing-box / sing-tun.
+    forbidden_deps = ('google.golang.org/grpc', 'github.com/sagernet/sing-box', 'github.com/sagernet/sing-tun')
+    for cli_name in ('pax-mcp', 'pax-ai-helper'):
+        bi = buildinfos[resolved_bins[cli_name]]
+        for dep in forbidden_deps:
+            if f'\tdep\t{dep}\t' in bi:
+                raise SystemExit(f'forbidden dependency in {cli_name}: {dep}')
+
+    # Fast CLI smoke check for pax-ai-helper (no flags -> exit 2 missing_command, zero side effects).
+    helper_res = subprocess.run(
+        [str(contents / 'MacOS/pax-ai-helper')],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5,
+    )
+    if helper_res.returncode != 2 or 'missing_command' not in helper_res.stderr:
+        raise SystemExit(
+            f'pax-ai-helper smoke check failed: rc={helper_res.returncode} stderr={helper_res.stderr.strip()!r}'
+        )
+
+    def dir_bytes(path: Path) -> int:
+        if not path.is_dir():
+            return 0
+        return sum(p.stat().st_size for p in path.rglob('*') if p.is_file() and not p.is_symlink())
+
+    artifact_sizes = {
+        'PaxConnect': resolved_bins['PaxConnect'].stat().st_size,
+        'pax-engine': resolved_bins['pax-engine'].stat().st_size,
+        'pax-mcp': resolved_bins['pax-mcp'].stat().st_size,
+        'pax-ai-helper-symlink': 0 if (contents / 'MacOS/pax-ai-helper').is_symlink() else resolved_bins['pax-ai-helper'].stat().st_size,
+        'rulesets': dir_bytes(resources / 'rulesets'),
+        'appBundle': dir_bytes(app),
+    }
 
     manifest = {
         'version': info['CFBundleShortVersionString'], 'build': info['CFBundleVersion'],
@@ -182,8 +214,15 @@ def main():
         'workingTreeChanges': run('git', 'status', '--porcelain').splitlines(),
         'daemonVersion': daemon_version,
         'kernelVersion': (resources / 'kernel-version.txt').read_text().strip(),
-        'signing': 'ad-hoc', 'notarized': False, 'releaseStatus': 'beta',
-        'fingerprints': {**checks, **mcp_hashes}, 'dependenciesWithoutRootNotices': missing,
+        'signing': 'ad-hoc', 'notarized': False, 'releaseStatus': 'stable',
+        'fingerprints': {**checks, **mcp_hashes},
+        'artifactSizesBytes': artifact_sizes,
+        'cliChecks': {
+            'pax-engine': 'ok',
+            'pax-mcp': 'zero-grpc-zero-singbox',
+            'pax-ai-helper': 'zero-grpc-zero-singbox+smoke-ok',
+        },
+        'dependenciesWithoutRootNotices': missing,
         'knownLimitations': ['clean-machine downloaded installation and network acceptance not verified',
                              'GeoLite redistribution terms review remains open; existing data retained by publisher decision'],
     }

@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	obsStreamCoalesce  = 4 * time.Millisecond
-	obsStreamHeartbeat = 500 * time.Millisecond
+	obsStreamCoalesce        = 4 * time.Millisecond
+	obsStreamHeartbeatActive = 3 * time.Second  // well under controller's 8s trafficPollSpacing
+	obsStreamHeartbeatIdle   = 30 * time.Second // idle fallback when proxy is OFF; woken immediately via notify
 )
 
 type observationRuntime interface {
@@ -38,7 +39,38 @@ func (s *server) ReadObservations(ctx context.Context, q *pb.ObservationRequest)
 	return encodeObservationBatch(b), nil
 }
 
+// IsCollecting reports whether the embedded in-process runtime is actively collecting.
+func (s *server) IsCollecting() bool {
+	if s == nil || s.runtime == nil {
+		return false
+	}
+	if rt, ok := s.runtime.(interface{ IsCollecting() bool }); ok {
+		return rt.IsCollecting()
+	}
+	return false
+}
+
+// StreamObservationsNative streams config.ObservationBatch directly in-process
+// without protobuf struct encoding/decoding, intermediate channel copies, or periodic
+// heartbeats (when runtime provides ObservationNotify, wakes strictly on observation/state edges).
+func (s *server) StreamObservationsNative(ctx context.Context, req config.ObservationRead, onBatch func(config.ObservationBatch) error) error {
+	return s.streamObservationsLoop(ctx, req, true, onBatch)
+}
+
 func (s *server) StreamObservations(q *pb.ObservationRequest, stream pb.PaxCore_StreamObservationsServer) error {
+	req := config.ObservationRead{
+		Session:    q.Session,
+		After:      q.AfterSequence,
+		Limit:      int(q.Limit),
+		ResetToken: q.ResetToken,
+		Cursor:     q.Cursor,
+	}
+	return s.streamObservationsLoop(stream.Context(), req, false, func(b config.ObservationBatch) error {
+		return stream.Send(encodeObservationBatch(b))
+	})
+}
+
+func (s *server) streamObservationsLoop(ctx context.Context, req config.ObservationRead, inProcess bool, send func(config.ObservationBatch) error) error {
 	runtime, ok := s.runtime.(observationRuntime)
 	if !ok {
 		return status.Error(codes.Unimplemented, "observations_unavailable")
@@ -47,19 +79,18 @@ func (s *server) StreamObservations(q *pb.ObservationRequest, stream pb.PaxCore_
 	if n, ok := s.runtime.(observationNotifier); ok {
 		notify = n.ObservationNotify()
 	}
-	ctx := stream.Context()
-	req := config.ObservationRead{
-		Session:    q.Session,
-		After:      q.AfterSequence,
-		Limit:      int(q.Limit),
-		ResetToken: q.ResetToken,
-		Cursor:     q.Cursor,
-	}
 	if req.Limit <= 0 || req.Limit > 256 {
 		req.Limit = 256
 	}
-	heartbeat := time.NewTimer(obsStreamHeartbeat)
-	defer heartbeat.Stop()
+	var heartbeat *time.Timer
+	if !inProcess || notify == nil {
+		heartbeat = time.NewTimer(obsStreamHeartbeatActive)
+		defer heartbeat.Stop()
+	}
+
+	sentInitial := false
+	lastSession := ""
+	lastCollecting := false
 
 	for {
 		if ctx.Err() != nil {
@@ -68,9 +99,12 @@ func (s *server) StreamObservations(q *pb.ObservationRequest, stream pb.PaxCore_
 		b := runtime.ReadObservationPage(ctx, req)
 		hasData := len(b.Records) > 0 || len(b.Baseline) > 0 || b.ResetRequired || b.ResetToken != ""
 		if hasData {
-			if err := stream.Send(encodeObservationBatch(b)); err != nil {
+			if err := send(b); err != nil {
 				return err
 			}
+			sentInitial = true
+			lastSession = b.Session
+			lastCollecting = b.Collecting
 			// Advance cursor for the next push in this stream.
 			if b.Session != "" && b.Session != req.Session {
 				req.Session = b.Session
@@ -94,20 +128,44 @@ func (s *server) StreamObservations(q *pb.ObservationRequest, stream pb.PaxCore_
 			if b.NextCursor != "" || len(b.Records) >= req.Limit || req.After < b.HighWater {
 				continue
 			}
-		} else {
-			// Send an empty heartbeat batch so the consumer keeps coverage span alive.
-			if err := stream.Send(encodeObservationBatch(b)); err != nil {
+		} else if !sentInitial || (!inProcess && b.Collecting) || b.Session != lastSession || b.Collecting != lastCollecting {
+			// In-process mode publishes strictly on initial frame or state transitions (0 heartbeats);
+			// external gRPC mode sends periodic heartbeats while collecting to prove liveness.
+			if err := send(b); err != nil {
 				return err
 			}
+			sentInitial = true
+			lastSession = b.Session
+			lastCollecting = b.Collecting
 		}
 
+		if inProcess && notify != nil {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-notify:
+				coalesce := time.NewTimer(obsStreamCoalesce)
+				select {
+				case <-ctx.Done():
+					coalesce.Stop()
+					return ctx.Err()
+				case <-coalesce.C:
+				}
+			}
+			continue
+		}
+
+		nextHeartbeat := obsStreamHeartbeatIdle
+		if b.Collecting {
+			nextHeartbeat = obsStreamHeartbeatActive
+		}
 		if !heartbeat.Stop() {
 			select {
 			case <-heartbeat.C:
 			default:
 			}
 		}
-		heartbeat.Reset(obsStreamHeartbeat)
+		heartbeat.Reset(nextHeartbeat)
 
 		if notify == nil {
 			select {
@@ -122,7 +180,7 @@ func (s *server) StreamObservations(q *pb.ObservationRequest, stream pb.PaxCore_
 			return ctx.Err()
 		case <-heartbeat.C:
 		case <-notify:
-			// Brief coalesce window to micro-batch bursty events into one gRPC frame.
+			// Brief coalesce window to micro-batch bursty events into one batch.
 			coalesce := time.NewTimer(obsStreamCoalesce)
 			select {
 			case <-ctx.Done():

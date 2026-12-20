@@ -63,6 +63,7 @@ func (c *Controller) executeCoreIntent(ctx context.Context, intent proxyIntent, 
 		connection.running = false
 		connection.cleanupFailed = false
 		c.proxy.running = runningBinding{}
+		c.autoFailoverStopped()
 		c.proxyState(pb.ProtectionStatus_PROTECTION_STATUS_OFF, "", nil)
 		if c.routes != nil {
 			next := c.routes.catalog.Clone()
@@ -146,6 +147,7 @@ func (c *Controller) executeCoreIntent(ctx context.Context, intent proxyIntent, 
 	if c.ViewVisible("dashboard") {
 		c.triggerAutoLatencySample("on")
 	}
+	c.autoFailoverStarted(profile.ID)
 	c.startCurrentPath(profile, intent.id)
 	return "", nil
 }

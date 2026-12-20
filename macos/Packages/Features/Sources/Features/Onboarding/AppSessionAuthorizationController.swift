@@ -12,8 +12,11 @@ public final class AppSessionAuthorizationController: NSViewController {
   private let onCancel: () -> Void
   private let password = NSSecureTextField()
   private let message = NSTextField(wrappingLabelWithString: "")
+  private let detailLabel = NSTextField(wrappingLabelWithString: "")
+  private let copyDiagnostics = NSButton(title: "", target: nil, action: nil)
   private let submit = NSButton(title: "", target: nil, action: nil)
   private let cancel = NSButton(title: "", target: nil, action: nil)
+  private var copiedFeedbackTask: Task<Void, Never>?
   public init(
     store: AppSessionStore, context: PresentationContext,
     onReady: @escaping () -> Void, onCancel: @escaping () -> Void
@@ -28,7 +31,9 @@ public final class AppSessionAuthorizationController: NSViewController {
   public override func loadView() {
     let title = NSTextField(labelWithString: context.text("app_session.title"))
     title.font = PaxTheme.Typography.section
-    let explanation = NSTextField(wrappingLabelWithString: context.text("app_session.detail"))
+    let detailKey =
+      store.isPersistentInstall ? "app_session.detail.persistent" : "app_session.detail.isolated"
+    let explanation = NSTextField(wrappingLabelWithString: context.text(detailKey))
     explanation.font = PaxTheme.Typography.caption()
     explanation.textColor = PaxTheme.Color.textSecondary
     password.placeholderString = context.text("app_session.password")
@@ -36,15 +41,26 @@ public final class AppSessionAuthorizationController: NSViewController {
     password.setAccessibilityIdentifier("session-password")
     password.target = self
     password.action = #selector(authorize)
+    detailLabel.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    detailLabel.textColor = PaxTheme.Color.textSecondary
+    detailLabel.maximumNumberOfLines = 3
+    detailLabel.lineBreakMode = .byTruncatingTail
+    detailLabel.isHidden = true
+    copyDiagnostics.title = context.text("app_session.copy_diagnostics")
+    copyDiagnostics.target = self
+    copyDiagnostics.action = #selector(copyDiagnosticDetails)
+    copyDiagnostics.bezelStyle = .rounded
+    copyDiagnostics.isHidden = true
     submit.target = self
     submit.action = #selector(authorize)
     submit.bezelStyle = .rounded
+    submit.keyEquivalent = "\r"
     cancel.target = self
     cancel.title = context.text("common.cancel")
     cancel.action = #selector(cancelAuthorization)
     cancel.bezelStyle = .rounded
-    let actions = NSStackView(views: [cancel, submit])
-    let stack = NSStackView(views: [title, explanation, password, message, actions])
+    let actions = NSStackView(views: [cancel, submit, copyDiagnostics])
+    let stack = NSStackView(views: [title, explanation, password, message, detailLabel, actions])
     stack.orientation = .vertical
     stack.alignment = .leading
     stack.spacing = PaxTheme.Spacing.regular
@@ -52,7 +68,7 @@ public final class AppSessionAuthorizationController: NSViewController {
       top: PaxTheme.Spacing.roomy, left: PaxTheme.Spacing.roomy,
       bottom: PaxTheme.Spacing.roomy, right: PaxTheme.Spacing.roomy)
     stack.widthAnchor.constraint(equalToConstant: PaxTheme.Layout.sheet.width / 2).isActive = true
-    for label in [explanation, message] {
+    for label in [explanation, message, detailLabel] {
       label.widthAnchor.constraint(
         equalTo: stack.widthAnchor, constant: -2 * PaxTheme.Spacing.roomy
       ).isActive = true
@@ -62,7 +78,9 @@ public final class AppSessionAuthorizationController: NSViewController {
   }
   public override func viewDidAppear() {
     super.viewDidAppear()
-    view.window?.makeFirstResponder(password)
+    if !password.isHidden {
+      view.window?.makeFirstResponder(password)
+    }
   }
   public override func viewDidLoad() {
     super.viewDidLoad()
@@ -70,16 +88,22 @@ public final class AppSessionAuthorizationController: NSViewController {
   }
   private func observe() {
     withObservationTracking {
+      let starting = store.state == .starting
+      let blocksPassword = store.failure?.blocksPasswordInput == true
       message.stringValue =
-        store.state == .starting
+        starting
         ? context.text("app_session.starting") : store.failure?.message(context: context) ?? ""
       message.font = PaxTheme.Typography.caption()
-      message.textColor =
-        store.state == .starting ? PaxTheme.Color.textSecondary : PaxTheme.Color.error
-      submit.isEnabled = store.state != .starting
-      cancel.isEnabled = store.state != .starting
-      password.isEnabled = store.state != .starting
-      password.isHidden = store.state != .needsPassword && store.state != .starting
+      message.textColor = starting ? PaxTheme.Color.textSecondary : PaxTheme.Color.error
+      let diag = starting ? nil : store.diagnosticDetail
+      detailLabel.stringValue = diag ?? ""
+      detailLabel.isHidden = diag == nil || diag?.isEmpty == true
+      copyDiagnostics.isHidden = detailLabel.isHidden
+      submit.isEnabled = !starting
+      cancel.isEnabled = !starting
+      password.isEnabled = !starting
+      // Keep the password field visible for all retryable failures so the user can retry in one step.
+      password.isHidden = blocksPassword
       submit.title = context.text(
         store.state == .needsPassword ? "app_session.submit" : "app_session.retry")
     } onChange: { [weak self] in
@@ -89,17 +113,36 @@ public final class AppSessionAuthorizationController: NSViewController {
   @objc private func authorize() {
     guard submit.isEnabled else { return }
     let needsPassword = store.state == .needsPassword
-    guard !needsPassword || !password.stringValue.isEmpty else { return }
-    let value: String? = needsPassword ? password.stringValue : nil
+    let entered = password.stringValue
+    guard !needsPassword || !entered.isEmpty else { return }
+    let value: String? = entered.isEmpty ? nil : entered
     password.stringValue = ""
     Task { [weak self, store] in
       await store.start(password: value)
-      if store.state == .running { self?.onReady() }
+      if store.state == .running {
+        self?.onReady()
+      } else if let self, !self.password.isHidden {
+        self.view.window?.makeFirstResponder(self.password)
+      }
+    }
+  }
+  @objc private func copyDiagnosticDetails() {
+    guard let diag = store.diagnosticDetail, !diag.isEmpty else { return }
+    let pb = NSPasteboard.general
+    pb.clearContents()
+    pb.setString(diag, forType: .string)
+    copyDiagnostics.title = context.text("app_session.copied_diagnostics")
+    copiedFeedbackTask?.cancel()
+    copiedFeedbackTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(2))
+      guard let self, !Task.isCancelled else { return }
+      self.copyDiagnostics.title = self.context.text("app_session.copy_diagnostics")
     }
   }
   public override func cancelOperation(_ sender: Any?) { cancelAuthorization() }
   @objc private func cancelAuthorization() {
     guard cancel.isEnabled else { return }
+    copiedFeedbackTask?.cancel()
     password.stringValue = ""
     onCancel()
     dismiss(self)

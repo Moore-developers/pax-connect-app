@@ -79,20 +79,6 @@ func (h *logsHarness) appendRows(rows []config.Observation) historystore.Cursor 
 	return cursor
 }
 
-func (h *logsHarness) appendGap(g journalGap, at time.Time, rows []config.Observation) historystore.Cursor {
-	h.t.Helper()
-	jrows := []historystore.Observation{g.observation(at)}
-	var cursor historystore.Cursor
-	for _, o := range rows {
-		jrows = append(jrows, journalRecord(o))
-		cursor = historystore.Cursor{Session: o.Session, Seq: o.Sequence}
-	}
-	if err := h.journal.Append(context.Background(), at, jrows, cursor); err != nil {
-		h.t.Fatal(err)
-	}
-	return cursor
-}
-
 // settle runs one-pass steps until the writer goes idle at the poll interval.
 func (h *logsHarness) settle() {
 	h.t.Helper()

@@ -64,7 +64,7 @@ else
     "SWIFT_REFLECTION_METADATA_LEVEL=without-names" \
     "GCC_OPTIMIZATION_LEVEL=s" \
     "ASSETCATALOG_COMPILER_OPTIMIZATION=space" \
-    "LLVM_LTO=YES"
+    "LLVM_LTO=YES_THIN"
   if [ -z "${PAX_WITH_DSYM:-}" ]; then
     # 本地 Release 候选不随 DMG 分发 .dSYM；需要符号表时可设 PAX_WITH_DSYM=1。
     set -- "$@" "DEBUG_INFORMATION_FORMAT=dwarf"
@@ -79,4 +79,11 @@ xcodebuild -project macos/PaxConnect.xcodeproj -scheme PaxConnect \
 # Debug 构建后清理无用日志，防止长期堆积（不影响增量编译命脉）。
 if [ "$CONFIGURATION" = "Debug" ]; then
   rm -rf build/DerivedData/Logs build/DerivedData/Index.noindex
+else
+  # 仅对最终链接完成的可执行文件剥离静态全局符号表（不动中间 .o 目标），并保留 entitlements 重签。
+  RELEASE_APP="build/DerivedData/Build/Products/Release/PaxConnect.app"
+  if [ -x "${RELEASE_APP}/Contents/MacOS/PaxConnect" ]; then
+    strip "${RELEASE_APP}/Contents/MacOS/PaxConnect"
+    codesign --force --sign - -o runtime --preserve-metadata=entitlements --generate-entitlement-der "${RELEASE_APP}"
+  fi
 fi

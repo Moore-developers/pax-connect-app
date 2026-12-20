@@ -90,7 +90,7 @@ extension ConnectionStore {
   public var unresolvedFeedback: [ConnectionFeedback] { unresolvedFeedback(context: .chinese) }
   public func unresolvedFeedback(context: PresentationContext) -> [ConnectionFeedback] {
     var items: [ConnectionFeedback] = []
-    if connection != .connected && !initialBackendLaunchInProgress {
+    if connection != .connected && !initialBackendLaunchInProgress && !engineUpgrading {
       items.append(
         ConnectionFeedback(
           id: "connection", title: context.text("network_controls.d2d1752a0b"),

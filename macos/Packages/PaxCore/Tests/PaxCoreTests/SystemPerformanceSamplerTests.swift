@@ -1,4 +1,5 @@
 import Foundation
+import PaxClient
 import PaxCore
 import Testing
 
@@ -29,5 +30,30 @@ struct SystemPerformanceSamplerTests {
     #expect(s2.txBytesPerSec >= 0)
     #expect(s2.cpuHistory.count == 2)
     #expect(s2.memoryMBHistory.count == 2)
+  }
+
+  @Test("注入 pax-engine 自采指标后准确聚合二进程内存与 CPU 增量")
+  func samplerAggregatesEngineSelfMetrics() {
+    let sampler = SystemPerformanceSampler()
+    let em1 = EngineMetricsSample(
+      pid: 4242, privileged: true, physFootprintBytes: 32 * 1024 * 1024,
+      cpuTimeNS: 1_000_000_000, goHeapInuseBytes: 12 * 1024 * 1024, goroutines: 48)
+    let s1 = sampler.sample(engineMetrics: em1)
+    #expect(s1.daemonFound)
+    #expect(s1.enginePID == 4242)
+    #expect(s1.enginePrivileged)
+    #expect(s1.daemonMemoryBytes == 32 * 1024 * 1024)
+    #expect(s1.totalMemoryBytes == s1.appMemoryBytes + s1.daemonMemoryBytes)
+
+    Thread.sleep(forTimeInterval: 0.05)
+    let em2 = EngineMetricsSample(
+      pid: 4242, privileged: true, physFootprintBytes: 34 * 1024 * 1024,
+      cpuTimeNS: 1_010_000_000, goHeapInuseBytes: 13 * 1024 * 1024, goroutines: 50)
+    let s2 = sampler.sample(engineMetrics: em2)
+    #expect(s2.daemonFound)
+    #expect(s2.daemonCPUPercent > 0)
+    #expect(s2.daemonMemoryBytes == 34 * 1024 * 1024)
+    #expect(s2.daemonCPUHistory.count == 2)
+    #expect(s2.daemonMemoryMBHistory.count == 2)
   }
 }

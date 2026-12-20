@@ -1,50 +1,5 @@
 import AppKit
 
-/// 概览「当前线路」卡：三列仪表带 + 平滑 RTT 趋势。
-public struct PaxCurrentRouteModel: Equatable, Codable, Sendable {
-  public var name: String
-  public var badge: String
-  public var tags: [String]
-  public var exitIP: String?
-  public var exitRegion: String?
-  public var exitRegionTooltip: String?
-  public var measurementTime: String?
-  public var rtt: Double?
-  /// 无延迟数字时显示在数字下方的原因。
-  public var note: String
-  /// 「较上次测量」的变化文本，如「↓ 4 ms」；nil 显示缺测。
-  public var delta: String?
-  public var series = PaxTimeSeries(
-    domain: .init(start: .distantPast, end: .distantPast), points: [], axis: .samples)
-  public var pinKey: String?
-  public var axis: [String]
-  public var trendEmpty: String
-  public var firstMeasurement = false
-  public var avgMs: Int? = nil
-  public var jitterMs: Int? = nil
-  public var activeConnections: UInt64? = nil
-  public var activeConnectionsKnown = false
-  public var liveMonitoring = false
-  public var shieldLabel = ""
-  public var shieldTone: PaxShieldStatusModel.Tone = .inactive
-  public var shieldStatus = PaxShieldStatusModel()
-
-  public init(
-    name: String = "", badge: String = "当前线路", tags: [String] = [], rtt: Double? = nil,
-    note: String = "", delta: String? = nil, axis: [String] = [],
-    trendEmpty: String = ""
-  ) {
-    self.name = name
-    self.badge = badge
-    self.tags = tags
-    self.rtt = rtt
-    self.note = note
-    self.delta = delta
-    self.axis = axis
-    self.trendEmpty = trendEmpty
-  }
-}
-
 @MainActor
 public final class PaxCurrentRouteCard: PaxCard {
   public struct Copy {
@@ -75,8 +30,8 @@ public final class PaxCurrentRouteCard: PaxCard {
   private let link = PaxCompactButton("", style: .text, target: nil, action: nil)
 
   // Col 1: 主延迟与变化
-  private let number = PaxText.label(
-    "", font: NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .semibold))
+  private let number = PaxAnimatedMetricLabel(
+    font: NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .semibold))
   private let unit = PaxText.label(
     "ms", font: PaxTheme.Typography.label(size: 13, weight: .medium), secondary: true)
   private let sublineLabel = PaxText.label("", font: PaxTheme.Typography.label(size: 11))
@@ -90,7 +45,8 @@ public final class PaxCurrentRouteCard: PaxCard {
   private let avgVal = PaxText.label("—", font: PaxTheme.Dashboard.readoutFont(size: 12.5, bold: true))
   private let connKey = PaxText.label(
     "活跃连接", font: PaxTheme.Typography.label(size: 10.5, weight: .medium), secondary: true)
-  private let connVal = PaxText.label("—", font: PaxTheme.Dashboard.readoutFont(size: 12.5, bold: true))
+  private let connVal = PaxAnimatedMetricLabel(
+    font: PaxTheme.Dashboard.readoutFont(size: 12.5, bold: true))
 
   // Col 3: 右侧紧凑两行（出口地区+IP / 协议+单色防漏微标）
   private let exitRow = PaxText.label("", font: PaxTheme.Typography.label(size: 12, weight: .medium))
@@ -175,6 +131,8 @@ public final class PaxCurrentRouteCard: PaxCard {
 
   public func apply(_ model: PaxCurrentRouteModel) {
     guard !hasApplied || self.model != model else { return }
+    let prev = self.model
+    let sameRoute = hasApplied && prev.name == model.name && !model.name.isEmpty
     hasApplied = true
     self.model = model
     let noRoute = model.name.isEmpty
@@ -188,7 +146,7 @@ public final class PaxCurrentRouteCard: PaxCard {
     statusDot.layer?.backgroundColor =
       (model.liveMonitoring ? PaxTheme.DashboardColor.green : PaxTheme.Color.textSecondary).cgColor
 
-    number.stringValue = model.rtt.map { String(Int($0.rounded())) } ?? "—"
+    number.setNumericValue(model.rtt, fallback: "—", animated: sameRoute)
     let liveColor = model.rtt.map(PaxRTTColor.solid) ?? .secondaryLabelColor
     let slateColor = PaxTheme.Color.textSecondary
     let rttColor = model.liveMonitoring ? liveColor : slateColor
@@ -255,6 +213,8 @@ public final class PaxCurrentRouteCard: PaxCard {
     }
     connKey.stringValue = copy.activeConnLabel
     if !model.liveMonitoring {
+      connVal.attributedFormatter = nil
+      connVal.setNumericValue(nil, fallback: copy.standbyConnLabel, animated: false)
       connVal.attributedStringValue = NSAttributedString(
         string: copy.standbyConnLabel,
         attributes: [
@@ -262,22 +222,27 @@ public final class PaxCurrentRouteCard: PaxCard {
           .foregroundColor: PaxTheme.Color.textSecondary,
         ])
     } else if model.activeConnectionsKnown, let conn = model.activeConnections {
-      let attr = NSMutableAttributedString()
-      attr.append(NSAttributedString(
-        string: "\(conn)",
-        attributes: [
-          .font: PaxTheme.Dashboard.readoutFont(size: 13, bold: true),
-          .foregroundColor: PaxTheme.Color.text,
-        ]))
-      attr.append(NSAttributedString(
-        string: " \(copy.connUnit)",
-        attributes: [
-          .font: PaxTheme.Typography.label(size: 11.5, weight: .regular),
-          .foregroundColor: PaxTheme.Color.textSecondary,
-        ]))
-      connVal.attributedStringValue = attr
+      let unitText = copy.connUnit
+      connVal.attributedFormatter = { value in
+        let attr = NSMutableAttributedString()
+        attr.append(NSAttributedString(
+          string: "\(Int(value.rounded()))",
+          attributes: [
+            .font: PaxTheme.Dashboard.readoutFont(size: 13, bold: true),
+            .foregroundColor: PaxTheme.Color.text,
+          ]))
+        attr.append(NSAttributedString(
+          string: " \(unitText)",
+          attributes: [
+            .font: PaxTheme.Typography.label(size: 11.5, weight: .regular),
+            .foregroundColor: PaxTheme.Color.textSecondary,
+          ]))
+        return attr
+      }
+      connVal.setNumericValue(Double(conn), fallback: "—", animated: sameRoute)
     } else {
-      connVal.stringValue = "—"
+      connVal.attributedFormatter = nil
+      connVal.setNumericValue(nil, fallback: "—", animated: false)
     }
 
     // Col 3: 出口 + 协议 + 防漏微标
@@ -391,7 +356,7 @@ public final class PaxCurrentRouteCard: PaxCard {
     let stripH: CGFloat = 56
     let numSize = number.intrinsicContentSize
     let unitSize = unit.intrinsicContentSize
-    number.frame = NSRect(x: padX, y: stripY + 2, width: min(numSize.width + 2, 96), height: 36)
+    number.frame = NSRect(x: padX, y: stripY + 2, width: min(ceil(numSize.width) + 2, 108), height: 38)
     unit.frame = NSRect(
       x: number.frame.maxX + 3, y: number.frame.maxY - unitSize.height - 3,
       width: unitSize.width + 2, height: unitSize.height)

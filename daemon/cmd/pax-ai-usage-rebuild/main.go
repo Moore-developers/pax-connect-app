@@ -60,14 +60,14 @@ func rebuild(ctx context.Context, dir, home string, dry bool) (aiusage.Report, e
 	}
 	owner := uint32(os.Geteuid())
 	if up, e := running(dir); e != nil {
-		return aiusage.Report{}, fmt.Errorf("cannot tell whether pax-connectd is running: %w", e)
+		return aiusage.Report{}, fmt.Errorf("cannot tell whether pax-engine or pax-ai-helper is running: %w", e)
 	} else if up {
-		return aiusage.Report{}, errors.New("pax-connectd is running for this data directory: quit the app first")
+		return aiusage.Report{}, errors.New("pax-engine or pax-ai-helper is running for this data directory: quit the app first")
 	}
-	// Opening the store takes its instance lock, which the daemon holds while it runs.
+	// Opening the store takes its instance lock, which short-lived pax-ai-helper holds during writes.
 	history, e := aiprofile.OpenHistory(filepath.Join(dir, "AIProfiles"), owner, dry)
 	if errors.Is(e, aiprofile.Conflict) {
-		return aiusage.Report{}, errors.New("pax-connectd is running for this data directory (profile store is locked): quit the app first")
+		return aiusage.Report{}, errors.New("pax-ai-helper is running for this data directory (profile store is locked): quit the app first")
 	}
 	if e != nil {
 		return aiusage.Report{}, fmt.Errorf("profile store: %w", e)
@@ -118,18 +118,33 @@ func rebuild(ctx context.Context, dir, home string, dry bool) (aiusage.Report, e
 		}})
 }
 
-// running reports a daemon answering on this data directory's socket. A leftover socket
-// file of a stopped daemon refuses the connection; any other failure is not a "no".
+// running reports a live pax-engine answering on this data directory's socket or a
+// concurrent pax-ai-helper holding the advisory write lock.
 func running(dir string) (bool, error) {
-	conn, e := net.DialTimeout("unix", filepath.Join(dir, "run", "paxd.sock"), time.Second)
-	if e == nil {
-		_ = conn.Close()
-		return true, nil
+	lockPath := filepath.Join(dir, ".pax-ai-helper.lock")
+	if f, err := os.OpenFile(lockPath, os.O_RDWR, 0o600); err == nil {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			_ = f.Close()
+			return true, nil
+		}
+		if err == nil {
+			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		}
+		_ = f.Close()
 	}
-	if errors.Is(e, syscall.ECONNREFUSED) || errors.Is(e, os.ErrNotExist) || errors.Is(e, syscall.ENOTSOCK) {
-		return false, nil
+	for _, sock := range []string{filepath.Join(dir, "run", "engine.sock"), filepath.Join(dir, "run", "paxd.sock")} {
+		conn, e := net.DialTimeout("unix", sock, time.Second)
+		if e == nil {
+			_ = conn.Close()
+			return true, nil
+		}
+		if errors.Is(e, syscall.ECONNREFUSED) || errors.Is(e, os.ErrNotExist) || errors.Is(e, syscall.ENOTSOCK) {
+			continue
+		}
+		return false, e
 	}
-	return false, e
+	return false, nil
 }
 
 func printReport(w io.Writer, r aiusage.Report) {

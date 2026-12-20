@@ -7,13 +7,8 @@ extension RoutingWorkbenchStore {
     if let connection, let routes = connection.routesStore {
       routeSelectionStore = RouteWorkbenchStore(routes: routes, connection: connection)
     }
-    // 首帧零等待：优先复用概览共享的 DashboardDigest（0.01ms 内存指针 / 0.1ms dashboard.snap），
-    // 否则回退到共享 Tab 缓存或 traffic_warm.bin。
-    if let digest = telemetry.dashboardDigest {
-      applyDashboardDigest(digest)
-    } else {
-      seedFromDiskWarmSnapshot()
-    }
+    // 首帧同步直读本地 traffic.db（2–4 ms，0 RPC），不再被 pax-connectd dashboardDigest 覆写。
+    seedFromDiskWarmSnapshot()
   }
   func destinationName(_ destination: Destination, context: PresentationContext = .chinese)
     -> String

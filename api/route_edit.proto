@@ -3,8 +3,7 @@ package pax.v1;
 import "operation_context.proto";
 option go_package = "pax-connect/daemon/gen/proto/paxv1";
 
-// App's legacy private editor and daemon's redacted MCP editing boundary.
-// SecretUpdates are write-only; GetRouteEditView never returns their values.
+// App private route editor and chain route messages.
 message RouteEditRequest {
  string route_id = 1; uint64 expected_revision = 2;
  string name = 3; string protocol = 4; string server = 5; uint32 port = 6;
@@ -22,21 +21,5 @@ message RouteEditRequest {
 message GetRouteEditorRequest { string route_id = 1; }
 
 message RouteEditor { RouteEditRequest fields = 1; bool credentials_set = 2; string document_json = 3; uint64 config_revision = 4; }
-
-message RouteCredential { string path = 1; bool present = 2; }
-
-message RouteSecretUpdate { string path = 1; oneof change { string value = 2; bool clear = 3; } }
-
-message RouteEditView {
- string route_id = 1; uint64 revision = 2; uint64 config_revision = 3;
- string name = 4; string document_json = 5; repeated RouteCredential credentials = 6;
- bool hidden = 7; bool source_removed = 8; ChainRoute chain = 9;
-}
-
-message SaveRouteEditRequest {
- string route_id = 1; uint64 expected_revision = 2; string name = 3;
- string document_json = 4; repeated RouteSecretUpdate secret_updates = 5;
- OperationContext context = 6;
-}
 
 message ChainRoute { string front_id=1; string final_id=2; }

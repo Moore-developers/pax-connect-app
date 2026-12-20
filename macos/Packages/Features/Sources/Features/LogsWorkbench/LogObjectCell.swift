@@ -51,13 +51,20 @@ func logObjectCell(
   text.toolTip = displayTitle
   let color = id == store.selectedObject ? PaxTheme.Table.rail : PaxTheme.Table.text
   text.textColor = color
-  if id == "all" || store.dimension == .system {
-    let symbol = id == "all" ? "list.bullet" : object.symbol.isEmpty ? "gearshape" : object.symbol
-    let image =
-      store.dimension == .system
-      ? PaxIcon.image(symbol, size: iconSize) ?? NSImage() : image
+  if id == "all" || store.dimension == .system
+    || (store.dimension == .application && (object.id.hasPrefix("tool:") || object.symbol == "terminal"))
+  {
+    let symbol: String
+    if id == "all" {
+      symbol = "list.bullet"
+    } else if store.dimension == .system {
+      symbol = object.symbol.isEmpty ? "gearshape" : object.symbol
+    } else {
+      symbol = "terminal"
+    }
+    let resolvedImage = PaxIcon.image(symbol, size: iconSize) ?? image
     return PaxObjectIdentityView(
-      image: image, content: text, iconSize: iconSize, tint: color)
+      image: resolvedImage, content: text, iconSize: iconSize, tint: color)
   }
   return icons.identityView(
     kind: store.dimension.iconKind, id: object.id, name: object.title,

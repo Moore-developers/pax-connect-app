@@ -51,18 +51,6 @@ struct AIUsageCostCapabilityTests {
     store.select(
       range: start..<start.addingTimeInterval(86400), granularity: "hour", filter: filter)
     store.setActive(.logs)
-    #expect(captured.withLock { $0 } == nil)
-    #expect(store.error == "后台不支持费用筛选，请更新后台")
-    var snapshot = DaemonSnapshot(
-      snapshotVersion: 1, status: .off, routes: [], currentRoute: nil, todayTraffic: .zero,
-      settings: DaemonSettings(autoConnect: false), recentLogs: [])
-    snapshot.aiUsage = .init()
-    store.consume(
-      .ready(
-        .init(
-          daemonVersion: "test", protocolVersion: 40, snapshotSeq: 1,
-          capabilities: ["ai.usage.cost_range.v1"]), snapshot))
-    store.retry()
     for _ in 0..<100 where captured.withLock({ $0 == nil }) {
       try await Task.sleep(for: .milliseconds(2))
     }

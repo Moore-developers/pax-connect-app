@@ -11,7 +11,7 @@
 	<key>Label</key>
 	<string>dev.moore.pax-connect.daemon</string>
 	<key>BundleProgram</key>
-	<string>Contents/MacOS/pax-connectd</string>
+	<string>Contents/MacOS/pax-engine</string>
 	<key>RunAtLoad</key>
 	<true/>
 	<!-- T2: plist 内容指纹变化需要通过 SMAppService 重新登记，保持用户准入记录。 -->

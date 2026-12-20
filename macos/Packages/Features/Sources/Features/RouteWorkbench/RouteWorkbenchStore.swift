@@ -158,12 +158,10 @@ final class RouteWorkbenchStore {
   var physicalNetwork: String {
     routes?.connected == true ? routes?.physicalEgress?.network ?? "" : ""
   }
-  var hasCFDisplayedBatch: Bool {
-    routes?.capabilities.contains("routes.cf.displayed_batch.v1") == true
-  }
-  var hasCFRegions: Bool { routes?.capabilities.contains("routes.cf.regions.v1") == true }
-  var hasCFSingleTests: Bool { routes?.capabilities.contains("routes.cf.single") == true }
-  var hasCFWorkspace: Bool { routes?.capabilities.contains("routes.cf.workspace") == true }
+  var hasCFDisplayedBatch: Bool { routes != nil }
+  var hasCFRegions: Bool { routes != nil }
+  var hasCFSingleTests: Bool { routes != nil }
+  var hasCFWorkspace: Bool { routes != nil }
   func cfRequest(_ request: MeasurementRequest) async throws -> MeasurementReply {
     guard let routes else { throw EditError(code: "model_copy.b82a89751c") }
     return try await routes.measurement(request)
@@ -171,7 +169,7 @@ final class RouteWorkbenchStore {
   func cancelCFOperation(_ id: String) async throws {
     try await routes?.cancelMeasurementOperation(id)
   }
-  var hasCFCandidates: Bool { routes?.capabilities.contains("routes.cf.candidates") == true }
+  var hasCFCandidates: Bool { routes != nil }
   func refreshPhysical() async {
     guard let routes else { return }
     _ = try? await routes.measurement(.refreshEgress)
@@ -190,14 +188,12 @@ final class RouteWorkbenchStore {
   }
   var canEdit: Bool {
     routes.map {
-      $0.canWrite && $0.capabilities.contains("routes.documents")
-        && connectionStore?.serviceUpdating == false
+      $0.canWrite && connectionStore?.serviceUpdating == false
     } ?? true
   }
   var canImport: Bool {
     routes.map {
-      $0.canWrite && $0.capabilities.contains("routes.import.auto")
-        && connectionStore?.serviceUpdating == false
+      $0.canWrite && connectionStore?.serviceUpdating == false
     } ?? true
   }
   func makeImportSession() -> RouteImportSession {
@@ -218,12 +214,12 @@ final class RouteWorkbenchStore {
   }
   func canTest(_ id: String) -> Bool {
     guard let routes else { return true }
-    return routes.canWrite && routes.capabilities.contains("routes.test.single")
+    return routes.canWrite
       && !routes.isTesting(id) && node(id)?.hidden == false
       && connectionStore?.serviceUpdating == false
   }
   func canDiagnose(_ id: String) -> Bool {
-    canTest(id) && routes?.capabilities.contains("routes.diagnostics") == true
+    canTest(id) && routes != nil
   }
   func diagnose(_ id: String) {
     guard let routes, let node = node(id), canDiagnose(id) else { return }
@@ -231,7 +227,7 @@ final class RouteWorkbenchStore {
   }
   func canDownload(_ id: String) -> Bool {
     guard let routes else { return true }
-    return routes.canWrite && routes.capabilities.contains("routes.download.single")
+    return routes.canWrite
       && (routes.downloadOperationID.isEmpty || routes.downloadQueue?.mode == "single")
       && node(id)?.hidden == false
       && connectionStore?.serviceUpdating == false
@@ -255,14 +251,12 @@ final class RouteWorkbenchStore {
     try await routes.confirmTLSBatch(frozen)
   }
   var canConfirmCertificateFailures: Bool {
-    routes?.capabilities.contains("routes.tls.batch") == true && routes?.canWrite == true
-      && connectionStore?.serviceUpdating == false
+    routes?.canWrite == true && connectionStore?.serviceUpdating == false
   }
-  var canManage: Bool { !isLive || routes?.capabilities.contains("routes.chains") == true }
+  var canManage: Bool { true }
   var canManageGroups: Bool {
     routes.map {
-      $0.canWrite && $0.capabilities.contains("routes.groups")
-        && connectionStore?.serviceUpdating == false
+      $0.canWrite && connectionStore?.serviceUpdating == false
     } ?? true
   }
   var catalogRevision: UInt64 { routes?.catalogRevision ?? 0 }
@@ -286,17 +280,13 @@ final class RouteWorkbenchStore {
   }
 
   var canBatchTest: Bool {
-    routes.map { $0.canWrite && $0.capabilities.contains("routes.test.batch") } ?? true
+    routes.map { $0.canWrite } ?? true
   }
   var canBatchExit: Bool {
-    canBatchTest && (routes?.capabilities.contains("routes.measure.exit") ?? true)
-      && connectionStore?.serviceUpdating != true
+    canBatchTest && connectionStore?.serviceUpdating != true
   }
   var canBatchDownload: Bool {
-    canBatchTest
-      && (routes.map {
-        $0.capabilities.contains("routes.download.single") && $0.downloadOperationID.isEmpty
-      } ?? true)
+    canBatchTest && (routes.map { $0.downloadOperationID.isEmpty } ?? true)
   }
   var hasDownload: Bool { routes?.downloadOperationID.isEmpty == false }
   var downloadParallel: Int { Int(routes?.measurementPreferences?.download ?? 8) }
@@ -354,11 +344,10 @@ final class RouteWorkbenchStore {
   func canRefreshSubscription(_ groupID: String) -> Bool {
     guard let routes, let source = subscription(groupID) else { return false }
     return routes.canWrite && !routes.isRefreshing(source.id)
-      && routes.capabilities.contains("subscriptions.refresh")
   }
   var refreshRoute: NodeProfile? { routes?.selectedRoute }
   var canRefreshViaRoute: Bool {
-    routes?.capabilities.contains("subscriptions.refresh.route") == true && refreshRoute != nil
+    routes != nil && refreshRoute != nil
   }
   func refreshSubscription(_ groupID: String, viaRoute: Bool) {
     guard let routes, canRefreshSubscription(groupID), let source = subscription(groupID) else {
@@ -383,9 +372,7 @@ final class RouteWorkbenchStore {
     }
     Task { await routes.perform(.replaceSource(source, address, agent)) }
   }
-  var canEditSubscriptionSource: Bool {
-    routes?.capabilities.contains("subscriptions.source.edit") == true
-  }
+  var canEditSubscriptionSource: Bool { routes != nil }
   let cfEntryTests = RouteCFEntryTests()
   private var refreshTask: Task<Void, Never>?
   private var tasks: [String: Task<Void, Never>] = [:]
@@ -492,8 +479,7 @@ final class RouteWorkbenchStore {
     return result
   }
   var canDeleteSubscriptions: Bool {
-    routes?.canWrite == true && routes?.capabilities.contains("subscriptions.delete") == true
-      && connectionStore?.serviceUpdating == false
+    routes?.canWrite == true && connectionStore?.serviceUpdating == false
   }
   func deleteSubscriptionGroup(_ id: String, expectedRevision: UInt64) async throws -> UInt64 {
     guard let routes,
@@ -652,7 +638,7 @@ final class RouteWorkbenchStore {
 
   func canQueryExit(_ id: String) -> Bool {
     guard let routes else { return true }
-    return routes.canWrite && routes.capabilities.contains("routes.measure.exit")
+    return routes.canWrite
       && !isQueryingExit(id) && node(id)?.hidden == false
       && connectionStore?.serviceUpdating == false
   }
@@ -714,7 +700,6 @@ final class RouteWorkbenchStore {
         guard canEdit, let route = node(id), !isCurrent(id) else { return }
         Task { await routes?.perform(.delete(route)) }
       case .refresh: refreshSubscription(selectedGroup, viaRoute: false)
-      default: message = "此功能尚未接入后台"
       }
       return
     }
@@ -1138,7 +1123,7 @@ final class RouteWorkbenchStore {
   func hasMoreHistory(_ id: String) -> Bool { !(routes?.historyCursors[id] ?? "").isEmpty }
   func hasMoreUsage(_ id: String) -> Bool { !(routes?.usageCursors[id] ?? "").isEmpty }
   func dataCaption(_ id: String, context: PresentationContext = .chinese) -> String {
-    guard let routes, routes.capabilities.contains("routes.usage") else {
+    guard let routes else {
       return context.text("route_readouts.66bd15cf5e")
     }
     if let error = routes.usageError(id) { return error }

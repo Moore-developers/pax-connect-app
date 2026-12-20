@@ -44,6 +44,11 @@ private final class PaxMetricAnimationTicker: NSObject {
         dead.append(id)
         continue
       }
+      if label.window?.occlusionState.contains(.visible) == false {
+        label.finishForOcclusion()
+        dead.append(id)
+        continue
+      }
       if !label.advanceAnimation(at: now) {
         dead.append(id)
       }
@@ -64,12 +69,49 @@ private final class PaxMetricAnimationTicker: NSObject {
 @MainActor
 public final class PaxAnimatedMetricLabel: NSTextField {
   public var valueFormatter: (Double) -> String = { String(Int($0.rounded())) }
+  public var attributedFormatter: ((Double) -> NSAttributedString)?
   private var isAnimating = false
   private var startValue: Double = 0
   private var targetValue: Double?
   private var currentValue: Double?
   private var startTime: CFTimeInterval = 0
   private let duration: CFTimeInterval = 0.22
+  private var lastMeasuredWidth: CGFloat = 0
+
+  public override var intrinsicContentSize: NSSize {
+    let current = currentCellSize()
+    guard isAnimating, let target = targetValue else { return current }
+    let targetSize = measureTargetCellSize(for: target)
+    return NSSize(
+      width: max(current.width, targetSize.width),
+      height: max(current.height, targetSize.height))
+  }
+
+  public override var fittingSize: NSSize {
+    intrinsicContentSize
+  }
+
+  private func currentCellSize() -> NSSize {
+    let unbounded = NSRect(x: 0, y: 0, width: 100_000, height: 100_000)
+    let cellSz = cell?.cellSize(forBounds: unbounded) ?? super.intrinsicContentSize
+    return NSSize(width: ceil(cellSz.width), height: ceil(cellSz.height))
+  }
+
+  /// Measures the target text using a clone of the exact `NSTextFieldCell` so animated and
+  /// idle measurements share 100% identical cell insets (zero +2~3pt horizontal breathing).
+  private func measureTargetCellSize(for value: Double) -> NSSize {
+    guard let copy = cell?.copy() as? NSTextFieldCell else {
+      return currentCellSize()
+    }
+    if let attributedFormatter {
+      copy.attributedStringValue = attributedFormatter(value)
+    } else {
+      copy.stringValue = valueFormatter(value)
+    }
+    let unbounded = NSRect(x: 0, y: 0, width: 100_000, height: 100_000)
+    let sz = copy.cellSize(forBounds: unbounded)
+    return NSSize(width: ceil(sz.width), height: ceil(sz.height))
+  }
 
   public init(
     font: NSFont, color: NSColor = PaxTheme.Color.text, alignment: NSTextAlignment = .left,
@@ -102,16 +144,34 @@ public final class PaxAnimatedMetricLabel: NSTextField {
     if window == nil { finishImmediately() }
   }
 
+  /// Updates from a pre-formatted decimal string (e.g. `"1.234"`, `"42.1"`, `"182"`, `"—"`),
+  /// automatically matching its decimal precision during 120Hz ease-out interpolation.
+  @discardableResult
+  public func setDisplayNumber(_ text: String, animated: Bool) -> Bool {
+    guard let parsed = Double(text), parsed.isFinite else {
+      return setNumericValue(nil, fallback: text, animated: false)
+    }
+    let decimals: Int
+    if let dot = text.firstIndex(of: ".") {
+      decimals = text.distance(from: text.index(after: dot), to: text.endIndex)
+    } else {
+      decimals = 0
+    }
+    valueFormatter =
+      decimals == 0
+      ? { String(Int($0.rounded())) }
+      : { String(format: "%.\(decimals)f", $0) }
+    return setNumericValue(parsed, fallback: text, animated: animated)
+  }
+
   /// Updates the displayed numeric value. Returns `true` if the value changed.
   @discardableResult
   public func setNumericValue(
     _ next: Double?, fallback: String = "—", animated: Bool
   ) -> Bool {
     if next == targetValue {
-      let expected = next.map(valueFormatter) ?? fallback
-      if !isAnimating, stringValue != expected {
-        stringValue = expected
-        return true
+      if !isAnimating {
+        return applyRendered(next, fallback: fallback)
       }
       return false
     }
@@ -123,26 +183,72 @@ public final class PaxAnimatedMetricLabel: NSTextField {
       if stringValue != fallback { stringValue = fallback }
       return true
     }
-    guard animated, window != nil, let from = previous, from.isFinite, next.isFinite, from != next
+    guard animated, !PaxMotion.reducesMotion, PaxMotion.durationScale > 0,
+      let window, window.occlusionState.contains(.visible),
+      let from = previous, from.isFinite, next.isFinite, from != next
     else {
       stopDisplayLink()
       currentValue = next
-      let text = valueFormatter(next)
-      if stringValue != text { stringValue = text }
+      _ = applyRendered(next, fallback: fallback)
+      invalidateIntrinsicContentSize()
+      lastMeasuredWidth = intrinsicContentSize.width
       return true
+    }
+    if lastMeasuredWidth == 0 {
+      lastMeasuredWidth = currentCellSize().width
     }
     startValue = from
     startTime = CACurrentMediaTime()
     startDisplayLink()
+    invalidateIntrinsicContentSize()
+    let neededW = intrinsicContentSize.width
+    if neededW > bounds.width || abs(neededW - lastMeasuredWidth) > 0.5 {
+      lastMeasuredWidth = neededW
+      superview?.needsLayout = true
+    }
     return true
+  }
+
+  @discardableResult
+  private func applyRendered(_ value: Double?, fallback: String = "—") -> Bool {
+    guard let value else {
+      if stringValue != fallback {
+        stringValue = fallback
+        return true
+      }
+      return false
+    }
+    if let attributedFormatter {
+      let attr = attributedFormatter(value)
+      if attributedStringValue != attr {
+        attributedStringValue = attr
+        return true
+      }
+      return false
+    }
+    let text = valueFormatter(value)
+    if stringValue != text {
+      stringValue = text
+      return true
+    }
+    return false
+  }
+
+  fileprivate func finishForOcclusion() {
+    isAnimating = false
+    if let target = targetValue {
+      currentValue = target
+      _ = applyRendered(target)
+    }
   }
 
   private func finishImmediately() {
     stopDisplayLink()
     if let target = targetValue {
       currentValue = target
-      let text = valueFormatter(target)
-      if stringValue != text { stringValue = text }
+      _ = applyRendered(target)
+      invalidateIntrinsicContentSize()
+      superview?.needsLayout = true
     }
   }
 
@@ -169,10 +275,20 @@ public final class PaxAnimatedMetricLabel: NSTextField {
     let eased = 1.0 - inv * inv * inv
     let value = rawT >= 1.0 ? target : startValue + (target - startValue) * eased
     currentValue = value
-    let text = valueFormatter(value)
-    if stringValue != text { stringValue = text }
+    _ = applyRendered(value)
+    let curW = currentCellSize().width
+    if curW > bounds.width {
+      invalidateIntrinsicContentSize()
+      superview?.needsLayout = true
+    }
     if rawT >= 1.0 {
       isAnimating = false
+      invalidateIntrinsicContentSize()
+      let finalW = intrinsicContentSize.width
+      if abs(finalW - lastMeasuredWidth) > 0.5 {
+        lastMeasuredWidth = finalW
+        superview?.needsLayout = true
+      }
       return false
     }
     return true

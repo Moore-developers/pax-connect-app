@@ -18,7 +18,6 @@ func BenchmarkMCPWarmUncached(b *testing.B) {
 	srv.open = func(context.Context) (*backend, error) {
 		return &backend{
 			rpc: fake,
-			ai:  &fakeAIClient{},
 			hello: &pb.HelloResponse{
 				DaemonVersion:  "2.0.0",
 				DaemonInstance: "inst-bench",
@@ -58,7 +57,6 @@ func BenchmarkMCPWarmCached(b *testing.B) {
 	srv.open = func(context.Context) (*backend, error) {
 		return &backend{
 			rpc: fake,
-			ai:  &fakeAIClient{},
 			hello: &pb.HelloResponse{
 				DaemonVersion:  "2.0.0",
 				DaemonInstance: "inst-bench",

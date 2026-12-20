@@ -30,12 +30,6 @@ struct TelemetryQueryTests {
     #expect(next.invalidatesLogs(since: previous, from: nil))
     next.logRemovalBeforeMs = 0
     #expect(next.invalidatesLogs(since: previous, from: before))
-    let legacy = TelemetryStore()
-    legacy.setConnection(connected: true, capabilities: ["history.logs.v1"])
-    var delta = HistoryDelta()
-    delta.history.clearGeneration = 1
-    legacy.consume(.events([.historyDelta(delta)]))
-    #expect(legacy.logsInvalidated(since: previous, from: before))
   }
 
   @Test("范围外淘汰保留日志缓存，受影响查询和清空仍撤销")

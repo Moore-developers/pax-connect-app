@@ -3,15 +3,15 @@ import PaxCore
 import PaxUI
 
 /// Consolidated 3-card real-time system health grid:
-/// 1. System CPU Usage (0-100% normalized macOS CPU curve, top-right chip temp pill, Top 3 apps)
-/// 2. Physical Memory (Pax app + daemon dual curve, host RAM share, 48s peak)
+/// 1. Pax CPU Usage (App UI + Proxy Engine dual curve, chip temp pill, whole-Mac CPU context)
+/// 2. Physical Memory (App UI + Proxy Engine dual phys_footprint curve, host RAM share, 48s peak)
 /// 3. Live Network (download + upload dual curve, physical NIC, 48s peak)
 @MainActor
 final class AboutPerformanceGridView: NSView {
   private let cpuCard = AboutTelemetryCardView(rowColors: [
-    (PaxTheme.DashboardColor.green, .circle),
     (PaxTheme.Color.accent, .circle),
-    (.secondaryLabelColor, .circle),
+    (PaxTheme.DashboardColor.green, .circle),
+    (.tertiaryLabelColor, .ring),
   ])
   private let memCard = AboutTelemetryCardView(rowColors: [
     (PaxTheme.Color.accent, .circle),
@@ -73,7 +73,13 @@ final class AboutPerformanceGridView: NSView {
   }
 
   private func wireInteractions() {
-    // Hovering Memory / Network series rows highlights the corresponding curve on the chart.
+    // Hovering CPU / Memory / Network series rows highlights the corresponding curve on the chart.
+    cpuCard.rows[0].onHoverChange = { [weak self] h in
+      self?.cpuCard.chart.highlightedSeriesIndex = h ? 0 : nil
+    }
+    cpuCard.rows[1].onHoverChange = { [weak self] h in
+      self?.cpuCard.chart.highlightedSeriesIndex = h ? 1 : nil
+    }
     memCard.rows[0].onHoverChange = { [weak self] h in
       self?.memCard.chart.highlightedSeriesIndex = h ? 0 : nil
     }
@@ -92,14 +98,18 @@ final class AboutPerformanceGridView: NSView {
     cpuCard.chart.multiHoverFormatter = { [weak self] idx, count, values in
       let ctx = self?.lastContext ?? .chinese
       let title = Self.agoText(idx: idx, count: count, context: ctx)
-      let color = self?.currentCPUColor() ?? PaxTheme.DashboardColor.green
-      return PaxLiveTrendMultiHoverInfo(
-        title: title,
-        entries: [
+      var entries: [PaxLiveTrendHoverEntry] = [
+        PaxLiveTrendHoverEntry(
+          color: PaxTheme.Color.accent, label: ctx.text("about.perf.cpu_app"),
+          valueText: String(format: "%.1f%%", values.indices.contains(0) ? values[0] : 0))
+      ]
+      if values.indices.contains(1) {
+        entries.append(
           PaxLiveTrendHoverEntry(
-            color: color, label: ctx.text("about.perf.cpu_system"),
-            valueText: String(format: "%.1f%%", values.first ?? 0))
-        ])
+            color: PaxTheme.DashboardColor.green, label: ctx.text("about.perf.cpu_daemon"),
+            valueText: String(format: "%.1f%%", values[1])))
+      }
+      return PaxLiveTrendMultiHoverInfo(title: title, entries: entries)
     }
 
     memCard.chart.multiHoverFormatter = { [weak self] idx, count, values in
@@ -150,11 +160,10 @@ final class AboutPerformanceGridView: NSView {
   }
 
   private func renderCPU(_ snap: SystemPerformanceSnapshot, context ctx: PresentationContext) {
-    let sysCPU = snap.systemCPUPercent
-    let peakCPU = max(sysCPU, snap.systemCPUHistory.max() ?? 0)
-    let (_, cpuColor, _) = cpuStatus(sysCPU)
+    let totalCPU = snap.totalCPUPercent
+    let peakCPU = max(totalCPU, snap.cpuHistory.max() ?? 0)
 
-    setIf(cpuCard.primaryMetric, String(format: "%.1f%%", sysCPU))
+    setIf(cpuCard.primaryMetric, String(format: "%.1f%%", totalCPU))
     setIf(
       cpuCard.secondaryMeta,
       ctx.text("about.perf.cpu_peak_short", ["peak": String(format: "%.1f%%", peakCPU)]))
@@ -173,24 +182,40 @@ final class AboutPerformanceGridView: NSView {
       setIf(cpuCard.eyebrowMeta, "")
     }
 
-    let rankColors: [NSColor] = [cpuColor, PaxTheme.Color.accent, .secondaryLabelColor]
-    for i in 0..<3 {
-      if i < snap.topCPUProcesses.count {
-        let proc = snap.topCPUProcesses[i]
-        cpuCard.rows[i].configure(
-          color: rankColors[i], shape: .circle,
-          title: proc.name,
-          valueText: String(format: "%.1f%%", proc.cpuPercent))
-      } else {
-        cpuCard.rows[i].configure(
-          color: .tertiaryLabelColor, shape: .ring,
-          title: "—", valueText: "—", muted: true)
-      }
-    }
+    cpuCard.rows[0].configure(
+      color: PaxTheme.Color.accent,
+      shape: .circle,
+      title: ctx.text("about.perf.cpu_app"),
+      valueText: String(format: "%.1f%%", snap.appCPUPercent))
+    cpuCard.rows[0].toolTip = ctx.text("about.perf.mem_app_detail")
 
-    cpuCard.chart.update(
-      series: [PaxLiveTrendSeries(values: snap.systemCPUHistory, color: cpuColor, fillArea: true)],
-      minScale: 20, baselineZero: true)
+    cpuCard.rows[1].configure(
+      color: PaxTheme.DashboardColor.green,
+      shape: .circle,
+      title: ctx.text("about.perf.cpu_daemon"),
+      valueText: snap.daemonFound
+        ? String(format: "%.1f%%", snap.daemonCPUPercent)
+        : ctx.text("about.disconnected"),
+      muted: !snap.daemonFound)
+    cpuCard.rows[1].toolTip = Self.engineTooltip(snap, context: ctx)
+
+    cpuCard.rows[2].configure(
+      color: .tertiaryLabelColor,
+      shape: .ring,
+      title: ctx.text("about.perf.cpu_system"),
+      valueText: String(format: "%.1f%%", snap.systemCPUPercent),
+      muted: true)
+    cpuCard.rows[2].toolTip = nil
+
+    var series: [PaxLiveTrendSeries] = [
+      PaxLiveTrendSeries(values: snap.appCPUHistory, color: PaxTheme.Color.accent, fillArea: true)
+    ]
+    if snap.daemonFound {
+      series.append(
+        PaxLiveTrendSeries(
+          values: snap.daemonCPUHistory, color: PaxTheme.DashboardColor.green, fillArea: false))
+    }
+    cpuCard.chart.update(series: series, minScale: 5, baselineZero: true)
   }
 
   private func renderMemory(_ snap: SystemPerformanceSnapshot, context: PresentationContext) {
@@ -218,6 +243,7 @@ final class AboutPerformanceGridView: NSView {
       shape: .circle,
       title: context.text("about.perf.mem_app"),
       valueText: TrafficFormatting.bytes(snap.appMemoryBytes))
+    memCard.rows[0].toolTip = context.text("about.perf.mem_app_detail")
     memCard.rows[1].configure(
       color: PaxTheme.DashboardColor.green,
       shape: .circle,
@@ -226,12 +252,14 @@ final class AboutPerformanceGridView: NSView {
         ? TrafficFormatting.bytes(snap.daemonMemoryBytes)
         : context.text("about.disconnected"),
       muted: !snap.daemonFound)
+    memCard.rows[1].toolTip = Self.engineTooltip(snap, context: context)
     memCard.rows[2].configure(
       color: .tertiaryLabelColor,
       shape: .ring,
       title: context.text("about.perf.peak_label"),
       valueText: TrafficFormatting.bytes(peakBytes),
       muted: true)
+    memCard.rows[2].toolTip = nil
 
     var series: [PaxLiveTrendSeries] = [
       PaxLiveTrendSeries(
@@ -290,14 +318,17 @@ final class AboutPerformanceGridView: NSView {
       minScale: 32, baselineZero: true)
   }
 
-  private func currentCPUColor() -> NSColor {
-    cpuStatus(lastSnapshot?.systemCPUPercent ?? 0).1
-  }
-
-  private func cpuStatus(_ cpu: Double) -> (PaxToneBadge.Tone, NSColor, String) {
-    if cpu < 35.0 { return (.success, PaxTheme.DashboardColor.green, "about.perf.state_light") }
-    if cpu < 70.0 { return (.warning, PaxTheme.DashboardColor.amber, "about.perf.state_active") }
-    return (.error, PaxTheme.DashboardColor.red, "about.perf.state_high")
+  private static func engineTooltip(
+    _ snap: SystemPerformanceSnapshot, context ctx: PresentationContext
+  ) -> String? {
+    guard snap.daemonFound else { return nil }
+    let heap = TrafficFormatting.bytes(snap.engineGoHeapBytes)
+    if ctx.language == .english {
+      let mode = snap.enginePrivileged ? "privileged" : "unprivileged"
+      return "pax-engine (PID \(snap.enginePID) · \(mode)) · Go heap \(heap) · \(snap.engineGoroutines) goroutines · phys_footprint"
+    }
+    let mode = snap.enginePrivileged ? "已授权常驻" : "免密预览"
+    return "pax-engine（PID \(snap.enginePID) · \(mode)）· Go 堆 \(heap) · \(snap.engineGoroutines) 协程 · 真实物理内存不含磁盘映射"
   }
 
   private func thermalLabelKey(_ state: ProcessInfo.ThermalState) -> String {

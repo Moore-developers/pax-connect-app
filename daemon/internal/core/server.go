@@ -10,6 +10,7 @@ import (
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/network"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -31,10 +32,10 @@ type Runtime interface {
 
 // Options describes the root core's immutable launch identity and paths.
 type Options struct {
-	Replace                           bool
-	OwnerPID, OwnerUID                int
-	Socket, Resources, State, Version string
-	MixedPort                         int
+	Replace                                      bool
+	OwnerPID, OwnerUID                           int
+	Socket, Resources, State, Version, HistoryDir string
+	MixedPort                                    int
 }
 
 type server struct {
@@ -54,6 +55,9 @@ type server struct {
 	physicalEpoch   string
 	physicalKnown   bool
 	physicalOffline bool
+	active          atomic.Bool
+	stateMu         sync.Mutex
+	stateCh         chan struct{}
 }
 
 func newServer(o Options, r Runtime, parse ProfileValidator) (*server, error) {
@@ -65,7 +69,47 @@ func newServer(o Options, r Runtime, parse ProfileValidator) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &server{opts: o, runtime: r, parse: parse, fingerprint: fingerprint, identify: nativeIdentify, done: make(chan struct{})}, nil
+	s := &server{
+		opts:        o,
+		runtime:     r,
+		parse:       parse,
+		fingerprint: fingerprint,
+		identify:    nativeIdentify,
+		done:        make(chan struct{}),
+		stateCh:     make(chan struct{}),
+	}
+	if r != nil && r.Status() == "STARTED" {
+		s.active.Store(true)
+	}
+	return s, nil
+}
+
+func (s *server) isActive() bool {
+	return s != nil && s.active.Load()
+}
+
+func (s *server) stateChanged() <-chan struct{} {
+	s.stateMu.Lock()
+	ch := s.stateCh
+	if ch == nil {
+		ch = make(chan struct{})
+		s.stateCh = ch
+	}
+	s.stateMu.Unlock()
+	return ch
+}
+
+func (s *server) notifyStateChanged(active bool) {
+	if s == nil {
+		return
+	}
+	s.active.Store(active)
+	s.stateMu.Lock()
+	if s.stateCh != nil {
+		close(s.stateCh)
+		s.stateCh = make(chan struct{})
+	}
+	s.stateMu.Unlock()
 }
 func fingerprintFile(path string) (string, error) {
 	f, err := os.Open(path)
@@ -116,9 +160,11 @@ func (s *server) ApplyProfile(ctx context.Context, req *pb.ApplyProfileRequest) 
 	if err = s.runtime.Apply(profile); err != nil {
 		detail := startFailureDetail(err)
 		s.runtime.RecordFailure("core_profile_start_failed: " + detail)
+		s.notifyStateChanged(false)
 		return nil, status.Error(codes.FailedPrecondition, "core_profile_start_failed: "+detail)
 	}
 	s.recordPhysicalBaselineLocked(ctx)
+	s.notifyStateChanged(true)
 	return &pb.ApplyProfileResponse{Revision: req.Revision}, nil
 }
 func (s *server) ClearProfile(ctx context.Context, _ *emptypb.Empty) (*emptypb.Empty, error) {
@@ -164,6 +210,7 @@ func (s *server) clearRuntime(ctx context.Context) error {
 	if err := s.runtime.Clear(); err != nil {
 		return err
 	}
+	s.notifyStateChanged(false)
 	if s.runtime.Status() != "IDLE" {
 		return errors.New("core_clear_unconfirmed")
 	}
@@ -229,6 +276,7 @@ func (s *server) SelectRoute(ctx context.Context, req *pb.SelectRouteRequest) (*
 	if err != nil && selected != req.OutboundTag {
 		return nil, status.Error(codes.FailedPrecondition, "core_selection_failed")
 	}
+	s.notifyStateChanged(s.active.Load())
 	return &pb.SelectRouteResponse{SelectedTag: selected, OldConnectionsClosed: closed}, nil
 }
 func (s *server) SetPaused(ctx context.Context, req *pb.SetPausedRequest) (*emptypb.Empty, error) {
@@ -290,6 +338,7 @@ func (s *server) UpdateRouting(ctx context.Context, req *pb.ApplyProfileRequest)
 	if err := runtime.UpdateRouting(ctx, profile); err != nil {
 		return nil, status.Error(codes.FailedPrecondition, "routing_update_rejected")
 	}
+	s.notifyStateChanged(s.active.Load())
 	return &pb.ApplyProfileResponse{Revision: req.Revision}, nil
 }
 

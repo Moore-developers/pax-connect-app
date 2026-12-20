@@ -116,14 +116,15 @@ enum DashboardTrafficProjection {
     }
   }
 
-  /// 将字节数拆分为紧排数值与单位（严格锁定 KB / MB / GB，永不出现 B）。
+  /// 将字节数拆分为紧排数值与单位（严格锁定 KB / MB / GB，永不出现 B；高敏精度便于感知实时增量）。
   static func splitBytes(_ bytes: UInt64) -> (value: String, unit: String) {
     if bytes >= 1_000_000_000 {
-      return (String(format: "%.2f", Double(bytes) / 1_000_000_000), "GB")
+      let gb = Double(bytes) / 1_000_000_000
+      return (String(format: gb < 10 ? "%.3f" : "%.2f", gb), "GB")
     }
     if bytes >= 1_000_000 {
       let mb = Double(bytes) / 1_000_000
-      return (String(format: "%.1f", mb), "MB")
+      return (String(format: "%.2f", mb), "MB")
     }
     if bytes == 0 {
       return ("0", "KB")
@@ -142,9 +143,12 @@ enum DashboardTrafficProjection {
     if bps >= 1_000_000 {
       return (String(format: "%.2f", bps / 1_000_000), "MB/s")
     }
-    let kbps = bps / 1_000
-    if kbps < 0.05 {
+    if bps <= 0 {
       return ("0", "KB/s")
+    }
+    let kbps = bps / 1_000
+    if kbps < 0.1 {
+      return ("0.1", "KB/s")
     }
     if kbps < 10 {
       return (String(format: "%.1f", kbps), "KB/s")
@@ -157,26 +161,36 @@ enum DashboardTrafficProjection {
     return "\(pair.value) \(pair.unit)"
   }
 
-  /// 概览右上「上传 / 下载」实时速率小卡投影（右上角仅在有真实速率时展示单行人话「峰值 XX」）。
+  /// 概览右上「上传 / 下载」实时速率小卡投影（右上角展示峰值，波形按最近 24s 窗口自适应缩放）。
   static func speedCard(
     title: String, currentBps: Double, peakBps: Double = 0, history: [Double], active: Bool,
     context: PresentationContext = .chinese
   ) -> PaxLiveSpeedModel {
-    let pair = splitRate(active ? currentBps : 0)
-    let rawPeak = max(peakBps, max(history.max() ?? 0, currentBps))
-    let scaleMax = max(10_000, rawPeak * 1.15)
-    let normalized = history.map { min(1.0, max(0.0, $0 / scaleMax)) }
+    let effectiveBps = active ? currentBps : 0
+    let pair = splitRate(effectiveBps)
+    let windowMax = max(history.max() ?? 0, effectiveBps)
+    let rawPeak = max(peakBps, windowMax)
+    let scaleMax = max(1_000, windowMax * 1.2)
+    // Square-root compression keeps KB/s background activity visibly alive after MB/s spikes.
+    let normalized = history.map { sample -> Double in
+      let ratio = min(1.0, max(0.0, sample / scaleMax))
+      return ratio > 0 ? sqrt(ratio) : 0
+    }
     let peakPrefix = context.language == .english ? "Peak " : "峰值 "
     return PaxLiveSpeedModel(
       title: title, value: pair.value, unit: pair.unit,
-      peakLabel: active && rawPeak >= 100 ? (peakPrefix + rateScaleLabel(rawPeak)) : "",
+      peakLabel: active && rawPeak >= 1 ? (peakPrefix + rateScaleLabel(rawPeak)) : "",
       midLabel: "",
       samples: normalized, active: active)
   }
 
   /// 概览右下「总流量与去向」卡投影（代理蓝 / 直连绿 / 阻断红）。
   static func totalCard(
-    snapshot: TrafficSnapshot?, todayPage: TrafficPage?, monthTotals: (
+    snapshot: TrafficSnapshot?, todayPage: TrafficPage?,
+    directToday: (
+      upload: UInt64, download: UInt64, proxied: UInt64, direct: UInt64, blocked: UInt64
+    )? = nil,
+    monthTotals: (
       upload: UInt64, download: UInt64, proxied: UInt64, direct: UInt64, blocked: UInt64
     )?,
     range: PaxTotalTrafficRange, activeFilter: PaxTotalTrafficFilter,
@@ -201,11 +215,12 @@ enum DashboardTrafficProjection {
         proxyRunning: proxyRunning, statusHint: hint)
     }
     let measured = todayPage.flatMap { $0.history.revision > 0 ? $0 : nil }
-    let up = max(measured?.upload ?? 0, snapshot?.uploadBytes ?? 0)
-    let dn = max(measured?.download ?? 0, snapshot?.downloadBytes ?? 0)
-    let proxied = snapshot?.proxiedBytes ?? 0
-    let direct = snapshot?.directBytes ?? 0
-    let blocked = snapshot?.blockedCount ?? 0
+    let up = max(directToday?.upload ?? 0, max(measured?.upload ?? 0, snapshot?.uploadBytes ?? 0))
+    let dn = max(
+      directToday?.download ?? 0, max(measured?.download ?? 0, snapshot?.downloadBytes ?? 0))
+    let proxied = max(directToday?.proxied ?? 0, snapshot?.proxiedBytes ?? 0)
+    let direct = max(directToday?.direct ?? 0, snapshot?.directBytes ?? 0)
+    let blocked = max(directToday?.blocked ?? 0, snapshot?.blockedCount ?? 0)
     let hasData =
       up + dn > 0 || blocked > 0 || snapshot?.collectionState == "collecting"
     return buildTotalModel(
@@ -230,14 +245,13 @@ enum DashboardTrafficProjection {
     let d = splitBytes(download)
     let p = splitBytes(proxied)
     let dir = splitBytes(direct)
-    let blockPct = blocked > 0 ? 2 : 0
+    // 代理与直连按真实字节占比加满 100%；阻断为独立拦截次数，不伪造字节占比。
     let pdTotal = proxied + direct
     let proxyPct: Int
     let directPct: Int
     if pdTotal > 0 {
-      let rem = 100 - blockPct
-      proxyPct = Int((Double(proxied) / Double(pdTotal) * Double(rem)).rounded())
-      directPct = max(0, rem - proxyPct)
+      proxyPct = Int((Double(proxied) / Double(pdTotal) * 100.0).rounded())
+      directPct = max(0, 100 - proxyPct)
     } else {
       proxyPct = 0
       directPct = 0
@@ -248,7 +262,7 @@ enum DashboardTrafficProjection {
       downloadValue: d.value, downloadUnit: d.unit,
       proxyValue: p.value, proxyUnit: p.unit, proxyPercent: proxyPct,
       directValue: dir.value, directUnit: dir.unit, directPercent: directPct,
-      blockedValue: "\(blocked)", blockedUnit: blockUnit, blockedPercent: blockPct,
+      blockedValue: "\(blocked)", blockedUnit: blockUnit, blockedPercent: 0,
       hasData: true, range: range, activeFilter: activeFilter,
       proxyRunning: proxyRunning, statusHint: statusHint)
   }

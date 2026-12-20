@@ -57,7 +57,7 @@ final class ProxyStatusAccessory: NSView {
       x: 0, y: 0, width: max(0, mode.frame.minX - PaxTheme.Spacing.tight), height: bounds.height)
   }
   private func observe() {
-    guard let connection else { return }
+    guard connection != nil else { return }
     withObservationTracking {
       renderPresentation()
     } onChange: { [weak self] in
@@ -92,7 +92,15 @@ final class ProxyStatusAccessory: NSView {
       initialLaunchGraceTask = nil
       initialLaunchGraceElapsed = false
     }
-    if connection.connection != .connected {
+    if connection.engineUpgrading {
+      primary = nil
+      status.setVisible(true)
+      applyStatus(
+        .working,
+        text: context.text("network_controls.enabling_service"),
+        action: nil,
+        additionalCount: 0, detail: nil)
+    } else if connection.connection != .connected {
       if connection.initialBackendLaunchInProgress {
         if !initialLaunchGraceElapsed {
           if initialLaunchGraceTask == nil {
@@ -155,13 +163,13 @@ final class ProxyStatusAccessory: NSView {
         (pathState == "waiting_network" && pathCause != "captive_portal")
         || (pathState == "inconclusive"
           && ["physical_network_wait", "wifi_disconnected"].contains(pathCause))
-      let isCaptive = pathState == "waiting_network" && pathCause == "captive_portal"
       let inlineState: PaxInlineStatus.State =
-        isOffline || isCaptive
-        ? .warning
-        : ["checking", "stale"].contains(pathState)
-          ? .working
-          : pathState == "passed" ? .success : .idle
+        switch connection.currentPathBadgeState {
+        case .warning: .warning
+        case .working: .working
+        case .success: .success
+        case .idle: .idle
+        }
       applyStatus(
         inlineState,
         text: connection.currentPathSummary(context: context),
@@ -194,6 +202,7 @@ final class ProxyStatusAccessory: NSView {
   }
   private func performStatusAction() {
     guard let connection, let presenter else { return }
+    if connection.engineUpgrading { return }
     if connection.connection != .connected {
       connection.recoverBackend()
       return

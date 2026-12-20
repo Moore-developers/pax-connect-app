@@ -5,12 +5,9 @@ extension LogsWorkbenchStore {
   convenience init(telemetry: TelemetryStore) {
     self.init(events: [], backendAvailable: false)
     self.telemetry = telemetry
-    telemetry.onLiveLogDelta = { [weak self] delta in
-      self?.applyLiveDelta(delta)
-    }
-    if let digest = telemetry.logsDigest {
-      applyLogsDigest(digest)
-    }
+    // Channel B single source of truth: logs.db WAL (via PaxStorageWatcher -> PaxLogsReadStore).
+    // Do NOT dual-write ungrouped live observation pushes into liveObjects / liveRecords.
+    seedFromDirectSQLite()
   }
   func stopQueries() {
     queryTask?.cancel()
@@ -23,7 +20,8 @@ extension LogsWorkbenchStore {
   }
   func scheduleReload(
     directoryOnly: Bool = false, eventsOnly: Bool = false, delay: Bool = false, fresh: Bool = false,
-    moreEvents: Bool = false, moreObjects: Bool = false, objectTarget: String? = nil
+    moreEvents: Bool = false, moreObjects: Bool = false, objectTarget: String? = nil,
+    followsLatest: Bool = false, silent: Bool = false
   ) {
     queryTask?.cancel()
     requestGeneration &+= 1
@@ -43,7 +41,7 @@ extension LogsWorkbenchStore {
       await self.reload(
         moreEvents: moreEvents, moreObjects: moreObjects, directoryOnly: directoryOnly,
         eventsOnly: eventsOnly, fresh: fresh, request: objectTarget == nil ? nil : request,
-        objectTarget: objectTarget)
+        followsLatest: followsLatest, objectTarget: objectTarget, silent: silent)
     }
   }
   func revokeSnapshot() {
@@ -75,11 +73,6 @@ extension LogsWorkbenchStore {
       resetDirectoryOrder = true
       rangeStart = nil
       rangeEnd = nil
-      if !recovering, isOnDefaultDigestSlice, let digest = telemetry?.logsDigest, digest.hydrated,
-        applyLogsDigest(digest)
-      {
-        return
-      }
     }
     await reload(fresh: true, followsLatest: !entering && !recovering)
   }
@@ -113,9 +106,14 @@ extension LogsWorkbenchStore {
     eventsOnly: Bool = false, fresh: Bool = false, pageCursor: String? = nil,
     pageTarget: Int? = nil,
     request: UInt64? = nil, followsLatest: Bool = false, objectTarget: String? = nil,
-    directoryFromPage: Bool = false, recoverPage: Bool = false
+    directoryFromPage: Bool = false, recoverPage: Bool = false, silent: Bool = false
   ) async {
-    guard let telemetry, telemetry.available, telemetry.logSummaryAvailable else {
+    guard let telemetry else {
+      setLiveMessage("logs_read.backend_update")
+      return
+    }
+    let canDirectRead = !PaxDataDirectory.directSQLiteDisabled
+    guard canDirectRead || (telemetry.available && telemetry.logSummaryAvailable) else {
       setLiveMessage("logs_read.backend_update")
       return
     }
@@ -129,9 +127,10 @@ extension LogsWorkbenchStore {
     }
     if request == nil { requestGeneration &+= 1 }
     let generation = requestGeneration
-    if !directoryFromPage { isLoading = true }
+    let trackLoading = !directoryFromPage && (!silent || !initialized)
+    if trackLoading { isLoading = true }
     defer {
-      if generation == requestGeneration && !directoryFromPage {
+      if generation == requestGeneration && trackLoading {
         isLoading = false
         if Task.isCancelled {
           if request != nil { pageLoading = false }
@@ -158,7 +157,7 @@ extension LogsWorkbenchStore {
     var selectedDirectoryID: String?
     do {
       if let objectTarget, usesApplicationPages {
-        let page = try await telemetry.logs(base, force: true)
+        let page = try await fetchLogs(base, force: true)
         guard !Task.isCancelled, generation == requestGeneration,
           session == telemetry.sessionGeneration,
           !telemetry.logsInvalidated(since: page.history, from: from)
@@ -167,7 +166,11 @@ extension LogsWorkbenchStore {
         acceptPage(page, filter: base, session: session)
         requestedObject = nil
         isLoading = false
-        await reload(directoryOnly: true, request: generation, directoryFromPage: true)
+        // Direct SQLite reads share the stateless "direct" token; skip the redundant
+        // second directory reload that previously caused a two-stage object-switch flash.
+        if page.readToken != "direct" {
+          await reload(directoryOnly: true, request: generation, directoryFromPage: true)
+        }
         return
       }
       // The directory response can be newer than the last Watch update.
@@ -179,7 +182,7 @@ extension LogsWorkbenchStore {
         frozen.until = directoryEnd
         frozen.readToken = directoryToken
         do {
-          let page = try await telemetry.logs(frozen, force: true)
+          let page = try await fetchLogs(frozen, force: true)
           guard !Task.isCancelled, generation == requestGeneration,
             session == telemetry.sessionGeneration, !privacyInvalid,
             !telemetry.logsInvalidated(since: page.history, from: frozen.from)
@@ -211,8 +214,8 @@ extension LogsWorkbenchStore {
         dirQ.cursor = ""
         let frozenDirQ = dirQ
         let pageQ = base
-        async let dirReq = telemetry.objects(frozenDirQ, force: fresh)
-        async let pageReq = telemetry.logs(pageQ, force: fresh)
+        async let dirReq = fetchObjects(frozenDirQ, force: fresh)
+        async let pageReq = fetchLogs(pageQ, force: fresh)
         let (directory, page) = try await (dirReq, pageReq)
         guard !Task.isCancelled, generation == requestGeneration,
           session == telemetry.sessionGeneration,
@@ -272,7 +275,7 @@ extension LogsWorkbenchStore {
         }
         q.search = query
         q.cursor = moreObjects ? objectCursor : ""
-        let directory = try await telemetry.objects(q, force: fresh || objectTarget != nil)
+        let directory = try await fetchObjects(q, force: fresh || objectTarget != nil)
         guard !Task.isCancelled, generation == requestGeneration,
           session == telemetry.sessionGeneration,
           !telemetry.logsInvalidated(since: previousHistory, from: from),
@@ -354,7 +357,7 @@ extension LogsWorkbenchStore {
         q.cursor = ""
         q.recoveryOffset = UInt32(clamping: (pageTarget ?? pageIndex) * 100)
       }
-      var page = try await telemetry.logs(q, force: fresh || objectTarget != nil)
+      var page = try await fetchLogs(q, force: fresh || objectTarget != nil)
       var recoveredPage: Int?
       if opensReplacementPage {
         recoveredPage = min(Int(q.recoveryOffset) / 100, max(0, (Int(page.total) - 1) / 100))
@@ -363,7 +366,7 @@ extension LogsWorkbenchStore {
         if target > 0, pageCursors.indices.contains(target) {
           q.cursor = pageCursors[target]
           q.readToken = page.readToken
-          page = try await telemetry.logs(q, force: true)
+          page = try await fetchLogs(q, force: true)
         }
         recoveredPage = target
       }
@@ -427,5 +430,31 @@ extension LogsWorkbenchStore {
     initialized = true
     saveCurrentTabSnapshot()
     schedulePrefetchOtherTabs()
+  }
+
+  /// Direct SQLite WAL read (`PaxLogsReadStore`) with RPC fallback when local DB is unavailable.
+  func fetchObjects(_ filter: LogFilter, force: Bool) async throws -> HistoryObjectPage {
+    let history = telemetry?.history ?? HistoryState()
+    if filter.view == "activity",
+      let direct = await PaxLogsReadStore.shared.queryActivityObjects(
+        filter: filter, history: history)
+    {
+      return direct
+    }
+    guard let telemetry, telemetry.available else { throw ClientError.unavailable }
+    return try await telemetry.objects(filter, force: force)
+  }
+
+  /// Direct SQLite WAL read (`PaxLogsReadStore`) with RPC fallback when local DB is unavailable.
+  func fetchLogs(_ filter: LogFilter, force: Bool) async throws -> HistoryLogPage {
+    let history = telemetry?.history ?? HistoryState()
+    if filter.view == "activity",
+      let direct = await PaxLogsReadStore.shared.queryActivityPage(
+        filter: filter, history: history)
+    {
+      return direct
+    }
+    guard let telemetry, telemetry.available else { throw ClientError.unavailable }
+    return try await telemetry.logs(filter, force: force)
   }
 }

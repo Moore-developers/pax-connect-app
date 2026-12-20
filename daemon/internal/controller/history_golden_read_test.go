@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"pax-connect/daemon/internal/config"
-	"pax-connect/daemon/internal/historystore"
 	"testing"
 )
 
@@ -52,22 +51,4 @@ func readGoldenLogState(t *testing.T, name string) (map[string]config.LogConnect
 	d := map[string]string{}
 	readHistoryGolden(t, name+"/diagnostics.json", &d)
 	return s, events, d
-}
-func readGoldenTraffic(t *testing.T) (map[historystore.TrafficKey]*aggregateBucket, map[historystore.TrafficKey][]string) {
-	t.Helper()
-	rows := map[historystore.TrafficKey]*aggregateBucket{}
-	kinds := map[historystore.TrafficKey][]string{}
-	var names []string
-	readHistoryGolden(t, "traffic-write/keys.json", &names)
-	for _, name := range names {
-		var v struct {
-			Key   historystore.TrafficKey
-			Value aggregateBucket
-			Kinds []string
-		}
-		readHistoryGolden(t, "traffic-write/"+name+".json", &v)
-		rows[v.Key] = &v.Value
-		kinds[v.Key] = v.Kinds
-	}
-	return rows, kinds
 }

@@ -1,9 +1,94 @@
 --- a/common/process/searcher_darwin_shared.go
 +++ b/common/process/searcher_darwin_shared.go
-@@ -117,6 +117,54 @@
+@@ -117,6 +117,189 @@
  		return lastOwner, nil
  	}
  	return nil, ErrNotFound
++}
++
++const (
++	darwinUDPRawSnapshotTTL = 20 * time.Millisecond
++	darwinExecPathCacheTTL  = 2 * time.Second
++	darwinExecPathCacheMax  = 256
++)
++
++type darwinUDPRawCache struct {
++	mu        sync.Mutex
++	createdAt time.Time
++	raw       []byte
++}
++
++var sharedDarwinUDPRawCache darwinUDPRawCache
++
++func (c *darwinUDPRawCache) load(forceRefresh bool) ([]byte, bool, error) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if !forceRefresh && len(c.raw) > 0 && time.Since(c.createdAt) < darwinUDPRawSnapshotTTL {
++		return c.raw, true, nil
++	}
++	value, err := unix.SysctlRaw("net.inet.udp.pcblist_n")
++	if err != nil {
++		return nil, false, err
++	}
++	c.raw = value
++	c.createdAt = time.Now()
++	return value, false, nil
++}
++
++func (c *darwinUDPRawCache) reset() {
++	c.mu.Lock()
++	c.raw = nil
++	c.createdAt = time.Time{}
++	c.mu.Unlock()
++}
++
++type darwinExecPathKey struct {
++	pid uint32
++	uid int32
++}
++
++type darwinExecPathEntry struct {
++	path      string
++	expiresAt time.Time
++}
++
++type darwinExecPathCache struct {
++	mu      sync.Mutex
++	entries map[darwinExecPathKey]darwinExecPathEntry
++}
++
++var sharedDarwinExecPathCache darwinExecPathCache
++
++func (c *darwinExecPathCache) lookup(pid uint32, uid int32, forceRefresh bool) (string, error) {
++	key := darwinExecPathKey{pid: pid, uid: uid}
++	now := time.Now()
++	if !forceRefresh {
++		c.mu.Lock()
++		if ent, ok := c.entries[key]; ok && now.Before(ent.expiresAt) {
++			c.mu.Unlock()
++			return ent.path, nil
++		}
++		c.mu.Unlock()
++	}
++	path, err := getExecPathFromPID(pid)
++	if err != nil {
++		return "", err
++	}
++	c.mu.Lock()
++	if c.entries == nil {
++		c.entries = make(map[darwinExecPathKey]darwinExecPathEntry, 32)
++	} else if len(c.entries) >= darwinExecPathCacheMax {
++		clear(c.entries)
++	}
++	c.entries[key] = darwinExecPathEntry{path: path, expiresAt: now.Add(darwinExecPathCacheTTL)}
++	c.mu.Unlock()
++	return path, nil
++}
++
++func (c *darwinExecPathCache) reset() {
++	c.mu.Lock()
++	clear(c.entries)
++	c.mu.Unlock()
 +}
 +
 +// FindDNSPacketOwner identifies a single possible sender of this UDP packet.
@@ -12,19 +97,69 @@
 +func (*darwinSearcher) FindDNSPacketOwner(source, destination netip.AddrPort) (*adapter.ConnectionOwner, error) {
 +	source = normalizeDarwinAddrPort(source)
 +	destination = normalizeDarwinAddrPort(destination)
-+	snapshot, err := buildDarwinSnapshotForFamily(N.NetworkUDP, source.Addr().Is6())
-+	if err != nil {
-+		return nil, err
++	preferIPv6 := source.Addr().Is6()
++	for attempt := range 2 {
++		raw, fromCache, err := sharedDarwinUDPRawCache.load(attempt > 0)
++		if err != nil {
++			return nil, err
++		}
++		entry, err := matchDarwinDNSPacketOwnerRaw(raw, structSize, preferIPv6, source, destination)
++		if err != nil {
++			if err == ErrNotFound && fromCache {
++				continue
++			}
++			return nil, err
++		}
++		path, err := sharedDarwinExecPathCache.lookup(entry.pid, entry.uid, attempt > 0)
++		if err != nil {
++			if fromCache {
++				continue
++			}
++			return nil, err
++		}
++		return &adapter.ConnectionOwner{UserId: entry.uid, ProcessPath: path}, nil
 +	}
-+	entry, err := matchDarwinDNSPacketOwner(snapshot.entries, source, destination)
-+	if err != nil {
-+		return nil, err
++	return nil, ErrNotFound
++}
++
++// matchDarwinDNSPacketOwnerRaw scans the raw sysctl pcblist_n buffer in place,
++// pre-filtering by 2-byte localPort before parsing addresses so non-matching
++// sockets incur zero slice or netip.Addr allocations.
++func matchDarwinDNSPacketOwnerRaw(buf []byte, itemSize int, preferIPv6 bool, source, destination netip.AddrPort) (darwinConnectionEntry, error) {
++	sourceAddr := source.Addr()
++	if !source.IsValid() || !destination.IsValid() || source.Port() == 0 || destination.Port() == 0 {
++		return darwinConnectionEntry{}, ErrNotFound
 +	}
-+	path, err := getExecPathFromPID(entry.pid)
-+	if err != nil {
-+		return nil, err
++	wantPort := source.Port()
++	wantBitLen := sourceAddr.BitLen()
++	destPort := destination.Port()
++	destAddr := destination.Addr()
++	var owner darwinConnectionEntry
++	for i := darwinXinpgenSize; i+itemSize <= len(buf); i += itemSize {
++		inp := buf[i : i+darwinXsocketOffset]
++		if binary.BigEndian.Uint16(inp[darwinXinpcbLocalPort:darwinXinpcbLocalPort+2]) != wantPort {
++			continue
++		}
++		so := buf[i+darwinXsocketOffset : i+structSize]
++		entry, ok := parseDarwinConnectionEntry(inp, so, preferIPv6)
++		if !ok || wantBitLen != entry.localAddr.BitLen() ||
++			(entry.localAddr != sourceAddr && !entry.localAddr.IsUnspecified()) {
++			continue
++		}
++		connectedToDestination := entry.remotePort == destPort && entry.remoteAddr == destAddr
++		unconnected := entry.remotePort == 0 && entry.remoteAddr.IsUnspecified()
++		if !connectedToDestination && !unconnected {
++			continue
++		}
++		if entry.pid == 0 || (owner.pid != 0 && (entry.pid != owner.pid || entry.uid != owner.uid)) {
++			return darwinConnectionEntry{}, ErrNotFound
++		}
++		owner = entry
 +	}
-+	return &adapter.ConnectionOwner{UserId: entry.uid, ProcessPath: path}, nil
++	if owner.pid == 0 {
++		return darwinConnectionEntry{}, ErrNotFound
++	}
++	return owner, nil
 +}
 +
 +func matchDarwinDNSPacketOwner(entries []darwinConnectionEntry, source, destination netip.AddrPort) (darwinConnectionEntry, error) {
@@ -55,7 +190,16 @@
  }
  
  func (f *darwinConnectionFinder) resetCache() {
-@@ -142,6 +190,10 @@
+@@ -124,6 +307,8 @@
+ 	f.access.Lock()
+ 	defer f.access.Unlock()
+ 	clear(f.snapshots)
++	sharedDarwinUDPRawCache.reset()
++	sharedDarwinExecPathCache.reset()
+ }
+ 
+ func buildDarwinSnapshot(network string) (darwinSnapshot, error) {
+@@ -142,6 +327,10 @@
  }
  
  func buildDarwinSnapshot(network string) (darwinSnapshot, error) {
@@ -66,7 +210,7 @@
  	spath, itemSize, err := darwinSnapshotSettings(network)
  	if err != nil {
  		return darwinSnapshot{}, err
-@@ -152,7 +204,7 @@
+@@ -152,7 +341,7 @@
  	}
  	return darwinSnapshot{
  		createdAt: time.Now(),
@@ -75,7 +219,7 @@
  	}, nil
  }
  
-@@ -168,12 +220,12 @@
+@@ -168,12 +357,12 @@
  	}
  }
  
@@ -90,7 +234,7 @@
  		if ok {
  			entries = append(entries, entry)
  		}
-@@ -181,7 +233,7 @@
+@@ -181,7 +370,7 @@
  	return entries
  }
  
@@ -99,7 +243,7 @@
  	if len(inp) < darwinXsocketOffset || len(so) < structSize-darwinXsocketOffset {
  		return darwinConnectionEntry{}, false
  	}
-@@ -193,7 +245,9 @@
+@@ -193,7 +382,9 @@
  	}
  	flag := inp[darwinXinpcbVFlag]
  	switch {
@@ -207,7 +351,7 @@
  	dnsOutbound "github.com/sagernet/sing-box/protocol/dns"
  	R "github.com/sagernet/sing-box/route/rule"
  	E "github.com/sagernet/sing/common/exceptions"
-@@ -32,7 +32,17 @@
+@@ -32,7 +33,17 @@
  }
  
  func (r *Router) hijackDNSPacket(ctx context.Context, conn N.PacketConn, packetBuffers []*N.PacketBuffer, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) error {
@@ -226,7 +370,7 @@
  	paxobs.Emit(ctx, paxobs.Event{Stage: "dns_control"})
  	err := N.ReportPacketConnHandshakeSuccess(conn, nil)
  	if err != nil {
-@@ -55,7 +65,11 @@
+@@ -55,7 +66,11 @@
  		r.logger.ErrorContext(ctx, E.Cause(err, "process DNS packet: unpack request"))
  		return
  	}

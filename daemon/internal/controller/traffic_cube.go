@@ -203,17 +203,6 @@ func (tc *trafficCube) storeWindow(key cubeWindowKey, entry *trafficCubeEntry) {
 	tc.windows.Store(&next)
 }
 
-func (tc *trafficCube) invalidateAll() {
-	tc.today.Store(nil)
-	tc.winMu.Lock()
-	empty := make(map[cubeWindowKey]*trafficCubeEntry)
-	tc.windows.Store(&empty)
-	tc.winMu.Unlock()
-	tc.recentMu.Lock()
-	clear(tc.recentRings)
-	tc.recentMu.Unlock()
-}
-
 // observeBatch folds live flow observations into the in-memory recent-response rings.
 func (tc *trafficCube) observeBatch(batch config.ObservationBatch, logDelGen, clearGen uint64) {
 	if len(batch.Records) == 0 {

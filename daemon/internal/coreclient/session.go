@@ -18,9 +18,13 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	pb "pax-connect/daemon/gen/proto/corev1"
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/ipc"
 )
 
-const Socket = "/private/var/run/pax-core/core.sock"
+const (
+	Socket      = "/private/var/run/pax-core/core.sock"
+	FrameSocket = "/private/var/run/pax-core/core-frame.sock"
+)
 
 var ErrRequired = errors.New("core_required")
 var ErrUnavailable = errors.New("core_unavailable")
@@ -83,6 +87,7 @@ type Session struct {
 	lastRevision        uint64
 	connect             func(context.Context) (pb.PaxCoreClient, io.Closer, error)
 	ringDial            func(context.Context) (*net.UnixConn, error)
+	inprocSrv           pb.PaxCoreServer
 	connMu              sync.Mutex
 	pooledClient        pb.PaxCoreClient
 	pooledCloser        io.Closer
@@ -95,19 +100,37 @@ type Session struct {
 func New(fingerprint string, ownerPID int, build func(context.Context, config.RouteConfig) (string, error)) *Session {
 	s := &Session{fingerprint: fingerprint, ownerPID: ownerPID, build: build}
 	s.connect = func(ctx context.Context) (pb.PaxCoreClient, io.Closer, error) {
-		// Establish missing/denied identity before gRPC's retry layer can flatten it.
-		probe, err := dialRoot(ctx, "")
-		if err != nil {
-			return nil, nil, err
-		}
-		_ = probe.Close()
-		conn, err := grpc.NewClient("passthrough:///pax-core", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(dialRoot))
-		if err != nil {
-			return nil, nil, ErrUnavailable
-		}
-		return pb.NewPaxCoreClient(conn), conn, nil
+		return connectCore(ctx, dialRootUnix, dialRoot)
 	}
 	return s
+}
+
+// connectCore prefers the raw UDS frame channel (core-frame.sock, 0 gRPC/HTTP2 overhead)
+// and falls back seamlessly to legacy gRPC (core.sock) if the running core predates frame support.
+func connectCore(
+	ctx context.Context,
+	dialFrame func(context.Context, string) (*net.UnixConn, error),
+	dialLegacy func(context.Context, string) (net.Conn, error),
+) (pb.PaxCoreClient, io.Closer, error) {
+	if dialFrame != nil {
+		if conn, err := dialFrame(ctx, FrameSocket); err == nil {
+			fc := ipc.NewFrameConn(conn, nil, nil)
+			return NewFrameCoreClient(fc), fc, nil
+		} else if errors.Is(err, ErrIdentity) {
+			return nil, nil, ErrIdentity
+		}
+	}
+	// Establish missing/denied identity before gRPC's retry layer can flatten it.
+	probe, err := dialLegacy(ctx, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	_ = probe.Close()
+	conn, err := grpc.NewClient("passthrough:///pax-core", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(dialLegacy))
+	if err != nil {
+		return nil, nil, ErrUnavailable
+	}
+	return pb.NewPaxCoreClient(conn), conn, nil
 }
 
 // Ready performs a read-only Hello check; it never starts or reloads a profile.

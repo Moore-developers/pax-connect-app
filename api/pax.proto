@@ -41,6 +41,7 @@ service PaxService {
   rpc QueryTrafficDetail(TrafficDetailRequest) returns (TrafficDetail);
   rpc GetTrafficAlerts(google.protobuf.Empty) returns (TrafficAlertState);
   rpc SaveTrafficAlertSettings(TrafficAlertSettings) returns (TrafficAlertState);
+  rpc QueryEngineMetrics(google.protobuf.Empty) returns (EngineMetrics);
   rpc ClearLogs(ClearLogsRequest) returns (OperationAck);
   // 协议版本握手；不兼容时 UI 提示升级，不做兼容降级。
   // Only App-owned temporary sessions support graceful shutdown; legacy services reject it.
@@ -61,8 +62,6 @@ service PaxService {
   rpc DeleteRoute(DeleteRouteRequest) returns (OperationAck);
   rpc DeleteRoutes(DeleteRoutesRequest) returns (OperationAck);
   rpc GetRouteEditor(GetRouteEditorRequest) returns (RouteEditor);
-  rpc GetRouteEditView(GetRouteEditorRequest) returns (RouteEditView);
-  rpc SaveRouteEdit(SaveRouteEditRequest) returns (OperationAck);
   rpc UpdateRouteTLS(UpdateRouteTLSRequest) returns (OperationAck);
   rpc ConfirmRouteTLSBatch(ConfirmRouteTLSBatchRequest) returns (OperationAck);
   rpc SaveChainRoute(SaveChainRouteRequest) returns (OperationAck);
@@ -93,13 +92,10 @@ service PaxService {
   rpc InspectEnvironment(EnvironmentDiagnosticRequest) returns (EnvironmentDiagnosticReport);
   rpc StartConnectionDiagnostic(StartConnectionDiagnosticRequest) returns (OperationAck);
   rpc StartNetworkDiagnostic(StartNetworkDiagnosticRequest) returns (OperationAck);
-  rpc StartEnvironmentSources(StartEnvironmentSourcesRequest) returns (OperationAck);
   rpc QueryCFCandidates(google.protobuf.Empty) returns (CFCandidates);
   rpc ValidateCFCandidate(CFValidationRequest) returns (CFCandidate);
   rpc QueryCFWorkspace(CFWorkspaceRequest) returns (CFWorkspace);
   rpc RunCFTask(CFTaskRequest) returns (OperationAck);
-  rpc StartCFValidation(StartCFValidationRequest) returns (OperationAck);
-  rpc SaveValidatedCFRoute(SaveValidatedCFRouteRequest) returns (OperationAck);
 }
 
 // ---------------------------------------------------------------- 握手与快照
@@ -780,25 +776,3 @@ message GeoRulesPage {repeated RoutingEntry rules=1;uint32 total=2;uint32 next_o
 // Owner-managed diagnostic jobs survive caller disconnects. Legacy synchronous RPCs remain.
 message StartConnectionDiagnosticRequest { bool recheck = 1; OperationContext context = 2; }
 message StartNetworkDiagnosticRequest { string mode = 1; OperationContext context = 2; }
-message StartEnvironmentSourcesRequest { string session_id = 1; OperationContext context = 2; }
-
-
-// A non-secret draft; credentials are merged privately after route/config CAS.
-message StartCFValidationRequest {
- string route_id = 1;
- uint64 expected_route_revision = 2;
- uint64 expected_config_revision = 3;
- string ip = 4;
- optional string document_json = 5;
- repeated RouteSecretUpdate secret_updates = 6;
- string chain_id = 7;
- uint64 chain_revision = 8;
- OperationContext context = 9;
-}
-message SaveValidatedCFRouteRequest {
- string route_id = 1;
- uint64 expected_route_revision = 2;
- uint64 expected_config_revision = 3;
- string validation_id = 4;
- OperationContext context = 5;
-}

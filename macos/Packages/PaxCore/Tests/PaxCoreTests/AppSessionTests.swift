@@ -83,5 +83,22 @@ extension AppSessionTests {
     #expect(store.state == .stopped)
     #expect(store.failure == .recoveryStorageUnavailable)
     #expect(store.failure?.message.contains("恢复存储") == true)
+    #expect(store.failure?.blocksPasswordInput == true)
+  }
+
+  @Test("结构化启动错误保留诊断详情且不屏蔽重试输入框")
+  func launchErrorPreservesDiagnosticsAndRetryability() async {
+    let store = AppSessionStore(
+      isPersistentInstall: true,
+      start: { _ in
+        throw AppSessionLaunchError(.launchFailed, detail: "exit=5: launchctl bootstrap failed")
+      }, stop: {})
+    await store.start(password: "pw")
+    #expect(store.state == .stopped)
+    #expect(store.failure == .launchFailed)
+    #expect(store.diagnosticDetail == "exit=5: launchctl bootstrap failed")
+    #expect(store.failure?.blocksPasswordInput == false)
+    #expect(AppSessionFailure.notAdministrator.blocksPasswordInput == false)
+    #expect(AppSessionFailure.invalidBundle.blocksPasswordInput == true)
   }
 }

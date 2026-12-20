@@ -29,7 +29,7 @@ is_excluded() {
     # 锁文件：包管理器生成，不手写。
     */go.sum|go.sum|*Package.resolved|*.lock|*package-lock.json|*pnpm-lock.yaml|*yarn.lock) return 0 ;;
     # 明确的自动生成代码：scripts/gen-proto.sh 的产物（头部均为 "Code generated ... DO NOT EDIT"）。
-    #   Go：daemon/gen/proto/**/*.pb.go、*_grpc.pb.go（及 tests/s0-ipc 的同类产物）
+    #   Go：daemon/gen/proto/**/*.pb.go、*_grpc.pb.go
     #   Swift：macos/Packages/PaxProto/Sources/PaxProto/Generated/（*.pb.swift、*.grpc.swift）
     *.pb.go|*/Generated/*) return 0 ;;
     # 第三方代码：third_party/ 存放上游许可证全文（GPL-3.0 等），非本项目撰写。

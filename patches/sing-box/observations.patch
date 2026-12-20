@@ -150,11 +150,11 @@
  	if level > l.level && len(platformWriters) == 0 && !l.needObservable {
  		return
  	}
-+	if level <= LevelInfo {
-+		paxobs.Emit(ctx, paxobs.Event{Stage: "diagnostic", Raw: F.ToString(args...), Level: FormatLevel(level)})
-+	}
  	nowTime := time.Now()
  	message := F.ToString(args...)
++	if level <= LevelInfo {
++		paxobs.Emit(ctx, paxobs.Event{Stage: "diagnostic", Raw: message, Level: FormatLevel(level)})
++	}
  	if !l.started.Load() && level != LevelFatal && level != LevelPanic {
 --- a/common/dialer/detour.go
 +++ b/common/dialer/detour.go
@@ -189,7 +189,7 @@
  	"net"
  	"slices"
  	"sync/atomic"
-@@ -17,16 +18,17 @@
+@@ -17,16 +18,19 @@
  )
  
  type TrackerMetadata struct {
@@ -204,6 +204,8 @@
 -	Outbound     string
 -	OutboundType string
 +	ObservationContext context.Context
++	ObsUpload          func(int64)
++	ObsDownload        func(int64)
 +	ID                 uuid.UUID
 +	Metadata           adapter.InboundContext
 +	CreatedAt          time.Time
@@ -217,41 +219,49 @@
  }
  
  type Tracker interface {
-@@ -38,9 +40,13 @@
+@@ -38,9 +42,16 @@
  	upload := new(atomic.Int64)
  	download := new(atomic.Int64)
- 	tracker := &connTracker{
+-	tracker := &connTracker{
 -		ExtendedConn: bufio.NewInt64CounterConn(conn, []*atomic.Int64{upload}, []*atomic.Int64{download}),
 -		metadata:     m.newTrackerMetadata(metadata, matchedRule, matchOutbound, upload, download),
 -		manager:      m,
-+		ExtendedConn: bufio.NewCounterConn(conn, []N.CountFunc{func(n int64) { upload.Add(n); paxobs.Emit(ctx, paxobs.Event{Stage: "bytes", Upload: n}) }}, []N.CountFunc{func(n int64) {
-+			download.Add(n)
-+			paxobs.ResponseReceived(ctx, n)
-+			paxobs.Emit(ctx, paxobs.Event{Stage: "bytes", Download: n})
-+		}}),
-+		metadata: m.newTrackerMetadata(ctx, metadata, matchedRule, matchOutbound, upload, download),
-+		manager:  m,
++	meta := m.newTrackerMetadata(ctx, metadata, matchedRule, matchOutbound, upload, download)
++	var counted N.ExtendedConn
++	if obsUp, obsDown := meta.ObsUpload, meta.ObsDownload; obsUp != nil || obsDown != nil {
++		counted = bufio.NewCounterConn(conn, []N.CountFunc{func(n int64) { upload.Add(n); obsUp(n) }}, []N.CountFunc{func(n int64) { download.Add(n); obsDown(n) }})
++	} else {
++		counted = bufio.NewInt64CounterConn(conn, []*atomic.Int64{upload}, []*atomic.Int64{download})
++	}
++	tracker := &connTracker{
++		ExtendedConn: counted,
++		metadata:     meta,
++		manager:      m,
  	}
  	m.join(tracker)
  	return tracker
-@@ -50,9 +56,13 @@
+@@ -50,9 +61,16 @@
  	upload := new(atomic.Int64)
  	download := new(atomic.Int64)
- 	tracker := &packetConnTracker{
+-	tracker := &packetConnTracker{
 -		PacketConn: bufio.NewInt64CounterPacketConn(conn, []*atomic.Int64{upload}, nil, []*atomic.Int64{download}, nil),
 -		metadata:   m.newTrackerMetadata(metadata, matchedRule, matchOutbound, upload, download),
 -		manager:    m,
-+		PacketConn: bufio.NewCounterPacketConn(conn, []N.CountFunc{func(n int64) { upload.Add(n); paxobs.Emit(ctx, paxobs.Event{Stage: "bytes", Upload: n}) }}, []N.CountFunc{func(n int64) {
-+			download.Add(n)
-+			paxobs.ResponseReceived(ctx, n)
-+			paxobs.Emit(ctx, paxobs.Event{Stage: "bytes", Download: n})
-+		}}),
-+		metadata: m.newTrackerMetadata(ctx, metadata, matchedRule, matchOutbound, upload, download),
-+		manager:  m,
++	meta := m.newTrackerMetadata(ctx, metadata, matchedRule, matchOutbound, upload, download)
++	var counted N.PacketConn
++	if obsUp, obsDown := meta.ObsUpload, meta.ObsDownload; obsUp != nil || obsDown != nil {
++		counted = bufio.NewCounterPacketConn(conn, []N.CountFunc{func(n int64) { upload.Add(n); obsUp(n) }}, []N.CountFunc{func(n int64) { download.Add(n); obsDown(n) }})
++	} else {
++		counted = bufio.NewInt64CounterPacketConn(conn, []*atomic.Int64{upload}, nil, []*atomic.Int64{download}, nil)
++	}
++	tracker := &packetConnTracker{
++		PacketConn: counted,
++		metadata:   meta,
++		manager:    m,
  	}
  	m.join(tracker)
  	return tracker
-@@ -60,26 +70,57 @@
+@@ -60,26 +78,60 @@
  
  func (m *Manager) RoutedFlow(ctx context.Context, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) tun.FlowTracker {
  	return &flowTracker{
@@ -298,6 +308,7 @@
 +		rule = matchedRule.String()
 +	}
 +	paxobs.Emit(ctx, paxobs.Event{Stage: "routed", Source: metadata.Source.String(), Inbound: metadata.InboundType, Network: metadata.Network, Domain: domain, IP: ip, Port: metadata.Destination.Port, Process: process, Outbound: outboundTag, Chain: forwardChain, Rule: rule})
++	obsUp, obsDown := paxobs.BindByteCounters(ctx)
 +
  	return TrackerMetadata{
 -		ID:           id,
@@ -310,6 +321,8 @@
 -		Outbound:     outbound.Tag(),
 -		OutboundType: outbound.Type(),
 +		ObservationContext: ctx,
++		ObsUpload:          obsUp,
++		ObsDownload:        obsDown,
 +		ID:                 id,
 +		Metadata:           metadata,
 +		CreatedAt:          time.Now(),
@@ -322,17 +335,20 @@
  	}
  }
  
-@@ -132,10 +173,13 @@
+@@ -132,10 +184,16 @@
  
  func (t *flowTracker) CountForward(n int) {
  	t.metadata.Upload.Add(int64(n))
-+	paxobs.Emit(t.metadata.ObservationContext, paxobs.Event{Stage: "bytes", Upload: int64(n)})
++	if t.metadata.ObsUpload != nil {
++		t.metadata.ObsUpload(int64(n))
++	}
  }
  
  func (t *flowTracker) CountReverse(n int) {
  	t.metadata.Download.Add(int64(n))
-+	paxobs.ResponseReceived(t.metadata.ObservationContext, int64(n))
-+	paxobs.Emit(t.metadata.ObservationContext, paxobs.Event{Stage: "bytes", Download: int64(n)})
++	if t.metadata.ObsDownload != nil {
++		t.metadata.ObsDownload(int64(n))
++	}
  }
  
  func (t *flowTracker) FlowEstablished() {

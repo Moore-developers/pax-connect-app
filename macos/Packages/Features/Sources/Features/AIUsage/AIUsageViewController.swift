@@ -35,13 +35,14 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
   var profileDrawerController: AIProfileDrawerController?
   var profileToastView: NSView?
   var profileToastTask: Task<Void, Never>?
+  var ingestLoopTask: Task<Void, Never>?
   var switchingProfileID: String?
   /// Shared by the overview and logs pages.
   static let selectablePeriods: [AIUsagePeriod] = [.today, .sevenDays, .month, .year]
   let tooltip: PaxChartTooltipCoordinator
   private var bindingPopoverOpen = false
   private var wasConnected = false
-  private var configurationTask: Task<Void, Never>?
+  var configurationTask: Task<Void, Never>?
   private var foregroundObserver: NSObjectProtocol?
   private let pageRefresh: PaxRefresh?
   private var pageVisible = false
@@ -206,27 +207,25 @@ final class AIUsageViewController: NSViewController, InterfaceLanguageConsumer {
       render()
     }
     refreshConfiguration()
+    startVisibleIngestLoop()
     if foregroundObserver == nil {
       foregroundObserver = NotificationCenter.default.addObserver(
         forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-      ) { [weak self] _ in Task { @MainActor in self?.refreshConfiguration() } }
+      ) { [weak self] _ in
+        Task { @MainActor in
+          self?.refreshConfiguration()
+          await self?.store.data?.ingestNow()
+        }
+      }
     }
   }
   override func viewDidDisappear() {
     super.viewDidDisappear()
+    stopVisibleIngestLoop()
     configurationTask?.cancel()
     store.configuration.cancelRefresh()
     if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
     foregroundObserver = nil
-  }
-  func refreshConfiguration() {
-    configurationTask?.cancel()
-    store.configuration.cancelRefresh()
-    configurationTask = Task { [weak self] in
-      guard let self else { return }
-      await store.configuration.refresh()
-      await store.configuration.refreshMissingModels()
-    }
   }
   private func observe() {
     syncRefreshPage()

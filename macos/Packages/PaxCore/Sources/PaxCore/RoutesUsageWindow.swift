@@ -8,7 +8,7 @@ extension RoutesStore {
   }
 
   public func refreshRouteUsage(_ id: String, more: Bool = false) async {
-    guard connected, capabilities.contains("routes.usage") else { return }
+    guard connected else { return }
     await queryUsageWindow(id, more: more)
   }
   public func setUsagePeriod(_ id: String, period: String) async {

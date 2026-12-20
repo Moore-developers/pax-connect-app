@@ -65,11 +65,6 @@ final class NetworkPrivacySettingsController: NSViewController, InterfaceLanguag
     mode.isEnabled = false
     webRTC.isEnabled = false
     retry.isHidden = true
-    guard routes.capabilities.contains("network.privacy.v1") else {
-      showStatus("settings.backend_unavailable")
-      retry.isHidden = false
-      return
-    }
     showStatus("settings.loading")
     task = Task { [weak self] in
       guard let self else { return }

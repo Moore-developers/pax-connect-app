@@ -95,13 +95,14 @@ public final class PaxTotalTrafficCard: PaxCard {
   private let titleLabel = PaxText.label(
     "总流量", font: PaxTheme.Typography.label(size: 11.5, weight: .medium), secondary: true)
   private let clearChip = PaxCompactButton("", style: .text, target: nil, action: nil)
-  private let totalNum = PaxText.label(
-    "—", font: NSFont.monospacedDigitSystemFont(ofSize: 26, weight: .semibold))
-  private let totalUnit = PaxText.label(
-    "", font: PaxTheme.Typography.label(size: 12, weight: .medium), secondary: true)
+  private let totalNum = PaxAnimatedMetricLabel(
+    font: NSFont.monospacedDigitSystemFont(ofSize: 26, weight: .semibold))
 
   private let upDownDivider = NSBox()
-  private let upDownLabel = PaxText.label("", font: PaxTheme.Dashboard.readoutFont(size: 11.5))
+  private let upSummaryLabel = PaxAnimatedMetricLabel(
+    font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold))
+  private let dnSummaryLabel = PaxAnimatedMetricLabel(
+    font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold))
 
   private let rangeTabs = PaxTabs(["今日", "本月"], style: .tabs)
 
@@ -123,7 +124,6 @@ public final class PaxTotalTrafficCard: PaxCard {
 
     upDownDivider.boxType = .separator
     upDownDivider.alphaValue = 0.55
-    upDownLabel.alignment = .center
     clearChip.target = self
     clearChip.action = #selector(handleClearFilter)
     clearChip.isHidden = true
@@ -138,7 +138,8 @@ public final class PaxTotalTrafficCard: PaxCard {
     barView.onSelect = { [weak self] filter in self?.toggleFilter(filter) }
 
     for v in [
-      titleLabel, clearChip, totalNum, totalUnit, upDownDivider, upDownLabel,
+      titleLabel, clearChip, totalNum, upDownDivider,
+      upSummaryLabel, dnSummaryLabel,
       rangeTabs, proxyColumn, directColumn, blockedColumn, barView,
     ] { addSubview(v) }
     setAccessibilityIdentifier("total-traffic-card")
@@ -167,6 +168,8 @@ public final class PaxTotalTrafficCard: PaxCard {
 
   public func apply(_ model: PaxTotalTrafficModel) {
     guard !hasApplied || self.model != model else { return }
+    let prev = self.model
+    let first = !hasApplied
     hasApplied = true
     self.model = model
     if model.statusHint.isEmpty || model.activeFilter != .all {
@@ -174,40 +177,25 @@ public final class PaxTotalTrafficCard: PaxCard {
     } else {
       titleLabel.stringValue = "\(copy.title) · \(model.statusHint)"
     }
-    totalNum.stringValue = model.totalValue
-    totalNum.textColor =
+    let sameRange = !first && prev.range == model.range
+    let heroColor =
       model.proxyRunning ? PaxTheme.Color.text : PaxTheme.Color.text.withAlphaComponent(0.75)
-    totalUnit.stringValue = model.totalUnit
+    Self.applyMetricWithUnit(
+      totalNum, value: model.totalValue, unit: model.totalUnit,
+      valueFont: NSFont.monospacedDigitSystemFont(ofSize: 26, weight: .semibold),
+      valueColor: heroColor,
+      unitFont: NSFont.systemFont(ofSize: 12, weight: .medium),
+      animated: sameRange && prev.totalUnit == model.totalUnit)
     rangeTabs.selectedIndex = model.range == .month ? 1 : 0
 
-    let upDown = NSMutableAttributedString()
-    let centerPara = NSMutableParagraphStyle()
-    centerPara.alignment = .center
-    let valFont = PaxTheme.Dashboard.readoutFont(size: 11.5, bold: true)
-    let unitFont = PaxTheme.Dashboard.readoutFont(size: 10.5)
-    let arrowFont = PaxTheme.Typography.label(size: 11.5, weight: .bold)
-    upDown.append(NSAttributedString(
-      string: "↑ ", attributes: [.font: arrowFont, .foregroundColor: PaxTheme.DashboardColor.amber]))
-    upDown.append(NSAttributedString(
-      string: model.uploadValue, attributes: [.font: valFont, .foregroundColor: PaxTheme.Color.text]))
-    if !model.uploadUnit.isEmpty {
-      upDown.append(NSAttributedString(
-        string: " " + model.uploadUnit,
-        attributes: [.font: unitFont, .foregroundColor: PaxTheme.Color.textSecondary]))
-    }
-    upDown.append(NSAttributedString(string: "   ", attributes: [.font: valFont]))
-    upDown.append(NSAttributedString(
-      string: "↓ ", attributes: [.font: arrowFont, .foregroundColor: PaxTheme.DashboardColor.green]))
-    upDown.append(NSAttributedString(
-      string: model.downloadValue, attributes: [.font: valFont, .foregroundColor: PaxTheme.Color.text]))
-    if !model.downloadUnit.isEmpty {
-      upDown.append(NSAttributedString(
-        string: " " + model.downloadUnit,
-        attributes: [.font: unitFont, .foregroundColor: PaxTheme.Color.textSecondary]))
-    }
-    upDown.addAttribute(
-      .paragraphStyle, value: centerPara, range: NSRange(location: 0, length: upDown.length))
-    upDownLabel.attributedStringValue = upDown
+    applyUpDownSummary(
+      upSummaryLabel, arrow: "↑", arrowColor: PaxTheme.DashboardColor.amber,
+      value: model.uploadValue, unit: model.uploadUnit,
+      animated: sameRange && prev.uploadUnit == model.uploadUnit)
+    applyUpDownSummary(
+      dnSummaryLabel, arrow: "↓", arrowColor: PaxTheme.DashboardColor.green,
+      value: model.downloadValue, unit: model.downloadUnit,
+      animated: sameRange && prev.downloadUnit == model.downloadUnit)
 
     switch model.activeFilter {
     case .all:
@@ -227,12 +215,15 @@ public final class PaxTotalTrafficCard: PaxCard {
     let dPct = model.hasData ? "\(model.directPercent)%" : "—"
     let bPct = model.hasData && model.blockedPercent > 0 ? "\(model.blockedPercent)%" : ""
     proxyColumn.apply(
-      kicker: "\(copy.proxy) \(pPct)", value: model.proxyValue, unit: model.proxyUnit)
+      kicker: "\(copy.proxy) \(pPct)", value: model.proxyValue, unit: model.proxyUnit,
+      animated: sameRange && prev.proxyUnit == model.proxyUnit)
     directColumn.apply(
-      kicker: "\(copy.direct) \(dPct)", value: model.directValue, unit: model.directUnit)
+      kicker: "\(copy.direct) \(dPct)", value: model.directValue, unit: model.directUnit,
+      animated: sameRange && prev.directUnit == model.directUnit)
     blockedColumn.apply(
       kicker: bPct.isEmpty ? copy.blocked : "\(copy.blocked) \(bPct)",
-      value: model.blockedValue, unit: model.blockedUnit)
+      value: model.blockedValue, unit: model.blockedUnit,
+      animated: sameRange && prev.blockedUnit == model.blockedUnit)
 
     barView.apply(
       proxy: model.hasData ? CGFloat(model.proxyPercent) : 0,
@@ -241,6 +232,97 @@ public final class PaxTotalTrafficCard: PaxCard {
       activeFilter: model.activeFilter,
       standby: !model.proxyRunning)
     needsLayout = true
+  }
+
+  fileprivate static func applyMetricWithUnit(
+    _ label: PaxAnimatedMetricLabel, value: String, unit: String,
+    valueFont: NSFont, valueColor: NSColor, unitFont: NSFont, animated: Bool
+  ) {
+    func build(_ text: String) -> NSAttributedString {
+      let out = NSMutableAttributedString(
+        string: text, attributes: [.font: valueFont, .foregroundColor: valueColor])
+      if !unit.isEmpty {
+        out.append(
+          NSAttributedString(
+            string: " " + unit,
+            attributes: [.font: unitFont, .foregroundColor: PaxTheme.Color.textSecondary]))
+      }
+      return out
+    }
+    guard Double(value)?.isFinite == true else {
+      label.attributedFormatter = nil
+      label.setDisplayNumber(value, animated: false)
+      label.attributedStringValue = build(value)
+      return
+    }
+    let decimals: Int
+    if let dot = value.firstIndex(of: ".") {
+      decimals = value.distance(from: value.index(after: dot), to: value.endIndex)
+    } else {
+      decimals = 0
+    }
+    label.attributedFormatter = { num in
+      let formatted =
+        decimals == 0 ? String(Int(num.rounded())) : String(format: "%.\(decimals)f", num)
+      return build(formatted)
+    }
+    label.setDisplayNumber(value, animated: animated)
+  }
+
+  private func applyUpDownSummary(
+    _ label: PaxAnimatedMetricLabel, arrow: String, arrowColor: NSColor,
+    value: String, unit: String, animated: Bool
+  ) {
+    guard Double(value)?.isFinite == true else {
+      label.attributedFormatter = nil
+      label.setDisplayNumber(value, animated: false)
+      label.attributedStringValue = Self.makeUpDownAttributed(
+        arrow: arrow, arrowColor: arrowColor, number: value, unit: unit)
+      return
+    }
+    let decimals: Int
+    if let dot = value.firstIndex(of: ".") {
+      decimals = value.distance(from: value.index(after: dot), to: value.endIndex)
+    } else {
+      decimals = 0
+    }
+    label.attributedFormatter = { num in
+      let formatted =
+        decimals == 0 ? String(Int(num.rounded())) : String(format: "%.\(decimals)f", num)
+      return Self.makeUpDownAttributed(
+        arrow: arrow, arrowColor: arrowColor, number: formatted, unit: unit)
+    }
+    label.setDisplayNumber(value, animated: animated)
+  }
+
+  private static func makeUpDownAttributed(
+    arrow: String, arrowColor: NSColor, number: String, unit: String
+  ) -> NSAttributedString {
+    let result = NSMutableAttributedString()
+    result.append(
+      NSAttributedString(
+        string: arrow + " ",
+        attributes: [
+          .font: NSFont.systemFont(ofSize: 11.5, weight: .bold),
+          .foregroundColor: arrowColor,
+        ]))
+    result.append(
+      NSAttributedString(
+        string: number,
+        attributes: [
+          .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold),
+          .foregroundColor: PaxTheme.Color.text,
+        ]))
+    if !unit.isEmpty {
+      result.append(
+        NSAttributedString(
+          string: " " + unit,
+          attributes: [
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+            .foregroundColor: PaxTheme.Color.textSecondary,
+          ]))
+    }
+    return result
   }
 
   public override func layout() {
@@ -264,28 +346,33 @@ public final class PaxTotalTrafficCard: PaxCard {
       height: tabsSize.height)
 
     let numSize = totalNum.intrinsicContentSize
-    let unitSize = totalUnit.intrinsicContentSize
     let numY = titleLabel.frame.maxY + 2
     totalNum.frame = NSRect(x: padX, y: numY, width: ceil(numSize.width) + 2, height: numSize.height)
-    totalUnit.frame = NSRect(
-      x: totalNum.frame.maxX + 1, y: totalNum.frame.maxY - unitSize.height - 3,
-      width: ceil(unitSize.width) + 4, height: unitSize.height)
 
-    // 中段累计上传 / 下载（1:1 严格水平居中，与下方直连列共轴）
-    let midLeft = totalUnit.frame.maxX + 14
+    // 中段累计上传 / 下载（单行 CoreText 统一基线，120Hz 平滑滚数）
+    let midLeft = totalNum.frame.maxX + 14
     let midRight = rangeTabs.frame.minX - 10
     let midW = midRight - midLeft
     let showUpDown = midW >= 104
     upDownDivider.isHidden = !showUpDown
-    upDownLabel.isHidden = !showUpDown
+    upSummaryLabel.isHidden = !showUpDown
+    dnSummaryLabel.isHidden = !showUpDown
     if showUpDown {
       upDownDivider.frame = NSRect(x: midLeft, y: numY + 4, width: 1, height: 24)
-      let rowY = round(numY + (numSize.height - 16) / 2)
+      let upSize = upSummaryLabel.intrinsicContentSize
+      let dnSize = dnSummaryLabel.intrinsicContentSize
+      let rowH = ceil(max(upSize.height, dnSize.height))
+      let rowY = round(numY + (numSize.height - rowH) / 2)
       let availX = midLeft + 8
       let availW = max(1, midRight - availX)
-      let labelW = min(availW, ceil(upDownLabel.intrinsicContentSize.width) + 6)
-      let centeredX = round(availX + (availW - labelW) / 2)
-      upDownLabel.frame = NSRect(x: centeredX, y: rowY, width: labelW, height: 16)
+      let upW = ceil(upSize.width) + 2
+      let dnW = ceil(dnSize.width) + 2
+      let pairGap: CGFloat = 14
+      let totalW = upW + pairGap + dnW
+      var x = round(availX + max(0, (availW - totalW) / 2))
+      upSummaryLabel.frame = NSRect(x: x, y: rowY, width: upW, height: rowH)
+      x += upW + pairGap
+      dnSummaryLabel.frame = NSRect(x: x, y: rowY, width: dnW, height: rowH)
     }
 
     // 底部 10pt 三段横条 + 上方三列（左代理、中直连与上方 ↑/↓ 同轴、右阻断）
@@ -313,10 +400,10 @@ private final class PaxDestinationColumnView: NSView {
   private let dot = NSView()
   private let kicker = PaxText.label(
     "", font: PaxTheme.Typography.label(size: 11, weight: .medium), secondary: true)
-  private let value = PaxText.label(
-    "", font: NSFont.monospacedDigitSystemFont(ofSize: 13.5, weight: .semibold))
-  private let unit = PaxText.label(
-    "", font: PaxTheme.Typography.label(size: 10.5, weight: .medium), secondary: true)
+  private let value = PaxAnimatedMetricLabel(
+    font: NSFont.monospacedDigitSystemFont(ofSize: 13.5, weight: .semibold))
+  private var lastValueText = ""
+  private var lastUnitText = ""
 
   override var isFlipped: Bool { true }
 
@@ -327,19 +414,25 @@ private final class PaxDestinationColumnView: NSView {
     dot.wantsLayer = true
     dot.layer?.cornerRadius = 3
     dot.layer?.backgroundColor = dotColor.cgColor
-    for v in [dot, kicker, value, unit] { addSubview(v) }
+    for v in [dot, kicker, value] { addSubview(v) }
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  func apply(kicker text: String, value val: String, unit u: String) {
-    if kicker.stringValue == text && value.stringValue == val && unit.stringValue == u {
+  func apply(kicker text: String, value val: String, unit u: String, animated: Bool = false) {
+    if kicker.stringValue == text && lastValueText == val && lastUnitText == u {
       return
     }
     kicker.stringValue = text
-    value.stringValue = val
-    unit.stringValue = u
+    lastValueText = val
+    lastUnitText = u
+    PaxTotalTrafficCard.applyMetricWithUnit(
+      value, value: val, unit: u,
+      valueFont: NSFont.monospacedDigitSystemFont(ofSize: 13.5, weight: .semibold),
+      valueColor: PaxTheme.Color.text,
+      unitFont: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+      animated: animated)
     needsLayout = true
   }
 
@@ -352,109 +445,20 @@ private final class PaxDestinationColumnView: NSView {
     super.layout()
     let ks = kicker.intrinsicContentSize
     let vs = value.intrinsicContentSize
-    let us = unit.intrinsicContentSize
     let kw = ceil(ks.width) + 4
-    let vw = ceil(vs.width) + 3
-    let uw = ceil(us.width) + 4
+    let vw = ceil(vs.width) + 2
+    let vh = ceil(vs.height)
     if align == .left {
       dot.frame = NSRect(x: 0, y: 4, width: 6, height: 6)
       kicker.frame = NSRect(x: 11, y: 0, width: min(kw, max(1, bounds.width - 11)), height: 14)
-      value.frame = NSRect(x: 0, y: 15, width: vw, height: 17)
-      unit.frame = NSRect(x: value.frame.maxX + 1, y: 17.5, width: uw, height: 14)
+      value.frame = NSRect(x: 0, y: 14, width: vw, height: vh)
     } else {
       let topW = 6 + 5 + kw
       let topX = max(0, bounds.width - topW)
       dot.frame = NSRect(x: topX, y: 4, width: 6, height: 6)
       kicker.frame = NSRect(x: topX + 11, y: 0, width: kw, height: 14)
-      let botW = vw + 1 + uw
-      let botX = max(0, bounds.width - botW)
-      value.frame = NSRect(x: botX, y: 15, width: vw, height: 17)
-      unit.frame = NSRect(x: value.frame.maxX + 1, y: 17.5, width: uw, height: 14)
+      let botX = max(0, bounds.width - vw)
+      value.frame = NSRect(x: botX, y: 14, width: vw, height: vh)
     }
-  }
-}
-
-@MainActor
-private final class PaxTriSegmentBarView: NSView {
-  var onSelect: ((PaxTotalTrafficFilter) -> Void)?
-  private var proxy: CGFloat = 0
-  private var direct: CGFloat = 0
-  private var blocked: CGFloat = 0
-  private var activeFilter: PaxTotalTrafficFilter = .all
-  private var standby = false
-  private var proxyRect = NSRect.zero
-  private var directRect = NSRect.zero
-  private var blockedRect = NSRect.zero
-
-  override var isFlipped: Bool { true }
-
-  func apply(
-    proxy: CGFloat, direct: CGFloat, blocked: CGFloat, activeFilter: PaxTotalTrafficFilter,
-    standby: Bool = false
-  ) {
-    if self.proxy == proxy && self.direct == direct && self.blocked == blocked
-      && self.activeFilter == activeFilter && self.standby == standby
-    {
-      return
-    }
-    self.proxy = proxy
-    self.direct = direct
-    self.blocked = blocked
-    self.activeFilter = activeFilter
-    self.standby = standby
-    needsDisplay = true
-  }
-
-  override func mouseUp(with event: NSEvent) {
-    let pt = convert(event.locationInWindow, from: nil)
-    if proxyRect.contains(pt) { onSelect?(.proxy) }
-    else if directRect.contains(pt) { onSelect?(.direct) }
-    else if blockedRect.contains(pt) { onSelect?(.blocked) }
-  }
-
-  override func draw(_ dirtyRect: NSRect) {
-    let h = bounds.height
-    let w = bounds.width
-    let radius = h / 2
-    let total = proxy + direct + blocked
-    if total <= 0 {
-      PaxTheme.Color.cardBorder.withAlphaComponent(0.6).setFill()
-      NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-      proxyRect = .zero
-      directRect = .zero
-      blockedRect = .zero
-      return
-    }
-    let gap: CGFloat = 3
-    let showBlocked = blocked > 0
-    let activeSegments = (proxy > 0 ? 1 : 0) + (direct > 0 ? 1 : 0) + (showBlocked ? 1 : 0)
-    let avail = max(1, w - CGFloat(max(0, activeSegments - 1)) * gap)
-
-    var bW: CGFloat = showBlocked ? max(12, avail * (blocked / total)) : 0
-    let rem = max(0, avail - bW)
-    let pdTotal = max(0.001, proxy + direct)
-    let pW = proxy > 0 ? rem * (proxy / pdTotal) : 0
-    let dW = direct > 0 ? max(0, rem - pW) : 0
-    if pW == 0 && dW == 0 { bW = avail }
-
-    var x: CGFloat = 0
-    proxyRect = .zero
-    directRect = .zero
-    blockedRect = .zero
-
-    func drawSeg(_ segW: CGFloat, color: NSColor, filter: PaxTotalTrafficFilter) -> NSRect {
-      guard segW > 0 else { return .zero }
-      let rect = NSRect(x: x, y: 0, width: segW, height: h)
-      let dimmed = activeFilter != .all && activeFilter != filter
-      let alpha: CGFloat = dimmed ? 0.22 : (standby && activeFilter == .all ? 0.55 : 1.0)
-      color.withAlphaComponent(alpha).setFill()
-      NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-      x += segW + gap
-      return rect
-    }
-
-    proxyRect = drawSeg(pW, color: .systemBlue, filter: .proxy)
-    directRect = drawSeg(dW, color: PaxTheme.DashboardColor.green, filter: .direct)
-    blockedRect = drawSeg(bW, color: PaxTheme.DashboardColor.red, filter: .blocked)
   }
 }

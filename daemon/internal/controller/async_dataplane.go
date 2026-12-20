@@ -40,16 +40,16 @@ func (c *Controller) PrepareAsyncDataPlane(logs, traffic, icons, aiUsage bool) {
 		announceAIUsage: aiUsage,
 	}
 	if !logs {
-		close(p.logsReady)
+		p.logsOnce.Do(func() { close(p.logsReady) })
 	}
 	if !traffic {
-		close(p.trafficReady)
+		p.trafficOnce.Do(func() { close(p.trafficReady) })
 	}
 	if !icons {
-		close(p.iconsReady)
+		p.iconsOnce.Do(func() { close(p.iconsReady) })
 	}
 	if !aiUsage {
-		close(p.aiUsageReady)
+		p.aiUsageOnce.Do(func() { close(p.aiUsageReady) })
 	}
 	c.mu.Lock()
 	c.asyncPlane = p

@@ -19,23 +19,29 @@ type localNetworkSample struct {
 	at, previous, stableSince time.Time
 	epoch                     string
 	valid                     bool
+	watchHealthy              bool
 	ipv4Only                  bool
 	physical                  network.Physical
 	generation                uint64
 }
 
+func (s localNetworkSample) isFresh(now time.Time) bool {
+	return s.watchHealthy || now.Sub(s.at) <= pathSampleFreshness
+}
+
 func (p *physicalOwner) publishLocalSample(value network.Physical, err error) {
 	now := time.Now()
 	valid := err == nil && value.Name != "" && value.Index > 0 && value.Epoch != ""
+	watchHealthy := p.watchHealthy.Load()
 	p.mu.Lock()
 	old := p.local
 	generation := old.generation
 	since := old.stableSince
-	if old.valid != valid || old.epoch != value.Epoch || generation == 0 || now.Sub(old.at) > pathSampleFreshness {
+	if old.valid != valid || old.epoch != value.Epoch || generation == 0 || !old.isFresh(now) {
 		generation++
 		since = now
 	}
-	p.local = localNetworkSample{at: now, previous: old.at, stableSince: since, epoch: value.Epoch, valid: valid, ipv4Only: value.IPv4Only(), physical: value, generation: generation}
+	p.local = localNetworkSample{at: now, previous: old.at, stableSince: since, epoch: value.Epoch, valid: valid, watchHealthy: watchHealthy, ipv4Only: value.IPv4Only(), physical: value, generation: generation}
 	if p.changed != nil {
 		close(p.changed)
 	}
@@ -46,12 +52,21 @@ func (p *physicalOwner) publishLocalSample(value network.Physical, err error) {
 func (p *physicalOwner) localSnapshot() (localNetworkSample, <-chan struct{}) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.local, p.changed
+	s := p.local
+	s.watchHealthy = p.watchHealthy.Load()
+	return s, p.changed
 }
 
 func (s localNetworkSample) ready(after, now time.Time) bool {
-	return s.valid && !s.previous.Before(after) && !s.previous.Before(s.stableSince) &&
-		s.at.Sub(s.previous) >= pathStableInterval && now.Sub(s.at) <= pathSampleFreshness
+	if !s.valid || !s.isFresh(now) {
+		return false
+	}
+	if s.watchHealthy {
+		return !s.stableSince.IsZero() && now.Sub(s.stableSince) >= pathStableInterval &&
+			(!s.at.Before(after) || now.Sub(after) >= pathStableInterval)
+	}
+	return !s.previous.Before(after) && !s.previous.Before(s.stableSince) &&
+		s.at.Sub(s.previous) >= pathStableInterval
 }
 
 func waitLocalNetwork(ctx context.Context, p *physicalOwner, after time.Time) (localNetworkSample, error) {
@@ -61,21 +76,45 @@ func waitLocalNetwork(ctx context.Context, p *physicalOwner, after time.Time) (l
 	var first time.Time
 	var generation uint64
 	for {
+		now := time.Now()
 		value, changed := p.localSnapshot()
 		if value.generation != generation {
 			first = time.Time{}
 			generation = value.generation
 		}
-		if value.valid && !value.at.Before(after) && time.Since(value.at) <= pathSampleFreshness && first.IsZero() {
+		if value.valid && !value.at.Before(after) && value.isFresh(now) && first.IsZero() {
 			first = value.at
 		}
-		if value.ready(after, time.Now()) || value.valid && !first.IsZero() && value.at.Sub(first) >= pathStableInterval && time.Since(value.at) <= pathSampleFreshness {
+		if value.ready(after, now) || value.valid && !first.IsZero() && value.at.Sub(first) >= pathStableInterval && value.isFresh(now) {
 			return value, nil
+		}
+		var settle <-chan time.Time
+		var stopSettle func()
+		if value.watchHealthy && value.valid {
+			wait := pathStableInterval
+			if !value.stableSince.IsZero() {
+				if rem := pathStableInterval - now.Sub(value.stableSince); rem > 0 && rem < wait {
+					wait = rem
+				}
+			}
+			if rem := pathStableInterval - now.Sub(after); rem > 0 {
+				wait = max(wait, rem)
+			}
+			t := time.NewTimer(wait)
+			settle = t.C
+			stopSettle = func() { t.Stop() }
 		}
 		select {
 		case <-ctx.Done():
+			if stopSettle != nil {
+				stopSettle()
+			}
 			return value, ctx.Err()
 		case <-changed:
+			if stopSettle != nil {
+				stopSettle()
+			}
+		case <-settle:
 		}
 	}
 }
@@ -137,7 +176,10 @@ func (c *Controller) localNetworkChanged() {
 						trigger := "network_changed"
 						if !wasValid {
 							trigger = "network_return"
+							c.ensureReconciler().networkReturnedAt = time.Now()
 						}
+						c.resetCoreNetwork(trigger, !wasValid)
+						c.autoFailoverOnNetworkReturn()
 						c.beginPathCheck("", trigger, false, time.Now())
 					}
 				} else {
@@ -192,13 +234,14 @@ func (c *Controller) resumeWakeFollowup() {
 		follow.first = time.Time{}
 		follow.generation = sample.generation
 	}
-	if sample.valid && !sample.at.Before(follow.at) && time.Since(sample.at) <= pathSampleFreshness && follow.first.IsZero() {
+	now := time.Now()
+	if sample.valid && !sample.at.Before(follow.at) && sample.isFresh(now) && follow.first.IsZero() {
 		follow.first = sample.at
 	}
-	ready := sample.ready(follow.at, time.Now()) || sample.valid && !follow.first.IsZero() && sample.at.Sub(follow.first) >= pathStableInterval && time.Since(sample.at) <= pathSampleFreshness
+	ready := sample.ready(follow.at, now) || sample.valid && !follow.first.IsZero() && sample.at.Sub(follow.first) >= pathStableInterval && sample.isFresh(now)
 	// Leading-edge fast path: if we already have a fresh valid sample after follow.at,
-	// trigger immediately on the next tick without waiting for a second 2s poll.
-	if !ready && sample.valid && !sample.at.Before(follow.at) && time.Since(sample.at) <= pathSampleFreshness {
+	// trigger immediately without waiting for another poll.
+	if !ready && sample.valid && !sample.at.Before(follow.at) && sample.isFresh(now) {
 		ready = true
 	}
 	if !ready {

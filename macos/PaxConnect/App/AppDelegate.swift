@@ -7,31 +7,45 @@ private let startupLog = Logger(subsystem: "dev.moore.PaxConnect", category: "st
 
 /// App 生命周期与依赖装配（architecture.md §10：App target 只做组装）。
 ///
-/// 建窗口与唯一连接会话，把有序更新灌进 Store。
-/// 用户后台由 PaxdLauncher 作为子进程启动与退出。
+/// 二进程单引擎架构：单 UI 进程（常驻菜单栏 + 按需创建/关窗销毁的主窗）直连单一 root `pax-engine`。
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
   lazy var commandConnection = DaemonConnection(
-    socketPath: debugSocket ?? paxdSocket,
-    expectedOwnerPID: debugSocket == nil ? UInt32(ProcessInfo.processInfo.processIdentifier) : nil,
-    expectedFingerprint: debugSocket == nil ? DaemonInstaller.fingerprint : nil)
-  lazy var aiProfilesStore = AIProfilesStore(connection: commandConnection)
-  lazy var aiUsageStore = AIUsageDataStore(connection: commandConnection)
+    socketPath: resolvedEngineSocketPath,
+    expectedOwnerPID: nil,
+    expectedFingerprint: nil,
+    onStoreCommitted: { mask, _ in
+      Task { @MainActor in
+        PaxStorageWatcher.shared.notifyStoreCommitted(mask: mask)
+      }
+    },
+    onUserAlert: { payload in
+      Task { @MainActor in
+        MenuBarController.relayEngineUserAlert(payload)
+      }
+    },
+    onLiveTrafficWake: { [weak self] in
+      Task { @MainActor [weak self] in
+        self?.menuBarController?.wakeLiveSpeedFromEngine()
+      }
+    })
+  lazy var aiProfilesStore = AIProfilesStore(helper: .shared)
+  lazy var aiUsageStore = AIUsageDataStore(direct: .shared, helper: .shared)
   lazy var trafficAlertsStore = makeTrafficAlertsStore()
   lazy var trafficNotifications = TrafficAlertNotification(
     context: { [weak self] in self?.languageContext ?? .chinese },
-    openRoutes: { [weak self] in self?.windowController?.openMenuDestination(.routes) })
+    openRoutes: { [weak self] in self?.openMainWindow(destination: .routes) })
   lazy var updateDriver = AppUpdateDriver(
     connection: store,
     language: { [weak self] in self?.languageContext ?? .chinese },
     prepareForExit: { [weak self] in await self?.prepareForUpdateExit() }
   )
   lazy var appUpdateStore = updateDriver.makeStore()
-  private lazy var routesStore: RoutesStore = makeRoutesStore()
+  lazy var routesStore: RoutesStore = makeRoutesStore()
   private let diagnosticBrowser = DiagnosticBrowserOpener()
   private func makeRoutesStore() -> RoutesStore {
     let c = commandConnection
-    return RoutesStore(
+    let store = RoutesStore(
       preview: { try await c.previewRoutes($0, subscription: $1, sourceName: $2) },
       cancel: { try await c.cancelPreview($0) },
       cancelOperation: { try await c.cancelOperation($0) },
@@ -71,8 +85,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
       }, history: { try await c.routeHistory($0, cursor: $1) },
       periodUsage: { try await c.routeUsage($0, window: $1) },
+      directTrafficReader: .shared,
       usage: { try await c.routeUsage($0, cursor: $1, from: $2) },
       measurement: { try await c.measurement($0) })
+    store.seedFromLocalDisk()
+    return store
   }
   lazy var telemetry: TelemetryStore = makeTelemetry()
   private func makeTelemetry() -> TelemetryStore {
@@ -90,7 +107,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       detail: { try await c.logDetail($0) }, traffic: { try await c.queryTraffic($0) },
       trafficDetail: { try await c.trafficDetail($0) },
       clear: { try await c.clearLogs($0, at: $1) },
-      retention: { try await c.saveLogRetention($0, revision: $1, id: $2, at: $3) })
+      retention: { try await c.saveLogRetention($0, revision: $1, id: $2, at: $3) },
+      engineMetrics: { try await c.queryEngineMetrics() })
   }
   /// 各页刷新策略的唯一入口：由 Watch 更新驱动，页面通过 `bind` / `pageDidAppear` 接入。
   lazy var refresh = PaxRefresh(connection: commandConnection, telemetry: telemetry)
@@ -104,11 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NetworkDiagnosticHistory(
           url: $0.appendingPathComponent("Pax Connect/diagnostics/latest-network.json"))
       } : nil
-    let store = ConnectionStore(
+    return ConnectionStore(
       logCapacity: 20, daemonVersion: nil,
-      proxyCommand: { enabled in
-        try await connection.setProxyEnabled(enabled)
-      }, tlsCommand: { request in try await connection.updateRouteTLS(request) },
+      proxyCommand: { enabled in try await connection.setProxyEnabled(enabled) },
+      tlsCommand: { request in try await connection.updateRouteTLS(request) },
       routesStore: routesStore,
       trafficPathStore: TrafficPathStore(
         network: NetworkDiagnosticStore(
@@ -118,10 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openBrowser: { await diagnosticBrowser.open($0) },
             scanClaudeKeychain: { ClaudeKeychainScanner.scan() },
             browserPresentation: { [weak self] in
-              guard
-                self?.routesStore.capabilities.contains("network.browser_presentation.v1") == true
-              else { return nil }
-              return self?.language?.context.browserPresentation()
+              self?.language?.context.browserPresentation()
             },
             requestWithPresentation: {
               try await connection.inspectEnvironment(action: $0, sessionID: $1, presentation: $2)
@@ -133,7 +147,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recheck: { try await connection.trafficPathDiagnostics(recheck: true) }),
       reconnectCommand: { try await connection.reconnectProxy() },
       currentPathCommand: { try await connection.recheckCurrentPath($0) })
-    return store
   }
   lazy var powerForwarder = makePowerForwarder()
   private func makePowerForwarder() -> PowerEventForwarder {
@@ -150,17 +163,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   @objc private func didWake(_ notification: Notification) {
     powerForwarder.notify(sleeping: false)
   }
-  lazy var launcher = PaxdLauncher(
-    bundleURL: Bundle.main.bundleURL, ownerPID: ProcessInfo.processInfo.processIdentifier)
-  lazy var coreLauncher = CoreLauncher(
-    bundleURL: Bundle.main.bundleURL, ownerPID: ProcessInfo.processInfo.processIdentifier)
-  private lazy var coreAuthorization = AppSessionStore(
-    start: { [weak self] password in
-      guard let self, await DaemonInstaller.validateFull() == nil else {
-        throw AppSessionFailure.invalidBundle
-      }
-      try await self.coreLauncher.start(password: password)
-    }, stop: {})
+  var resolvedEngineSocketPath: String {
+    if let debugSocket { return debugSocket }
+    let customDataDir = ProcessInfo.processInfo.environment["PAX_DATA_DIR"] ?? ""
+    if !customDataDir.isEmpty {
+      let rootSock = EngineDaemonInstaller.isolatedRootSocketPath(dataDir: customDataDir)
+      if EngineDaemonInstaller.isSocketAvailable(at: rootSock) { return rootSock }
+      return unprivilegedEngineSocketPath
+    }
+    if EngineDaemonInstaller.isSocketAvailable() {
+      return EngineDaemonInstaller.engineSocketPath
+    }
+    return unprivilegedEngineSocketPath
+  }
+  var unprivilegedEngineSocketPath: String {
+    EngineDaemonInstaller.unprivilegedSocketPath(dataDir: resolvedDataDirectory)
+  }
+  var unprivilegedEngineProcess: Process?
+  lazy var coreAuthorization = makeCoreAuthorization()
   var authorizationController: AppSessionAuthorizationController?
   var authorizationTask: Task<Void, Never>?
   var paxdSocket = ""
@@ -171,7 +191,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let socket = ProcessInfo.processInfo.environment["PAX_SOCKET"] ?? ""
     return socket.isEmpty ? nil : socket
   }
-  var menuBar: MenuBarController?
+  var menuBarController: MenuBarController?
+  var windowDrainTask: Task<Void, Never>?
   var languageContext: PresentationContext { language?.context ?? .chinese }
   var language: InterfaceLanguageStore?
   var windowController: WorkbenchWindowController?
@@ -179,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Demo and external sockets are explicit development entry points.
   var usesWorkbench: Bool { ProcessInfo.processInfo.environment["PAX_MODE"] == "demo" }
   let launchStarted = ContinuousClock.now
-  var windowRevealed = false
+  var initialWindowRevealed = false
   var revealWindowTask: Task<Void, Never>?
   var connectionGeneration: UInt64 = 0
   var connectionTask: Task<Void, Never>?
@@ -210,59 +231,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
   private func finishLaunching() {
-    menuBar = MenuBarController(context: languageContext)
     if usesWorkbench {
       let window = WorkbenchWindowController(language: language)
       workbenchWindow = window
-      if let demo = window.menuDemoStore {
-        menuBar?.attach(
-          MenuBarMenuController(
-            demo: demo, language: language,
-            onNavigate: { [weak window] destination in
-              window?.openMenuDestination(destination)
-            },
-            onQuit: { NSApp.terminate(nil) }))
-        menuBar?.bindDemoSpeed(demo: demo)
-        let preview = NSMenuItem(
-          title: "菜单栏快捷菜单", action: #selector(previewStatusMenu), keyEquivalent: "")
-        preview.target = self
-        NSApp.mainMenu?.items.first { $0.title == "预览" }?.submenu?.addItem(preview)
-      }
       window.showWindow(nil)
       NSApp.activate(ignoringOtherApps: true)
       return
     }
-    if debugSocket == nil {
-      Task.detached(priority: .background) {
-        try? await Task.sleep(for: .seconds(2))
-        await MCPInstaller.refresh()
-      }
-    }
-    launcher.onUnexpectedExit = { [weak self] code in
-      self?.backendExited(code)
-    }
-    // Kick off daemon boot BEFORE constructing the AppKit window so pax-connectd initializes
-    // in parallel with UI & warm-snapshot assembly across CPU cores.
-    recoverBackend()
-    prepareLiveWindow()
-    if windowController?.hasWarmDashboardData == true {
-      revealLiveWindow(reason: "warm_snapshot")
-    } else {
-      revealWindowTask = Task { [weak self] in
-        try? await Task.sleep(for: .milliseconds(400))
-        guard !Task.isCancelled else { return }
-        self?.revealLiveWindow(reason: "deadline_400ms")
-      }
-    }
-  }
-
-  @objc private func previewStatusMenu() {
-    guard let view = workbenchWindow?.window?.contentView else { return }
-    menuBar?.showMenuPreview(in: view)
-  }
-
-  func prepareLiveWindow() {
-    guard windowController == nil else { return }
     let notifications = NSWorkspace.shared.notificationCenter
     notifications.addObserver(
       self, selector: #selector(willSleep(_:)), name: NSWorkspace.willSleepNotification, object: nil
@@ -272,38 +247,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     store.requestBackendRecovery = { [weak self] in self?.recoverBackend() }
     if debugSocket == nil {
       store.requestAuthorization = { [weak self] in self?.authorizeCore() }
+      Task.detached(priority: .background) {
+        try? await Task.sleep(for: .seconds(2))
+        await MCPInstaller.refresh()
+      }
     }
+    menuBarController = MenuBarController(
+      store: store,
+      routesStore: routesStore,
+      dataDirectory: resolvedDataDirectory,
+      languageContext: { [weak self] in self?.languageContext ?? .chinese },
+      onToggleProxy: { [weak self] in self?.toggleProxyFromMenu() },
+      onOpenDestination: { [weak self] dest in self?.openMainWindow(destination: dest) },
+      onQuit: { NSApp.terminate(nil) })
+
+    // Kick off single-engine connection concurrently with AppKit window layout & paint.
+    recoverBackend()
+    prepareLiveWindow()
+    if windowController?.hasWarmDashboardData == true {
+      revealInitialWindowIfNeeded(reason: "warm_snapshot")
+    } else {
+      // Zero-Flash Gate (M4): hold window until first-frame data lands, capped at 250ms.
+      revealWindowTask = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        self?.revealInitialWindowIfNeeded(reason: "deadline_250ms")
+      }
+    }
+  }
+
+  func prepareLiveWindow() {
+    guard windowController == nil else { return }
+    windowDrainTask?.cancel()
+    windowDrainTask = nil
     let mcpAccess = debugSocket == nil ? MCPInstaller.accessActions() : nil
+    let engineService: EngineServiceActions? =
+      debugSocket == nil
+      ? EngineDaemonInstaller.settingsActions(
+        commandConnection: commandConnection,
+        onAfterChange: { [weak self] in self?.recoverBackend() })
+      : nil
     let window = WorkbenchWindowController(
       routes: routesStore, connection: store, telemetry: telemetry,
       aiProfiles: aiProfilesStore,
       aiUsage: aiUsageStore, dashboardSources: DashboardSources(connection: commandConnection),
-      refresh: refresh, mcpAccess: mcpAccess, language: language, trafficAlerts: trafficAlertsStore,
+      refresh: refresh, mcpAccess: mcpAccess, engineService: engineService, language: language,
+      trafficAlerts: trafficAlertsStore,
       appUpdate: debugSocket == nil ? appUpdateStore : nil)
     windowController = window
-    menuBar?.attach(
-      MenuBarMenuController(
-        routes: routesStore, connection: store, language: language,
-        onNavigate: { [weak self] destination in
-          guard let self else { return }
-          if case .toggleProxy = destination, self.store.proxyConfirmationRoute == nil {
-            let enabled = !self.store.proxyEnabled
-            Task { await self.store.setProxyFromWorkbench(enabled) }
-          } else {
-            self.windowController?.openMenuDestination(destination)
-          }
-        }, onQuit: { NSApp.terminate(nil) }))
-    menuBar?.bindFailoverConnection(store) { [weak self] in self?.languageContext ?? .chinese }
-    menuBar?.bindSpeed(connection: store)
-    if debugSocket == nil {
-      menuBar?.bindUpdateStore(appUpdateStore) { [weak self] in self?.languageContext ?? .chinese }
-    }
+    window.onWindowClosed = { [weak self] in self?.handleMainWindowClosed() }
   }
 
-  func revealLiveWindow(reason: String) {
+  func revealInitialWindowIfNeeded(reason: String) {
+    guard !initialWindowRevealed else { return }
     prepareLiveWindow()
-    guard !windowRevealed else { return }
-    windowRevealed = true
+    initialWindowRevealed = true
     revealWindowTask?.cancel()
     revealWindowTask = nil
     windowController?.showWindow(nil)
@@ -314,51 +312,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     startupLog.notice(
       "startup_window_revealed reason=\(reason, privacy: .public) elapsed_ms=\(ms, privacy: .public)"
     )
-  }
-
-  private func authorizeCore() {
-    windowController?.window?.deminiaturize(nil)
-    windowController?.showWindow(nil)
-    NSApp.activate(ignoringOtherApps: true)
-    guard terminationTask == nil, authorizationTask == nil, authorizationController == nil,
-      let window = windowController?.window
-    else { return }
-    let token = store.coreAuthorizationToken
-    store.authorizationSheetPresented = true
-    authorizationTask = Task { [weak self] in
-      guard let self else { return }
-      self.coreAuthorization.markUnavailable()
-      await self.coreAuthorization.start()
-      guard !Task.isCancelled, self.terminationTask == nil,
-        token == self.store.coreAuthorizationToken, self.store.needsServiceAuthorization
-      else {
-        self.store.authorizationSheetPresented = false
-        self.authorizationTask = nil
-        return
-      }
-      if self.coreAuthorization.state == .running {
-        self.store.authorizationSheetPresented = false
-        await self.store.resumeProxyAfterAuthorization(token: token)
-      } else {
-        let controller = AppSessionAuthorizationController(
-          store: self.coreAuthorization,
-          context: self.language?.context ?? .chinese,
-          onReady: { [weak self] in
-            guard let self else { return }
-            self.store.authorizationSheetPresented = false
-            self.authorizationController?.dismiss(nil)
-            self.authorizationController = nil
-            Task { await self.store.resumeProxyAfterAuthorization(token: token) }
-          },
-          onCancel: { [weak self] in
-            self?.store.cancelCoreAuthorization()
-            self?.authorizationController = nil
-          })
-        self.authorizationController = controller
-        window.contentViewController?.presentAsSheet(controller)
-      }
-      self.authorizationTask = nil
-    }
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
@@ -376,25 +329,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    if !flag { (windowController ?? workbenchWindow)?.showWindow(nil) }
+    if usesWorkbench {
+      if !flag { workbenchWindow?.showWindow(nil) }
+      return true
+    }
+    if !flag { openMainWindow(destination: .openMainWindow) }
     return true
   }
 
-  /// 关掉主窗口不退出 App：代理与后台服务与窗口无关（§19.1 稳定性要求）。
+  /// 关掉主窗口不退出 App：单 UI 进程保留常驻菜单栏与后台连接，主窗对象树已彻底销毁。
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     false
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    windowDrainTask?.cancel()
     revealWindowTask?.cancel()
     windowController?.flushWarmCache()
-    menuBar?.stop()
     diagnosticBrowser.stopPreservingFocus()
     workbenchWindow?.stopDemo()
     stableBackendTask?.cancel()
     startupTask?.cancel()
     connectionGeneration &+= 1
     connectionTask?.cancel()
+    menuBarController?.stop()
+    stopUnprivilegedEngineAsync()
   }
-
 }

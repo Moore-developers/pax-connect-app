@@ -2,6 +2,52 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.0.0",
+      "date": "2026-12-19",
+      "zh": {
+        "headline": "Pax Connect 2.0 正式发布：二进程单引擎架构合流，零 gRPC 裸帧通信、多调用轻量 CLI 瘦身、全闭环故障自愈与精确引擎性能监控",
+        "highlights": [
+          {
+            "title": "二进程单引擎架构与零轮询事件驱动",
+            "detail": "将控制面、sing-box 内核与状态写入合流为统一引擎 Pax Engine，并把常驻菜单栏合入 Pax Connect 单一界面进程；全面切至 4KB live.shm、12B UDS 裸帧与 SQLite WAL 只读直查，关窗即销毁主窗视图与读句柄释放内存。"
+          },
+          {
+            "title": "L0–L3 自动故障转移与 Wi-Fi 断网重连自愈",
+            "detail": "新增域隔离 DNS 重置、内核并发候选竞速（First-Healthy-Wins）、失败域多样性打分、活跃流量门控主线回切与断网重连热身守卫，解决 Wi-Fi 抖动误判全节点不可用、恢复网络闪烁与离线状态被覆盖问题。"
+          },
+          {
+            "title": "Pax Connect / Pax Engine 真实性能监控",
+            "detail": "关于页改为按需自采 Pax Connect 与 Pax Engine 双进程 CPU 和真实物理内存（phys_footprint，不含磁盘映射缓存），零后台定时唤醒并移除整机进程表扫描。"
+          },
+          {
+            "title": "轻量辅助 CLI 合包瘦身、MCP 修复与代码清理",
+            "detail": "将 pax-mcp、pax-mcp-launcher 与 pax-ai-helper 合并为单一零 sing-box / 零 gRPC 多调用二进制并修复 2.0 引擎拨号与 --app-bundle 下直读 SQLite 问题；移除 5 个零调用 RPC 与遗留死代码，修复分流页 Watch 序号断层假重连、通道状态空转，补齐流量监控右键固定线路菜单，并固定防漏浮层浅色卡片风格。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Pax Connect 2.0 GA: converged two-process single-engine architecture, zero-gRPC raw framing, merged lightweight CLI, closed-loop failover self-healing, and exact engine telemetry",
+        "highlights": [
+          {
+            "title": "Two-Process Single-Engine & Event-Driven Runtime",
+            "detail": "Converged control plane, embedded sing-box core, and SQLite writes into Pax Engine and merged the resident menu bar into Pax Connect over 4KB live.shm, 12B raw UDS frames, and read-only WAL direct queries; closing the main window destroys its view tree and reader handles."
+          },
+          {
+            "title": "L0–L3 Auto-Failover & Wi-Fi Reconnect Self-Healing",
+            "detail": "Added scoped DNS resets, in-kernel candidate racing (First-Healthy-Wins), failure-domain diversity scoring, active-traffic-gated sticky primary return, and Wi-Fi warmup guards to eliminate false all-routes-unreachable failures and offline status overwrites."
+          },
+          {
+            "title": "Exact Pax Connect & Pax Engine Telemetry",
+            "detail": "About health cards now display on-demand self-sampled CPU and phys_footprint (excluding mmap cache) for both Pax Connect and Pax Engine with zero background timers and no process-table forks."
+          },
+          {
+            "title": "Merged Multi-Call CLI, MCP Fixes & Cleanup",
+            "detail": "Merged pax-mcp, pax-mcp-launcher, and pax-ai-helper into a single zero-sing-box / zero-gRPC binary and fixed 2.0 engine dialing plus direct SQLite reads under --app-bundle; removed 5 unused RPCs and dead code, fixed zero-view Watch seq gaps, endless routing_changed spinners, Traffic Monitor pin-to-route context menus, and pinned the leak-guard popover to light card styling."
+          }
+        ]
+      }
+    },
+    {
       "version": "1.14.0",
       "date": "2026-12-16",
       "zh": {

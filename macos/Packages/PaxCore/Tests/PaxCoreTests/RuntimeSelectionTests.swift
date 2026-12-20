@@ -23,12 +23,6 @@ import Testing
       .ready(
         DaemonHandshake(
           daemonVersion: "test", protocolVersion: 4, snapshotSeq: 1,
-          capabilities: ["routes.select.off"]), snapshot))
-    #expect(!store.canSelectRoute)
-    store.consume(
-      .ready(
-        DaemonHandshake(
-          daemonVersion: "test", protocolVersion: 4, snapshotSeq: 1,
           capabilities: ["routes.select.off", "routes.select.running"]), snapshot))
     #expect(store.canSelectRoute)
     await store.selectRoute("b")

@@ -116,10 +116,9 @@ final class MeasurementSettingsViewController: NSViewController, InterfaceLangua
     for picker in [latencyMode, downloadMode] { picker.isEnabled = available }
     latency.isEnabled = available && latencyMode.indexOfSelectedItem == 1
     download.isEnabled = available && downloadMode.indexOfSelectedItem == 1
-    let exitSupported = routes.capabilities.contains("measurement.exit_pool.v1")
-    exitMode.isEnabled = available && exitSupported
-    exit.isEnabled = available && exitSupported && exitMode.indexOfSelectedItem == 1
-    if exitSupported && exitMode.indexOfSelectedItem == 0 { exit.stringValue = "8" }
+    exitMode.isEnabled = available
+    exit.isEnabled = available && exitMode.indexOfSelectedItem == 1
+    if exitMode.indexOfSelectedItem == 0 { exit.stringValue = "8" }
     saveButton.isEnabled = available
     resetButton.isEnabled = available
     retryButton.isEnabled = routes.connected && task == nil
@@ -158,7 +157,7 @@ final class MeasurementSettingsViewController: NSViewController, InterfaceLangua
       (latencyMode, value.latencyMode), (downloadMode, value.downloadMode),
     ] { picker.selectItem(at: value == "manual" ? 1 : value == "auto" ? 2 : 0) }
     exitMode.selectItem(at: value.exitMode == "manual" ? 1 : 0)
-    if routes.capabilities.contains("measurement.exit_pool.v1"), value.exitMode != "manual" {
+    if value.exitMode != "manual" {
       exit.stringValue = "8"
     }
     updateAvailability()
@@ -176,9 +175,7 @@ final class MeasurementSettingsViewController: NSViewController, InterfaceLangua
     value.download = d
     value.mode = "manual"
     value.latencyMode = ["default", "manual", "auto"][max(0, latencyMode.indexOfSelectedItem)]
-    if routes.capabilities.contains("measurement.exit_pool.v1") {
-      value.exitMode = exitMode.indexOfSelectedItem == 1 ? "manual" : "auto"
-    }
+    value.exitMode = exitMode.indexOfSelectedItem == 1 ? "manual" : "auto"
     value.downloadMode = ["default", "manual", "auto"][max(0, downloadMode.indexOfSelectedItem)]
     showFeedback("settings.saving")
     task = Task { [weak self, routes] in
@@ -207,7 +204,7 @@ final class MeasurementSettingsViewController: NSViewController, InterfaceLangua
     exit.stringValue = String(baseline.exit)
     download.stringValue = String(baseline.download)
     for picker in [latencyMode, exitMode, downloadMode] { picker.selectItem(at: 0) }
-    if routes.capabilities.contains("measurement.exit_pool.v1") { exit.stringValue = "8" }
+    exit.stringValue = "8"
     savePreferences()
   }
 }

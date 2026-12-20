@@ -98,11 +98,13 @@ final class DashboardObjectTextView: NSView {
   }
 }
 
-/// Col 3 (Dashboard): Compact left-aligned "● 182 ms" single-line latency readout.
+/// Col 3 (Dashboard): Compact left-aligned "● 182 ms" single-line latency readout with 120Hz easing.
 @MainActor
 final class DashboardLatencyCell: NSView {
   private let dot = NSView()
-  private let label = PaxText.label("", font: PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont))
+  private let label = PaxAnimatedMetricLabel(
+    font: PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont),
+    format: { DashboardColumnFormatting.latencyText(UInt64(max(0, $0.rounded()))) })
 
   init(ms: UInt64?, context: PresentationContext) {
     super.init(frame: .zero)
@@ -111,28 +113,23 @@ final class DashboardLatencyCell: NSView {
     label.lineBreakMode = .byTruncatingTail
     addSubview(dot)
     addSubview(label)
-    update(ms: ms, context: context)
+    update(ms: ms, context: context, animated: false)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
   override var isFlipped: Bool { true }
 
-  func update(ms: UInt64?, context: PresentationContext) {
+  func update(ms: UInt64?, context: PresentationContext, animated: Bool = true) {
     let measured = (ms ?? 0) > 0
     dot.isHidden = !measured
     if let ms, ms > 0 {
       dot.layer?.backgroundColor = PaxRTTColor.solid(Double(ms)).cgColor
+      label.textColor = PaxTheme.Color.text
+      label.setNumericValue(Double(ms), fallback: "—", animated: animated)
+    } else {
+      label.textColor = PaxTheme.Color.textSecondary
+      label.setNumericValue(nil, fallback: "—", animated: false)
     }
-    let bodyFont = NSFont.monospacedDigitSystemFont(ofSize: PaxTheme.Dashboard.bodyFont, weight: .regular)
-    let attr = NSAttributedString(
-      string: DashboardColumnFormatting.latencyText(ms),
-      attributes: [
-        .font: bodyFont,
-        .foregroundColor: measured ? NSColor.labelColor : PaxTheme.Color.textSecondary,
-      ])
-    if label.attributedStringValue != attr {
-      label.attributedStringValue = attr
-      needsLayout = true
-    }
+    needsLayout = true
   }
 
   override var intrinsicContentSize: NSSize {
@@ -153,27 +150,25 @@ final class DashboardLatencyCell: NSView {
   }
 }
 
-/// Col 4 (Dashboard): Left-aligned vertically centered connection count.
+/// Col 4 (Dashboard): Animated numeric connection count cell.
 @MainActor
 final class DashboardCountCell: NSView {
-  private let label = PaxText.label(
-    "—", font: NSFont.monospacedDigitSystemFont(ofSize: PaxTheme.Dashboard.bodyFont, weight: .regular))
+  private let label = PaxAnimatedMetricLabel(
+    font: NSFont.monospacedDigitSystemFont(ofSize: PaxTheme.Dashboard.bodyFont, weight: .regular))
 
   init(connections: UInt64) {
     super.init(frame: .zero)
     label.alignment = .left
     label.lineBreakMode = .byTruncatingTail
     addSubview(label)
-    update(connections: connections)
+    update(connections: connections, animated: false)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
   override var isFlipped: Bool { true }
 
-  func update(connections: UInt64) {
-    let text = connections > 0 ? "\(connections)" : "—"
-    if label.stringValue != text {
-      label.stringValue = text
-      label.textColor = connections > 0 ? NSColor.labelColor : PaxTheme.Color.textSecondary
+  func update(connections: UInt64, animated: Bool = true) {
+    label.textColor = connections > 0 ? NSColor.labelColor : PaxTheme.Color.textSecondary
+    if label.setNumericValue(connections > 0 ? Double(connections) : nil, fallback: "—", animated: animated) {
       needsLayout = true
     }
   }

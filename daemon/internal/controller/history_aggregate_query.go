@@ -143,6 +143,28 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 			}
 			i := v.Identity
 			i.Name = storedAggregateName(i)
+			// Read-time projection for historical rows written before unified 5-level classification:
+			// promote legacy system-dimension tools (e.g. codex/node/go/curl) into application with
+			// version-normalized canonical IDs so old 30d history merges cleanly without DB rebuild.
+			if (i.Dimension == "system" || i.Dimension == "application") &&
+				(i.Kind == "tool" || strings.HasPrefix(i.Object, "process:")) {
+				re := config.ClassifyTrafficSource(config.FlowFact{
+					ApplicationID: i.Object,
+					Application:   i.Name,
+				})
+				switch re.Kind {
+				case "app", "tool":
+					i.Dimension = "application"
+					i.Kind = re.Kind
+					i.Object = re.ID
+					i.Name = re.Name
+				case "system":
+					i.Dimension = "system"
+					i.Kind = "system"
+					i.Object = re.ID
+					i.Name = re.Name
+				}
+			}
 			if q.Direction != "" && q.Direction != "all" && i.Direction != q.Direction && i.Dimension != "dns" {
 				return nil
 			}
@@ -256,7 +278,7 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 		if !search.includesRow(row, q.Dimension) {
 			continue
 		}
-		if q.Dimension != "application" || row.SourceKind != "unknown" && row.SourceKind != "tool" {
+		if q.Dimension != "application" || row.SourceKind != "unknown" {
 			for bin, v := range g.bins {
 				if network[bin] == nil {
 					network[bin] = &aggregateBucket{At: v.At}
@@ -301,15 +323,9 @@ func (c *Controller) aggregateTrafficRead(ctx context.Context, q *pb.TrafficQuer
 				row.Kind = "system"
 			}
 			r.rows = append(r.rows, row)
-			if q.Dimension == "application" && row.SourceKind == "tool" {
-				r.otherProcessUpload += row.Upload
-				r.otherProcessDownload += row.Download
-				r.otherProcessConnections += row.Connections
-			} else {
-				r.upload += row.Upload
-				r.download += row.Download
-				r.connections += row.Connections
-			}
+			r.upload += row.Upload
+			r.download += row.Download
+			r.connections += row.Connections
 		}
 		r.bytes += proto.Size(row) + len(row.LatencySamples)*128
 		if r.bytes > 24<<20 {

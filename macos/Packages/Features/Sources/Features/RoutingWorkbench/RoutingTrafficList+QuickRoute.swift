@@ -48,7 +48,10 @@ extension RoutingTrafficList {
     let displayName = fact.name.isEmpty ? target : fact.name
     let lowerTarget = target.lowercased()
     let isCoreProcess =
-      method == .process && (lowerTarget.contains("pax-connectd") || lowerTarget.contains("pax-core"))
+      method == .process
+      && (lowerTarget.contains("pax-engine")
+        || lowerTarget.contains("pax-connectd")
+        || lowerTarget.contains("pax-core"))
 
     menu.addItem(.separator())
 

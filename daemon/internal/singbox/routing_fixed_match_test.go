@@ -46,7 +46,7 @@ func TestUnavailableFixedRouteReportsRejectionFromTunPreMatch(t *testing.T) {
 	}
 	router := r.current().Instance().Box().Router()
 	stun := []byte{0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
-	verdict := adapter.JudgeFlow(router, "tun-in", "tun", syscall.IPPROTO_UDP,
+	verdict := adapter.JudgeFlow(router, adapter.InboundContext{Inbound: "tun-in", InboundType: "tun"}, syscall.IPPROTO_UDP,
 		netip.MustParseAddrPort("172.29.231.1:40001"), netip.MustParseAddrPort("203.0.113.1:3478"), stun)
 	if verdict.Action != tun.ActionReject {
 		t.Fatalf("tun verdict = %v, want reject", verdict.Action)

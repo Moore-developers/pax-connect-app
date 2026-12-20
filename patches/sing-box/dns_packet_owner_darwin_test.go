@@ -69,3 +69,66 @@ func TestPaxDNSPacketOwnerDualStack(t *testing.T) {
 		t.Fatalf("IPv6 dual-stack wildcard can also have sent the packet: %v", err)
 	}
 }
+
+func makeRawDarwinUDPPCB(localAddr, remoteAddr netip.Addr, localPort, remotePort uint16, pid uint32, uid int32, vflag byte) []byte {
+	rec := make([]byte, structSize)
+	rec[darwinXinpcbVFlag] = vflag
+	binary.BigEndian.PutUint16(rec[darwinXinpcbLocalPort:], localPort)
+	binary.BigEndian.PutUint16(rec[darwinXinpcbForeignPort:], remotePort)
+	if localAddr.Is4() {
+		a4 := localAddr.As4()
+		copy(rec[darwinXinpcbLocalAddr+darwinXinpcbIPv4Addr:], a4[:])
+	} else if localAddr.Is6() {
+		a16 := localAddr.As16()
+		copy(rec[darwinXinpcbLocalAddr:], a16[:])
+	}
+	if remoteAddr.Is4() {
+		a4 := remoteAddr.As4()
+		copy(rec[darwinXinpcbForeignAddr+darwinXinpcbIPv4Addr:], a4[:])
+	} else if remoteAddr.Is6() {
+		a16 := remoteAddr.As16()
+		copy(rec[darwinXinpcbForeignAddr:], a16[:])
+	}
+	so := rec[darwinXsocketOffset:]
+	binary.NativeEndian.PutUint32(so[darwinXsocketUID:], uint32(uid))
+	binary.NativeEndian.PutUint32(so[darwinXsocketLastPID:], pid)
+	return rec
+}
+
+func TestPaxDNSPacketOwnerRawMatchesParsed(t *testing.T) {
+	source := netip.MustParseAddrPort("127.0.0.1:43210")
+	destination := netip.MustParseAddrPort("127.0.0.1:53")
+	buf := make([]byte, darwinXinpgenSize)
+	for p := uint16(10000); p < 10200; p++ {
+		buf = append(buf, makeRawDarwinUDPPCB(netip.MustParseAddr("127.0.0.1"), netip.IPv4Unspecified(), p, 0, 99, 501, 0x1)...)
+	}
+	buf = append(buf, makeRawDarwinUDPPCB(source.Addr(), destination.Addr(), source.Port(), destination.Port(), 42, 501, 0x1)...)
+
+	owner, err := matchDarwinDNSPacketOwnerRaw(buf, structSize, false, source, destination)
+	if err != nil || owner.pid != 42 || owner.uid != 501 {
+		t.Fatalf("raw match = (%+v, %v), want pid=42 uid=501", owner, err)
+	}
+	// Adding a second process on the same unconnected port must return ErrNotFound.
+	conflictBuf := append(append([]byte(nil), buf...), makeRawDarwinUDPPCB(netip.IPv4Unspecified(), netip.IPv4Unspecified(), source.Port(), 0, 77, 501, 0x1)...)
+	if _, err := matchDarwinDNSPacketOwnerRaw(conflictBuf, structSize, false, source, destination); err != ErrNotFound {
+		t.Fatalf("expected ErrNotFound on shared port conflict, got %v", err)
+	}
+}
+
+func BenchmarkPaxDNSPacketOwnerRaw(b *testing.B) {
+	source := netip.MustParseAddrPort("127.0.0.1:43210")
+	destination := netip.MustParseAddrPort("127.0.0.1:53")
+	buf := make([]byte, darwinXinpgenSize)
+	for p := uint16(10000); p < 10250; p++ {
+		buf = append(buf, makeRawDarwinUDPPCB(netip.MustParseAddr("127.0.0.1"), netip.IPv4Unspecified(), p, 0, 99, 501, 0x1)...)
+	}
+	buf = append(buf, makeRawDarwinUDPPCB(source.Addr(), destination.Addr(), source.Port(), destination.Port(), 42, 501, 0x1)...)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		owner, err := matchDarwinDNSPacketOwnerRaw(buf, structSize, false, source, destination)
+		if err != nil || owner.pid != 42 {
+			b.Fatalf("unexpected (%+v, %v)", owner, err)
+		}
+	}
+}

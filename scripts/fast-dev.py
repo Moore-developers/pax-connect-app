@@ -170,19 +170,6 @@ def collect_module_maps():
     if mm_dir.is_dir():
         for p in sorted(mm_dir.glob('*.modulemap')):
             maps.append(str(p))
-    checkouts = ROOT / 'build/DerivedData/SourcePackages/checkouts'
-    if checkouts.is_dir():
-        for rel in (
-            'swift-nio/Sources/CNIOWindows/include/module.modulemap',
-            'swift-nio-ssl/Sources/CNIOBoringSSL/include/module.modulemap',
-            'swift-crypto/Sources/CCryptoBoringSSL/include/module.modulemap',
-            'swift-crypto/Sources/CXKCP/include/module.modulemap',
-            'swift-crypto/Sources/CXKCPShims/include/module.modulemap',
-            'swift-atomics/Sources/_AtomicsShims/include/module.modulemap',
-        ):
-            p = checkouts / rel
-            if p.is_file():
-                maps.append(str(p))
     return maps
 
 

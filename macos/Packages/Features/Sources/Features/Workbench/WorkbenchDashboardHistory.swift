@@ -79,16 +79,55 @@ extension WorkbenchDashboardViewController {
     let date = calendarIdentity
     switch group {
     case .today:
-      guard telemetry.trafficAvailable else { return }
       let facts = telemetry.trafficDataInvalidationGeneration
+      let now = Date()
+      let cal = Calendar.current
+      let startOfMonth =
+        cal.date(from: cal.dateComponents([.year, .month], from: now))
+        ?? now.addingTimeInterval(-30 * 86_400)
+      async let directTotalsTask = PaxTrafficReadStore.shared.queryWindowTotals(
+        from: date.day, to: now)
+      async let monthTotalsTask = PaxTrafficReadStore.shared.queryWindowTotals(
+        from: startOfMonth, to: now)
       var query = TrafficFilter()
-      query.until = Date()
+      query.until = now
       query.window = "today"
-      query.dimension = "network"
+      query.dimension = "route"
       do {
-        let page = try await telemetry.traffic(query, force: true)
+        let page: TrafficPage
+        if let direct = await PaxTrafficReadStore.shared.queryTrafficPage(
+          filter: query, history: telemetry.history)
+        {
+          page = direct
+        } else {
+          guard telemetry.trafficAvailable else { return }
+          query.dimension = "network"
+          page = try await telemetry.traffic(query, force: true)
+        }
+        let directTotals = await directTotalsTask
+        let directMonth = await monthTotalsTask
         guard accepts(session, date: date), facts == telemetry.trafficDataInvalidationGeneration
         else { return }
+        if let directTotals {
+          live.directTodayTotals = directTotals
+          if let directMonth {
+            let todayProxied = directTotals.proxyUpload &+ directTotals.proxyDownload
+            let todayDirect = directTotals.directUpload &+ directTotals.directDownload
+            live.monthTotals = (
+              now,
+              directMonth.upload,
+              directMonth.download,
+              directMonth.proxyUpload &+ directMonth.proxyDownload,
+              directMonth.directUpload &+ directMonth.directDownload,
+              directMonth.blockedCount,
+              directTotals.upload,
+              directTotals.download,
+              todayProxied,
+              todayDirect,
+              directTotals.blockedCount
+            )
+          }
+        }
         todayPage = page
         live.trafficFailed = false
         live.trafficTrendPage = nil
@@ -130,23 +169,11 @@ extension WorkbenchDashboardViewController {
       }
       applyTraffic()
     case .analysis:
-      if let digest = telemetry.dashboardDigest, digest.hydrated,
-        analysisStore.direction == .all, analysisStore.search.isEmpty
-      {
-        analysisStore.applyDashboardDigest(digest)
-        presentAnalysis()
-        return
-      }
       await analysisStore.reloadLive(force: true, automatic: true)
       guard accepts(session, date: date) else { return }
     case .route: await reloadTrend()
     case .usage: return
     case .activity:
-      if let digest = telemetry.dashboardDigest, digest.hydrated {
-        applyDashboardDigest(digest)
-        return
-      }
-      guard telemetry.available, telemetry.logViewsAvailable else { return }
       let invalidation = telemetry.invalidationGeneration
       async let problems: Void = reloadActivityView(
         "problems", session: session, date: date, invalidation: invalidation)
@@ -213,47 +240,39 @@ extension WorkbenchDashboardViewController {
       }
     }
   }
-  func reloadUsage(refresh: Bool = true) async {
-    guard canReadDashboard, let sources, let telemetry else { return }
-    let generation = telemetry.aiUsage?.generation ?? 0
-    let revision = telemetry.aiUsage?.revision ?? 0
-    let session = telemetry.sessionGeneration
-    let date = calendarIdentity
-    let now = Date()
-    let start =
-      Calendar.current.date(
-        byAdding: .day, value: 1 - DashboardUsageProjection.dayCount, to: date.day) ?? now
-    do {
-      let page = try await sources.aiUsage(start, now.addingTimeInterval(3600))
-      guard accepts(session, date: date), generation == (telemetry.aiUsage?.generation ?? 0),
-        page.state.generation == generation,
-        page.state.revision >= (telemetry.aiUsage?.revision ?? revision)
-      else { return }
-      live.usageBuckets = page.buckets
-      live.usageState = telemetry.aiUsage ?? page.state
-      live.usageUpdated = Date()
-      live.usageLoaded = true
-      live.usageFailed = false
-    } catch {
-      guard accepts(session, date: date), generation == (telemetry.aiUsage?.generation ?? 0) else {
-        return
-      }
-      live.usageFailed = true
-    }
-    live.usageGeneration = generation
-    live.usageSession = session
-    if refresh { applyUsage() }
-  }
   private func reloadActivityView(
     _ view: String, session: UInt64, date: DashboardCalendarIdentity, invalidation: UInt64
   ) async {
     guard let telemetry else { return }
+    let now = Date()
+    let startHistory = telemetry.history
+    // Channel B: direct read-only SQLite WAL query from logs.db (< 1 ms, 0 RPC).
+    if let directItems = await PaxLogsReadStore.shared.queryProductLogs(
+      view: view, from: date.day, until: now, limit: 20)
+    {
+      guard accepts(session, date: date),
+        !telemetry.logsInvalidated(since: startHistory, from: date.day)
+      else { return }
+      live.activityInvalidation = telemetry.invalidationGeneration
+      live.activityHistory = telemetry.history
+      if view == "problems" {
+        live.problems = directItems
+        live.problemsLoaded = true
+        live.problemsFailed = false
+      } else {
+        live.operations = directItems
+        live.operationsLoaded = true
+        live.operationsFailed = false
+      }
+      applyActivity(problems: view == "problems", operations: view == "operations")
+      return
+    }
+    guard telemetry.available, telemetry.logViewsAvailable else { return }
     var query = LogFilter()
     query.view = view
     query.from = date.day
-    query.until = Date()
+    query.until = now
     query.limit = 20
-    let startHistory = telemetry.history
     do {
       let page = try await telemetry.logs(query, force: true)
       guard accepts(session, date: date),

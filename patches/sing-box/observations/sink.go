@@ -5,11 +5,44 @@ package paxobs
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+var (
+	flowIDPrefix [8]byte
+	flowIDSeq    atomic.Uint64
+)
+
+func init() {
+	if _, err := rand.Read(flowIDPrefix[:]); err != nil {
+		binary.BigEndian.PutUint64(flowIDPrefix[:], uint64(time.Now().UnixNano()))
+	}
+}
+
+func nextFlowID() string {
+	var raw [16]byte
+	copy(raw[:8], flowIDPrefix[:])
+	binary.BigEndian.PutUint64(raw[8:], flowIDSeq.Add(1))
+	var dst [32]byte
+	hex.Encode(dst[:], raw[:])
+	return string(dst[:])
+}
+
+// ByteBinder optionally binds a direct per-flow byte counter callback once at
+// tracker creation time so per-packet updates bypass context lookups, event
+// struct copies, and flow map hashing. Returning nil falls back to Emit.
+type ByteBinder func(flowID string) func(upload, download int64)
+
+type byteBinderKey struct{}
+
+// WithByteBinder attaches an optional fast-path byte binder to the runtime context.
+func WithByteBinder(ctx context.Context, binder ByteBinder) context.Context {
+	return context.WithValue(ctx, byteBinderKey{}, binder)
+}
 
 // Event contains value-only runtime evidence. The consumer must not block forwarding.
 type Event struct {
@@ -46,11 +79,7 @@ func WithConnection(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(flowKey{}).(*flowState); ok {
 		return ctx
 	}
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return ctx
-	}
-	return context.WithValue(ctx, flowKey{}, &flowState{id: hex.EncodeToString(b[:])})
+	return context.WithValue(ctx, flowKey{}, &flowState{id: nextFlowID()})
 }
 
 // ID returns the identity only when established at the routing boundary.
@@ -123,14 +152,8 @@ func DialResult(ctx context.Context, err error, ready bool) {
 	}
 }
 
-// ResponseReceived observes the first inbound payload on the existing tracker.
-// It proves the channel responded, while duration remains an upper bound.
-func ResponseReceived(ctx context.Context, bytes int64) {
-	if bytes <= 0 {
-		return
-	}
-	s, ok := ctx.Value(flowKey{}).(*flowState)
-	if !ok || s.responded.Load() {
+func (s *flowState) markResponded(emit func(Event)) {
+	if s.responded.Load() {
 		return
 	}
 	s.mu.Lock()
@@ -142,7 +165,65 @@ func ResponseReceived(ctx context.Context, bytes int64) {
 	s.ready = true
 	start := s.dial
 	s.mu.Unlock()
-	Emit(ctx, Event{Stage: "response", Duration: time.Since(start), Rule: "first_response"})
+	if emit != nil {
+		emit(Event{ID: s.id, Stage: "response", Duration: time.Since(start), Rule: "first_response", At: time.Now()})
+	}
+}
+
+// ResponseReceived observes the first inbound payload on the existing tracker.
+// It proves the channel responded, while duration remains an upper bound.
+func ResponseReceived(ctx context.Context, bytes int64) {
+	if bytes <= 0 {
+		return
+	}
+	s, ok := ctx.Value(flowKey{}).(*flowState)
+	if !ok || s.responded.Load() {
+		return
+	}
+	emit, _ := ctx.Value(sinkKey{}).(func(Event))
+	s.markResponded(emit)
+}
+
+// BindByteCounters resolves per-connection upload/download observers once at
+// tracker creation so the packet hot path performs zero context lookups.
+func BindByteCounters(ctx context.Context) (onUpload func(int64), onDownload func(int64)) {
+	emit, _ := ctx.Value(sinkKey{}).(func(Event))
+	if emit == nil {
+		return nil, nil
+	}
+	s, _ := ctx.Value(flowKey{}).(*flowState)
+	if s == nil {
+		return nil, nil
+	}
+	if binder, _ := ctx.Value(byteBinderKey{}).(ByteBinder); binder != nil {
+		if fast := binder(s.id); fast != nil {
+			return func(n int64) {
+					if n > 0 {
+						fast(n, 0)
+					}
+				}, func(n int64) {
+					if n > 0 {
+						if !s.responded.Load() {
+							s.markResponded(emit)
+						}
+						fast(0, n)
+					}
+				}
+		}
+	}
+	id := s.id
+	return func(n int64) {
+			if n > 0 {
+				emit(Event{ID: id, Stage: "bytes", Upload: n, At: time.Now()})
+			}
+		}, func(n int64) {
+			if n > 0 {
+				if !s.responded.Load() {
+					s.markResponded(emit)
+				}
+				emit(Event{ID: id, Stage: "bytes", Download: n, At: time.Now()})
+			}
+		}
 }
 
 // Rule names are immutable labels captured when a table is constructed. They

@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 root = Path(__file__).resolve().parent.parent
-version = 'v1.14.8'
+version = 'v1.14.10'
 output = root / '.tools/proxy-guard' / version
 destination = output / 'sing-box'
 stamp_file = output / '.prepared-stamp'

@@ -203,8 +203,8 @@ public final class AppUpdateStore {
   private static let autoCheckKey = "dev.moore.PaxConnect.update.autoCheck"
   private static let lastCheckKey = "dev.moore.PaxConnect.update.lastCheck"
   private static let dismissedPromptKey = "dev.moore.PaxConnect.update.dismissedPromptVersion"
-  private static let checkInterval: TimeInterval = 5 * 60
-  private static let activityThrottleInterval: TimeInterval = 3 * 60
+  private static let checkInterval: TimeInterval = 4 * 60 * 60
+  private static let activityThrottleInterval: TimeInterval = 15 * 60
 
   public private(set) var state: AppUpdateState = .idle
   public private(set) var lastCheckedAt: Date?

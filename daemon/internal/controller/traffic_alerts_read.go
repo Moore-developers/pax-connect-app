@@ -70,7 +70,7 @@ func (c *Controller) readAlertWindows(ctx context.Context, p config.TrafficAlert
 	at := c.now()
 	var proof *coverageSpan
 	if in := c.ingest.Load(); in != nil {
-		proof = in.coverage.Load()
+		proof = in.currentCoverage(at)
 	}
 	if proof == nil || !proof.collecting || at.Sub(proof.last) > trafficPollSpacing {
 		return nil, errors.New("collection_interrupted")

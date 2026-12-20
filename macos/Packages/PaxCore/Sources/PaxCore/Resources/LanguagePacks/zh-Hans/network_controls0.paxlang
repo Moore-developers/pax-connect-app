@@ -108,6 +108,7 @@
     "network_controls.d261c58f51": "配置已变更",
     "network_controls.1466c1f26f": "当前线路",
     "network_controls.ee7a2a5cb4": "正在重连后台…",
+    "network_controls.enabling_service": "正在启用后台服务…",
     "network_controls.d2d1752a0b": "后台连接已断开",
     "network_controls.2f13cbac4d": "恢复后台",
     "network_controls.c149957073": "查看 {arg0} 项",

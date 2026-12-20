@@ -230,10 +230,14 @@ func (c *Controller) finishCurrentPath(done pathCheckDone) {
 	}
 	if check.Cause != "captive_portal" {
 		if retrying {
-			// Still inside bounded Wi-Fi/wake recovery window: keep UI in "checking"
-			// with "network_recovering" instead of flashing a premature red route-failure alert.
 			check.State = "checking"
-			check.Cause = "network_recovering"
+			if done.job.trigger == "switch" || done.job.trigger == "on" {
+				check.Cause = ""
+			} else {
+				// Still inside bounded Wi-Fi/wake recovery window: keep UI in "checking"
+				// with "network_recovering" instead of flashing a premature red route-failure alert.
+				check.Cause = "network_recovering"
+			}
 		} else {
 			check.State = result.State
 			check.Cause = result.Cause
@@ -249,14 +253,42 @@ func (c *Controller) finishCurrentPath(done pathCheckDone) {
 	if result.State == "passed" {
 		title = "当前通道可用"
 		c.reconcilePassed()
-		c.autoFailoverPassed(state.binding.route)
+		var elapsed time.Duration
+		if !result.StartedAt.IsZero() && result.CompletedAt.After(result.StartedAt) {
+			elapsed = result.CompletedAt.Sub(result.StartedAt)
+		}
+		c.autoFailoverPassedWithLatency(state.binding.route, elapsed)
 		c.triggerAutoLatencySample(done.job.trigger)
 	}
+	physValid := true
+	if c.physical != nil {
+		if sample, _ := c.physical.localSnapshot(); sample.generation != 0 && !sample.valid {
+			physValid = false
+		}
+	}
+	unreachable := result.State == "failed" || (physValid && isUnreachableInconclusive(result))
 	if result.State == "failed" {
 		title, level = "当前通道检查失败", "warning"
-		if !retrying {
-			c.autoFailoverObserveFailure(state.binding.route, state.binding.name, result.Cause, "path_check")
+	}
+	if unreachable && !retrying {
+		source := "path_check"
+		switch {
+		case done.job.trigger == "switch_confirm":
+			source = "switch_confirm"
+		case done.job.trigger == "switch" || done.job.trigger == "on":
+			source = "switch_check"
+		case isRecoveryTrigger(done.job.trigger):
+			// Only escalate a recovery exhaustion to L2 failover when physical
+			// Internet forwarding is confirmed alive; never abandon a healthy
+			// route merely because the Wi-Fi router hasn't come online yet.
+			if !c.isPhysicalInternetReady() {
+				source = "path_check"
+			} else {
+				c.autoFailoverReleaseWakeGrace()
+				source = "reconcile_exhausted"
+			}
 		}
+		c.autoFailoverObserveFailure(state.binding.route, state.binding.name, result.Cause, source)
 	}
 	if result.State == "stale" {
 		title = "当前通道证据已失效"

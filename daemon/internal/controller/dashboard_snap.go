@@ -384,8 +384,19 @@ func (c *Controller) StartDashboardReadModel(ctx context.Context) {
 		}
 	}
 
-	pushTicker := time.NewTicker(dashReadModelPushWindow)
-	defer pushTicker.Stop()
+	// Event-driven coalescing (M2/M4): arm the 250ms flush timer only when `wake` fires,
+	// eliminating 4 Hz idle CPU wakeups when no dashboard updates are arriving.
+	var pushTimer *time.Timer
+	var pushC <-chan time.Time
+	stopPushTimer := func() {
+		if pushTimer != nil {
+			pushTimer.Stop()
+			pushTimer = nil
+			pushC = nil
+		}
+	}
+	defer stopPushTimer()
+
 	snapTicker := time.NewTicker(dashReadModelSnapCadence)
 	defer snapTicker.Stop()
 
@@ -404,8 +415,13 @@ func (c *Controller) StartDashboardReadModel(ctx context.Context) {
 			}
 			return
 		case <-c.dashModel.wake:
-			// Coalesced by pushTicker so bursty 4ms streams emit at most 4Hz.
-		case <-pushTicker.C:
+			if pushTimer == nil {
+				pushTimer = time.NewTimer(dashReadModelPushWindow)
+				pushC = pushTimer.C
+			}
+		case <-pushC:
+			pushTimer = nil
+			pushC = nil
 			if d, changed := c.dashModel.FlushDirty(); changed && d != nil {
 				c.publishDashboardDigest(d, false)
 			}

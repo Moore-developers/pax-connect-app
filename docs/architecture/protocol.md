@@ -12,13 +12,13 @@ context操作在受理前预留256项有界结果名额，活跃和10分钟内�
 
 `ai.profiles.operations.v1`将Profile mutation、Plan、Apply及StartAIProfileModels接入公共OperationContext/GetOperation。导入增加客户端生成的稳定UUID；旧App缺省ID仍由owner生成。目录刷新在AIProfilesServer拥有的有界任务中运行，stdio/RPC断开不撤销受理工作，关闭时取消目录读取并排空本地事务；只目录读取可取消。save/import先冻结保存回执，再独立发现模型，不能把目录失败说成未保存。AIProfileOperationResult含workspace/plan、保存或删除ID与应用outcome，引用ai_profile_state.proto无凭据投影，保留原消息与字段号。Go/Swift Workspace、Plan与Operation同步，无第二份写入。合同见[M6](../changes/pax-mcp/tools-ai-settings.md#m6profile与客户端配置)；增`ValidateAIProfile`、绑定校验/Diff及`clear_local`/`wipe_directory`。
 
-`routes.edit_view.v1`：GetRouteEditView在daemon移除凭据，仅返回非秘密单outbound与JSON Pointer存在性；组合返回成员引用。SaveRouteEdit在单写队列内先CAS、同协议合并凭据/显式SecretUpdates，再typed校验并提交。非秘密JSON是整体替换；订阅覆盖沿既有DocumentOverride保存。UpdateRouteTLS.expected_route_revision供MCP绑定可见线路版本，原expected_revision仍是App使用的TLS策略版本；两者在owner内校验。预览context绑定实例、客户端和有界TTL内请求摘要，确认沿公共OperationContext。完整行为见[M2合同](../changes/pax-mcp/tools-routes.md)。
+UpdateRouteTLS.expected_route_revision供MCP绑定可见线路版本，原expected_revision仍是App使用的TLS策略版本；两者在owner内校验。预览context绑定实例、客户端和有界TTL内请求摘要，确认沿公共OperationContext。完整行为见[M2合同](../changes/pax-mcp/tools-routes.md)。
 
 `QueryRoutingProcesses`附应用和进程的字节排行。
 
 设置：[协议](settings-operations.md)；CF：[合同](cf-operations.md)；实时日志直推（`history.logs.live_push.v1`）：[合同](logs-live-push.md)。
 
-`network.operations.v1`提供StartConnectionDiagnostic、StartNetworkDiagnostic与StartEnvironmentSources；原同步RPC继续服务App，新入口仍由原pathDiagnostics/testOwner管理准入、取消、45秒/20秒预算和关停。InspectEnvironment(start)返回operation_id/expires_at；已有在途环境或资料重试返回environment_busy，不关闭其他会话。仅start返回短期browser_url，终态缓存清除URL；缺浏览器与App元数据的MCP投影见[M4合同](../changes/pax-mcp/tools-actions.md)。显式App代理/选路/测量/通道复查也登记owner=app，供跨客户端查取消；不把client_id作为鉴权。
+`network.operations.v1`提供StartConnectionDiagnostic与StartNetworkDiagnostic；原同步RPC继续服务App，新入口仍由原pathDiagnostics/testOwner管理准入、取消、45秒/20秒预算和关停。InspectEnvironment(start)返回operation_id/expires_at；已有在途环境或资料重试返回environment_busy，不关闭其他会话。仅start返回短期browser_url，终态缓存清除URL；缺浏览器与App元数据的MCP投影见[M4合同](../changes/pax-mcp/tools-actions.md)。显式App代理/选路/测量/通道复查也登记owner=app，供跨客户端查取消；不把client_id作为鉴权。
 
 DiagnoseNetwork进度字段及只读查询见[合同](../changes/pax-connect-network-control-plane/network-diagnostics-progress.md)。
 
@@ -26,7 +26,7 @@ HistoryState.error_code=history_building：日志建立中，采集状态独立�
 
 引导：[合同](../changes/pax-connect-network-control-plane/first-run-onboarding.md)。Hello新增initial_install（onboarding.v1），启动建库前冻结；AI绑定附endpoint/target_path/requires_model，计划增加initialize/model_id与initializes/target_path，创建仍经Plan→Apply，无Key回传。
 
-用户模式通告`paxd.user`、`proxy.power`，不通告旧`app.session`。Hello字段7 `owner_app_pid`标识所属App。正式App订阅与每条命令（含退出）先核对协议、App PID、能力与bundle指纹；指纹算法见下文“后台服务身份”。`PAX_SOCKET`保留开发入口。
+生产态直连 `/private/var/run/pax-engine.sock`（`launchd` Socket Activation 托管），Demo 态直连隔离 root `pax-engine` 的 `<PAX_DATA_DIR>/run/engine.sock`，均由内核 `LOCAL_PEERCRED` 校验桌面用户 UID，跳过旧 plist 指纹与单窗口 `owner_app_pid` 绑定（`pax-engine` 生命周期独立于瞬时主窗）；`PAX_SOCKET` 保留开发入口。
 
 | 新增稳定产品码 | 触发 | 传递与呈现 |
 |---|---|---|
@@ -35,32 +35,29 @@ HistoryState.error_code=history_building：日志建立中，采集状态独立�
 | `core_unavailable` / `core_profile_start_failed` | 内核清理/启动不可确认 | 明确失败，不从 ACK 推断运行成功 |
 | `protection_unverified` | 内核 STARTED 尚无实际出口证据 | DEGRADED 保留真实边界 |
 
-`core_profile_start_failed`沿现有`ProductError.message_params`透传一个受控原因（词表见core/start_failure.go），不传上游原文；Darwin安装路由的EEXIST标为route_conflict，端口占用标为address_in_use，未知原因不归咎线路配置。用户paxd沿既有diagnostics.jsonl记录core_prepare/core_apply/core_release/core_rollback及operation ID和耗时；这些是生命周期证据，不是已验证出口。
+`core_profile_start_failed` 沿 `ProductError.message_params` 透传受控原因（词表见 `core/start_failure.go`），不传上游原文；路由 EEXIST 标 `route_conflict`，端口占用标 `address_in_use`。引擎沿 `diagnostics.jsonl` 记录 `core_prepare/core_apply/core_release/core_rollback` 及 operation ID 与耗时。
 
-`ShutdownAppSession` 排空后退出用户子进程。socket 路径由 `ipc.UserSocketPath` 决定（默认 `~/Library/Application Support/Pax Connect/run/paxd.sock`，超104字节时回落私有 `os.TempDir()/paxd/p.sock`，拒绝 `/tmp`）；目录0700、socket0600，accept 核对 `LOCAL_PEERCRED` euid。
+`ShutdownAppSession` 排空后退出引擎或隔离子进程。生产 socket 为 `/private/var/run/pax-engine.sock`（`0660`）；隔离/回退模式由 `ipc.UserSocketPath` 决定（默认 `~/Library/Application Support/Pax Connect/run/{engine,paxd}.sock`，超 104B 回落 `os.TempDir()/paxd/p.sock`，拒 `/tmp`，`0700/0600`），均核对 `LOCAL_PEERCRED` UID。
 
-`api/pax_core.proto` 定义独立 `pax.core.v1.PaxCore`（内部协议版本由 paxd 与 core 的 Hello 互验），只用于用户 paxd ↔ root pax-core，**不是 App-facing**，只生成 Go。RPC 为 Hello（运行可执行文件 SHA-256、版本、owner PID、上游状态）、ApplyProfile（JSON/revision）、ClearProfile、IdentifyTUNOwner（只识别）、Shutdown。错误 message 使用稳定 snake_case 产品 reason，拒绝配置前不调用内核；白名单与 reason 唯一实现见 `internal/singbox/core_profile.go`。同一UDS暴露 `daemon.StartedService`，unary/stream interceptor 只准入票48列出的11个读取/选路/连接方法，其余 PermissionDenied。socket parent 为 root:wheel 0755，socket 为 owner-uid 0600；accept 核对 LOCAL_PEERCRED uid。owner PID/UID/内核启动时间绑定看门狗，1秒轮询；Clear 保留进程，Shutdown/owner退出/信号先清实例再关RPC和socket。root state 0700，cache 固定 `<state>/cache.db`。root验收见[tests/proxy-core](../../tests/proxy-core/RESULTS.md)。
+`api/pax_core.proto`（仅 Go，非 App-facing）：单进程 `pax-engine` 内由 `inprocCoreSession` 直连 `controller` 与 `core`；该 proto（含 `UpdateRouting` / `ReadObservations` / `StreamObservations` / `ReadUsage` / `IdentifyTUNOwner`）及受限 `StartedService`（11 个只读/选路白名单）仅保留作 Go 内部兼容与 `pax-core-probe`。白名单与 `core` 重写合同见 `internal/singbox/core_profile.go`：`log.disabled=false`、`log.level` 收敛至 `info/warn/error`、`cache_file` 固定 `<state>/cache.db`、清除 `clash_api`（controller 持选路并在 Apply 后重选）；系统代理仅允许单一 `127.0.0.1:<--mixed-port>` mixed inbound。
 
-ApplyProfile 的 core 重写合同：`log.disabled` 强制为 false，`log.level` 收敛到 info/warn/error（fatal/panic → error，其余 → info）；`cache_file` 强制为 enabled 和 `<state>/cache.db`，调用方 `store_*` 不保留；`clash_api` 整体清除，包括 `store_selected`、`default_mode`。paxd 必须持有已选线路并在 Apply/reload 后重新应用，不依赖 sing-box selector 持久化。配置校验策略唯一实现为 `internal/singbox/core_profile.go`。系统代理仅允许一个 mixed inbound，固定 `127.0.0.1:<--mixed-port>`，使异常退出后的启动清理可覆盖它；不设置系统代理的 mixed 仍限 IPv4/IPv6 loopback。这些是配置处理合同，无 wire schema 变更。
+**三通道传输（Stage 1–4）**：
+1. **12B UDS 裸帧**：Swift `PaxClient`（`FrameTransport.swift`）↔ Go `internal/ipc`（`frame.go` / `daemon_msg.go`），已移除 `grpc-swift-2` 与 `SwiftNIO`。大端帧头 `[4B Len][2B MsgType][4B ReqID][2B Flags]`（上限 16 MiB），载荷为 `api/*.proto` Protobuf；`ReqID==0` + `FrameFlagPush` 为服务端推送：
+   - `DaemonMsgStoreCommitted (401)`：16B 大端 `[4B DomainMask][4B 0][8B Revision]`（`Traffic=1<<0`、`Logs=1<<1`、`AIUsage=1<<2`、`Routes=1<<3`），SQLite/目录提交后广播以触发 App 补读；
+   - `DaemonMsgUserAlert (402)`：流量/配额提醒载荷，由 `PaxMenuAgent` 薄转发系统通知。
+2. **`4KB live.shm`**：Go `internal/shmring/live_shm.go` ↔ Swift `PaxLiveShmReader.swift`。4,096B `MAP_SHARED` 页（魔数 `PAXLIVE1`，128B 头 + ≤64 个 48B 出站槽，FNV-1a 64-bit tag 哈希），Seqlock 无锁读，不可用回退 `core-frame.sock`。
+3. **只读直查**：UI 经 `PaxReadStore`（`libsqlite3` `READONLY + mmap`）直查本地 SQLite WAL 与 `icons.atlas`，由 `StoreCommitted` 驱动失效；`Query*` 帧查询继续服务 `pax-mcp` 与兼容路径。
 
-旧app.session已退役；当前启动、退出与身份合同见[runtime §17](runtime.md#17-构建签名与安装)。
+Go 侧仅内部兼容路径与 `StartedService` 保留 `google.golang.org/grpc`。启动、退出与身份合同见 [runtime](runtime.md) §3、§17；旧 `app.session` 已退役。
 
-**传输**：grpc-swift 2（`GRPCNIOTransportHTTP2` 的 Posix 传输，UDS target）↔ Go `grpc-go`。
-
-Socket及身份见[runtime](runtime.md)§17；仅限本机UDS。
-
-**T3 快照同步**：Snapshot追加pending_operation_id（字段8）和degraded_reason（字段9），重连可恢复未完成开关与实际降级原因。ACK只代表命令入队，最终OperationResult与快照决定状态。
-
-**后台服务身份**：`HelloResponse.service_fingerprint`（字段4）提供运行中的已签名daemon字节与bundle plist字节拼接的SHA-256。App用bundle指纹核对实际服务；旧daemon无此字段且版本相同属于身份未知，不自动重注册，要求显式重新登记。更新与错误行为见T2 spec。
-
-跨端呈现语义及会话上限行见[呈现合同](presentation.md)。
+**快照同步与身份**：Snapshot 含 `pending_operation_id`(8) 与 `degraded_reason`(9)，重连恢复未完成操作与降级原因；ACK 仅代表入队，终态以 `OperationResult` 与快照为准。隔离/回退模式下 `HelloResponse.service_fingerprint`(4) 为已签名引擎与 bundle plist 的 SHA-256；LaunchDaemon 生产 socket 跳过 plist 绑定核验。跨端呈现语义见 [呈现合同](presentation.md)。
 
 **接口形态**：字段见`api/*.proto`；RPC族见§4.1。
 
 - 命令只返回 `OperationAck{operation_id}`，最终结果通过 `Watch` 的 `OperationResult` 回来；UI 永远以 daemon 推送为准。
 - 重连：退避 → `Hello` → `GetSnapshot` → `Watch(from_seq = snapshot.snapshot_version)`；丢弃 已消费的重复 `seq` 与早于快照版本的增量。
 - 快照版本在 T2 为一致快照覆盖的事件高水位；读取/订阅不产生版本变化。Watch 首帧提供当前一致快照确认订阅，客户端此后才显示已连接；daemon 新实例从0开始，客户端新会话重置游标。具体截止、去重和恢复契约见变更 spec 的 T2 节。
-- 大列表（日志页、分流页）走 `Query*` 分页，不从 stream 里全量拿。何时推送、何时变号、App 何时拉取见 §4.2。
+- 大列表（日志页、流量页、AI 用量页）主窗优先走 `PaxReadStore` 只读 SQLite 分页，MCP 与兼容路径走 `Query*` 帧分页，不从 stream 全量推送。何时推送、何时变号、App 何时补读见 §4.2。
 
 `ai.usage.limits.summary.v1`/`cache_bands.v1`：汇总/日桶/同期含`input_tokens`，`cache_bands`/`clients`/`problem_sessions`/`subagents`/`compressed`/`read_baseline`/`read_multiple`/`latest_*`/`compact_*`见P07d与`api/ai_usage.proto`。[合同](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-session-limits.md)。对比可给`comparison_from_ms/to_ms`（正数、跨度≤367天且结束≤起点）；按本机日历映射已过时刻，超过上期末、未给自动回移或任一期过期/截断/缺样本/未定价时不比较。
 
@@ -78,6 +75,7 @@ AI日志可选`min_official_cost_micro`/`max_official_cost_micro`及能力`ai.us
 - 命令只返回 `OperationAck`，终态走 `Watch` 的 `OperationResult`；会改目录 / 偏好 / 来源的请求带 `expected_*revision` 做 CAS，`client_id` + `request_id` 保证重试幂等（有界保留终态），冲突返回 `catalog_stale` 等稳定产品码并附当前 revision。
 - 长读取走 `Query*` 分页并绑定读令牌，不进 `Watch` 全量推送；产品错误一律 `ProductError{code, message_params}`，不透传内核原文、凭据或完整 URL。
 - 跨端模型（proto/Go `config`/Swift `PaxClient`）同提交更新；`DeleteRoutes`（`routes.delete.batch`）单次原子批删并跳过使用中/被引用线路。
+- `QueryEngineMetrics`（帧 `72`）按需自采 `pax-engine` 真实 `phys_footprint`、CPU 纳秒（Darwin `proc_pid_rusage`）与无 STW Go 堆（`runtime/metrics`），仅关于页可见时由 App 1 Hz 拉取，引擎侧零后台定时器。
 
 RPC族、流量查询与能力见[服务索引](rpc-services.md)。
 
@@ -107,9 +105,7 @@ RPC族、流量查询与能力见[服务索引](rpc-services.md)。
 
 `HistoryState.revision`仅作概览已有统计标记（`>0`），不作版本号。`SetViewVisibility` 仅影响采集与探测节奏，不改变推送；Watch 订阅全部结束即清空；`ai_overview` / `ai_logs` / `dashboard` 任一可见时 AI 用量采集走前台节奏。
 
-`HistoryState.sqlite_storage` 每 5 秒读一次磁盘占用，随快照和历史推送更新。缺省为未知。大小变化不推进日志版本。口径见 [设置](../changes/pax-connect-network-control-plane/ui/specs/P05-settings.md#日志)。
-
-内部 `pax_core.proto` 另含 UpdateRouting（只改路由匹配表，不重启实例、不关旧连接）、ReadObservations / StreamObservations（原生 Protobuf 观测与服务端微批流，兼容旧 JSON 字段） / ReadUsage（只读、不传连接明细）、IdentifyTUNOwner（只识别）。
+`HistoryState.sqlite_storage` 每 5 秒读一次磁盘占用，随快照和历史推送更新（缺省未知，不推进日志版本），口径见 [设置](../changes/pax-connect-network-control-plane/ui/specs/P05-settings.md#日志)。
 
 `ai.usage.buckets.timezone.v1`支持QueryAIUsageBuckets可选IANA timezone，日桶在原owner按该时区分组；缺省保留本机口径。AI日志在同一reader事务读取revision/generation与计数/合计/行。`ai.usage.logs.snapshot.v1`支持可选成对expected_revision/expected_generation，续页或缓存余项回源核验不符返回`query_changed`；不带水位保留App独立页合同。读取后跨generation仍返回`ai_usage_busy`，响应state保留该页事务的水位，不冒用稍后追加版本。
 

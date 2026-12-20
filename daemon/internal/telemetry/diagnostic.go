@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -71,9 +72,30 @@ func openDiagnosticsLocked() (*os.File, bool) {
 		return nil, false
 	}
 	finfo, err := file.Stat()
-	if err != nil || !finfo.Mode().IsRegular() || finfo.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+	if err != nil || !finfo.Mode().IsRegular() {
 		_ = file.Close()
 		return nil, false
+	}
+	st, ok := finfo.Sys().(*syscall.Stat_t)
+	if !ok {
+		_ = file.Close()
+		return nil, false
+	}
+	euid := uint32(os.Geteuid())
+	if st.Uid != euid {
+		// Root pax-engine legitimately appends to diagnostics.jsonl created by
+		// pre-auth --unprivileged pax-engine inside the user's private data dir,
+		// provided the file owner matches the parent directory owner.
+		if euid != 0 {
+			_ = file.Close()
+			return nil, false
+		}
+		dirInfo, derr := os.Lstat(filepath.Dir(diagnostics.path))
+		dirStat, dok := dirInfo.Sys().(*syscall.Stat_t)
+		if derr != nil || !dok || st.Uid != dirStat.Uid {
+			_ = file.Close()
+			return nil, false
+		}
 	}
 	if file.Chmod(0600) != nil {
 		_ = file.Close()

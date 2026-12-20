@@ -2823,8 +2823,6 @@ public nonisolated struct Pax_V1_HistoryDelta: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// Real-time incremental log records pushed from the daemon's in-memory hot ring when
-/// the logs page is visible. Clients verify generation equality before merging into page 1.
 public nonisolated struct Pax_V1_LogLiveDelta: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2843,8 +2841,6 @@ public nonisolated struct Pax_V1_LogLiveDelta: Sendable {
   public init() {}
 }
 
-/// Stateless push-first materialized snapshot for Dashboard overview (zero SQLite read path,
-/// zero read-token coupling). Persisted atomically to <PAX_DATA_DIR>/cache/dashboard.snap.
 public nonisolated struct Pax_V1_DashboardDigest: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3029,8 +3025,6 @@ public nonisolated struct Pax_V1_DashboardDigest: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// Stateless push-first materialized snapshot for LogsWorkbench default page 1
-/// (30m window, application/domain/system dimensions, level=all). Persisted to cache/logs.snap.
 public nonisolated struct Pax_V1_LogsDigestSlice: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3765,104 +3759,6 @@ public nonisolated struct Pax_V1_StartNetworkDiagnosticRequest: Sendable {
   // methods supported on all messages.
 
   public var mode: String = String()
-
-  public var context: Pax_V1_OperationContext {
-    get {_context ?? Pax_V1_OperationContext()}
-    set {_context = newValue}
-  }
-  /// Returns true if `context` has been explicitly set.
-  public var hasContext: Bool {self._context != nil}
-  /// Clears the value of `context`. Subsequent reads from it will return its default value.
-  public mutating func clearContext() {self._context = nil}
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-
-  fileprivate var _context: Pax_V1_OperationContext? = nil
-}
-
-public nonisolated struct Pax_V1_StartEnvironmentSourcesRequest: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var sessionID: String = String()
-
-  public var context: Pax_V1_OperationContext {
-    get {_context ?? Pax_V1_OperationContext()}
-    set {_context = newValue}
-  }
-  /// Returns true if `context` has been explicitly set.
-  public var hasContext: Bool {self._context != nil}
-  /// Clears the value of `context`. Subsequent reads from it will return its default value.
-  public mutating func clearContext() {self._context = nil}
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-
-  fileprivate var _context: Pax_V1_OperationContext? = nil
-}
-
-/// A non-secret draft; credentials are merged privately after route/config CAS.
-public nonisolated struct Pax_V1_StartCFValidationRequest: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var routeID: String = String()
-
-  public var expectedRouteRevision: UInt64 = 0
-
-  public var expectedConfigRevision: UInt64 = 0
-
-  public var ip: String = String()
-
-  public var documentJson: String {
-    get {_documentJson ?? String()}
-    set {_documentJson = newValue}
-  }
-  /// Returns true if `documentJson` has been explicitly set.
-  public var hasDocumentJson: Bool {self._documentJson != nil}
-  /// Clears the value of `documentJson`. Subsequent reads from it will return its default value.
-  public mutating func clearDocumentJson() {self._documentJson = nil}
-
-  public var secretUpdates: [Pax_V1_RouteSecretUpdate] = []
-
-  public var chainID: String = String()
-
-  public var chainRevision: UInt64 = 0
-
-  public var context: Pax_V1_OperationContext {
-    get {_context ?? Pax_V1_OperationContext()}
-    set {_context = newValue}
-  }
-  /// Returns true if `context` has been explicitly set.
-  public var hasContext: Bool {self._context != nil}
-  /// Clears the value of `context`. Subsequent reads from it will return its default value.
-  public mutating func clearContext() {self._context = nil}
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-
-  fileprivate var _documentJson: String? = nil
-  fileprivate var _context: Pax_V1_OperationContext? = nil
-}
-
-public nonisolated struct Pax_V1_SaveValidatedCFRouteRequest: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var routeID: String = String()
-
-  public var expectedRouteRevision: UInt64 = 0
-
-  public var expectedConfigRevision: UInt64 = 0
-
-  public var validationID: String = String()
 
   public var context: Pax_V1_OperationContext {
     get {_context ?? Pax_V1_OperationContext()}
@@ -10276,173 +10172,6 @@ nonisolated extension Pax_V1_StartNetworkDiagnosticRequest: SwiftProtobuf.Messag
 
   public static func ==(lhs: Pax_V1_StartNetworkDiagnosticRequest, rhs: Pax_V1_StartNetworkDiagnosticRequest) -> Bool {
     if lhs.mode != rhs.mode {return false}
-    if lhs._context != rhs._context {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
-nonisolated extension Pax_V1_StartEnvironmentSourcesRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".StartEnvironmentSourcesRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{1}context\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
-      case 2: try { try decoder.decodeSingularMessageField(value: &self._context) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.sessionID.isEmpty {
-      try visitor.visitSingularStringField(value: self.sessionID, fieldNumber: 1)
-    }
-    try { if let v = self._context {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
-    } }()
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Pax_V1_StartEnvironmentSourcesRequest, rhs: Pax_V1_StartEnvironmentSourcesRequest) -> Bool {
-    if lhs.sessionID != rhs.sessionID {return false}
-    if lhs._context != rhs._context {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
-nonisolated extension Pax_V1_StartCFValidationRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".StartCFValidationRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}route_id\0\u{3}expected_route_revision\0\u{3}expected_config_revision\0\u{1}ip\0\u{3}document_json\0\u{3}secret_updates\0\u{3}chain_id\0\u{3}chain_revision\0\u{1}context\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.routeID) }()
-      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.expectedRouteRevision) }()
-      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.expectedConfigRevision) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.ip) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self._documentJson) }()
-      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.secretUpdates) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.chainID) }()
-      case 8: try { try decoder.decodeSingularUInt64Field(value: &self.chainRevision) }()
-      case 9: try { try decoder.decodeSingularMessageField(value: &self._context) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.routeID.isEmpty {
-      try visitor.visitSingularStringField(value: self.routeID, fieldNumber: 1)
-    }
-    if self.expectedRouteRevision != 0 {
-      try visitor.visitSingularUInt64Field(value: self.expectedRouteRevision, fieldNumber: 2)
-    }
-    if self.expectedConfigRevision != 0 {
-      try visitor.visitSingularUInt64Field(value: self.expectedConfigRevision, fieldNumber: 3)
-    }
-    if !self.ip.isEmpty {
-      try visitor.visitSingularStringField(value: self.ip, fieldNumber: 4)
-    }
-    try { if let v = self._documentJson {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
-    } }()
-    if !self.secretUpdates.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.secretUpdates, fieldNumber: 6)
-    }
-    if !self.chainID.isEmpty {
-      try visitor.visitSingularStringField(value: self.chainID, fieldNumber: 7)
-    }
-    if self.chainRevision != 0 {
-      try visitor.visitSingularUInt64Field(value: self.chainRevision, fieldNumber: 8)
-    }
-    try { if let v = self._context {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
-    } }()
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Pax_V1_StartCFValidationRequest, rhs: Pax_V1_StartCFValidationRequest) -> Bool {
-    if lhs.routeID != rhs.routeID {return false}
-    if lhs.expectedRouteRevision != rhs.expectedRouteRevision {return false}
-    if lhs.expectedConfigRevision != rhs.expectedConfigRevision {return false}
-    if lhs.ip != rhs.ip {return false}
-    if lhs._documentJson != rhs._documentJson {return false}
-    if lhs.secretUpdates != rhs.secretUpdates {return false}
-    if lhs.chainID != rhs.chainID {return false}
-    if lhs.chainRevision != rhs.chainRevision {return false}
-    if lhs._context != rhs._context {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
-nonisolated extension Pax_V1_SaveValidatedCFRouteRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".SaveValidatedCFRouteRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}route_id\0\u{3}expected_route_revision\0\u{3}expected_config_revision\0\u{3}validation_id\0\u{1}context\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.routeID) }()
-      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.expectedRouteRevision) }()
-      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.expectedConfigRevision) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.validationID) }()
-      case 5: try { try decoder.decodeSingularMessageField(value: &self._context) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.routeID.isEmpty {
-      try visitor.visitSingularStringField(value: self.routeID, fieldNumber: 1)
-    }
-    if self.expectedRouteRevision != 0 {
-      try visitor.visitSingularUInt64Field(value: self.expectedRouteRevision, fieldNumber: 2)
-    }
-    if self.expectedConfigRevision != 0 {
-      try visitor.visitSingularUInt64Field(value: self.expectedConfigRevision, fieldNumber: 3)
-    }
-    if !self.validationID.isEmpty {
-      try visitor.visitSingularStringField(value: self.validationID, fieldNumber: 4)
-    }
-    try { if let v = self._context {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-    } }()
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Pax_V1_SaveValidatedCFRouteRequest, rhs: Pax_V1_SaveValidatedCFRouteRequest) -> Bool {
-    if lhs.routeID != rhs.routeID {return false}
-    if lhs.expectedRouteRevision != rhs.expectedRouteRevision {return false}
-    if lhs.expectedConfigRevision != rhs.expectedConfigRevision {return false}
-    if lhs.validationID != rhs.validationID {return false}
     if lhs._context != rhs._context {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true

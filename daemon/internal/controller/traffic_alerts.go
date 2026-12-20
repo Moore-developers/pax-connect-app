@@ -160,6 +160,7 @@ func (c *Controller) checkTrafficAlerts(ctx context.Context) {
 				} else {
 					for _, n := range notices {
 						state.Notices = append(state.Notices, alertNoticeProto(n))
+						c.broadcastTrafficAlertNotice(n)
 					}
 				}
 			}

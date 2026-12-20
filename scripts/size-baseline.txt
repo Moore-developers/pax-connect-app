@@ -1,7 +1,5 @@
 # 存量超限文件基线：来源提交 b29d2d7；格式 <字节数> <路径>
 # 范围：该提交中非排除项、>20000 字节的文本文件。重建：scripts/check-size.sh --baseline <REV>
-28108 .scratch/pax-connect-network-control-plane/slice0-evidence/EXECUTION.md
-49453 .scratch/spikes/proxy-redesign/lifecycle/results/spike2-plain.redacted.json
 33584 api/pax.proto
 22508 daemon/internal/controller/cf_workspace_test.go
 20191 daemon/internal/controller/history_summary_test.go
@@ -15,7 +13,6 @@
 62527 macos/Packages/Features/Sources/Features/RouteWorkbench/RouteWorkbenchStore.swift
 25842 macos/Packages/Features/Sources/Features/RoutingWorkbench/RoutingPackagesController.swift
 37264 macos/Packages/Features/Sources/Features/RoutingWorkbench/RoutingWorkbenchStore.swift
-21033 macos/Packages/PaxCore/Sources/PaxCore/ConnectionStore.swift
 30934 macos/Packages/PaxCore/Sources/PaxCore/RoutesStore.swift
 24684 macos/Packages/PaxCore/Tests/PaxCoreTests/RoutesStoreTests.swift
 32330 macos/Packages/PaxUI/Sources/PaxUI/PaxDataTable.swift

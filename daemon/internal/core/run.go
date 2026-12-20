@@ -12,6 +12,7 @@ import (
 
 	"google.golang.org/grpc"
 	pb "pax-connect/daemon/gen/proto/corev1"
+	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/network"
 	"pax-connect/daemon/internal/processidentity"
 )
@@ -21,9 +22,10 @@ type host struct {
 	lease      func(context.Context, Options, processidentity.Identity) (func(), error)
 	euid       func() int
 	prepare    func(Options) error
-	copyRules  func(Options) error
-	listen     func(Options) (net.Listener, error)
-	cleanup    func(context.Context, int) error
+	copyRules   func(Options) error
+	listen      func(Options) (net.Listener, error)
+	listenFrame func(Options) (net.Listener, error)
+	cleanup     func(context.Context, int) error
 	release    func(context.Context, int) error
 	readOwner  func(int) (processidentity.Identity, error)
 	alive      func(processidentity.Identity) bool
@@ -39,9 +41,10 @@ func nativeHost() host {
 		lease:      coreLease,
 		euid:       os.Geteuid,
 		prepare:    preparePaths,
-		copyRules:  copyRuleSets,
-		listen:     listenSocket,
-		cleanup:    cleanupProxyNative,
+		copyRules:   copyRuleSets,
+		listen:      listenSocket,
+		listenFrame: listenSocket,
+		cleanup:     cleanupProxyNative,
 		release:    releaseProxyNative,
 		readOwner:  processidentity.Read,
 		alive:      processidentity.Alive,
@@ -93,8 +96,23 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 		return err
 	}
 	defer func() { _ = listener.Close() }()
-	if ringSrv, ringErr := startRingServer(o, r); ringErr == nil && ringSrv != nil {
+	historyDir := o.HistoryDir
+	if historyDir == "" {
+		historyDir = os.Getenv("PAX_CORE_HISTORY_DIR")
+	}
+	var historySink func(config.Observation)
+	if historyWriter, hwErr := startDirectHistoryWriter(ctx, historyDir, uint32(o.OwnerUID)); hwErr == nil && historyWriter != nil {
+		defer historyWriter.Close()
+		historySink = historyWriter.Enqueue
+	} else if hwErr != nil {
+		slog.Warn("core_direct_history_unavailable", "operation_id", "startup", "error", hwErr.Error())
+	}
+	if ringSrv, ringErr := startRingServer(o, r, historySink); ringErr == nil && ringSrv != nil {
 		defer ringSrv.Close()
+	} else if historySink != nil {
+		if rr, ok := r.(observationRingRuntime); ok {
+			rr.SetObservationRingSink(historySink)
+		}
 	}
 	if err = h.copyRules(o); err != nil {
 		return err
@@ -105,7 +123,23 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 	g := grpc.NewServer(grpc.MaxRecvMsgSize(maxProfileBytes+(1<<20)+1024), grpc.UnaryInterceptor(unaryAllow), grpc.StreamInterceptor(streamAllow))
 	pb.RegisterPaxCoreServer(g, s)
 	r.Register(g)
-	slog.Info("core_ready", "operation_id", "startup", "snapshot_version", 0, "core_version", o.Version, "protocol_version", 1, "owner_pid", o.OwnerPID, "socket_mode", "0600")
+	frameCtx, cancelFrame := context.WithCancel(ctx)
+	defer cancelFrame()
+	frameHub := NewFrameHub()
+	frameEnabled := false
+	if h.listenFrame != nil {
+		frameOpts := o
+		frameOpts.Socket = FrameSocketPath(o.Socket)
+		if frameListener, frameErr := h.listenFrame(frameOpts); frameErr == nil {
+			frameEnabled = true
+			defer func() { _ = frameListener.Close() }()
+			go func() { _ = ServeFrameListenerWithHub(frameCtx, frameListener, s, frameHub) }()
+			frameHub.StartLivePump(frameCtx, s)
+		} else {
+			slog.Warn("core_frame_listen_failed", "operation_id", "startup", "error", frameErr.Error())
+		}
+	}
+	slog.Info("core_ready", "operation_id", "startup", "snapshot_version", 0, "core_version", o.Version, "protocol_version", 1, "owner_pid", o.OwnerPID, "socket_mode", "0600", "frame_socket", frameEnabled)
 	served := make(chan error, 1)
 	go func() { served <- g.Serve(listener) }()
 	ticks := h.ticks
@@ -157,6 +191,9 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 		}
 	}, func() {
 		s.handleNetworkChange(ctx)
+		if hello, err := s.Hello(ctx, nil); err == nil {
+			frameHub.BroadcastStatus(hello)
+		}
 	}, served)
 	clearErr := s.stop()
 	// Drain the Shutdown response, but do not let open subscriptions hold exit.

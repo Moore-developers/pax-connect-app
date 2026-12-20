@@ -125,8 +125,6 @@ public typealias LogDetailFilter = PaxClient.LogDetailFilter
 public typealias LogRecord = PaxClient.LogRecord
 public typealias ConnectionMetrics = PaxClient.ConnectionMetrics
 public typealias ObjectIconResult = PaxClient.ObjectIconResult
-public typealias TrafficWarmSnapshot = PaxClient.TrafficWarmSnapshot
-public typealias TrafficWarmSnapshotReader = PaxClient.TrafficWarmSnapshotReader
 public typealias RoutingRule = PaxClient.RoutingRule
 public typealias RoutingRulesSnapshot = PaxClient.RoutingRulesSnapshot
 

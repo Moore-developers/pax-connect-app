@@ -100,45 +100,44 @@ extension RoutingWorkbenchStore {
     } ?? false
   }
 
-  /// 启动时 ~80 μs 零拷贝读入 daemon 预烘焙的今日三维度热快照（应用/域名/系统），
-  /// 点开流量监控首帧即满屏真实数据，随后由实时 QueryTraffic 在后台无感对账刷新。
+  /// 冷启动同步直读本地 `history/traffic.db`（2–4 ms，0 RPC，在 loadView 前就位），
+  /// 彻底消灭冷启动空帧闪白；其余维度在后台静默预热。
   func seedFromDiskWarmSnapshot() {
     guard let telemetry else { return }
     tabCacheState.syncFromShared(telemetry: telemetry)
     if restoreTrafficTabSnapshot(for: currentTrafficTabCacheKey()).hit {
       return
     }
-    let expectedGen: UInt64? = telemetry.connected ? telemetry.history.logDeletionGeneration : nil
-    guard let warm = TrafficWarmSnapshotReader.loadToday(expectedGeneration: expectedGen) else {
-      return
-    }
-    let mapping: [(String, Dimension)] = [
-      ("application", .application),
-      ("domain", .domain),
-      ("system", .system),
-    ]
     let today = Calendar.current.startOfDay(for: Date())
-    for (name, dim) in mapping {
-      guard let page = warm.pages[name], !page.items.isEmpty else { continue }
-      let key = currentTrafficTabCacheKey(dimension: dim, direction: .all, period: .day, search: "")
+    let invGen = telemetry.trafficInvalidationGeneration
+    let sessGen = telemetry.sessionGeneration
+    let delGen = telemetry.history.logDeletionGeneration
+    let curDim = dimension
+    var filter = TrafficFilter()
+    filter.window = "today"
+    filter.dimension = ["application", "domain", "system"][curDim.rawValue]
+    filter.direction = ["all", "proxy", "direct"][direction.rawValue]
+    filter.limit = UInt32(max(livePageLimit, 15))
+    if let page = PaxTrafficReadStore.shared.queryTrafficPageSync(
+      filter: filter, history: telemetry.history),
+      !page.items.isEmpty
+    {
+      let key = currentTrafficTabCacheKey()
       let snap = TrafficTabSnapshot(
         key: key,
         page: page,
-        trafficRevision: 0,
-        logsRevision: 0,
-        invalidationGeneration: telemetry.trafficInvalidationGeneration,
-        sessionGeneration: telemetry.sessionGeneration,
+        trafficRevision: telemetry.history.trafficRevision,
+        logsRevision: telemetry.history.logsRevision,
+        invalidationGeneration: invGen,
+        sessionGeneration: sessGen,
         day: today,
-        isDiskWarm: true,
-        diskDeletionGeneration: warm.logDeletionGeneration)
+        isDiskWarm: false,
+        diskDeletionGeneration: delGen)
       tabCacheState.cache[key] = snap
       tabCacheState.publishToShared(telemetry: telemetry, key: key, snapshot: snap)
-    }
-    let initialKey = currentTrafficTabCacheKey()
-    if let initial = tabCacheState.cache[initialKey] {
-      livePage = initial.page
-      warmDiskSnapshotActive = true
-      warmDiskDeletionGeneration = warm.logDeletionGeneration
+      livePage = page
+      warmDiskSnapshotActive = false
+      liveLoading = false
     }
   }
 
@@ -270,7 +269,7 @@ extension RoutingWorkbenchStore {
         filter.window = per.window
         filter.search = ""
         filter.groupApplications = dim == .application
-        guard let page = try? await telemetry.traffic(filter, force: false) else { continue }
+        guard let page = try? await self.fetchTraffic(filter, force: false) else { continue }
         guard !Task.isCancelled, telemetry.sessionGeneration == session,
           telemetry.trafficInvalidationGeneration == invalidation
         else { return }

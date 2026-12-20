@@ -471,7 +471,9 @@ public final class PaxRouteTable: NSView {
       color = PaxTheme.Routes.text
       tip = text + speedHelp
     }
-    cell.apply(text: text, caption: caption, font: font, color: color, toolTip: tip)
+    cell.apply(
+      rowID: item.id, text: text, caption: caption, font: font, color: color, toolTip: tip,
+      animateLatency: column == 4)
   }
 
   private func usageLabel(_ item: PaxRouteTableRow) -> String {

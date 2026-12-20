@@ -20,6 +20,7 @@ import PaxClient
   public private(set) var catalogSupported = true
   public let catalog: AISessionCatalogStore
   private let usesCatalog: Bool
+  private let standalone: Bool
   private let query: Query
   private var active = false
   private var connected = true
@@ -40,10 +41,14 @@ import PaxClient
   }
   private var rangeCache: [RangeCacheKey: AISessionAnalysis] = [:]
   private var observed = AIUsageCollectionState()
-  public init(query: @escaping Query, catalog: AISessionCatalogStore, usesCatalog: Bool = true) {
+  public init(
+    query: @escaping Query, catalog: AISessionCatalogStore, usesCatalog: Bool = true,
+    standalone: Bool = false
+  ) {
     self.query = query
     self.catalog = catalog
     self.usesCatalog = usesCatalog
+    self.standalone = standalone
   }
   public func select(range: Range<Date>, comparison: Range<Date>? = nil) {
     guard self.range != range || comparisonRange != comparison else { return }
@@ -100,20 +105,13 @@ import PaxClient
   }
   public func consume(_ update: ConnectionUpdate) {
     switch update {
-    case .ready(let hello, let snapshot):
+    case .ready(_, let snapshot):
       connected = true
-      limitsSupported =
-        hello.capabilities.contains("ai.usage.limits.v1")
-        && hello.capabilities.contains("ai.usage.limits.summary.v1")
-      cacheBandsSupported = hello.capabilities.contains("ai.usage.limits.cache_bands.v1")
-      supported = hello.capabilities.contains("ai.usage.sessions.v1")
-      contextSupported =
-        hello.capabilities.contains("ai.usage.context.v1")
-        && hello.capabilities.contains("ai.usage.session_agents.v1")
-      catalogSupported =
-        hello.capabilities.contains("ai.sessions.catalog.v1")
-        && hello.capabilities.contains("ai.sessions.catalog.range.v1")
-        && hello.capabilities.contains("ai.sessions.catalog.activity.v1")
+      limitsSupported = true
+      cacheBandsSupported = true
+      supported = true
+      contextSupported = true
+      catalogSupported = true
       clear()
       observed = snapshot.aiUsage ?? .init()
       if usesCatalog {
@@ -131,6 +129,7 @@ import PaxClient
         }
       }
     case .connecting, .retrying, .failed, .disconnected:
+      guard !standalone else { return }
       connected = false
       if usesCatalog { catalog.setActive(false) }
       token += 1
@@ -156,6 +155,12 @@ import PaxClient
         revision: state.catalogRevision, usageRevision: state.revision, error: state.catalogError)
     }
   }
+  public func trimMemory() {
+    active = false
+    clear()
+    rangeCache.removeAll(keepingCapacity: false)
+  }
+
   private func clear() {
     token += 1
     detailToken += 1

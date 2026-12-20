@@ -399,6 +399,7 @@ func (c *Controller) observeLiveBatch(batch config.ObservationBatch, now time.Ti
 	if len(batch.Records) == 0 {
 		return
 	}
+	c.observePassiveProxyBatch(batch)
 	if c.trafficCube != nil {
 		logMeta, _ := c.logStateSnapshot()
 		clearGen := c.publishedTrafficMeta().ClearGeneration
@@ -410,6 +411,12 @@ func (c *Controller) observeLiveBatch(batch config.ObservationBatch, now time.Ti
 	if c.dashModel != nil {
 		if c.dashModel.ObserveBatch(batch, now, c.cachedUserApplications()) {
 			c.dashModel.poke()
+		}
+	}
+	if c.ViewVisible("dashboard") || c.ViewVisible("traffic") {
+		select {
+		case c.logsChanged <- struct{}{}:
+		default:
 		}
 	}
 	if c.logRing == nil {

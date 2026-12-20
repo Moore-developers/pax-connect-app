@@ -16,13 +16,6 @@ struct DashboardLiveState {
   var problemsLoaded = false
   var operationsLoaded = false
   var trendFailed = false
-  var usageBuckets: [AIUsageBucket] = []
-  var usageState: AIUsageCollectionState?
-  var usageUpdated: Date?
-  var usageLoaded = false
-  var usageFailed = false
-  var usageGeneration: UInt64?
-  var usageSession: UInt64?
   var selectedUsageFilter = PaxUsageFilter.all
   var problems: [ProductLog] = []
   var operations: [ProductLog] = []
@@ -49,6 +42,12 @@ struct DashboardLiveState {
   var initialAnalysisRequested = false
   var initialActivityRequested = false
   var lastDigestActiveConnections: UInt32?
+  var lastHubActiveConnections: UInt64?
+  var lastHubConnectionsKnown = false
+  var directTodayTotals: PaxTrafficWindowTotals?
+  var todayTrafficAnchor: PaxLiveCounterAnchor?
+  var todayProxyAnchor: PaxLiveCounterAnchor?
+  var todayDirectAnchor: PaxLiveCounterAnchor?
   var lastFastAnalysisAt: Date?
   var lastPresentedActivity: PaxInsightModel?
   var monthTotals:
@@ -112,76 +111,6 @@ extension WorkbenchDashboardViewController {
       live.totalFilter = mapped
       applyTraffic()
     }
-  }
-
-  func startLiveSpeedTimer() {
-    guard speedTimer == nil else { return }
-    tickLiveSpeed()
-    let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-      Task { @MainActor [weak self] in
-        self?.tickLiveSpeed()
-      }
-    }
-    timer.tolerance = 0.15
-    RunLoop.main.add(timer, forMode: .common)
-    speedTimer = timer
-  }
-
-  func stopLiveSpeedTimer() {
-    speedTimer?.invalidate()
-    speedTimer = nil
-  }
-
-  func tickLiveSpeed() {
-    guard pageVisible, telemetry?.windowVisible != false else { return }
-    let running =
-      liveConnection.map { $0.status == .protected || $0.status == .degraded }
-      ?? (store?.isRunning == true)
-    let upBps: Double
-    let downBps: Double
-    if running {
-      // 单一权威 1s 物理出口网卡单调字节差分（~8 μs，排除回环与 utun 双计，杜绝 5s 旧桶死直线与双源横跳）
-      let net = speedSampler.sampleNetworkThroughput()
-      let rawUp = max(0, net.txBytesPerSec)
-      let rawDn = max(0, net.rxBytesPerSec)
-      let smoothUp = live.currentUploadBps > 0 ? (rawUp * 0.75 + live.currentUploadBps * 0.25) : rawUp
-      let smoothDn =
-        live.currentDownloadBps > 0 ? (rawDn * 0.75 + live.currentDownloadBps * 0.25) : rawDn
-      upBps = smoothUp < 50 ? 0 : smoothUp
-      downBps = smoothDn < 50 ? 0 : smoothDn
-      live.peakUploadBps = max(live.peakUploadBps, upBps)
-      live.peakDownloadBps = max(live.peakDownloadBps, downBps)
-    } else {
-      speedSampler.resetFastNetworkBaseline()
-      upBps = 0
-      downBps = 0
-      live.peakUploadBps = 0
-      live.peakDownloadBps = 0
-    }
-    live.currentUploadBps = upBps
-    live.currentDownloadBps = downBps
-    live.uploadSpeedHistory.append(upBps)
-    if live.uploadSpeedHistory.count > 24 { live.uploadSpeedHistory.removeFirst() }
-    live.downloadSpeedHistory.append(downBps)
-    if live.downloadSpeedHistory.count > 24 { live.downloadSpeedHistory.removeFirst() }
-    applyTraffic()
-  }
-
-  func applyLiveSpeedCards() {
-    let c = interfaceCopy.context
-    let running =
-      liveConnection.map { $0.status == .protected || $0.status == .degraded }
-      ?? (store?.isRunning == true)
-    uploadSpeedCard.apply(
-      DashboardTrafficProjection.speedCard(
-        title: c.text("dashboard.upload"), currentBps: live.currentUploadBps,
-        peakBps: live.peakUploadBps, history: live.uploadSpeedHistory, active: running,
-        context: c))
-    downloadSpeedCard.apply(
-      DashboardTrafficProjection.speedCard(
-        title: c.text("dashboard.download"), currentBps: live.currentDownloadBps,
-        peakBps: live.peakDownloadBps, history: live.downloadSpeedHistory, active: running,
-        context: c))
   }
 
   func loadMonthTotalsIfNeeded(deferred: Bool = false) {
@@ -297,7 +226,10 @@ extension WorkbenchDashboardViewController {
     let exitInfo = route.flatMap { savedExit($0) }
     let liveConnCount: UInt64
     let liveConnKnown: Bool
-    if let digest = telemetry?.dashboardDigest, digest.todayKnown, running {
+    if PaxLiveHub.shared.connected && PaxLiveHub.shared.connectionsKnown && running {
+      liveConnCount = PaxLiveHub.shared.activeConnections
+      liveConnKnown = true
+    } else if let digest = telemetry?.dashboardDigest, digest.todayKnown, running {
       liveConnCount = max(connection.todayTraffic.activeConnections, UInt64(digest.activeConnections))
       liveConnKnown = true
     } else {
@@ -335,7 +267,8 @@ extension WorkbenchDashboardViewController {
       || (live.activityHistory.map { !telemetry!.logsInvalidated(since: $0, from: calendarIdentity.day) }
         ?? (live.activityInvalidation == telemetry?.invalidationGeneration))
     let logsUnavailable =
-      telemetry.map { $0.connected && !($0.available && $0.logViewsAvailable) } ?? false
+      !live.operationsLoaded
+      && (telemetry.map { $0.connected && !($0.available && $0.logViewsAvailable) } ?? false)
     let activityReady = telemetry == nil || (fresh && live.activityInvalidation != nil)
     if problems { onPresentRegion?("problems") }
     if operations { onPresentRegion?("operations") }
@@ -403,22 +336,29 @@ extension WorkbenchDashboardViewController {
     let running =
       liveConnection.map { $0.status == .protected || $0.status == .degraded }
       ?? (store?.isRunning == true)
+    let switching = liveConnection?.status == .starting
+    if switching {
+      // Preserve last-known-good speed/peak across transient proxy switch to prevent zero-flash.
+      return
+    }
     let page = todayLoaded && todayValid ? todayPage : nil
     let snap = effectiveTodaySnapshot()
+    let directToday = projectDirectTodayTotals(running: running, snapBlocked: snap?.blockedCount ?? 0)
+    let curTodayUp = directToday?.0 ?? snap?.uploadBytes ?? 0
+    let curTodayDn = directToday?.1 ?? snap?.downloadBytes ?? 0
+    let curTodayProxied = directToday?.2 ?? snap?.proxiedBytes ?? 0
+    let curTodayDirect = directToday?.3 ?? snap?.directBytes ?? 0
+    let curTodayBlocked = directToday?.4 ?? snap?.blockedCount ?? 0
     let monthTuple = live.monthTotals.map { m -> (UInt64, UInt64, UInt64, UInt64, UInt64) in
-      let dUp = (snap?.uploadBytes ?? 0) > m.baseTodayUp ? (snap?.uploadBytes ?? 0) - m.baseTodayUp : 0
-      let dDn =
-        (snap?.downloadBytes ?? 0) > m.baseTodayDown ? (snap?.downloadBytes ?? 0) - m.baseTodayDown : 0
-      let dPr =
-        (snap?.proxiedBytes ?? 0) > m.baseTodayProxied ? (snap?.proxiedBytes ?? 0) - m.baseTodayProxied : 0
-      let dDi =
-        (snap?.directBytes ?? 0) > m.baseTodayDirect ? (snap?.directBytes ?? 0) - m.baseTodayDirect : 0
-      let dBl =
-        (snap?.blockedCount ?? 0) > m.baseTodayBlocked ? (snap?.blockedCount ?? 0) - m.baseTodayBlocked : 0
+      let dUp = curTodayUp > m.baseTodayUp ? curTodayUp - m.baseTodayUp : 0
+      let dDn = curTodayDn > m.baseTodayDown ? curTodayDn - m.baseTodayDown : 0
+      let dPr = curTodayProxied > m.baseTodayProxied ? curTodayProxied - m.baseTodayProxied : 0
+      let dDi = curTodayDirect > m.baseTodayDirect ? curTodayDirect - m.baseTodayDirect : 0
+      let dBl = curTodayBlocked > m.baseTodayBlocked ? curTodayBlocked - m.baseTodayBlocked : 0
       return (m.upload + dUp, m.download + dDn, m.proxied + dPr, m.direct + dDi, m.blocked + dBl)
     }
     let model = DashboardTrafficProjection.totalCard(
-      snapshot: snap, todayPage: page, monthTotals: monthTuple,
+      snapshot: snap, todayPage: page, directToday: directToday, monthTotals: monthTuple,
       range: live.totalRange, activeFilter: live.totalFilter, proxyRunning: running,
       context: interfaceCopy.context)
     totalTrafficCard.apply(model)
@@ -427,17 +367,6 @@ extension WorkbenchDashboardViewController {
 
   func syncOverviewValidity() {
     guard let telemetry else { return }
-    if let generation = live.usageGeneration,
-      generation != (telemetry.aiUsage?.generation ?? 0)
-        || (telemetry.connected && live.usageSession != telemetry.sessionGeneration)
-    {
-      live.usageBuckets = []
-      live.usageState = telemetry.aiUsage
-      live.usageUpdated = nil
-      live.usageLoaded = false
-      live.usageFailed = false
-      live.usageGeneration = nil
-    }
     if let prev = live.activityHistory,
       telemetry.logsInvalidated(since: prev, from: calendarIdentity.day)
     {
@@ -461,8 +390,6 @@ extension WorkbenchDashboardViewController {
       live.operationsFailed = false
     }
   }
-
-  func applyUsage() {}
 
   /// 已保存的出口测量（与当前配置版本一致才用）；随 Snapshot 推送的线路目录实时取值。
   private func savedExit(_ route: NodeProfile) -> (ip: String?, region: String?, fullRegion: String?)? {

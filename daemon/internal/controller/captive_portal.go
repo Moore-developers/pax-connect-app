@@ -22,7 +22,7 @@ func detectCaptivePortal(ctx context.Context, physical network.Physical) bool {
 	if physical.Name == "" || physical.Index <= 0 {
 		return false
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	probeCtx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
 	defer cancel()
 	client, cleanup := network.PhysicalClient(physical, "4")
 	defer cleanup()

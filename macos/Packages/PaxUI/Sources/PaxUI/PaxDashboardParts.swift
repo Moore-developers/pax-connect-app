@@ -160,15 +160,6 @@ public final class PaxTag: NSView {
   }
 }
 
-/// 只读提示不参与鼠标命中，避免遮住宿主后触发移出/关闭/重新进入循环。
-@MainActor
-private final class PaxChartReadoutContent: NSView {
-  override func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
-    window?.ignoresMouseEvents = true
-  }
-}
-
 /// 窗口内复用的轻量浮层气泡；单实例跨版本材质（26/27 Liquid Glass，15 原生 popover vibrancy），
 /// 零子窗口操作与零子视图销毁，满足 120fps ProMotion 跟手。
 @MainActor

@@ -19,7 +19,7 @@ func TestAsyncDataPlaneCapabilitiesAndWaiters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Hello failed: %v", err)
 	}
-	for _, capName := range []string{"objects.icons.v1", "routes.usage.overview.v1", "ai.usage.v1"} {
+	for _, capName := range []string{"objects.icons.v1", "routes.usage.overview.v1"} {
 		if !slices.Contains(hello.Capabilities, capName) {
 			t.Fatalf("missing async capability %q in %v", capName, hello.Capabilities)
 		}

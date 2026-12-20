@@ -79,6 +79,7 @@ func (r *CoreRuntime) ResetNetworkState(ctx context.Context, reason string, forc
 	// on TUN/inbounds/outbounds/endpoints, and resets HTTP/DoH transports.
 	if box := instance.Box(); box != nil {
 		if netMgr := box.Network(); netMgr != nil {
+			_ = netMgr.UpdateInterfaces()
 			netMgr.ResetNetwork(resetCtx)
 			netMgr.FlushSystemDNSCache()
 		} else if router := box.Router(); router != nil {
@@ -88,9 +89,38 @@ func (r *CoreRuntime) ResetNetworkState(ctx context.Context, reason string, forc
 			dnsRouter.ClearCache()
 		}
 	}
+	// Explicitly reset all product-owned encrypted DNS pools (domestic + overseas)
+	// so offline-induced 30s primaryRetry cooldowns clear immediately on reconnect.
+	if r.proxyDNS != nil {
+		r.proxyDNS.resetAll()
+	}
 	// Ensure any connection tracked by the daemon wrapper is also closed.
 	_, err := r.current().CloseAllConnections(resetCtx, nil)
 	return err
+}
+
+// HasDefaultInterface reports whether sing-box's internal DefaultInterfaceMonitor
+// currently holds an active non-nil physical default interface. On macOS Wi-Fi
+// reconnect, sing-tun's 1s debounce timer can be starved by consecutive route/SLAAC
+// events, leaving DefaultInterface nil even after IP_BOUND_IF physical probes pass.
+func (r *CoreRuntime) HasDefaultInterface() bool {
+	instance := r.current().Instance()
+	if instance == nil || r.Status() != "STARTED" {
+		return true
+	}
+	box := instance.Box()
+	if box == nil {
+		return true
+	}
+	netMgr := box.Network()
+	if netMgr == nil {
+		return true
+	}
+	monitor := netMgr.InterfaceMonitor()
+	if monitor == nil {
+		return true
+	}
+	return monitor.DefaultInterface() != nil
 }
 
 // RecoveryEpoch returns the current monotonic network recovery generation.

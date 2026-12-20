@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"sync/atomic"
 	"time"
 )
 
@@ -108,7 +109,10 @@ type AppDomainRow struct {
 }
 
 // Traffic is the 30-day traffic database (traffic.db).
-type Traffic struct{ *store }
+type Traffic struct {
+	*store
+	searchEvidenceCompacted atomic.Bool
+}
 
 // TrafficTx is the write transaction handed to Traffic.Update; it is valid only inside the callback.
 // Cursor, flow marks and aggregate rows written in one callback commit atomically.
@@ -164,7 +168,7 @@ CREATE INDEX IF NOT EXISTS app_domain_cuts_time ON app_domain_cuts(bucket_ms);`+
 		_, _ = s.w.ExecContext(ctx, "INSERT OR REPLACE INTO meta(key, value) VALUES('traffic_aux_version', '3')")
 	}
 	pruneQuarantine(historyDir, regexp.MustCompile(`^traffic\.db$`))
-	return &Traffic{s}, recovered, nil
+	return &Traffic{store: s}, recovered, nil
 }
 
 // Update runs fn in one write transaction and commits it, or rolls back when fn fails.
@@ -346,58 +350,34 @@ func (t *Traffic) FlowMarks(ctx context.Context) ([]FlowMark, error) {
 	return out, nil
 }
 
-// Prune deletes rows older than the given cutoffs in one bounded transaction.
-// Call it repeatedly while Pruned.More is true.
-func (t *Traffic) Prune(ctx context.Context, cutoffs TrafficCutoffs, limits Limits) (Pruned, error) {
-	var targets []pruneTarget
-	add := func(at time.Time, table, column, where string) {
-		if !at.IsZero() {
-			targets = append(targets, pruneTarget{table: table, column: column, before: at.UnixMilli(), where: where})
-		}
-	}
-	add(cutoffs.Aggregates, "search_evidence", "bucket_ms", "resolution=0")
-	add(cutoffs.Recent, "search_evidence", "bucket_ms", "resolution=1")
-	add(cutoffs.Aggregates, "traffic_5m", "bucket_ms", "")
-	cutoff1h := cutoffs.Aggregates1h
-	if cutoff1h.IsZero() {
-		cutoff1h = cutoffs.Aggregates
-	}
-	add(cutoff1h, "traffic_1h", "bucket_ms", "")
-	add(cutoffs.Aggregates, "traffic_1d", "bucket_ms", "")
-	add(cutoffs.Aggregates, "coverage_5m", "bucket_ms", "")
-	add(cutoffs.AppDomains, "app_domain_5m", "bucket_ms", "")
-	add(cutoffs.Recent, "recent_5s", "bucket_ms", "")
-	add(cutoffs.Recent, "recent_cuts", "bucket_ms", "")
-	add(cutoffs.Recent, "app_domain_cuts", "bucket_ms", "")
-	add(cutoffs.ClosedMarks, "flow_marks", "last_at_ms", "closed = 1")
-	add(cutoffs.OpenMarks, "flow_marks", "last_at_ms", "closed = 0")
-	return t.prune(ctx, targets, limits)
-}
-
 // AppDomain5m reads one app_domain_5m row inside the transaction.
 func (t *TrafficTx) AppDomain5m(ctx context.Context, k AppDomainKey) (AppDomainRow, bool, error) {
-	return getAppDomainRow(ctx, t.tx, "app_domain_5m", k)
+	return t.getAppDomainRow(ctx, "app_domain_5m", k)
 }
 
 // PutAppDomain5m inserts or replaces one app_domain_5m row.
 func (t *TrafficTx) PutAppDomain5m(ctx context.Context, r AppDomainRow) error {
-	return putAppDomainRow(ctx, t.tx, "app_domain_5m", r)
+	return t.putAppDomainRow(ctx, "app_domain_5m", r)
 }
 
 // AppDomainCut reads one app_domain_cuts row inside the transaction.
 func (t *TrafficTx) AppDomainCut(ctx context.Context, k AppDomainKey) (AppDomainRow, bool, error) {
-	return getAppDomainRow(ctx, t.tx, "app_domain_cuts", k)
+	return t.getAppDomainRow(ctx, "app_domain_cuts", k)
 }
 
 // PutAppDomainCut inserts or replaces one app_domain_cuts row.
 func (t *TrafficTx) PutAppDomainCut(ctx context.Context, r AppDomainRow) error {
-	return putAppDomainRow(ctx, t.tx, "app_domain_cuts", r)
+	return t.putAppDomainRow(ctx, "app_domain_cuts", r)
 }
 
-func getAppDomainRow(ctx context.Context, q queryer, table string, k AppDomainKey) (AppDomainRow, bool, error) {
+func (t *TrafficTx) getAppDomainRow(ctx context.Context, table string, k AppDomainKey) (AppDomainRow, bool, error) {
+	stmt, err := t.prepare(ctx, "getAppDomain:"+table,
+		"SELECT target_name,up_bytes,down_bytes FROM "+table+" WHERE bucket_ms=? AND route=? AND source_key=? AND target_id=?")
+	if err != nil {
+		return AppDomainRow{}, false, fmt.Errorf("historystore: get %s: %w", table, err)
+	}
 	row := AppDomainRow{AppDomainKey: k}
-	err := q.QueryRowContext(ctx, fmt.Sprintf("SELECT target_name,up_bytes,down_bytes FROM %s WHERE bucket_ms=? AND route=? AND source_key=? AND target_id=?", table),
-		k.BucketMs, k.Route, k.Source, k.Target).Scan(&row.TargetName, &row.UpBytes, &row.DownBytes)
+	err = stmt.QueryRowContext(ctx, k.BucketMs, k.Route, k.Source, k.Target).Scan(&row.TargetName, &row.UpBytes, &row.DownBytes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AppDomainRow{}, false, nil
 	}
@@ -407,9 +387,13 @@ func getAppDomainRow(ctx context.Context, q queryer, table string, k AppDomainKe
 	return row, true, nil
 }
 
-func putAppDomainRow(ctx context.Context, tx *sql.Tx, table string, r AppDomainRow) error {
-	_, err := tx.ExecContext(ctx, fmt.Sprintf(`INSERT OR REPLACE INTO %s(bucket_ms,route,source_key,target_id,target_name,up_bytes,down_bytes) VALUES(?,?,?,?,?,?,?)`, table),
-		r.BucketMs, r.Route, r.Source, r.Target, r.TargetName, r.UpBytes, r.DownBytes)
+func (t *TrafficTx) putAppDomainRow(ctx context.Context, table string, r AppDomainRow) error {
+	stmt, err := t.prepare(ctx, "putAppDomain:"+table,
+		"INSERT OR REPLACE INTO "+table+"(bucket_ms,route,source_key,target_id,target_name,up_bytes,down_bytes) VALUES(?,?,?,?,?,?,?)")
+	if err != nil {
+		return wrapPut(table, err)
+	}
+	_, err = stmt.ExecContext(ctx, r.BucketMs, r.Route, r.Source, r.Target, r.TargetName, r.UpBytes, r.DownBytes)
 	return wrapPut(table, err)
 }
 

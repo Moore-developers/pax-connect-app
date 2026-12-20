@@ -103,6 +103,8 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
   public var onSelection: ((Set<String>) -> Void)?
   public var onSelect: ((String?) -> Void)?
   public var onScrollPosition: ((Bool) -> Void)?
+  public var onHoverChange: ((Bool) -> Void)?
+  public internal(set) var isPointerInside = false
   public private(set) var applyCount = 0
   public private(set) var fullReloadCount = 0
   public private(set) var partialReloadCount = 0
@@ -132,9 +134,11 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
   private var source: PaxTableDataSource?
   var sortedColumn: Int?
   var ascending = true
-  private var applying = false
+  var applying = false
   private var initialScroll = true
-  private var revokedViewport: (ids: [String], origin: NSPoint, top: Int, offset: CGFloat)?
+  var userScrollToken: UInt64 = 0
+  var hoverTrackingArea: NSTrackingArea?
+  var revokedViewport: (ids: [String], origin: NSPoint, top: Int, offset: CGFloat)?
   let emptyLabel = PaxText.label("暂无数据", secondary: true)
   public var displayedRowCount: Int { rows.count }
   public init(
@@ -263,19 +267,8 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     applying = true
     defer { applying = false }
     let previousIDs = self.rows.map(\.id)
-    let savedViewport = rows.isEmpty ? nil : revokedViewport
-    let scrollOrigin = savedViewport?.origin ?? scroll.contentView.bounds.origin
-    let topRow = savedViewport?.top ?? table.row(at: NSPoint(x: 0, y: scrollOrigin.y))
-    let anchorRows = savedViewport?.ids ?? previousIDs
-    let anchorIndex = max(0, topRow)
-    let anchorCandidates =
-      Array(anchorRows.dropFirst(anchorIndex))
-      + Array(anchorRows.prefix(anchorIndex).reversed())
-    let nextIDs = Set(rows.map(\.id))
-    let anchorID = anchorCandidates.first { nextIDs.contains($0) }
-    let anchorOffset =
-      savedViewport?.offset
-      ?? (topRow >= 0 ? scrollOrigin.y - table.rect(ofRow: topRow).minY : 0)
+    let viewport = captureViewport(nextRows: rows, previousIDs: previousIDs)
+    let scrollToken = userScrollToken
     self.rows = rows
     sortRows()
     let structureChanged = previousIDs != self.rows.map(\.id)
@@ -305,7 +298,10 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       }()
       if animateMoves && oldCount > 0 && newCount > 0 {
         partialReloadCount += 1
-        applyIdentityDiff(from: previousIDs, to: nextRowIDs, animated: window != nil)
+        let pin = scrollMode == .fixedHeader && viewport.revokedAnchorID == nil ? viewport.origin : nil
+        applyIdentityDiff(
+          from: previousIDs, to: nextRowIDs, animated: window != nil,
+          pinOrigin: pin, userScrollToken: scrollToken)
       } else if reusingVisibleCells && !customRowChanged && oldCount > 0 && newCount > 0 {
         if oldCount != newCount {
           table.beginUpdates()
@@ -361,23 +357,7 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     emptyLabel.stringValue = emptyMessage
     emptyLabel.isHidden = !rows.isEmpty || emptyMessage.isEmpty
     if scrollMode == .fixedHeader, changedIDs != nil {
-      if structureChanged, let anchorID,
-        let index = self.rows.firstIndex(where: { $0.id == anchorID })
-      {
-        needsLayout = true
-        layoutSubtreeIfNeeded()
-        var origin = scrollOrigin
-        origin.y = table.rect(ofRow: index).minY + anchorOffset
-        let clip = scroll.contentView
-        clip.scroll(
-          to: clip.constrainBoundsRect(.init(origin: origin, size: clip.bounds.size)).origin)
-        scroll.reflectScrolledClipView(scroll.contentView)
-      } else if !structureChanged {
-        let clip = scroll.contentView
-        clip.scroll(
-          to: clip.constrainBoundsRect(.init(origin: scrollOrigin, size: clip.bounds.size)).origin)
-        scroll.reflectScrolledClipView(scroll.contentView)
-      }
+      restoreViewport(viewport, structureChanged: structureChanged)
     }
     if scrollMode == .page {
       contentMinimum?.constant = metrics.headerHeight + bodyHeight
@@ -385,18 +365,6 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     }
     if !rows.isEmpty { revokedViewport = nil }
     needsLayout = true
-  }
-  /// Revoke private row contents immediately while keeping only an opaque reading anchor.
-  public func revokeRows(emptyMessage: String) {
-    if revokedViewport == nil, !rows.isEmpty, scrollMode == .fixedHeader {
-      let origin = scroll.contentView.bounds.origin
-      let top = table.row(at: NSPoint(x: 0, y: origin.y))
-      revokedViewport = (
-        rows.map(\.id), origin, max(0, top),
-        top >= 0 ? origin.y - table.rect(ofRow: top).minY : 0
-      )
-    }
-    apply(rows: [], emptyMessage: emptyMessage, reloading: [])
   }
   /// Reuse materialized cells in either scroll mode; offscreen unmaterialized rows are skipped.
   /// Returns row indexes that need a full-row reload (e.g. custom `rowContent` rows);
@@ -428,9 +396,22 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
 
   @objc private func scrolled() {
     if !applying, revokedViewport == nil {
+      userScrollToken &+= 1
       onScrollPosition?(
         scroll.contentView.bounds.origin.y + scroll.contentView.contentInsets.top <= 1)
     }
+  }
+  public override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    installPointerTracking()
+  }
+  public override func mouseEntered(with event: NSEvent) {
+    super.mouseEntered(with: event)
+    setPointerInside(true)
+  }
+  public override func mouseExited(with event: NSEvent) {
+    super.mouseExited(with: event)
+    setPointerInside(false)
   }
   /// Prepare the bounded rows of an embedded page table when its data arrives,
   /// rather than creating their content on the first scrolling display deadline.

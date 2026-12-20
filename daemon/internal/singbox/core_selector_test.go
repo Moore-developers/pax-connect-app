@@ -118,7 +118,9 @@ func TestOfflinePolicyMatchesGeneratedCoreRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	offline := config.ConfiguredRoutingRules()
-	if len(document.Route.Rules) != len(offline)-1 || document.Route.Final != config.DefaultRoutingOutbound {
+	// CoreCatalogProfile applies ApplyFakeIPDirectResolve, inserting one action=resolve rule
+	// right before geosite-cn direct (len(offline) rules total instead of len(offline)-1).
+	if len(document.Route.Rules) != len(offline) || document.Route.Final != config.DefaultRoutingOutbound {
 		t.Fatal("offline policy diverged", len(offline), document.Route)
 	}
 	for i, rawRule := range document.Route.Rules {
@@ -146,7 +148,11 @@ func TestOfflinePolicyMatchesGeneratedCoreRules(t *testing.T) {
 			if fields["outbound"] != "proxy" {
 				t.Fatal(fields)
 			}
-		case 4, 5:
+		case 4:
+			if fields["action"] != "resolve" || fields["server"] != "dns-domestic" || fields["rule_set"] != "geosite-cn" {
+				t.Fatal(fields)
+			}
+		case 5, 6:
 			if fields["outbound"] != "direct" {
 				t.Fatal(fields)
 			}

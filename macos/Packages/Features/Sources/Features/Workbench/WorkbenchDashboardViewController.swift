@@ -142,8 +142,45 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
         changesCard.apply(activity)
       }
     }
-    if let digest = telemetry?.dashboardDigest {
-      applyDashboardDigest(digest)
+    // Synchronous first-frame hydration from local traffic.db (1–3 ms, 0 RPC, 0 cold-start flash).
+    let now = Date()
+    let cal = Calendar.current
+    let startOfToday = cal.startOfDay(for: now)
+    let startOfMonth = cal.date(from: cal.dateComponents([.year, .month], from: now))
+      ?? now.addingTimeInterval(-30 * 86_400)
+    let todayTotals = PaxTrafficReadStore.shared.queryWindowTotalsSync(
+      from: startOfToday, to: now)
+    if let todayTotals {
+      live.directTodayTotals = todayTotals
+      var page = TrafficPage()
+      page.window = "today"
+      page.from = startOfToday
+      page.asOf = now
+      page.upload = todayTotals.upload
+      page.download = todayTotals.download
+      page.connections = todayTotals.connections
+      todayPage = page
+    }
+    let todayUp = todayTotals?.upload ?? 0
+    let todayDown = todayTotals?.download ?? 0
+    let todayProxied = (todayTotals?.proxyUpload ?? 0) &+ (todayTotals?.proxyDownload ?? 0)
+    let todayDirect = (todayTotals?.directUpload ?? 0) &+ (todayTotals?.directDownload ?? 0)
+    if let monthTotals = PaxTrafficReadStore.shared.queryWindowTotalsSync(
+      from: startOfMonth, to: now)
+    {
+      live.monthTotals = (
+        fetchedAt: now,
+        upload: monthTotals.upload,
+        download: monthTotals.download,
+        proxied: monthTotals.proxyUpload &+ monthTotals.proxyDownload,
+        direct: monthTotals.directUpload &+ monthTotals.directDownload,
+        blocked: 0,
+        baseTodayUp: todayUp,
+        baseTodayDown: todayDown,
+        baseTodayProxied: todayProxied,
+        baseTodayDirect: todayDirect,
+        baseTodayBlocked: 0
+      )
     }
   }
   isolated deinit {
@@ -154,6 +191,26 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
       NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
     }
     for task in fallbackTasks.values { task.cancel() }
+  }
+
+  /// Explicitly stops timers, observers, and callbacks when the main window is torn down.
+  public func teardownForWindowClose() {
+    stopLiveSpeedTimer()
+    monthTask?.cancel()
+    monthTask = nil
+    for observer in calendarObservers { NotificationCenter.default.removeObserver(observer) }
+    calendarObservers.removeAll()
+    if let workspaceObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
+      self.workspaceObserver = nil
+    }
+    for task in fallbackTasks.values { task.cancel() }
+    fallbackTasks.removeAll()
+    onShowRoutes = nil
+    onShowAIUsage = nil
+    onShowSettings = nil
+    onShowLogs = nil
+    onLog = nil
   }
   @available(*, unavailable)
   public required init?(coder: NSCoder) { fatalError("代码构建") }
@@ -247,7 +304,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     mode.toolTip = connection.proxyMessage(context: interfaceCopy.context)
   }
   public override func viewWillDisappear() {
-    if telemetry?.visiblePage != .dashboard { refreshOnNextEntry = true }
+    // Keep last-known-good dashboard state intact across tab switches (zero-teardown, zero-flash).
     stopLiveSpeedTimer()
     monthTask?.cancel()
     for task in fallbackTasks.values { task.cancel() }
@@ -259,6 +316,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     detailTask?.cancel()
     super.viewWillDisappear()
     tooltip.close()
+    analysisList.closePopovers()
   }
   public override func viewWillAppear() {
     super.viewWillAppear()

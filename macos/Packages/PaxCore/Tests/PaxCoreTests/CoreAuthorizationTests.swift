@@ -97,4 +97,51 @@ struct CoreAuthorizationTests {
     #expect(calls.sent.withLock { $0 } == [true])
     #expect(store.status == .off)
   }
+
+  @Test func engineUpgradeHandoverPreservesTokenAndSuppressesDisconnectBanner() async {
+    let calls = CoreCalls()
+    let store = makeStore(calls)
+    await store.setProxyFromWorkbench(true)
+    store.apply(
+      .operation(
+        OperationResult(operationID: "on", ok: false, error: ProductError(code: "core_required"))))
+    #expect(store.needsServiceAuthorization)
+    #expect(!store.proxyEnabled)
+    let token = store.coreAuthorizationToken
+
+    store.setEngineUpgrading(true)
+    store.consume(.disconnected)
+    #expect(store.coreAuthorizationToken == token)
+    #expect(store.needsServiceAuthorization)
+    #expect(!store.unresolvedFeedback.contains(where: { $0.id == "connection" }))
+
+    store.consume(
+      .ready(
+        DaemonHandshake(
+          daemonVersion: "test", protocolVersion: 4, snapshotSeq: 2,
+          capabilities: ["proxy.power", "proxy.core"]),
+        DaemonSnapshot(
+          snapshotVersion: 2, status: .off,
+          routes: [
+            NodeProfile(
+              id: "r", name: "route", protocolName: "trojan", server: "example.test", port: 443,
+              group: "local", security: "tls")
+          ],
+          currentRoute: nil, todayTraffic: .zero, settings: DaemonSettings(autoConnect: false),
+          recentLogs: [], selectedRouteID: "r")))
+    store.setEngineUpgrading(false)
+    await store.resumeProxyAfterAuthorization(token: token)
+    #expect(calls.sent.withLock { $0 } == [true, true])
+    #expect(!store.needsServiceAuthorization)
+  }
+
+  @Test func proxyToggleWatchdogSurfacesTimeoutWhenEnableStalls() async {
+    let calls = CoreCalls()
+    let store = makeStore(calls)
+    store.proxyToggleWatchdogTimeout = .milliseconds(40)
+    await store.setProxyFromWorkbench(true)
+    #expect(store.operationError == nil)
+    try? await Task.sleep(for: .milliseconds(90))
+    #expect(store.operationError?.code == "proxy_toggle_timeout")
+  }
 }

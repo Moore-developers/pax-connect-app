@@ -155,6 +155,9 @@ final class LogsWorkbenchStore {
   @ObservationIgnored private var liveRecordByID: [String: LogRecord] = [:]
   @ObservationIgnored private var liveObjectByID: [String: ObjectRow] = [:]
   @ObservationIgnored var seenLiveRecordIDs: Set<String> = []
+  @ObservationIgnored let livePushBatcher = LogLivePushBatcher()
+  @ObservationIgnored var liveTableHovered = false
+  @ObservationIgnored var pendingWALReload = false
   var liveRecords: [LogRecord] = [] {
     didSet {
       var map: [String: LogRecord] = [:]
@@ -368,7 +371,7 @@ final class LogsWorkbenchStore {
         commitObjectSelection(value)
       } else if value != (requestedObject ?? selectedObject) {
         liveMessage = ""
-        scheduleReload(objectTarget: value)
+        scheduleReload(objectTarget: value, followsLatest: true, silent: true)
       }
       return
     case .level(let value):
@@ -475,32 +478,6 @@ struct LogPreviewEvent: Identifiable, Sendable, Equatable {
       "+0800 2026-10-13 \(time) \(level == .error ? "ERROR" : level == .warning ? "WARN" : "INFO") [\(contextID) \(duration)] \(message)"
   }
 
-}
-
-extension LogsWorkbenchStore.Dimension {
-  var iconKind: WorkbenchObjectIcons.Kind {
-    switch self {
-    case .domain: .domain
-    case .application: .application
-    case .ip: .ip
-    case .system: .application
-    }
-  }
-  func objectValue(_ event: LogPreviewEvent) -> String? {
-    guard let raw = value(event)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty
-    else { return nil }
-    switch self {
-    case .system: return nil
-    case .application: return ["未识别应用", "未识别的应用", "unknown"].contains(raw) ? nil : raw
-    case .ip: return IPv4Address(raw) != nil || IPv6Address(raw) != nil ? raw : nil
-    case .domain:
-      guard IPv4Address(raw) == nil, IPv6Address(raw) == nil,
-        raw.range(of: "^[a-zA-Z0-9_\\-]+(?:\\.[a-zA-Z0-9_\\-]+)*\\.?$", options: .regularExpression)
-          != nil
-      else { return nil }
-      return raw.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-    }
-  }
 }
 
 extension LogsWorkbenchStore {

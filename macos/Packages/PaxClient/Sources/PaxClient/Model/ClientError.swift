@@ -1,6 +1,4 @@
-import GRPCCore
-
-/// 连接层可解释错误；UI 不接触 gRPC 或系统 Error。
+/// 连接层可解释错误；UI 不接触传输层或系统 Error。
 public enum ClientError: Error, Sendable, Equatable {
   case proxyMustBeOff
   case installationRequired
@@ -28,15 +26,25 @@ public enum ClientError: Error, Sendable, Equatable {
 
   static func classify(_ error: any Error) -> ClientError {
     if let error = error as? ClientError { return error }
-    if let error = error as? RPCError {
-      switch error.code {
-      case .unavailable, .cancelled: return .unavailable
-      case .deadlineExceeded: return .timeout
-      case .permissionDenied, .unauthenticated: return .permissionDenied
-      case .failedPrecondition:
-        return .protocolMismatch(daemon: nil, client: DaemonConnection.protocolVersion)
-      case .resourceExhausted: return .eventGap
-      default: return .unknown
+    if error is CancellationError { return .unavailable }
+    if let error = error as? PaxFrameError {
+      switch error {
+      case .connectFailed, .closed, .writeFailed:
+        return .unavailable
+      case .timedOut:
+        return .timeout
+      case .oversizedPayload:
+        return .invalidEvent
+      case .remote:
+        switch error.remoteCode {
+        case "unavailable", "canceled": return .unavailable
+        case "deadline_exceeded": return .timeout
+        case "permission_denied", "unauthenticated": return .permissionDenied
+        case "failed_precondition":
+          return .protocolMismatch(daemon: nil, client: DaemonConnection.protocolVersion)
+        case "resource_exhausted": return .eventGap
+        default: return .unknown
+        }
       }
     }
     return .unknown

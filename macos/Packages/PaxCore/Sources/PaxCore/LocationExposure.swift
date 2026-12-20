@@ -4,7 +4,6 @@ import Foundation
 /// asks for authorization and never changes a system setting.
 public struct LocationExposure: Sendable, Equatable, Codable {
   public enum Authorization: String, Sendable, Equatable, Codable { case allowed, denied, none }
-  public enum Setting: String, Sendable, Equatable, Codable { case block, ask, allow }
 
   public struct Browser: Sendable, Equatable, Codable {
     public let name: String

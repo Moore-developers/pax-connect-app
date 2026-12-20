@@ -20,6 +20,7 @@ final class WorkbenchConnectionGroupsView: NSStackView {
   private let onError: (any Error) -> Void
   private var task: Task<Void, Never>?
   var query = TrafficDetailQuery()
+  var fallbackQuery: TrafficFilter?
   private var page = TrafficDetail()
   var loaded: [TrafficConnectionGroup] = []
   var shown: [TrafficConnectionGroup] = []
@@ -103,6 +104,7 @@ final class WorkbenchConnectionGroupsView: NSStackView {
     query.readToken = detail?.readToken ?? ""
     query.limit = 20
     query.relatedID = self.relatedID
+    query.fallbackQuery = fallbackQuery
 
     targetFilter.placeholderString = context.text("connection_groups.search")
     targetFilter.setAccessibilityIdentifier("connection-target-filter")
@@ -192,6 +194,20 @@ final class WorkbenchConnectionGroupsView: NSStackView {
     }
   }
   required init?(coder: NSCoder) { fatalError("代码构建") }
+
+  var isHoveringReadout: Bool { readout.isShown }
+
+  /// Updates connection groups in place from a live SQLite refresh while preserving
+  /// search text, exit/rule filters, sort state, and scroll position.
+  @discardableResult
+  func applyLiveUpdate(_ detail: TrafficDetail) -> Bool {
+    guard !unavailable, !ruleEditorOpen, !readout.isShown else { return false }
+    page = detail
+    loaded = detail.connectionGroups
+    installChoices()
+    render()
+    return true
+  }
 
   func stop() {
     task?.cancel()
@@ -285,7 +301,17 @@ final class WorkbenchConnectionGroupsView: NSStackView {
     setStatus(context.text("connection_groups.loading"))
     task = Task { [weak self] in
       do {
-        let next = try await telemetry.trafficDetail(q)
+        var req = q
+        if req.fallbackQuery == nil { req.fallbackQuery = self?.fallbackQuery }
+        let next: TrafficDetail
+        if req.readToken == "direct",
+          let direct = await PaxTrafficReadStore.shared.queryTrafficDetail(
+            query: req, history: telemetry.history)
+        {
+          next = direct
+        } else {
+          next = try await telemetry.trafficDetail(req)
+        }
         guard let self, !Task.isCancelled, generation == telemetry.sessionGeneration else { return }
         self.query.readToken = next.readToken
         self.page = next

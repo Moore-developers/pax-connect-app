@@ -212,3 +212,14 @@ message DNSTrafficGroup {
  repeated string answers=5; uint64 queries=6; google.protobuf.Timestamp last_at=7;
  bool latency_known=8; uint64 latency_ms=9;
 }
+
+// On-demand self-sampled pax-engine resource telemetry (zero background timers / zero STW).
+message EngineMetrics {
+ uint32 pid = 1;
+ bool privileged = 2;
+ uint64 phys_footprint_bytes = 3;
+ uint64 cpu_time_ns = 4;
+ uint64 go_heap_inuse_bytes = 5;
+ uint32 goroutines = 6;
+ uint64 uptime_seconds = 7;
+}

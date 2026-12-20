@@ -40,17 +40,18 @@ func TestGeneratedGeoRuleRetainsActualMatchThroughObservation(t *testing.T) {
 	if err = json.Unmarshal([]byte(raw), &generated); err != nil {
 		t.Fatal(err)
 	}
-	_, labels, err := config.CompileRoutingEvidence(library, nil, nil, true)
+	compiled, labels, err := config.CompileRoutingEvidence(library, nil, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, labels = config.ApplyFakeIPDirectResolve(compiled, labels, p.NetworkPrivacy.DNSMode)
 	port := freeLoopbackPort(t)
 	profile := map[string]any{
 		"log":          map[string]any{"level": "error"},
 		"experimental": map[string]any{"cache_file": map[string]any{"path": filepath.Join(t.TempDir(), "cache.db")}},
 		"inbounds":     []any{map[string]any{"type": "mixed", "tag": "fixture", "listen": "127.0.0.1", "listen_port": port}},
 		"outbounds":    []any{map[string]any{"type": "direct", "tag": "direct"}, map[string]any{"type": "direct", "tag": "proxy"}},
-		"dns":          map[string]any{"servers": []any{map[string]any{"type": "local", "tag": "local"}}},
+		"dns":          map[string]any{"servers": []any{map[string]any{"type": "local", "tag": "local"}, map[string]any{"type": "local", "tag": "dns-domestic"}}},
 		"route":        map[string]any{"final": "direct", "default_domain_resolver": "local", "rules": generated["route"].(map[string]any)["rules"]},
 	}
 	canonical, _ := json.Marshal(profile)

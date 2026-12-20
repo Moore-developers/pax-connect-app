@@ -1,15 +1,102 @@
 import AppKit
 import Darwin
 import Features
+import OSLog
 import PaxCore
 
+private let windowLifecycleLog = Logger(
+  subsystem: "dev.moore.PaxConnect", category: "window-lifecycle")
+
 extension AppDelegate {
+  /// Destroys the main window controller & view tree when closed, closes SQLite read handles,
+  /// hides the Dock icon (`.accessory`), relieves free malloc pages, and verifies zero leaks.
+  func handleMainWindowClosed() {
+    guard terminationTask == nil else { return }
+    // Keep the window alive while a modal authorization sheet is still active.
+    guard authorizationController == nil else { return }
+
+    windowController?.flushWarmCache()
+    weak let leakedController = windowController
+    weak let leakedWindow = windowController?.window
+    weak let leakedShell = windowController?.shell
+    weak let leakedDashboard = windowController?.shell.dashboard
+    windowController?.teardownForRelease()
+    windowController = nil
+
+    telemetry.setWindowVisible(false)
+    telemetry.setAppActive(false)
+    telemetry.trimMemory()
+    aiUsageStore.trimMemory()
+    routesStore.trimDetailMemory()
+    refresh.clearBindings()
+    refresh.setWindowVisible(false)
+
+    if NSApp.activationPolicy() != .accessory {
+      NSApp.setActivationPolicy(.accessory)
+    }
+
+    windowDrainTask?.cancel()
+    windowDrainTask = Task { @MainActor [weak self] in
+      await PaxLogsReadStore.shared.close()
+      await PaxTrafficReadStore.shared.close()
+      await PaxAIUsageReadStore.shared.close()
+      guard !Task.isCancelled, self?.windowController == nil else { return }
+
+      try? await Task.sleep(for: .milliseconds(1500))
+      guard !Task.isCancelled, self?.windowController == nil else { return }
+      malloc_zone_pressure_relief(nil, 0)
+
+      try? await Task.sleep(for: .milliseconds(500))
+      guard !Task.isCancelled, self?.windowController == nil else { return }
+      let wcAlive = leakedController != nil
+      let winAlive = leakedWindow != nil
+      let shellAlive = leakedShell != nil
+      let dashAlive = leakedDashboard != nil
+      if wcAlive || winAlive || shellAlive || dashAlive {
+        windowLifecycleLog.error(
+          "main_window_leak_detected controller=\(wcAlive) window=\(winAlive) shell=\(shellAlive) dashboard=\(dashAlive)"
+        )
+        ProxyToggleDiagnostics.record(
+          event: "window_leak_detected",
+          fields: [
+            "controller_alive": wcAlive ? "true" : "false",
+            "window_alive": winAlive ? "true" : "false",
+            "shell_alive": shellAlive ? "true" : "false",
+            "dashboard_alive": dashAlive ? "true" : "false",
+          ])
+      } else {
+        windowLifecycleLog.info("main_window_released_cleanly_all_4")
+      }
+    }
+  }
+
+  /// Opens or recreates the main window on demand and navigates to the requested destination.
+  func openMainWindow(destination: WorkbenchWindowController.MenuDestination = .openMainWindow) {
+    windowDrainTask?.cancel()
+    windowDrainTask = nil
+    prepareLiveWindow()
+    initialWindowRevealed = true
+    windowController?.openMenuDestination(destination)
+  }
+
+  /// Single-process proxy toggle from the resident menu bar: runs directly without opening
+  /// the main window unless TLS confirmation or administrator authorization is required.
+  func toggleProxyFromMenu() {
+    let next = !store.proxyEnabled
+    if next && store.proxyConfirmationRoute != nil {
+      openMainWindow(destination: .toggleProxy)
+      return
+    }
+    Task { @MainActor [weak self] in
+      await self?.store.setProxyFromWorkbench(next)
+    }
+  }
+
   /// Pre-update explicit shutdown executed inside the normal RunLoop (never inside
   /// AppKit's `.terminateLater` modal RunLoop). Bounded by a hard timeout so a hung
   /// daemon/core can never block an in-app update from exiting.
   func prepareForUpdateExit(timeout: Duration = .seconds(5)) async {
     guard !readyForImmediateTermination else { return }
-    menuBar?.content?.isTerminating = true
     _ = await runBoundedTeardown(timeout: timeout, forceOnTimeout: true)
     readyForImmediateTermination = true
   }
@@ -18,34 +105,27 @@ extension AppDelegate {
     if readyForImmediateTermination { return .terminateNow }
     guard !usesWorkbench, debugSocket == nil else { return .terminateNow }
     guard terminationTask == nil else { return .terminateLater }
-    menuBar?.content?.isTerminating = true
+    menuBarController?.markTerminating()
+    // Explicit app quit (Cmd+Q / menu "退出 Pax Connect"): cleanly shut down
+    // the sole root pax-engine (clearing system proxy / TUN) and exit.
     terminationTask = Task { [weak self] in
       guard let self else {
         sender.reply(toApplicationShouldTerminate: true)
         return
       }
-      let ok = await self.runBoundedTeardown(timeout: .seconds(8), forceOnTimeout: true)
-      if ok {
-        sender.reply(toApplicationShouldTerminate: true)
-      } else {
-        sender.reply(toApplicationShouldTerminate: false)
-        let context = self.language?.context ?? .chinese
-        let alert = NSAlert()
-        alert.messageText = AppSessionFailure.shutdownFailed.message(context: context)
-        alert.addButton(withTitle: context.text("common.ok"))
-        alert.runModal()
-      }
+      _ = await self.runBoundedTeardown(timeout: .seconds(5), forceOnTimeout: true)
       self.terminationTask = nil
-      self.menuBar?.content?.isTerminating = false
+      sender.reply(toApplicationShouldTerminate: true)
     }
     return .terminateLater
   }
 
-  /// Runs daemon/core/observer teardown with a hard wall-clock deadline.
-  /// When `forceOnTimeout` is true, lingering child processes are terminated after the
-  /// deadline so App exit is guaranteed rather than hanging indefinitely.
+  /// Runs full two-process shutdown (UI + root pax-engine + observers)
+  /// with a hard wall-clock deadline so quitting never hangs.
   @discardableResult
   private func runBoundedTeardown(timeout: Duration, forceOnTimeout: Bool) async -> Bool {
+    windowDrainTask?.cancel()
+    windowDrainTask = nil
     stableBackendTask?.cancel()
     startupTask?.cancel()
     connectionGeneration &+= 1
@@ -56,11 +136,9 @@ extension AppDelegate {
     authorizationController = nil
 
     let gracefulDone = await raceTeardownWithTimeout(timeout)
-
-    if !gracefulDone && forceOnTimeout {
-      launcher.forceTerminateNow()
-    }
     powerForwarder.stop()
+    menuBarController?.stop()
+    menuBarController = nil
     NSWorkspace.shared.notificationCenter.removeObserver(self)
     return gracefulDone || forceOnTimeout
   }
@@ -78,15 +156,8 @@ extension AppDelegate {
           finish(true)
           return
         }
-        do {
-          do { try await self.commandConnection.shutdownAppSession() } catch {
-            try await self.coreLauncher.stop()
-          }
-          try await self.launcher.stop()
-          finish(true)
-        } catch {
-          finish(false)
-        }
+        try? await self.commandConnection.shutdownAppSession()
+        finish(true)
       }
       Task { @MainActor in
         try? await Task.sleep(for: timeout)

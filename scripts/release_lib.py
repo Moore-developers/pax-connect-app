@@ -95,7 +95,7 @@ def render_bilingual_github_notes(entry: dict, *, public_repo: str, kernel_versi
     version = entry['version']
     en = entry.get('en') or {}
     zh = entry.get('zh') or {}
-    lines = [f"## What's New in Pax Connect v{version} (Beta)", '']
+    lines = [f"## What's New in Pax Connect v{version}", '']
     if en.get('headline'):
         lines.extend([f"> {en['headline']}", ''])
     for item in en.get('highlights') or []:
@@ -349,3 +349,24 @@ def update_homebrew_tap_api(tap_repo: str, version: str, sha256: str) -> str:
         '-f', f'sha={meta["sha"]}',
     ], capture=True))
     return resp['commit']['sha']
+
+
+def populate_stage_docs(stage: Path, out_dir: Path) -> None:
+    """Copy install guide, single-source release notes, licenses, and manifest into DMG stage."""
+    docs_dir = stage / '说明与许可'
+    docs_dir.mkdir()
+    shutil.copyfile(ROOT / 'docs/release/INSTALL.zh-CN.html', stage / '安装与首次打开.html')
+    shutil.copyfile(ROOT / 'docs/release/RELEASE-NOTES.zh-CN.md', docs_dir / '版本说明.md')
+    run(['cp', '-cR', str(out_dir / 'licenses'), str(docs_dir / '第三方许可')])
+    shutil.copyfile(out_dir / 'manifest.json', docs_dir / 'manifest.json')
+    pax_lic = docs_dir / 'Pax 许可'
+    pax_lic.mkdir()
+    shutil.copyfile(ROOT / 'LICENSE', pax_lic / 'GPL-3.0.txt')
+    shutil.copyfile(ROOT / 'api/LICENSE', pax_lic / 'API-MIT.txt')
+    shutil.copyfile(ROOT / 'TRADEMARKS.md', pax_lic / 'TRADEMARKS.md')
+
+
+def write_checksums(out_dir: Path, names: list[str]) -> None:
+    """Write SHA256SUMS.txt covering the sorted release artifact list."""
+    sums = [f'{hashlib.sha256((out_dir / name).read_bytes()).hexdigest()}  {name}' for name in names]
+    (out_dir / 'SHA256SUMS.txt').write_text('\n'.join(sums) + '\n', encoding='utf-8')

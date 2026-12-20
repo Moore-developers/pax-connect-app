@@ -3,15 +3,12 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"sync"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/status"
 	pb "pax-connect/daemon/gen/proto/paxv1"
 	"pax-connect/daemon/internal/ipc"
 	"pax-connect/daemon/internal/mcpinstall"
@@ -19,15 +16,15 @@ import (
 )
 
 type backend struct {
-	conn  *grpc.ClientConn
-	rpc   pb.PaxServiceClient
-	ai    pb.AIUsageServiceClient
+	conn  io.Closer
+	rpc   paxClient
 	hello *pb.HelloResponse
 }
 
 type verifiedTarget struct {
-	socket      string
+	sockets     []string
 	fingerprint string
+	enginePath  string
 	ownerPath   string
 }
 
@@ -105,8 +102,11 @@ func isTransientTransport(err error) bool {
 	if err == nil {
 		return false
 	}
-	code := status.Code(err)
-	return code == codes.Unavailable || err.Error() == "daemon_unavailable"
+	if errors.Is(err, ipc.ErrFrameClosed) || err.Error() == "daemon_unavailable" {
+		return true
+	}
+	code, _ := ipc.SplitFrameError(err.Error())
+	return code == "unavailable"
 }
 
 func (s *Server) connect(ctx context.Context) (*backend, error) {
@@ -114,50 +114,63 @@ func (s *Server) connect(ctx context.Context) (*backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	conn, err := grpc.NewClient(
-		"passthrough:///pax-user",
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			return ipc.DialUser(ctx, target.socket)
-		}),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(8<<20)),
-	)
+	rawConn, err := dialFirstEngine(ctx, target.sockets)
 	if err != nil {
 		return nil, errors.New("daemon_unavailable")
 	}
-	rpc := pb.NewPaxServiceClient(conn)
-	hello, err := rpc.Hello(ctx, &pb.HelloRequest{
+	fc := ipc.NewFrameConn(rawConn, nil, nil)
+	client := &frameRPCClient{fc: fc}
+	hello, err := client.Hello(ctx, &pb.HelloRequest{
 		ProtocolVersion: ipc.ProtocolVersion,
 		ClientVersion:   "pax-mcp/2",
 	})
 	if err != nil {
-		_ = conn.Close()
+		_ = fc.Close()
 		return nil, err
 	}
 	if hello.ProtocolVersion != ipc.ProtocolVersion || hello.DaemonInstance == "" {
-		_ = conn.Close()
+		_ = fc.Close()
 		return nil, errors.New("protocol_mismatch")
 	}
 	if !slicesContain(hello.Capabilities, "paxd.user") {
-		_ = conn.Close()
+		_ = fc.Close()
 		return nil, errors.New("app_mismatch")
 	}
 	if target.fingerprint != "" {
 		owner, ownerErr := processidentity.Read(int(hello.OwnerAppPid))
 		ownerPath, pathErr := processidentity.Executable(int(hello.OwnerAppPid))
-		if ownerErr != nil || pathErr != nil || ownerPath != target.ownerPath ||
-			!processidentity.Alive(owner) || owner.UID != uint32(os.Geteuid()) ||
+		if resolved, rErr := filepath.EvalSymlinks(ownerPath); rErr == nil {
+			ownerPath = resolved
+		}
+		validUID := owner.UID == uint32(os.Geteuid()) || owner.UID == 0
+		validPath := ownerPath == target.enginePath || ownerPath == target.ownerPath
+		if ownerErr != nil || pathErr != nil || !validPath ||
+			!processidentity.Alive(owner) || !validUID ||
 			hello.ServiceFingerprint != target.fingerprint {
-			_ = conn.Close()
+			_ = fc.Close()
 			return nil, errors.New("app_mismatch")
 		}
 	}
 	return &backend{
-		conn:  conn,
-		rpc:   rpc,
-		ai:    pb.NewAIUsageServiceClient(conn),
+		conn:  fc,
+		rpc:   client,
 		hello: hello,
 	}, nil
+}
+
+func dialFirstEngine(ctx context.Context, sockets []string) (net.Conn, error) {
+	var lastErr error
+	for _, sock := range sockets {
+		conn, err := ipc.DialEngine(ctx, ipc.FrameSocketPath(sock))
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = errors.New("daemon_unavailable")
+	}
+	return nil, lastErr
 }
 
 // resolveTargetLocked caches bundle verification across reconnects in the same process.
@@ -166,7 +179,7 @@ func (s *Server) resolveTargetLocked(ctx context.Context) (*verifiedTarget, erro
 		return s.pool.target, nil
 	}
 	if s.options.SocketPath != "" {
-		t := &verifiedTarget{socket: s.options.SocketPath}
+		t := &verifiedTarget{sockets: []string{s.options.SocketPath}}
 		s.pool.target = t
 		return t, nil
 	}
@@ -181,15 +194,21 @@ func (s *Server) resolveTargetLocked(ctx context.Context) (*verifiedTarget, erro
 	if s.options.BundleCodeHash != "" && s.options.BundleCodeHash != verified.CodeHash {
 		return nil, errors.New("app_mismatch")
 	}
-	socket, err := verified.Socket(ctx)
+	sockets, err := verified.EngineSockets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ownerPath, err := filepath.EvalSymlinks(filepath.Join(verified.Path, "Contents/MacOS/PaxConnect"))
+	enginePath, err := filepath.EvalSymlinks(filepath.Join(verified.Path, "Contents/MacOS/pax-engine"))
 	if err != nil {
 		return nil, errors.New("app_mismatch")
 	}
-	t := &verifiedTarget{socket: socket, fingerprint: verified.Fingerprint, ownerPath: ownerPath}
+	ownerPath, _ := filepath.EvalSymlinks(filepath.Join(verified.Path, "Contents/MacOS/PaxConnect"))
+	t := &verifiedTarget{
+		sockets:     sockets,
+		fingerprint: verified.Fingerprint,
+		enginePath:  enginePath,
+		ownerPath:   ownerPath,
+	}
 	s.pool.target = t
 	return t, nil
 }

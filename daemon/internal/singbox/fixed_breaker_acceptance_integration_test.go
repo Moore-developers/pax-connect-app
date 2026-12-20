@@ -288,10 +288,11 @@ func breakerRuntimeProfile(t *testing.T, a, b config.RouteConfig, port int, sele
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, labels, err := config.CompileRoutingEvidence(library, nil, map[string]string{"route:a": config.RuntimeTag(a), "route:b": config.RuntimeTag(b)}, true)
+	compiled, labels, err := config.CompileRoutingEvidence(library, nil, map[string]string{"route:a": config.RuntimeTag(a), "route:b": config.RuntimeTag(b)}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, labels = config.ApplyFakeIPDirectResolve(compiled, labels, selected.NetworkPrivacy.DNSMode)
 	return string(raw), labels
 }
 

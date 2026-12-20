@@ -29,6 +29,7 @@ final class AppUpdateDriver {
   private let feedURLs: [URL]
   private let publicKeyBase64: String
   private let etagCache = FeedETagCache()
+  private var backgroundScheduler: NSBackgroundActivityScheduler?
 
   init(
     connection: ConnectionStore,
@@ -77,17 +78,25 @@ final class AppUpdateDriver {
         try await self.performInstall(feed: feed, artifacts: artifacts)
       },
       openReleasePage: { url in NSWorkspace.shared.open(url) })
-    // 1. Cold-launch check (2s delay), then periodic 5-minute ETag 304 conditional polling.
+    // 1. Cold-launch check (2s delay); no dedicated polling Task.
     Task { [weak store] in
       try? await Task.sleep(for: .seconds(2))
       store?.checkIfDue()
-      while !Task.isCancelled {
-        try? await Task.sleep(for: .seconds(300))
-        guard let store else { break }
-        store.checkIfDue()
+    }
+    // 2. OS-coalesced background check via NSBackgroundActivityScheduler (zero dedicated wakeups).
+    let scheduler = NSBackgroundActivityScheduler(identifier: "dev.moore.PaxConnect.updateCheck")
+    scheduler.repeats = true
+    scheduler.interval = 4 * 3600
+    scheduler.tolerance = 3600
+    scheduler.qualityOfService = .utility
+    scheduler.schedule { [weak store] completion in
+      Task { @MainActor in
+        store?.checkIfDue()
+        completion(.finished)
       }
     }
-    // 2. Activity triggers: app activation & system wake (throttled >= 3 min).
+    backgroundScheduler = scheduler
+    // 3. Activity triggers: app activation & system wake (throttled >= 15 min).
     NotificationCenter.default.addObserver(
       forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
     ) { [weak store] _ in
@@ -166,6 +175,17 @@ final class AppUpdateDriver {
   nonisolated private static func fetchFeed(
     urls: [URL], cache: FeedETagCache
   ) async throws -> AppUpdateFeed {
+    // Use a short-lived ephemeral session so menu-bar-only mode does not keep URLSession.shared's
+    // CFNetwork/TLS pools and Cache.db/httpstorages.sqlite dirty pages resident.
+    let config = URLSessionConfiguration.ephemeral
+    config.urlCache = nil
+    config.httpCookieStorage = nil
+    config.requestCachePolicy = .reloadIgnoringLocalCacheData
+    config.timeoutIntervalForRequest = 15
+    config.timeoutIntervalForResource = 20
+    let session = URLSession(configuration: config)
+    defer { session.finishTasksAndInvalidate() }
+
     var lastError: Error = AppUpdateError.invalidFeed
     for url in urls {
       var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
@@ -174,7 +194,7 @@ final class AppUpdateDriver {
         request.setValue(etag, forHTTPHeaderField: "If-None-Match")
       }
       do {
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
           lastError = AppUpdateError.invalidFeed
           continue
@@ -264,42 +284,7 @@ final class AppUpdateDriver {
   }
 
   nonisolated private static func verifyBundleIntegrity(at bundleURL: URL) -> Bool {
-    let contents = bundleURL.appendingPathComponent("Contents")
-    let resources = contents.appendingPathComponent("Resources")
-    let plistURL = contents.appendingPathComponent(
-      "Library/LaunchDaemons/\(DaemonInstaller.plistName)")
-    guard
-      let daemon = try? Data(contentsOf: contents.appendingPathComponent("MacOS/pax-connectd")),
-      let plist = try? Data(contentsOf: plistURL),
-      let expectedDaemon = try? String(
-        contentsOf: resources.appendingPathComponent("daemon-fingerprint.txt"), encoding: .utf8
-      ).trimmingCharacters(in: .whitespacesAndNewlines),
-      let core = try? Data(contentsOf: contents.appendingPathComponent("MacOS/pax-core")),
-      let expectedCore = try? String(
-        contentsOf: resources.appendingPathComponent("core-fingerprint.txt"), encoding: .utf8
-      ).trimmingCharacters(in: .whitespacesAndNewlines),
-      let mcpData = try? Data(contentsOf: resources.appendingPathComponent("mcp-fingerprints.json")),
-      let mcpHashes = try? JSONDecoder().decode([String: String].self, from: mcpData)
-    else { return false }
-
-    var dHash = SHA256()
-    dHash.update(data: daemon)
-    dHash.update(data: plist)
-    guard dHash.finalize().map({ String(format: "%02x", $0) }).joined() == expectedDaemon else {
-      return false
-    }
-    guard SHA256.hash(data: core).map({ String(format: "%02x", $0) }).joined() == expectedCore
-    else { return false }
-    for name in ["pax-mcp", "pax-mcp-launcher"] {
-      guard let bin = try? Data(contentsOf: contents.appendingPathComponent("MacOS/\(name)")),
-        SHA256.hash(data: bin).map({ String(format: "%02x", $0) }).joined() == mcpHashes[name]
-      else { return false }
-    }
-    var code: SecStaticCode?
-    return SecStaticCodeCreateWithPath(bundleURL as CFURL, [], &code) == errSecSuccess
-      && code != nil
-      && SecStaticCodeCheckValidity(code!, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), nil)
-        == errSecSuccess
+    DaemonInstaller.verifyStagedBundle(at: bundleURL)
   }
 
   private func performInstall(feed: AppUpdateFeed, artifacts: AppUpdateStagedArtifacts)

@@ -15,6 +15,7 @@
     "error.resource_unavailable": "缺少连接所需的组件，请退出并重新打开 Pax Connect。",
     "error.configuration_rejected": "当前线路或分流规则有错，检查一下再重试。",
     "error.protection_unverified": "代理已开启，正在确认网络是否畅通。",
-    "error.service_privileges_required": "开启代理需要管理员授权；线路管理、订阅和测速可以照常使用。"
+    "error.service_privileges_required": "开启代理需要管理员授权；线路管理、订阅和测速可以照常使用。",
+    "error.proxy_toggle_timeout": "开启代理超时，未收到后台确认；诊断记录已保存，请重试。"
   }
 }

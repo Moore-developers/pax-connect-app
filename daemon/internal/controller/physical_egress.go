@@ -17,19 +17,19 @@ import (
 	"time"
 )
 
-// physicalSampleTick is how often the observer republishes the local sample. Downstream
-// readers (stable-interval and freshness checks in current_path_*) assume a sample at most
-// pathSampleFreshness old; while the route subscription is healthy the tick renews the last
-// verified sample without running /sbin/route, so real sampling is event-driven.
+// physicalSampleTick is the fallback polling interval used only when PF_ROUTE subscription
+// is unavailable or while retrying transient startup/read errors. When PF_ROUTE is healthy,
+// physical_egress blocks on EventOnly with zero periodic wakeups.
 const physicalSampleTick = 2 * time.Second
 
 type physicalOwner struct {
-	local   localNetworkSample
-	changed chan struct{}
-	mu      sync.Mutex
-	current *paxv1.PhysicalEgress
-	sample  func(context.Context) (network.Physical, error)
-	done    chan struct{}
+	local        localNetworkSample
+	watchHealthy atomic.Bool
+	changed      chan struct{}
+	mu           sync.Mutex
+	current      *paxv1.PhysicalEgress
+	sample       func(context.Context) (network.Physical, error)
+	done         chan struct{}
 }
 
 // PhysicalOption customizes ConfigurePhysicalEgress.
@@ -97,6 +97,7 @@ func (c *Controller) ConfigurePhysicalEgress(sample func(context.Context) (netwo
 			case <-watch.Lost():
 			default:
 				subscribed.Store(true)
+				p.watchHealthy.Store(true)
 				telemetry.RecordDiagnostic(telemetry.Diagnostic{Stage: "physical_route_watch", Code: "subscribed", Success: true})
 			}
 			forwarded = make(chan struct{})
@@ -114,6 +115,7 @@ func (c *Controller) ConfigurePhysicalEgress(sample func(context.Context) (netwo
 						}
 					case <-watch.Lost():
 						subscribed.Store(false)
+						p.watchHealthy.Store(false)
 						telemetry.RecordDiagnostic(telemetry.Diagnostic{Stage: "physical_route_watch", Code: "subscription_lost", Reason: watch.Err().Error()})
 						select {
 						case routeWake <- struct{}{}:
@@ -271,8 +273,20 @@ func (c *Controller) ConfigurePhysicalEgress(sample func(context.Context) (netwo
 			return false, nil
 		}
 		cadence.Loop{
-			Name:     "physical_egress",
-			Interval: func() time.Duration { return physicalSampleTick },
+			Name: "physical_egress",
+			Interval: func() time.Duration {
+				if !subscribed.Load() || lastReal.IsZero() || (lastErr != nil && misses < 2) {
+					return physicalSampleTick
+				}
+				if !retryAt.IsZero() {
+					if wait := time.Until(retryAt); wait > 0 {
+						return wait
+					}
+					return physicalSampleTick
+				}
+				// Healthy PF_ROUTE subscription: zero periodic wakeups; wait purely on route/probe events.
+				return cadence.EventOnly
+			},
 			Wake:     []<-chan struct{}{routeWake, probeDone},
 			RunFirst: true,
 			Run:      round,

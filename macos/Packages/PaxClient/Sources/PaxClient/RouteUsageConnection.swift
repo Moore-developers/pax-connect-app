@@ -1,5 +1,4 @@
 import Foundation
-import GRPCCore
 import PaxProto
 
 extension DaemonConnection {
@@ -8,8 +7,8 @@ extension DaemonConnection {
     -> RouteUsagePage
   {
     try await withAuthenticatedClient { client in
-      let service = Pax_V1_PaxService.Client(wrapping: client)
-      var options = CallOptions.defaults
+      let service = PaxFrameService(client)
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       let v = try await service.queryRouteUsage(
         .with {

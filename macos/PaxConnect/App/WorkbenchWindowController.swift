@@ -10,11 +10,13 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   private var liveRefresh: PaxRefresh?
   private var liveAppUpdate: AppUpdateStore?
   private let store: WorkbenchDemoStore?
-  private let shell: WorkbenchShellViewController
+  let shell: WorkbenchShellViewController
   private let workbenchWindow: WorkbenchWindow
   private var workbenchRoot: NSViewController?
   private var occludedTrimTask: Task<Void, Never>?
   private var memoryPressureSource: DispatchSourceMemoryPressure?
+  var onWindowShown: (@MainActor () -> Void)?
+  var onWindowClosed: (@MainActor () -> Void)?
 
   convenience init(language: InterfaceLanguageStore? = nil) {
     let demo = WorkbenchDemoStore()
@@ -24,7 +26,8 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     routes: RoutesStore, connection: ConnectionStore, telemetry: TelemetryStore? = nil,
     aiProfiles: AIProfilesStore? = nil, aiUsage: AIUsageDataStore? = nil,
     dashboardSources: DashboardSources? = nil, refresh: PaxRefresh? = nil,
-    mcpAccess: MCPAccessActions? = nil, language: InterfaceLanguageStore? = nil,
+    mcpAccess: MCPAccessActions? = nil, engineService: EngineServiceActions? = nil,
+    language: InterfaceLanguageStore? = nil,
     trafficAlerts: TrafficAlertsStore? = nil, appUpdate: AppUpdateStore? = nil
   ) {
     telemetry?.setWindowVisible(true)
@@ -33,7 +36,8 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
       shell: WorkbenchShellViewController(
         routes: routes, connection: connection, telemetry: telemetry, aiProfiles: aiProfiles,
         aiUsage: aiUsage, dashboardSources: dashboardSources, refresh: refresh,
-        mcpAccess: mcpAccess, language: language, trafficAlerts: trafficAlerts,
+        mcpAccess: mcpAccess, engineService: engineService, language: language,
+        trafficAlerts: trafficAlerts,
         appUpdate: appUpdate),
       store: nil)
     liveTelemetry = telemetry
@@ -113,6 +117,24 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   isolated deinit {
     occludedTrimTask?.cancel()
     memoryPressureSource?.cancel()
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  /// Explicitly detaches delegates, observers, and child view hierarchy before releasing
+  /// the window controller so ARC frees the entire main window tree on close.
+  func teardownForRelease() {
+    occludedTrimTask?.cancel()
+    occludedTrimTask = nil
+    memoryPressureSource?.cancel()
+    memoryPressureSource = nil
+    NotificationCenter.default.removeObserver(self)
+    onWindowShown = nil
+    onWindowClosed = nil
+    shell.teardownForWindowClose()
+    workbenchWindow.delegate = nil
+    workbenchWindow.extendedTitlebar = nil
+    contentViewController = nil
+    workbenchRoot = nil
   }
 
   private func installMemoryPressureObserver() {
@@ -152,6 +174,7 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     }
     super.showWindow(sender)
     NSApp.activate(ignoringOtherApps: true)
+    onWindowShown?()
   }
 
   func windowDidBecomeKey(_ notification: Notification) { setVisible(true) }
@@ -167,6 +190,7 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
     if NSApp.activationPolicy() != .accessory {
       NSApp.setActivationPolicy(.accessory)
     }
+    onWindowClosed?()
   }
   /// 最小化、App 隐藏、被完全遮挡都会让窗口不可见，停止刷新并记脏。
   func windowDidChangeOcclusionState(_ notification: Notification) {
@@ -220,7 +244,25 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   var menuDemoStore: WorkbenchDemoStore? { store }
   var hasWarmDashboardData: Bool { shell.dashboard.hasWarmData }
   func flushWarmCache() { shell.dashboard.flushWarmCache() }
-  func openMenuDestination(_ destination: MenuBarMenuController.Destination) {
+  func openTabName(_ tab: String) {
+    switch tab {
+    case "dashboard": openMenuDestination(.dashboard)
+    case "routes": openMenuDestination(.routes)
+    case "traffic": openMenuDestination(.traffic)
+    case "ai-usage", "ai-sessions": openMenuDestination(.aiSessions)
+    case "logs": openMenuDestination(.logs)
+    case "settings": openMenuDestination(.settings)
+    case "diagnostics": openMenuDestination(.diagnostics)
+    default: openMenuDestination(.openMainWindow)
+    }
+  }
+
+  enum MenuDestination {
+    case openMainWindow, dashboard, routes, importRoutes, traffic, aiSessions, logs, settings,
+      diagnostics, toggleProxy
+  }
+
+  func openMenuDestination(_ destination: MenuDestination) {
     guard let window else { return }
     window.deminiaturize(nil)
     showWindow(nil)
@@ -253,10 +295,6 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate, NSM
   }
   func showDashboard() {
     contentViewController = workbenchRoot
-    workbenchWindow.fitToScreen()
-  }
-  func showSetup(_ controller: DaemonSetupViewController) {
-    contentViewController = controller
     workbenchWindow.fitToScreen()
   }
   func stopDemo() { store?.cancelPendingAction() }

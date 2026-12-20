@@ -12,9 +12,9 @@ import (
 
 const (
 	columnSnapshotMaxRefs  = 8
-	columnSnapshotIdleTTL  = 30 * time.Second
-	columnSnapshotMaxTTL   = 2 * time.Minute
-	columnSnapshotMaxConns = 16
+	columnSnapshotIdleTTL  = 10 * time.Second
+	columnSnapshotMaxTTL   = 30 * time.Second
+	columnSnapshotMaxConns = 8
 )
 
 var errColumnCursor = errors.New("history_cursor_expired")
@@ -265,6 +265,7 @@ func (s *ColumnSnapshot) WithRead(ctx context.Context, fn func(ColumnQuery) erro
 // WAL without any global snapshot lock or TEMP trigger capture overhead.
 func (c *Columns) snapshotUpdate(ctx context.Context, fn func(*ColumnsTx) error) error {
 	var removed bool
+	var newIdentities map[[32]byte]int64
 	var beforeDelGen, beforeClearGen uint64
 	var beforeCount int64
 	checkCount := c.owner == nil
@@ -281,12 +282,13 @@ func (c *Columns) snapshotUpdate(ctx context.Context, fn func(*ColumnsTx) error)
 			_ = tx.QueryRowContext(ctx, "SELECT count(*) FROM col_events").Scan(&c2)
 			beforeCount = c1 + c2
 		}
-		t := &ColumnsTx{tx: tx, prepared: map[string]*sql.Stmt{}}
+		t := &ColumnsTx{tx: tx, owner: c, prepared: map[string]*sql.Stmt{}}
 		defer t.closeStatements()
 		if err := fn(t); err != nil {
 			return err
 		}
 		removed = t.removed
+		newIdentities = t.newIdentities
 		if c.owner != nil && !removed {
 			if m, e := readLogsMeta(ctx, tx); e == nil {
 				if m.LogDeletionGeneration != beforeDelGen || m.ClearGeneration != beforeClearGen {
@@ -305,6 +307,11 @@ func (c *Columns) snapshotUpdate(ctx context.Context, fn func(*ColumnsTx) error)
 	})
 	if err != nil {
 		return err
+	}
+	if removed {
+		c.clearIdentityCache()
+	} else if len(newIdentities) > 0 {
+		c.mergeIdentityCache(newIdentities)
 	}
 	c.commitSerial.Add(1)
 	columnSnapshotInit.Lock()
@@ -423,7 +430,7 @@ func newColumnSnapshots(ctx context.Context, c *Columns) (*columnSnapshots, erro
 	}
 	q := url.Values{
 		"mode":    {"ro"},
-		"_pragma": {"busy_timeout(5000)", "cache_size(-4096)", "temp_store(MEMORY)", "mmap_size(134217728)"},
+		"_pragma": {"busy_timeout(5000)", "cache_size(-2048)", "temp_store(MEMORY)", "mmap_size(134217728)"},
 	}
 	readers, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: c.path, RawQuery: q.Encode()}).String())
 	if err != nil {

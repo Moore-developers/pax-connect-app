@@ -2,10 +2,24 @@ package aiprofile
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 )
+
+func observationFingerprint(cli CLI, files []nativeFile) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte("pax-obs-v1:"))
+	_, _ = h.Write([]byte(cli))
+	for _, f := range files {
+		sum := sha256.Sum256(f.Data)
+		_, _ = fmt.Fprintf(h, "\x00%s\x00%t\x00%s\x00%x", f.Name, f.Exists, f.Identity, sum)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
 
 type observation struct {
 	id    string
@@ -54,7 +68,7 @@ func (m *Manager) inspect(ctx context.Context, cli CLI) (Binding, error) {
 	}
 	ob := m.observations[cli]
 	if ob.id == "" || !sameObservation(ob.files, files) || time.Since(ob.at) > time.Minute {
-		ob = observation{id: newID(), files: files, at: time.Now()}
+		ob = observation{id: observationFingerprint(cli, files), files: files, at: time.Now()}
 		m.observations[cli] = ob
 	}
 	b.InspectionID = ob.id
@@ -123,15 +137,29 @@ func (m *Manager) inspect(ctx context.Context, cli CLI) (Binding, error) {
 	return b, nil
 }
 func (m *Manager) checkedObservation(cli CLI, id string) ([]nativeFile, error) {
-	ob, ok := m.observations[cli]
-	if !ok || id == "" || ob.id != id || time.Since(ob.at) > time.Minute {
+	if id == "" {
 		return nil, Changed
 	}
+	if ob, ok := m.observations[cli]; ok {
+		if ob.id != id || time.Since(ob.at) > time.Minute {
+			return nil, Changed
+		}
+		files, e := m.native(cli)
+		if e != nil {
+			return nil, e
+		}
+		if !sameObservation(files, ob.files) {
+			return nil, Changed
+		}
+		return files, nil
+	}
+	// Stateless cross-process verification for short-lived pax-ai-helper invocations:
+	// verify the live native files still match the deterministic SHA-256 fingerprint.
 	files, e := m.native(cli)
 	if e != nil {
 		return nil, e
 	}
-	if !sameObservation(files, ob.files) {
+	if observationFingerprint(cli, files) != id {
 		return nil, Changed
 	}
 	return files, nil

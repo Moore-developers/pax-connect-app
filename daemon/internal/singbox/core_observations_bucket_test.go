@@ -3,6 +3,7 @@ package singbox
 import (
 	"context"
 	"github.com/sagernet/sing-box/experimental/paxobs"
+	"pax-connect/daemon/internal/config"
 	"testing"
 	"time"
 )
@@ -74,5 +75,60 @@ func TestRoutingDecisionTimeIsTerminalAndSamplesKeepIt(t *testing.T) {
 	}
 	if !route || !blocked {
 		t.Fatal("missing terminal decision observations")
+	}
+	if up, down := runtime.LiveByteTotals(); up != 10 || down != 0 {
+		t.Fatalf("LiveByteTotals mismatch after close: got (%d, %d), want (10, 0)", up, down)
+	}
+}
+
+func TestLiveByteTotalsMonotonicAcrossFlushesAndCloses(t *testing.T) {
+	o := newCoreObservations()
+	base := time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC)
+	o.capture(paxobs.Event{ID: "f1", Stage: "accepted", At: base, Inbound: "tun", Domain: "example.com", Port: 443, Network: "tcp"})
+	o.capture(paxobs.Event{ID: "f1", Stage: "routed", At: base, Outbound: "pax-node-1"})
+	o.capture(paxobs.Event{ID: "f1", Stage: "bytes", At: base.Add(time.Second), Upload: 1200, Download: 3400})
+	runtime := &CoreRuntime{observations: o}
+	if up, down := runtime.LiveByteTotals(); up != 1200 || down != 3400 {
+		t.Fatalf("mid-bucket LiveByteTotals=(%d,%d), want (1200,3400)", up, down)
+	}
+	// Crossing 5s bucket flushes f.up/f.down out of shard into o.totals; LiveByteTotals stays monotonic.
+	o.capture(paxobs.Event{ID: "f1", Stage: "bytes", At: base.Add(6 * time.Second), Upload: 500, Download: 600})
+	if up, down := runtime.LiveByteTotals(); up != 1700 || down != 4000 {
+		t.Fatalf("post-flush LiveByteTotals=(%d,%d), want (1700,4000)", up, down)
+	}
+	o.capture(paxobs.Event{ID: "f1", Stage: "closed", At: base.Add(7 * time.Second)})
+	if up, down := runtime.LiveByteTotals(); up != 1700 || down != 4000 {
+		t.Fatalf("post-close LiveByteTotals=(%d,%d), want (1700,4000)", up, down)
+	}
+}
+
+func TestFlushExpiredSamplesEmitsWithoutReadObservations(t *testing.T) {
+	o := newCoreObservations()
+	var emitted []config.Observation
+	o.SetRingSink(func(obs config.Observation) {
+		if obs.Kind == "sample" {
+			emitted = append(emitted, obs)
+		}
+	})
+	base := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	o.capture(paxobs.Event{ID: "keepalive", Stage: "accepted", At: base, Inbound: "tun", Domain: "example.com", Port: 443, Network: "tcp"})
+	o.capture(paxobs.Event{ID: "keepalive", Stage: "routed", At: base, Outbound: "pax-node-1"})
+	o.capture(paxobs.Event{ID: "keepalive", Stage: "bytes", At: base.Add(time.Second), Upload: 4096, Download: 8192})
+
+	runtime := &CoreRuntime{observations: o}
+	// Before 5s bucket ends (at +3s), sample stays buffered.
+	runtime.FlushExpiredSamples(base.Add(3 * time.Second))
+	if len(emitted) != 0 {
+		t.Fatalf("expected 0 samples before bucket close, got %d", len(emitted))
+	}
+	// Once 5s bucket elapses (at +5s), FlushExpiredSamples pushes to SHM ringSink without ReadObservations.
+	runtime.FlushExpiredSamples(base.Add(5 * time.Second))
+	if len(emitted) != 1 || emitted[0].Upload != 4096 || emitted[0].Download != 8192 {
+		t.Fatalf("expected 1 flushed sample (4096, 8192), got %+v", emitted)
+	}
+	// Calling again is a zero-work no-op.
+	runtime.FlushExpiredSamples(base.Add(6 * time.Second))
+	if len(emitted) != 1 {
+		t.Fatalf("expected no duplicate flush, got %d samples", len(emitted))
 	}
 }

@@ -117,36 +117,6 @@ func (c *Controller) startEnvironment(presentation *environment.Presentation) (*
 	c.environmentSession, c.environmentOperation = session, ack.OperationId
 	return ack, nil
 }
-
-// StartEnvironmentSources preserves the original exact-IP source retry budget.
-func (c *Controller) StartEnvironmentSources(ctx context.Context, req *pb.StartEnvironmentSourcesRequest) (*pb.OperationAck, error) {
-	admit := func() (*pb.OperationAck, error) {
-		c.environmentMu.Lock()
-		defer c.environmentMu.Unlock()
-		session := c.environmentSession
-		if session == nil || session.Read().ID != req.SessionId {
-			return nil, status.Error(codes.NotFound, "environment_session_expired")
-		}
-		if c.environmentSources != "" || !session.Read().Complete {
-			return nil, c.environmentBusyLocked()
-		}
-		ack, err := c.startOwnedProbe(func(task context.Context, id string) (*pb.OperationResult, error) {
-			bounded, cancel := context.WithTimeout(task, 20*time.Second)
-			defer cancel()
-			report := environmentReportProto(session.RetrySources(bounded))
-			report.BrowserUrl = ""
-			return &pb.OperationResult{Environment: report}, bounded.Err()
-		}, func() { c.environmentMu.Lock(); c.environmentSources = ""; c.environmentMu.Unlock() })
-		if err == nil {
-			c.environmentSources = ack.OperationId
-		}
-		return ack, err
-	}
-	if req.Context != nil {
-		return c.contextRequest(ctx, "environment.sources", req, req.Context, admit)
-	}
-	return c.appRequest(ctx, "environment.sources", req, "", admit)
-}
 func environmentReportProto(value environment.Snapshot) *pb.EnvironmentDiagnosticReport {
 	return &pb.EnvironmentDiagnosticReport{SessionId: value.ID, BrowserUrl: value.BrowserURL, At: timestamppb.New(value.At), Mac: environmentSampleProto(value.Mac), Browser: environmentSampleProto(value.Browser), Complete: value.Complete}
 }

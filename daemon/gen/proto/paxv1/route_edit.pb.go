@@ -21,8 +21,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// App's legacy private editor and daemon's redacted MCP editing boundary.
-// SecretUpdates are write-only; GetRouteEditView never returns their values.
+// App private route editor and chain route messages.
 type RouteEditRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	RouteId            string                 `protobuf:"bytes,1,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
@@ -387,340 +386,6 @@ func (x *RouteEditor) GetConfigRevision() uint64 {
 	return 0
 }
 
-type RouteCredential struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Present       bool                   `protobuf:"varint,2,opt,name=present,proto3" json:"present,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RouteCredential) Reset() {
-	*x = RouteCredential{}
-	mi := &file_route_edit_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RouteCredential) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RouteCredential) ProtoMessage() {}
-
-func (x *RouteCredential) ProtoReflect() protoreflect.Message {
-	mi := &file_route_edit_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RouteCredential.ProtoReflect.Descriptor instead.
-func (*RouteCredential) Descriptor() ([]byte, []int) {
-	return file_route_edit_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *RouteCredential) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
-func (x *RouteCredential) GetPresent() bool {
-	if x != nil {
-		return x.Present
-	}
-	return false
-}
-
-type RouteSecretUpdate struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	// Types that are valid to be assigned to Change:
-	//
-	//	*RouteSecretUpdate_Value
-	//	*RouteSecretUpdate_Clear
-	Change        isRouteSecretUpdate_Change `protobuf_oneof:"change"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RouteSecretUpdate) Reset() {
-	*x = RouteSecretUpdate{}
-	mi := &file_route_edit_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RouteSecretUpdate) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RouteSecretUpdate) ProtoMessage() {}
-
-func (x *RouteSecretUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_route_edit_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RouteSecretUpdate.ProtoReflect.Descriptor instead.
-func (*RouteSecretUpdate) Descriptor() ([]byte, []int) {
-	return file_route_edit_proto_rawDescGZIP(), []int{4}
-}
-
-func (x *RouteSecretUpdate) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
-func (x *RouteSecretUpdate) GetChange() isRouteSecretUpdate_Change {
-	if x != nil {
-		return x.Change
-	}
-	return nil
-}
-
-func (x *RouteSecretUpdate) GetValue() string {
-	if x != nil {
-		if x, ok := x.Change.(*RouteSecretUpdate_Value); ok {
-			return x.Value
-		}
-	}
-	return ""
-}
-
-func (x *RouteSecretUpdate) GetClear() bool {
-	if x != nil {
-		if x, ok := x.Change.(*RouteSecretUpdate_Clear); ok {
-			return x.Clear
-		}
-	}
-	return false
-}
-
-type isRouteSecretUpdate_Change interface {
-	isRouteSecretUpdate_Change()
-}
-
-type RouteSecretUpdate_Value struct {
-	Value string `protobuf:"bytes,2,opt,name=value,proto3,oneof"`
-}
-
-type RouteSecretUpdate_Clear struct {
-	Clear bool `protobuf:"varint,3,opt,name=clear,proto3,oneof"`
-}
-
-func (*RouteSecretUpdate_Value) isRouteSecretUpdate_Change() {}
-
-func (*RouteSecretUpdate_Clear) isRouteSecretUpdate_Change() {}
-
-type RouteEditView struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	RouteId        string                 `protobuf:"bytes,1,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
-	Revision       uint64                 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
-	ConfigRevision uint64                 `protobuf:"varint,3,opt,name=config_revision,json=configRevision,proto3" json:"config_revision,omitempty"`
-	Name           string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
-	DocumentJson   string                 `protobuf:"bytes,5,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
-	Credentials    []*RouteCredential     `protobuf:"bytes,6,rep,name=credentials,proto3" json:"credentials,omitempty"`
-	Hidden         bool                   `protobuf:"varint,7,opt,name=hidden,proto3" json:"hidden,omitempty"`
-	SourceRemoved  bool                   `protobuf:"varint,8,opt,name=source_removed,json=sourceRemoved,proto3" json:"source_removed,omitempty"`
-	Chain          *ChainRoute            `protobuf:"bytes,9,opt,name=chain,proto3" json:"chain,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *RouteEditView) Reset() {
-	*x = RouteEditView{}
-	mi := &file_route_edit_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RouteEditView) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RouteEditView) ProtoMessage() {}
-
-func (x *RouteEditView) ProtoReflect() protoreflect.Message {
-	mi := &file_route_edit_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RouteEditView.ProtoReflect.Descriptor instead.
-func (*RouteEditView) Descriptor() ([]byte, []int) {
-	return file_route_edit_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *RouteEditView) GetRouteId() string {
-	if x != nil {
-		return x.RouteId
-	}
-	return ""
-}
-
-func (x *RouteEditView) GetRevision() uint64 {
-	if x != nil {
-		return x.Revision
-	}
-	return 0
-}
-
-func (x *RouteEditView) GetConfigRevision() uint64 {
-	if x != nil {
-		return x.ConfigRevision
-	}
-	return 0
-}
-
-func (x *RouteEditView) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *RouteEditView) GetDocumentJson() string {
-	if x != nil {
-		return x.DocumentJson
-	}
-	return ""
-}
-
-func (x *RouteEditView) GetCredentials() []*RouteCredential {
-	if x != nil {
-		return x.Credentials
-	}
-	return nil
-}
-
-func (x *RouteEditView) GetHidden() bool {
-	if x != nil {
-		return x.Hidden
-	}
-	return false
-}
-
-func (x *RouteEditView) GetSourceRemoved() bool {
-	if x != nil {
-		return x.SourceRemoved
-	}
-	return false
-}
-
-func (x *RouteEditView) GetChain() *ChainRoute {
-	if x != nil {
-		return x.Chain
-	}
-	return nil
-}
-
-type SaveRouteEditRequest struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	RouteId          string                 `protobuf:"bytes,1,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
-	ExpectedRevision uint64                 `protobuf:"varint,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
-	Name             string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	DocumentJson     string                 `protobuf:"bytes,4,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
-	SecretUpdates    []*RouteSecretUpdate   `protobuf:"bytes,5,rep,name=secret_updates,json=secretUpdates,proto3" json:"secret_updates,omitempty"`
-	Context          *OperationContext      `protobuf:"bytes,6,opt,name=context,proto3" json:"context,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *SaveRouteEditRequest) Reset() {
-	*x = SaveRouteEditRequest{}
-	mi := &file_route_edit_proto_msgTypes[6]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SaveRouteEditRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SaveRouteEditRequest) ProtoMessage() {}
-
-func (x *SaveRouteEditRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_route_edit_proto_msgTypes[6]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SaveRouteEditRequest.ProtoReflect.Descriptor instead.
-func (*SaveRouteEditRequest) Descriptor() ([]byte, []int) {
-	return file_route_edit_proto_rawDescGZIP(), []int{6}
-}
-
-func (x *SaveRouteEditRequest) GetRouteId() string {
-	if x != nil {
-		return x.RouteId
-	}
-	return ""
-}
-
-func (x *SaveRouteEditRequest) GetExpectedRevision() uint64 {
-	if x != nil {
-		return x.ExpectedRevision
-	}
-	return 0
-}
-
-func (x *SaveRouteEditRequest) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *SaveRouteEditRequest) GetDocumentJson() string {
-	if x != nil {
-		return x.DocumentJson
-	}
-	return ""
-}
-
-func (x *SaveRouteEditRequest) GetSecretUpdates() []*RouteSecretUpdate {
-	if x != nil {
-		return x.SecretUpdates
-	}
-	return nil
-}
-
-func (x *SaveRouteEditRequest) GetContext() *OperationContext {
-	if x != nil {
-		return x.Context
-	}
-	return nil
-}
-
 type ChainRoute struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	FrontId       string                 `protobuf:"bytes,1,opt,name=front_id,json=frontId,proto3" json:"front_id,omitempty"`
@@ -731,7 +396,7 @@ type ChainRoute struct {
 
 func (x *ChainRoute) Reset() {
 	*x = ChainRoute{}
-	mi := &file_route_edit_proto_msgTypes[7]
+	mi := &file_route_edit_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -743,7 +408,7 @@ func (x *ChainRoute) String() string {
 func (*ChainRoute) ProtoMessage() {}
 
 func (x *ChainRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_route_edit_proto_msgTypes[7]
+	mi := &file_route_edit_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -756,7 +421,7 @@ func (x *ChainRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChainRoute.ProtoReflect.Descriptor instead.
 func (*ChainRoute) Descriptor() ([]byte, []int) {
-	return file_route_edit_proto_rawDescGZIP(), []int{7}
+	return file_route_edit_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ChainRoute) GetFrontId() string {
@@ -815,32 +480,7 @@ const file_route_edit_proto_rawDesc = "" +
 	"\x06fields\x18\x01 \x01(\v2\x18.pax.v1.RouteEditRequestR\x06fields\x12'\n" +
 	"\x0fcredentials_set\x18\x02 \x01(\bR\x0ecredentialsSet\x12#\n" +
 	"\rdocument_json\x18\x03 \x01(\tR\fdocumentJson\x12'\n" +
-	"\x0fconfig_revision\x18\x04 \x01(\x04R\x0econfigRevision\"?\n" +
-	"\x0fRouteCredential\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
-	"\apresent\x18\x02 \x01(\bR\apresent\"a\n" +
-	"\x11RouteSecretUpdate\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
-	"\x05value\x18\x02 \x01(\tH\x00R\x05value\x12\x16\n" +
-	"\x05clear\x18\x03 \x01(\bH\x00R\x05clearB\b\n" +
-	"\x06change\"\xcc\x02\n" +
-	"\rRouteEditView\x12\x19\n" +
-	"\broute_id\x18\x01 \x01(\tR\arouteId\x12\x1a\n" +
-	"\brevision\x18\x02 \x01(\x04R\brevision\x12'\n" +
-	"\x0fconfig_revision\x18\x03 \x01(\x04R\x0econfigRevision\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\x12#\n" +
-	"\rdocument_json\x18\x05 \x01(\tR\fdocumentJson\x129\n" +
-	"\vcredentials\x18\x06 \x03(\v2\x17.pax.v1.RouteCredentialR\vcredentials\x12\x16\n" +
-	"\x06hidden\x18\a \x01(\bR\x06hidden\x12%\n" +
-	"\x0esource_removed\x18\b \x01(\bR\rsourceRemoved\x12(\n" +
-	"\x05chain\x18\t \x01(\v2\x12.pax.v1.ChainRouteR\x05chain\"\x8d\x02\n" +
-	"\x14SaveRouteEditRequest\x12\x19\n" +
-	"\broute_id\x18\x01 \x01(\tR\arouteId\x12+\n" +
-	"\x11expected_revision\x18\x02 \x01(\x04R\x10expectedRevision\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12#\n" +
-	"\rdocument_json\x18\x04 \x01(\tR\fdocumentJson\x12@\n" +
-	"\x0esecret_updates\x18\x05 \x03(\v2\x19.pax.v1.RouteSecretUpdateR\rsecretUpdates\x122\n" +
-	"\acontext\x18\x06 \x01(\v2\x18.pax.v1.OperationContextR\acontext\"B\n" +
+	"\x0fconfig_revision\x18\x04 \x01(\x04R\x0econfigRevision\"B\n" +
 	"\n" +
 	"ChainRoute\x12\x19\n" +
 	"\bfront_id\x18\x01 \x01(\tR\afrontId\x12\x19\n" +
@@ -858,30 +498,22 @@ func file_route_edit_proto_rawDescGZIP() []byte {
 	return file_route_edit_proto_rawDescData
 }
 
-var file_route_edit_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_route_edit_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_route_edit_proto_goTypes = []any{
 	(*RouteEditRequest)(nil),      // 0: pax.v1.RouteEditRequest
 	(*GetRouteEditorRequest)(nil), // 1: pax.v1.GetRouteEditorRequest
 	(*RouteEditor)(nil),           // 2: pax.v1.RouteEditor
-	(*RouteCredential)(nil),       // 3: pax.v1.RouteCredential
-	(*RouteSecretUpdate)(nil),     // 4: pax.v1.RouteSecretUpdate
-	(*RouteEditView)(nil),         // 5: pax.v1.RouteEditView
-	(*SaveRouteEditRequest)(nil),  // 6: pax.v1.SaveRouteEditRequest
-	(*ChainRoute)(nil),            // 7: pax.v1.ChainRoute
-	(*OperationContext)(nil),      // 8: pax.v1.OperationContext
+	(*ChainRoute)(nil),            // 3: pax.v1.ChainRoute
+	(*OperationContext)(nil),      // 4: pax.v1.OperationContext
 }
 var file_route_edit_proto_depIdxs = []int32{
-	8, // 0: pax.v1.RouteEditRequest.context:type_name -> pax.v1.OperationContext
+	4, // 0: pax.v1.RouteEditRequest.context:type_name -> pax.v1.OperationContext
 	0, // 1: pax.v1.RouteEditor.fields:type_name -> pax.v1.RouteEditRequest
-	3, // 2: pax.v1.RouteEditView.credentials:type_name -> pax.v1.RouteCredential
-	7, // 3: pax.v1.RouteEditView.chain:type_name -> pax.v1.ChainRoute
-	4, // 4: pax.v1.SaveRouteEditRequest.secret_updates:type_name -> pax.v1.RouteSecretUpdate
-	8, // 5: pax.v1.SaveRouteEditRequest.context:type_name -> pax.v1.OperationContext
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_route_edit_proto_init() }
@@ -890,17 +522,13 @@ func file_route_edit_proto_init() {
 		return
 	}
 	file_operation_context_proto_init()
-	file_route_edit_proto_msgTypes[4].OneofWrappers = []any{
-		(*RouteSecretUpdate_Value)(nil),
-		(*RouteSecretUpdate_Clear)(nil),
-	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_route_edit_proto_rawDesc), len(file_route_edit_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

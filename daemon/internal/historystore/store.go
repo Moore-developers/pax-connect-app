@@ -36,9 +36,10 @@ type storeSpec struct {
 
 // store is one SQLite file with a single writer connection and a read-only pool.
 type store struct {
-	path string
-	w    *sql.DB
-	r    *sql.DB
+	path  string
+	owner uint32
+	w     *sql.DB
+	r     *sql.DB
 }
 
 // prepareDirectory makes directory 0700 and owned by owner via the storage package.
@@ -60,10 +61,12 @@ func dataSource(path string, readOnly bool) string {
 	if readOnly {
 		query.Set("mode", "ro")
 		query.Add("_pragma", "query_only(1)")
-		// Bound the hot page working set per reader, avoiding repeated pread
-		// across retained connection summaries and traffic ranges.
-		query.Add("_pragma", "cache_size(-4096)")
+		// Bound the hot page working set per reader (2 MiB cap, M1 storage budget).
+		query.Add("_pragma", "cache_size(-2048)")
 	} else {
+		// Cap writer page cache at 2 MiB and WAL truncation ceiling at 8 MiB; idle maintenance calls PRAGMA shrink_memory.
+		query.Add("_pragma", "cache_size(-2048)")
+		query.Add("_pragma", "journal_size_limit(8388608)")
 		if fastTest {
 			query.Add("_pragma", "synchronous(OFF)")
 		} else {
@@ -115,11 +118,12 @@ func tryOpen(ctx context.Context, path string, owner uint32, spec storeSpec) (*s
 	}
 	w.SetMaxOpenConns(1)
 	w.SetMaxIdleConns(1)
-	s := &store{path: path, w: w}
+	s := &store{path: path, owner: owner, w: w}
 	if err = s.initialize(ctx, spec); err != nil {
 		_ = w.Close()
 		return nil, err
 	}
+	ensureSidecarOwner(path, owner)
 	if spec.readers > 0 {
 		s.r, err = openReader(path, spec.readers)
 		if err != nil {
@@ -240,6 +244,7 @@ func (s *store) update(ctx context.Context, fn func(*sql.Tx) error) error {
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("historystore: commit: %w", err)
 	}
+	ensureSidecarOwner(s.path, s.owner)
 	return nil
 }
 

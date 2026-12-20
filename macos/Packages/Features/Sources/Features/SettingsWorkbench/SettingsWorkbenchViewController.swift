@@ -9,8 +9,10 @@ final class SettingsWorkbenchViewController: NSViewController, InterfaceLanguage
   private let privacyController: NetworkPrivacySettingsController?
   private let trafficAlertsController: TrafficAlertsSettingsController?
   private let logHistoryController: LogHistorySettingsController?
-  private let measurementController: MeasurementSettingsViewController?
+  private let measurementFactory: (@MainActor () -> MeasurementSettingsViewController)?
+  private var measurementController: MeasurementSettingsViewController?
   private let mcpController: MCPAccessSettingsController?
+  private let engineServiceController: EngineServiceSettingsController?
   private let language: InterfaceLanguageStore?
   private let languageController: InterfaceLanguageSettingsController?
   private let content = NSStackView()
@@ -20,8 +22,11 @@ final class SettingsWorkbenchViewController: NSViewController, InterfaceLanguage
     action: #selector(toggleMeasurement))
 
   init(
-    measurement: MeasurementSettingsViewController? = nil, telemetry: TelemetryStore? = nil,
+    measurement: MeasurementSettingsViewController? = nil,
+    measurementFactory: (@MainActor () -> MeasurementSettingsViewController)? = nil,
+    telemetry: TelemetryStore? = nil,
     privacyRoutes: RoutesStore? = nil, mcpAccess: MCPAccessActions? = nil,
+    engineService: EngineServiceActions? = nil,
     connection: ConnectionStore? = nil, language: InterfaceLanguageStore? = nil,
     trafficAlerts: TrafficAlertsStore? = nil
   ) {
@@ -31,9 +36,11 @@ final class SettingsWorkbenchViewController: NSViewController, InterfaceLanguage
     mcpController = mcpAccess.flatMap { actions in
       connection.map { MCPAccessSettingsController(actions: actions, connection: $0) }
     }
+    engineServiceController = engineService.map(EngineServiceSettingsController.init)
     privacyController = privacyRoutes.map(NetworkPrivacySettingsController.init)
     logHistoryController = telemetry.map(LogHistorySettingsController.init)
-    measurementController = measurement
+    self.measurementController = measurement
+    self.measurementFactory = measurementFactory
     super.init(nibName: nil, bundle: nil)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
@@ -70,14 +77,19 @@ final class SettingsWorkbenchViewController: NSViewController, InterfaceLanguage
     if let trafficAlertsController { add(trafficAlertsController) }
     if let logHistoryController { add(logHistoryController) }
     if let mcpController { add(mcpController) }
-    if let measurementController {
+    if let engineServiceController { add(engineServiceController) }
+    if measurementController != nil || measurementFactory != nil {
       disclosure.setAccessibilityIdentifier("settings-measurement-disclosure")
       disclosure.setAccessibilityValue(interfaceCopy.text("settings.collapsed"))
       content.addArrangedSubview(disclosure)
-      add(measurementController)
-      measurementController.view.isHidden = true
+      if let measurementController {
+        add(measurementController)
+        measurementController.view.isHidden = true
+      }
     }
-    if privacyController == nil && logHistoryController == nil && measurementController == nil {
+    if privacyController == nil && logHistoryController == nil && measurementController == nil
+      && measurementFactory == nil
+    {
       content.addArrangedSubview(
         PaxText.label(
           self.interfaceCopy.text("interface_detail.3fadfeeb66"),
@@ -114,6 +126,14 @@ final class SettingsWorkbenchViewController: NSViewController, InterfaceLanguage
 
   @objc private func toggleMeasurement() {
     expanded.toggle()
+    if expanded, measurementController == nil, let factory = measurementFactory {
+      let vc = factory()
+      measurementController = vc
+      add(vc)
+      if let context = language?.context {
+        vc.applyInterfaceLanguage(context)
+      }
+    }
     measurementController?.view.isHidden = !expanded
     disclosure.image = PaxRouteIcon.image(expanded ? "chevron.down" : "chevron.right")
     disclosure.setAccessibilityValue(

@@ -12,7 +12,6 @@ import (
 	"github.com/sagernet/sing-box/adapter/outbound"
 	boxservice "github.com/sagernet/sing-box/adapter/service"
 	"github.com/sagernet/sing-box/dns"
-	boxdns "github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/service"
@@ -44,8 +43,8 @@ func runtimeContext(ctx context.Context) context.Context {
 		sharedInbounds = service.FromContext[adapter.InboundRegistry](base).(*inbound.Registry)
 		sharedOutbounds = service.FromContext[adapter.OutboundRegistry](base).(*outbound.Registry)
 		sharedEndpoints = service.FromContext[adapter.EndpointRegistry](base).(*endpoint.Registry)
-		sharedDNS = service.FromContext[adapter.DNSTransportRegistry](base).(*boxdns.TransportRegistry)
-		boxdns.RegisterTransport[option.RemoteHTTPSDNSServerOptions](sharedDNS, "https", newEncryptedPool)
+		sharedDNS = service.FromContext[adapter.DNSTransportRegistry](base).(*dns.TransportRegistry)
+		dns.RegisterTransport[option.RemoteHTTPSDNSServerOptions](sharedDNS, "https", newEncryptedPool)
 		sharedServices = service.FromContext[adapter.ServiceRegistry](base).(*boxservice.Registry)
 		sharedCerts = service.FromContext[adapter.CertificateProviderRegistry](base).(*certificate.Registry)
 	})
@@ -59,7 +58,7 @@ func coreRegistryContext(ctx context.Context) context.Context {
 		coreSharedInbounds = service.FromContext[adapter.InboundRegistry](base).(*inbound.Registry)
 		coreSharedOutbounds = service.FromContext[adapter.OutboundRegistry](base).(*outbound.Registry)
 		coreSharedEndpoints = service.FromContext[adapter.EndpointRegistry](base).(*endpoint.Registry)
-		coreSharedDNS = service.FromContext[adapter.DNSTransportRegistry](base).(*boxdns.TransportRegistry)
+		coreSharedDNS = service.FromContext[adapter.DNSTransportRegistry](base).(*dns.TransportRegistry)
 		coreSharedServices = service.FromContext[adapter.ServiceRegistry](base).(*boxservice.Registry)
 		coreSharedCerts = service.FromContext[adapter.CertificateProviderRegistry](base).(*certificate.Registry)
 	})

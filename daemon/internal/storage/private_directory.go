@@ -31,7 +31,22 @@ func PreparePrivateDirectory(path string, owner uint32) error {
 		return ErrPrivateFile
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != owner {
+	if !ok {
+		return ErrPrivateFile
+	}
+	if os.Geteuid() == 0 && owner != 0 && stat.Uid == 0 {
+		if err = file.Chown(int(owner), -1); err != nil {
+			return ErrPrivateFile
+		}
+		if info, err = file.Stat(); err != nil {
+			return ErrPrivateFile
+		}
+		stat, ok = info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return ErrPrivateFile
+		}
+	}
+	if stat.Uid != owner {
 		return ErrPrivateFile
 	}
 	if owner == 0 {

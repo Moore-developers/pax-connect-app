@@ -58,7 +58,7 @@ def open_directory(path, create=False):
 
 
 def stopped():
-    for process in ('pax-connectd', 'pax-core'):
+    for process in ('pax-connectd', 'pax-core', 'pax-engine'):
         result = subprocess.run(['/usr/bin/pgrep', '-x', process],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if result.returncode == 0:

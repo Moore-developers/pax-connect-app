@@ -4,45 +4,47 @@ import PaxUI
 
 @MainActor
 final class DashboardTransferCell: NSView {
-  private let label = PaxText.label("", font: PaxTheme.Typography.metric(size: PaxTheme.Dashboard.bodyFont))
+  private let upLabel: PaxAnimatedMetricLabel
+  private let downLabel: PaxAnimatedMetricLabel
 
   var usesNativeToolTip = true
 
   init(_ transfer: RoutingTrafficCellKey.Transfer, share: Double = 0, context: PresentationContext) {
+    let font = NSFont.monospacedDigitSystemFont(ofSize: PaxTheme.Dashboard.bodyFont, weight: .regular)
+    upLabel = PaxAnimatedMetricLabel(
+      font: font, color: PaxTheme.DashboardColor.uploadLabel, alignment: .left,
+      format: { "↑ " + TrafficFormatting.bytes(UInt64(max(0, $0.rounded()))) })
+    downLabel = PaxAnimatedMetricLabel(
+      font: font, color: PaxTheme.DashboardColor.greenLabel, alignment: .left,
+      format: { "↓ " + TrafficFormatting.bytes(UInt64(max(0, $0.rounded()))) })
     super.init(frame: .zero)
-    label.alignment = .left
-    label.lineBreakMode = .byClipping
-    addSubview(label)
+    upLabel.lineBreakMode = .byClipping
+    downLabel.lineBreakMode = .byClipping
+    addSubview(upLabel)
+    addSubview(downLabel)
     apply(transfer, share: share, context: context, animated: false)
   }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
   override var isFlipped: Bool { true }
   override var intrinsicContentSize: NSSize {
-    NSSize(width: max(120, ceil(label.intrinsicContentSize.width) + 4), height: PaxTheme.Table.memberRow)
+    let w = ceil(upLabel.intrinsicContentSize.width + 12 + downLabel.intrinsicContentSize.width) + 4
+    return NSSize(width: max(120, w), height: PaxTheme.Table.memberRow)
   }
   func apply(
     _ transfer: RoutingTrafficCellKey.Transfer, share: Double = 0,
     context: PresentationContext, animated: Bool
   ) {
-    let font = NSFont.monospacedDigitSystemFont(ofSize: PaxTheme.Dashboard.bodyFont, weight: .regular)
-    let attr = NSMutableAttributedString()
     if transfer.known {
-      attr.append(NSAttributedString(
-        string: "↑ " + TrafficFormatting.bytes(transfer.upload),
-        attributes: [.font: font, .foregroundColor: PaxTheme.DashboardColor.uploadLabel]))
-      attr.append(NSAttributedString(
-        string: "   ",
-        attributes: [.font: font, .foregroundColor: PaxTheme.Color.textSecondary]))
-      attr.append(NSAttributedString(
-        string: "↓ " + TrafficFormatting.bytes(transfer.download),
-        attributes: [.font: font, .foregroundColor: PaxTheme.DashboardColor.greenLabel]))
+      upLabel.textColor = PaxTheme.DashboardColor.uploadLabel
+      downLabel.textColor = PaxTheme.DashboardColor.greenLabel
+      let upChanged = upLabel.setNumericValue(Double(transfer.upload), fallback: "↑ —", animated: animated)
+      let dnChanged = downLabel.setNumericValue(Double(transfer.download), fallback: "↓ —", animated: animated)
+      if upChanged || dnChanged { needsLayout = true }
     } else {
-      attr.append(NSAttributedString(
-        string: "↑ —   ↓ —",
-        attributes: [.font: font, .foregroundColor: PaxTheme.Color.textSecondary]))
-    }
-    if label.attributedStringValue != attr {
-      label.attributedStringValue = attr
+      upLabel.textColor = PaxTheme.Color.textSecondary
+      downLabel.textColor = PaxTheme.Color.textSecondary
+      _ = upLabel.setNumericValue(nil, fallback: "↑ —", animated: false)
+      _ = downLabel.setNumericValue(nil, fallback: "↓ —", animated: false)
       needsLayout = true
     }
     if usesNativeToolTip {
@@ -55,7 +57,12 @@ final class DashboardTransferCell: NSView {
   override func layout() {
     super.layout()
     let line = PaxTheme.RTT.textLine
-    label.frame = NSRect(x: 0, y: (bounds.height - line) / 2, width: bounds.width, height: line)
+    let y = (bounds.height - line) / 2
+    let upW = ceil(upLabel.intrinsicContentSize.width) + 2
+    let gap: CGFloat = 12
+    upLabel.frame = NSRect(x: 0, y: y, width: min(upW, bounds.width), height: line)
+    let dnX = min(bounds.width, upLabel.frame.maxX + gap)
+    downLabel.frame = NSRect(x: dnX, y: y, width: max(0, bounds.width - dnX), height: line)
   }
 }
 

@@ -13,15 +13,16 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
   private(set) var groupsView: WorkbenchConnectionGroupsView?
   private var connectionKey = ""
   private var groupsRelatedID: String?
-  private var liveTelemetry: TelemetryStore?
+  var liveTelemetry: TelemetryStore?
   private let icons: WorkbenchObjectIcons?
-  private var session: UInt64 = 0
-  private var pagingUnavailable: String?
-  private var detailTask: Task<Void, Never>?
+  var session: UInt64 = 0
+  var pagingUnavailable: String?
+  var detailTask: Task<Void, Never>?
   private let onLocate: ((String) -> String?)?
-  private let tabs = PaxTabBar(style: .detail)
+  let tabs = PaxTabBar(style: .detail)
   private(set) var selectedTab = "overview"
   private(set) var relatedID: String?
+  var liveState = LiveRefreshState()
   override var maximumPresentationWidth: CGFloat? { PaxTheme.TrafficDetail.size.width }
 
   init(
@@ -42,6 +43,7 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
     detail: TrafficDetail, dimension: TrafficDimension, telemetry: TelemetryStore,
     tooltip: PaxChartTooltipCoordinator, icons: WorkbenchObjectIcons? = nil,
     ruleStore: RoutingWorkbenchStore? = nil, connectionKey: String = "",
+    sourceQuery: TrafficDetailQuery? = nil,
     context: PresentationContext = .chinese
   ) {
     self.init(
@@ -51,6 +53,7 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
     self.connectionKey = connectionKey
     liveTelemetry = telemetry
     session = telemetry.sessionGeneration
+    liveState.sourceQuery = sourceQuery
   }
   @objc private func loadMoreConnections() {
     guard pagingUnavailable == nil, let telemetry = liveTelemetry, let current = snapshot.aggregate,
@@ -130,24 +133,9 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
     tabs.onSelect = { [weak self] in self?.selectTab($0) }
     render()
     observeSession()
+    startLiveRefresh()
   }
-  // Reading owns the opening snapshot. Retention and new records never replace or close it.
-  // A new daemon cannot serve the old token, but already loaded content remains readable.
-  private func observeSession() {
-    guard let telemetry = liveTelemetry else { return }
-    withObservationTracking {
-      if session != telemetry.sessionGeneration {
-        detailTask?.cancel()
-        groupsView?.invalidate()
-        pagingUnavailable = self.interfaceCopy.text("interface_detail.701e08d7ec")
-        updateActions()
-        return
-      }
-    } onChange: { [weak self] in
-      Task { @MainActor in self?.observeSession() }
-    }
-  }
-  private func showReadError(_ error: any Error) {
+  func showReadError(_ error: any Error) {
     if let product = error as? ProductError,
       ["history_cursor_expired", "history_expired", "history_cleared"].contains(product.code)
     {
@@ -176,7 +164,7 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
       $0.started == $1.started ? $0.id < $1.id : $0.started > $1.started
     }
   }
-  private func render() {
+  func render() {
     tooltip.close()
     pane.performContentUpdates {
       pane.clear()
@@ -222,12 +210,8 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
       updateActions()
     }
   }
-  private func updateActions() {
-    pane.status.stringValue =
-      pagingUnavailable
-      ?? self.interfaceCopy.text("dashboard_value.as_of")
-      + TrafficFormatting.dateMinute(snapshot.capturedAt)
-      + self.interfaceCopy.text("interface_detail.61167ae318")
+  func updateActions() {
+    pane.status.stringValue = liveFooterStatusText()
     var actions = [button(self.interfaceCopy.text("reprice.finish"), #selector(close))]
     if snapshot.aggregate?.nextCursor.isEmpty == false
       && snapshot.aggregate?.summary.kind == "dns" && selectedTab == "connections"
@@ -420,6 +404,7 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
         onRule: { [weak self] in self?.openConnectionRule($0) },
         onResize: { [weak self] in self?.pane.invalidateContentSize() },
         onError: { [weak self] in self?.showReadError($0) })
+      groupsView?.fallbackQuery = liveState.sourceQuery?.fallbackQuery
     }
     if let groupsView { pane.add(groupsView) }
   }
@@ -485,12 +470,14 @@ final class WorkbenchTrafficDetailController: WorkbenchModalController {
     }
   }
   override func close() {
+    stopLiveRefresh()
     tooltip.close()
     groupsView?.stop()
     ruleTask?.cancel()
     super.close()
   }
   override func viewWillDisappear() {
+    stopLiveRefresh()
     detailTask?.cancel()
     ruleTask?.cancel()
     groupsView?.stop()

@@ -62,6 +62,17 @@ func userApplicationMatch(id, path string, apps []config.RoutingApplication) (co
 			return app, true
 		}
 	}
+	// Unified 5-level classifier fallback: user-owned tools, AI agents (codex/claude),
+	// and host-app plugins also belong under the "application" dimension rather than "system".
+	src := config.ClassifyTrafficSource(config.FlowFact{ApplicationID: id, Process: path})
+	if src.Kind == "app" || src.Kind == "tool" {
+		return config.RoutingApplication{
+			ID:     src.ID,
+			Name:   src.Name,
+			Path:   path,
+			Bundle: src.Kind == "app",
+		}, true
+	}
 	return config.RoutingApplication{}, false
 }
 

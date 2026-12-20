@@ -19,6 +19,17 @@ public final class RoutesStore {
   public internal(set) var pendingID: String?
   public internal(set) var message = ""
   public internal(set) var recentImport: RecentImportBatch?
+
+  /// Cold-start hydration from local `routes.json` + `route-measurements.json` (<1ms, 0 RPC).
+  /// Never overwrites a live daemon snapshot once connected.
+  public func seedFromLocalDisk(reader: PaxRoutesReadStore = .shared) {
+    guard !connected, routes.isEmpty else { return }
+    guard let snap = reader.loadSnapshot(), !snap.routes.isEmpty else { return }
+    routes = snap.routes
+    routeByID = Dictionary(uniqueKeysWithValues: snap.routes.map { ($0.id, $0) })
+    selectedRouteID = snap.selectedRouteID
+    catalogRevision = snap.revision
+  }
   public private(set) var actionFeedbacks: [String: ConnectionFeedback] = [:]
   public private(set) var feedbackOrder: [String: UInt64] = [:]
   private var feedbackSequence: UInt64 = 0
@@ -105,6 +116,7 @@ public final class RoutesStore {
       throw DocumentSaveError.unavailable
     },
     periodUsage: (@Sendable (String, String) async throws -> RouteUsagePage)? = nil,
+    directTrafficReader: PaxTrafficReadStore? = nil,
     usage: @escaping @Sendable (String, String, Date?) async throws -> RouteUsagePage = { _, _, _ in
       throw DocumentSaveError.unavailable
     },
@@ -112,7 +124,7 @@ public final class RoutesStore {
       throw DocumentSaveError.unavailable
     }
   ) {
-    usageMonitor = RouteUsageMonitor(query: periodUsage)
+    usageMonitor = RouteUsageMonitor(query: periodUsage, directReader: directTrafficReader)
     self.historyQuery = history
     self.usageQuery = usage
     self.preview = preview
@@ -131,7 +143,7 @@ public final class RoutesStore {
     historyLoading.insert(id)
     defer { historyLoading.remove(id) }
     let generation = sessionGeneration
-    if capabilities.contains("routes.history"), !more || !(historyCursors[id] ?? "").isEmpty {
+    if !more || !(historyCursors[id] ?? "").isEmpty {
       do {
         let page = try await historyQuery(id, more ? historyCursors[id] ?? "" : "")
         guard connected, generation == sessionGeneration else { return }
@@ -209,7 +221,7 @@ public final class RoutesStore {
       refreshing = [:]
       pendingRefreshes = [:]
       apply(snapshot, replaySourceFailures: false)
-      usageMonitor.setConnected(capabilities.contains("routes.usage.overview.v1"))
+      usageMonitor.setConnected(true)
     case .events(let events):
       for event in events {
         if case .snapshot(let s) = event { apply(s) }
@@ -303,8 +315,8 @@ public final class RoutesStore {
   }
   private func apply(_ snapshot: DaemonSnapshot, replaySourceFailures: Bool = true) {
     setIf(&physicalEgress, snapshot.physicalEgress)
-    let poolSupported = capabilities.contains("measurement.exit_pool.v1")
-    setIf(&exitPoolState, poolSupported ? snapshot.exitPoolState : nil)
+    let poolSupported = true
+    setIf(&exitPoolState, snapshot.exitPoolState)
     setIf(
       &routeMeasurementProgress,
       Self.filteredMeasurementProgress(snapshot: snapshot, poolSupported: poolSupported))
@@ -344,27 +356,22 @@ public final class RoutesStore {
         actionFeedbacks["subscription:" + source.id] = nil
       }
     }
-    if capabilities.contains("subscriptions.refresh") {
-      setIf(
-        &refreshing,
-        Dictionary(
-          uniqueKeysWithValues: subscriptions.filter { !$0.refreshOperationID.isEmpty }.map {
-            ($0.id, $0.refreshOperationID)
-          }))
-    }
+    setIf(
+      &refreshing,
+      Dictionary(
+        uniqueKeysWithValues: subscriptions.filter { !$0.refreshOperationID.isEmpty }.map {
+          ($0.id, $0.refreshOperationID)
+        }))
     setIf(&groups, snapshot.routeGroups)
     setIf(&testingRouteIDs, Set(snapshot.testingRouteIDs))
     setIf(
       &testOperationIDs,
-      capabilities.contains("measurement.test_cancel.v1")
-        ? snapshot.testOperationIDs.filter { testingRouteIDs.contains($0.key) } : [:])
-    setIf(&latencyOperationID, poolSupported ? snapshot.latencyOperationID : "")
+      snapshot.testOperationIDs.filter { testingRouteIDs.contains($0.key) })
+    setIf(&latencyOperationID, snapshot.latencyOperationID)
     setIf(&exitOperationIDs, snapshot.exitOperationIDs)
     setIf(&downloadingRouteIDs, Set(snapshot.downloadingRouteIDs))
     setIf(&downloadOperationID, snapshot.downloadOperationID)
-    setIf(
-      &downloadQueue,
-      capabilities.contains("routes.download.single_queue") ? snapshot.downloadQueue : nil)
+    setIf(&downloadQueue, snapshot.downloadQueue)
     if measurementAdvanced || measurementError != snapshot.measurementError {
       actionFeedbacks["measurement"] = nil
     }
@@ -500,13 +507,11 @@ public final class RoutesStore {
     waiter?.continuation.resume(throwing: DocumentSaveError.unavailable)
   }
   public func saveGroups(_ edit: RouteGroupsEdit) async throws {
-    guard capabilities.contains("routes.groups") else { throw DocumentSaveError.unavailable }
     try await performAndWait(.saveGroups(edit))
   }
   public func deleteSubscription(_ source: SubscriptionSummary, expectedCatalogRevision: UInt64)
     async throws -> UInt64
   {
-    guard capabilities.contains("subscriptions.delete") else { throw DocumentSaveError.unavailable }
     try await performAndWait(.deleteSubscription(source, expectedCatalogRevision))
     message = "已删除订阅及所属线路"
     // The daemon contract advances exactly once, independently of later snapshots.
@@ -522,7 +527,7 @@ public final class RoutesStore {
     }
   }
   public func confirmTLSBatch(_ frozen: [NodeProfile]) async throws {
-    guard capabilities.contains("routes.tls.batch"), !frozen.isEmpty else {
+    guard !frozen.isEmpty else {
       throw DocumentSaveError.unavailable
     }
     try await performAndWait(.confirmTLSBatch(frozen))
@@ -687,11 +692,7 @@ public final class RoutesStore {
 
   /// One admission transfers the entire frozen scope to the daemon owner.
   public func performBatch(_ routes: [NodeProfile], download: Bool) async {
-    guard capabilities.contains("routes.test.batch"), !routes.isEmpty else { return }
-    if download && routes.count > 20 && !capabilities.contains("routes.download.queue") {
-      message = "后台版本不支持自动续批，请更新后台服务"
-      return
-    }
+    guard !routes.isEmpty else { return }
     await perform(.testBatch(routes, download))
   }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import GRPCCore
 import PaxProto
 
 extension DaemonConnection {
@@ -29,20 +28,22 @@ extension DaemonConnection {
     async throws -> Pax_V1_NetworkDiagnosticReport
   {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(progress ? 3 : 49)
       do {
-        return try await Pax_V1_PaxService.Client(wrapping: client)
+        return try await PaxFrameService(client)
           .diagnoseNetwork(request, options: options)
-      } catch let error as RPCError {
-        if progress && error.code == .notFound && error.message == "diagnostic_progress_pending" {
+      } catch let error as PaxFrameError {
+        if progress && error.remoteCode == "not_found"
+          && error.remoteMessage == "diagnostic_progress_pending"
+        {
           return .init()
         }
         if [
           "download_busy", "measurement_busy", "path_diagnostics_busy",
           "physical_network_unavailable", "route_not_selected", "tls_confirmation_required",
-        ].contains(error.message) {
-          throw ProductError(code: error.message)
+        ].contains(error.remoteMessage) {
+          throw ProductError(code: error.remoteMessage)
         }
         throw ClientError.classify(error)
       } catch { throw ClientError.classify(error) }

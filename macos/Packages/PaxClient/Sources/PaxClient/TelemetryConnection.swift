@@ -1,28 +1,27 @@
 import Foundation
-import GRPCCore
-import GRPCNIOTransportHTTP2TransportServices
 import PaxProto
 
 extension DaemonConnection {
   func historyRPC<T: Sendable>(
     _ body:
-      @Sendable (Pax_V1_PaxService.Client<HTTP2ClientTransport.TransportServices>, CallOptions) async throws ->
+      @Sendable (PaxFrameService, FrameCallOptions) async throws ->
       T
   ) async throws -> T {
     do {
       return try await withAuthenticatedClient {
         client in
-        var options = CallOptions.defaults
+        var options = FrameCallOptions.defaults
         options.timeout = .seconds(5)
-        return try await body(Pax_V1_PaxService.Client(wrapping: client), options)
+        return try await body(PaxFrameService(client), options)
       }
-    } catch let error as RPCError {
-      if error.message.hasPrefix("history_") || error.message.hasPrefix("icon_")
-        || error.message.hasPrefix("routing_") || error.message.hasPrefix("fetch_")
-        || error.message.hasPrefix("traffic_alerts_")
-        || ["invalid_filter", "settings_conflict", "operation_expired"].contains(error.message)
+    } catch let error as PaxFrameError {
+      let message = error.remoteMessage
+      if message.hasPrefix("history_") || message.hasPrefix("icon_")
+        || message.hasPrefix("routing_") || message.hasPrefix("fetch_")
+        || message.hasPrefix("traffic_alerts_")
+        || ["invalid_filter", "settings_conflict", "operation_expired"].contains(message)
       {
-        throw ProductError(code: error.message)
+        throw ProductError(code: message)
       }
       throw ClientError.classify(error)
     } catch { throw ClientError.classify(error) }
@@ -251,5 +250,50 @@ extension DaemonConnection {
     try await historyRPC { service, options in
       RoutingRulesSnapshot(try await service.queryRoutingRules(.init(), options: options))
     }
+  }
+
+  public func queryEngineMetrics() async throws -> EngineMetricsSample {
+    try await historyRPC { service, options in
+      var fast = options
+      fast.timeout = .seconds(1)
+      let m = try await service.queryEngineMetrics(.init(), options: fast)
+      return EngineMetricsSample(
+        pid: m.pid,
+        privileged: m.privileged,
+        physFootprintBytes: m.physFootprintBytes,
+        cpuTimeNS: m.cpuTimeNs,
+        goHeapInuseBytes: m.goHeapInuseBytes,
+        goroutines: m.goroutines,
+        uptimeSeconds: m.uptimeSeconds)
+    }
+  }
+}
+
+/// On-demand self-sampled pax-engine telemetry (phys_footprint, CPU time, zero-STW Go heap).
+public struct EngineMetricsSample: Equatable, Sendable {
+  public let pid: UInt32
+  public let privileged: Bool
+  public let physFootprintBytes: UInt64
+  public let cpuTimeNS: UInt64
+  public let goHeapInuseBytes: UInt64
+  public let goroutines: UInt32
+  public let uptimeSeconds: UInt64
+
+  public init(
+    pid: UInt32 = 0,
+    privileged: Bool = false,
+    physFootprintBytes: UInt64 = 0,
+    cpuTimeNS: UInt64 = 0,
+    goHeapInuseBytes: UInt64 = 0,
+    goroutines: UInt32 = 0,
+    uptimeSeconds: UInt64 = 0
+  ) {
+    self.pid = pid
+    self.privileged = privileged
+    self.physFootprintBytes = physFootprintBytes
+    self.cpuTimeNS = cpuTimeNS
+    self.goHeapInuseBytes = goHeapInuseBytes
+    self.goroutines = goroutines
+    self.uptimeSeconds = uptimeSeconds
   }
 }

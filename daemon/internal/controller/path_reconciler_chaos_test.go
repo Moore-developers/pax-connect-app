@@ -237,7 +237,9 @@ func TestChaosFailClosedKeepsSelectedRouteAndHotRebuilds(t *testing.T) {
 		defer func() { _ = c.CloseProxy(context.Background()) }()
 
 		// Disable captive portal probe in offline unit test.
-		c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool { return false }
+		_ = c.query(context.Background(), func(context.Context) {
+			c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool { return false }
+		})
 
 		// Simulate selecting a dead route directly (manual/route_select trigger):
 		// must fail immediately with 0 background retries and 0 auto-failover.
@@ -308,9 +310,11 @@ func TestChaosCaptivePortalBypassAndAutoRestore(t *testing.T) {
 
 		var portalActive atomic.Bool
 		portalActive.Store(true)
-		c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool {
-			return portalActive.Load()
-		}
+		_ = c.query(context.Background(), func(context.Context) {
+			c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool {
+				return portalActive.Load()
+			}
+		})
 
 		// Simulate joining hotel Wi-Fi: proxy check fails while captive portal is active.
 		core.mu.Lock()
@@ -373,7 +377,9 @@ func TestChaosExponentialBackoffRecoversAndDirectModeStopsIt(t *testing.T) {
 		awaitResult(t, results, on.OperationId)
 		waitPathState(t, c, "passed")
 		defer func() { _ = c.CloseProxy(context.Background()) }()
-		c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool { return false }
+		_ = c.query(context.Background(), func(context.Context) {
+			c.ensureReconciler().captiveCheck = func(context.Context, network.Physical) bool { return false }
+		})
 
 		// Wi-Fi reconnect warmup: first 2 probes fail while router ARP/DNS settles,
 		// bounded fast recovery ladder must 100% self-heal automatically!

@@ -20,12 +20,13 @@ func RunMCP() {
 	expectedHash := fs.String("expected-bundle-code-hash", "", "launcher-pinned bundle identity; reconnect after an App upgrade")
 	client := fs.String("client-id", "pax-local", "stable local client identity")
 	allow := fs.String("allow", "read", "comma-separated permissions; default read")
+	dataDir := fs.String("data-dir", "", "optional data directory for direct read-only SQLite WAL queries")
 	_ = fs.Parse(os.Args[1:])
 	if fs.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "pax-mcp: invalid_arguments")
 		os.Exit(2)
 	}
-	server, err := mcpserver.New(mcpserver.Options{SocketPath: *socket, AppBundle: *bundle, BundleCodeHash: *expectedHash, ClientID: *client, Allow: *allow})
+	server, err := mcpserver.New(mcpserver.Options{SocketPath: *socket, AppBundle: *bundle, BundleCodeHash: *expectedHash, ClientID: *client, Allow: *allow, DataDir: *dataDir})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pax-mcp: invalid_configuration")
 		os.Exit(2)

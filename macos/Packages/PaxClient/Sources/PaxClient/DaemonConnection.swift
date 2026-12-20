@@ -1,11 +1,9 @@
 import Foundation
-import GRPCCore
-import GRPCNIOTransportHTTP2TransportServices
 import PaxProto
 
-/// 与 `pax-connectd` 的唯一连接通道（actor：不碰主线程）。
+/// 与 `pax-engine` 的唯一连接通道（actor：不碰主线程）。
 ///
-/// 传输方式已由 S0-③ 实测确认：Unix domain socket + 明文 HTTP/2（h2c，不带 TLS）。
+/// 传输方式：Unix domain socket + 12 字节定长二进制帧（Pax Connect 2.0 M3，零 gRPC / 零 SwiftNIO）。
 /// 本类只做连接与映射；重连退避、事件聚合（250ms 批次）与断线保留快照由 ConnectionSession 管理。
 public actor DaemonConnection {
   /// 产品协议版本；与 api/pax.proto 的语义一起演进，握手不一致时 UI 提示升级。
@@ -18,16 +16,29 @@ public actor DaemonConnection {
   let expectedOwnerPID: UInt32?
   let expectedFingerprint: String?
   let clientVersion: String
-  var liveClient: GRPCClient<HTTP2ClientTransport.TransportServices>?
+  var liveClient: PaxFrameClient?
+  var storeCommittedHandler: (@Sendable (UInt32, UInt64) -> Void)?
+  var userAlertHandler: (@Sendable (Data) -> Void)?
+  var liveTrafficWakeHandler: (@Sendable () -> Void)?
+
+  public func setStoreCommittedHandler(_ handler: (@Sendable (UInt32, UInt64) -> Void)?) {
+    storeCommittedHandler = handler
+  }
 
   public init(
     socketPath: String, clientVersion: String? = nil,
-    expectedOwnerPID: UInt32? = nil, expectedFingerprint: String? = nil
+    expectedOwnerPID: UInt32? = nil, expectedFingerprint: String? = nil,
+    onStoreCommitted: (@Sendable (UInt32, UInt64) -> Void)? = nil,
+    onUserAlert: (@Sendable (Data) -> Void)? = nil,
+    onLiveTrafficWake: (@Sendable () -> Void)? = nil
   ) {
     self.expectedOwnerPID = expectedOwnerPID
     self.expectedFingerprint = expectedFingerprint
     self.socketPath = socketPath
     self.clientVersion = clientVersion ?? Self.bundleVersion
+    self.storeCommittedHandler = onStoreCommitted
+    self.userAlertHandler = onUserAlert
+    self.liveTrafficWakeHandler = onLiveTrafficWake
   }
 
   /// App resolves the canonical socket before starting/recovering the single session.
@@ -39,9 +50,48 @@ public actor DaemonConnection {
     },
     onEvent: @escaping @Sendable (DaemonEventEnvelope) async throws -> Void
   ) async throws {
-    try await withGRPCClient(transport: try Self.makeTransport(socketPath: socketPath)) { client in
-      let service = Pax_V1_PaxService.Client(wrapping: client)
-      var options = CallOptions.defaults
+    let (stream, continuation) = AsyncThrowingStream<Pax_V1_WatchEvent, Error>.makeStream()
+    let committedHandler = storeCommittedHandler
+    let alertHandler = userAlertHandler
+    let trafficWakeHandler = liveTrafficWakeHandler
+    let client = try PaxFrameClient(
+      socketPath: PaxFrameClient.frameSocketPath(from: socketPath),
+      onPush: { msgType, data in
+        if msgType == DaemonFrameMsg.watchEvent {
+          do {
+            let ev = try Pax_V1_WatchEvent(serializedBytes: data)
+            continuation.yield(ev)
+          } catch {
+            continuation.finish(throwing: ClientError.invalidEvent)
+          }
+        } else if msgType == DaemonFrameMsg.storeCommitted {
+          if let decoded = PaxStoreDomainMask.decode(data) {
+            committedHandler?(decoded.mask, decoded.revision)
+          }
+        } else if msgType == DaemonFrameMsg.userAlert {
+          alertHandler?(data)
+        } else if msgType == DaemonFrameMsg.liveTrafficWake {
+          trafficWakeHandler?()
+        } else if msgType == DaemonFrameMsg.watchEnd {
+          if !data.isEmpty, let raw = String(data: data, encoding: .utf8) {
+            continuation.finish(throwing: ClientError.classify(PaxFrameError.remote(raw)))
+          } else {
+            continuation.finish(throwing: ClientError.unavailable)
+          }
+        }
+      },
+      onDisconnect: {
+        continuation.finish(throwing: ClientError.unavailable)
+      }
+    )
+    let cleanup: () async -> Void = {
+      self.liveClient = nil
+      continuation.finish()
+      await client.close()
+    }
+    do {
+      let service = PaxFrameService(client)
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       let hello = try await service.hello(
         .with {
@@ -51,37 +101,35 @@ public actor DaemonConnection {
         options: options)
       try self.validateIdentity(hello)
       self.liveClient = client
-      defer { self.liveClient = nil }
       let handshake = DaemonHandshake(
         daemonVersion: hello.daemonVersion,
         protocolVersion: hello.protocolVersion, snapshotSeq: hello.snapshotSeq,
         serviceFingerprint: hello.serviceFingerprint, capabilities: Set(hello.capabilities),
         initialInstall: hello.initialInstall, ownerAppPID: hello.ownerAppPid,
         daemonInstance: hello.daemonInstance, timezone: hello.timezone)
+      try await service.startWatch(.with { $0.fromSeq = hello.snapshotSeq }, options: options)
       let boundary = SubscriptionBoundary()
       try await withThrowingTaskGroup(of: Void.self) { group in
         group.addTask {
-          try await service.watch(.with { $0.fromSeq = hello.snapshotSeq }) { response in
-            var first = true
-            for try await proto in response.messages {
-              try Task.checkCancellation()
-              guard let event = DaemonEvent(proto: proto) else { throw ClientError.invalidEvent }
-              if first {
-                guard case .snapshot(let full) = event,
-                  proto.seq == full.snapshotVersion, proto.snapshotVersion == full.snapshotVersion
-                else { throw ClientError.invalidEvent }
-                await boundary.confirm()
-                try await onReady(handshake, full)
-                first = false
-              } else {
-                try await onEvent(
-                  DaemonEventEnvelope(
-                    seq: proto.seq,
-                    snapshotVersion: proto.snapshotVersion, event: event))
-              }
+          var first = true
+          for try await proto in stream {
+            try Task.checkCancellation()
+            guard let event = DaemonEvent(proto: proto) else { throw ClientError.invalidEvent }
+            if first {
+              guard case .snapshot(let full) = event,
+                proto.seq == full.snapshotVersion, proto.snapshotVersion == full.snapshotVersion
+              else { throw ClientError.invalidEvent }
+              await boundary.confirm()
+              try await onReady(handshake, full)
+              first = false
+            } else {
+              try await onEvent(
+                DaemonEventEnvelope(
+                  seq: proto.seq,
+                  snapshotVersion: proto.snapshotVersion, event: event))
             }
-            throw ClientError.unavailable
           }
+          throw ClientError.unavailable
         }
         group.addTask {
           try await Task.sleep(for: .seconds(5))
@@ -90,16 +138,20 @@ public actor DaemonConnection {
         defer { group.cancelAll() }
         while try await group.next() != nil {}
       }
+      await cleanup()
+    } catch {
+      await cleanup()
+      throw error
     }
   }
 
   /// Fresh authoritative snapshot before a destructive service update.
   public func getSnapshot() async throws -> DaemonSnapshot {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       return DaemonSnapshot(
-        proto: try await Pax_V1_PaxService.Client(wrapping: client).getSnapshot(
+        proto: try await PaxFrameService(client).getSnapshot(
           .init(), options: options))
     }
   }
@@ -108,10 +160,10 @@ public actor DaemonConnection {
     guard intent.mode != .unknown else { throw ClientError.invalidEvent }
     return try await withAuthenticatedClient {
       client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       do {
-        let ack = try await Pax_V1_PaxService.Client(wrapping: client).updateRouteTLS(
+        let ack = try await PaxFrameService(client).updateRouteTLS(
           .with {
             $0.routeID = intent.routeID
             $0.identityToken = intent.identityToken
@@ -127,10 +179,10 @@ public actor DaemonConnection {
   /// ACK confirms only admission of the operation; state comes from Watch.
   public func setProxyEnabled(_ enabled: Bool) async throws -> String {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       do {
-        let ack = try await Pax_V1_PaxService.Client(wrapping: client).setProxyEnabled(
+        let ack = try await PaxFrameService(client).setProxyEnabled(
           .with { $0.enabled = enabled }, options: options)
         return ack.operationID
       } catch { throw ClientError.classify(error) }
@@ -140,9 +192,9 @@ public actor DaemonConnection {
   /// Forwards App lifetime power events without expressing an ON intent.
   public func notifyPowerEvent(sleeping: Bool, sequence: UInt64) async throws {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(3)
-      _ = try await Pax_V1_PaxService.Client(wrapping: client).notifyPowerEvent(
+      _ = try await PaxFrameService(client).notifyPowerEvent(
         .with {
           $0.sleeping = sleeping
           $0.sequence = sequence
@@ -154,17 +206,17 @@ public actor DaemonConnection {
   /// every page as hidden once no Watch subscription is open.
   public func setViewVisibility(_ views: [String]) async throws {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(3)
-      _ = try await Pax_V1_PaxService.Client(wrapping: client).setViewVisibility(
+      _ = try await PaxFrameService(client).setViewVisibility(
         .with { $0.views = views }, options: options)
     }
   }
 
   public func saveChainRoute(_ edit: ChainEdit) async throws -> String {
     try await withAuthenticatedClient { client in
-      let service = Pax_V1_PaxService.Client(wrapping: client)
-      var options = CallOptions.defaults
+      let service = PaxFrameService(client)
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       let response = try await service.saveChainRoute(
         .with {
@@ -185,8 +237,8 @@ public actor DaemonConnection {
     -> RouteHistoryPage
   {
     try await withAuthenticatedClient { client in
-      let service = Pax_V1_PaxService.Client(wrapping: client)
-      var options = CallOptions.defaults
+      let service = PaxFrameService(client)
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       let v = try await service.queryRouteHistory(
         .with {
@@ -210,10 +262,10 @@ public actor DaemonConnection {
 
   public func reconnectProxy() async throws -> String {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       do {
-        let ack = try await Pax_V1_PaxService.Client(wrapping: client).reconnectProxy(
+        let ack = try await PaxFrameService(client).reconnectProxy(
           .init(), options: options)
         return ack.operationID
       } catch { throw ClientError.classify(error) }
@@ -226,10 +278,10 @@ public actor DaemonConnection {
     do {
       return try await withAuthenticatedClient {
         client in
-        var options = CallOptions.defaults
+        var options = FrameCallOptions.defaults
         options.timeout = .seconds(30)
         return RoutesPreview(
-          proto: try await Pax_V1_PaxService.Client(wrapping: client).previewRoutes(
+          proto: try await PaxFrameService(client).previewRoutes(
             .with {
               $0.source = source
               $0.isSubscription = subscription
@@ -237,7 +289,7 @@ public actor DaemonConnection {
               $0.clientID = self.clientID
             }, options: options))
       }
-    } catch let error as RPCError {
+    } catch let error as PaxFrameError {
       let known: Set<String> = [
         "subscription_format_unsupported", "subscription_provider_unsupported", "invalid_base64",
         "empty_import", "import_too_large",
@@ -250,13 +302,13 @@ public actor DaemonConnection {
         "fetch_scheme_unsupported",
         "fetch_target_disallowed", "fetch_redirect_limit", "fetch_too_large", "fetch_url_invalid",
       ]
-      if known.contains(error.message) { throw ProductError(code: error.message) }
+      if known.contains(error.remoteMessage) { throw ProductError(code: error.remoteMessage) }
       throw ClientError.classify(error)
     } catch { throw ClientError.classify(error) }
   }
   public func cancelPreview(_ token: String) async throws {
     try await withAuthenticatedClient { client in
-      _ = try await Pax_V1_PaxService.Client(wrapping: client).cancelRoutesPreview(
+      _ = try await PaxFrameService(client).cancelRoutesPreview(
         .with {
           $0.token = token
           $0.clientID = self.clientID
@@ -267,7 +319,7 @@ public actor DaemonConnection {
     async throws -> String
   {
     try await withAuthenticatedClient { client in
-      let ack = try await Pax_V1_PaxService.Client(wrapping: client).confirmImportRoutes(
+      let ack = try await PaxFrameService(client).confirmImportRoutes(
         .with {
           $0.token = preview.token
           $0.automatic = automatic
@@ -281,22 +333,22 @@ public actor DaemonConnection {
   }
   public func shutdownAppSession() async throws {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
-      _ = try await Pax_V1_PaxService.Client(wrapping: client).shutdownAppSession(
+      _ = try await PaxFrameService(client).shutdownAppSession(
         .init(), options: options)
     }
   }
   public func routeEditor(_ id: String) async throws -> RouteEdit {
     try await withAuthenticatedClient { client in
       RouteEdit(
-        proto: try await Pax_V1_PaxService.Client(wrapping: client).getRouteEditor(
+        proto: try await PaxFrameService(client).getRouteEditor(
           .with { $0.routeID = id }))
     }
   }
   public func confirmTLSBatch(_ routes: [NodeProfile]) async throws -> String {
     try await withAuthenticatedClient { client in
-      let ack = try await Pax_V1_PaxService.Client(wrapping: client).confirmRouteTLSBatch(
+      let ack = try await PaxFrameService(client).confirmRouteTLSBatch(
         .with {
           $0.clientID = self.clientID
           $0.requestID = UUID().uuidString
@@ -315,7 +367,7 @@ public actor DaemonConnection {
   }
   public func saveRoute(_ edit: RouteEdit) async throws -> String {
     try await withAuthenticatedClient { client in
-      let service = Pax_V1_PaxService.Client(wrapping: client)
+      let service = PaxFrameService(client)
       var request = edit.proto
       request.clientID = self.clientID
       let ack =
@@ -326,7 +378,7 @@ public actor DaemonConnection {
   }
   public func saveRouteGroups(_ edit: RouteGroupsEdit) async throws -> String {
     try await withAuthenticatedClient { client in
-      let ack = try await Pax_V1_PaxService.Client(wrapping: client).saveRouteGroups(
+      let ack = try await PaxFrameService(client).saveRouteGroups(
         .with {
           $0.groups = edit.groups.map { group in
             .with {
@@ -344,7 +396,7 @@ public actor DaemonConnection {
   }
   public func deleteRoute(_ route: NodeProfile) async throws -> String {
     try await withAuthenticatedClient { client in
-      let ack = try await Pax_V1_PaxService.Client(wrapping: client).deleteRoute(
+      let ack = try await PaxFrameService(client).deleteRoute(
         .with {
           $0.routeID = route.id
           $0.expectedRevision = route.revision
@@ -354,7 +406,7 @@ public actor DaemonConnection {
   }
   public func deleteRoutes(_ ids: [String], catalogRevision: UInt64) async throws -> String {
     try await withAuthenticatedClient { client in
-      let ack = try await Pax_V1_PaxService.Client(wrapping: client).deleteRoutes(
+      let ack = try await PaxFrameService(client).deleteRoutes(
         .with {
           $0.routeIds = ids
           $0.expectedCatalogRevision = catalogRevision
@@ -366,7 +418,7 @@ public actor DaemonConnection {
   }
   public func selectRoute(_ route: NodeProfile) async throws -> String {
     try await withAuthenticatedClient { client in
-      let ack = try await Pax_V1_PaxService.Client(wrapping: client).selectRoute(
+      let ack = try await PaxFrameService(client).selectRoute(
         .with {
           $0.routeID = route.id
           $0.expectedRouteRevision = route.revision
@@ -383,10 +435,10 @@ public actor DaemonConnection {
     async throws -> String
   {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(5)
       do {
-        let ack = try await Pax_V1_PaxService.Client(wrapping: client).refreshSubscription(
+        let ack = try await PaxFrameService(client).refreshSubscription(
           .with {
             $0.subscriptionID = source.id
             $0.expectedSourceRevision = source.revision
@@ -409,7 +461,7 @@ public actor DaemonConnection {
     async throws -> String
   {
     try await withAuthenticatedClient { client in
-      let ack = try await Pax_V1_PaxService.Client(wrapping: client).deleteSubscription(
+      let ack = try await PaxFrameService(client).deleteSubscription(
         .with {
           $0.subscriptionID = source.id
           $0.expectedSourceRevision = source.revision
@@ -422,7 +474,7 @@ public actor DaemonConnection {
   }
   public func restoreRoute(_ route: NodeProfile) async throws -> String {
     try await withAuthenticatedClient { client in
-      let ack = try await Pax_V1_PaxService.Client(wrapping: client).restoreSubscriptionRoute(
+      let ack = try await PaxFrameService(client).restoreSubscriptionRoute(
         .with {
           $0.routeID = route.id
           $0.expectedRevision = route.revision
@@ -434,18 +486,9 @@ public actor DaemonConnection {
   /// 取消仍在进行的后台操作（订阅刷新或线路测试）。
   public func cancelOperation(_ operationID: String) async throws {
     try await withAuthenticatedClient { client in
-      _ = try await Pax_V1_PaxService.Client(wrapping: client).cancelOperation(
+      _ = try await PaxFrameService(client).cancelOperation(
         .with { $0.operationID = operationID })
     }
-  }
-
-  /// Uses Apple's Network.framework-backed NIOTS transport (GCD DispatchQueue, zero idle pthreads,
-  /// and avoids linking NIOSSL / CCryptoBoringSSL / X509 / SwiftASN1 into the app bundle).
-  static func makeTransport(socketPath: String) throws -> HTTP2ClientTransport.TransportServices {
-    try .http2NIOTS(
-      target: .unixDomainSocket(path: socketPath),
-      transportSecurity: .plaintext
-    )
   }
 
   private static var bundleVersion: String {

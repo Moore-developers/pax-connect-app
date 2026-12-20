@@ -75,7 +75,6 @@ extension RoutesStore {
   }
 
   public func importAutomatically(_ preview: RoutesPreview, items: [String]) async throws {
-    guard capabilities.contains("routes.import.auto") else { throw DocumentSaveError.unavailable }
     try Task.checkCancellation()
     try await waitUntilWritable()
     let beforeIDs = Set(routes.map(\.id))
@@ -88,9 +87,6 @@ extension RoutesStore {
   public func deleteRoutes(_ ids: [String]) async throws -> (deleted: Int, skipped: Int) {
     let unique = Array(NSOrderedSet(array: ids).compactMap { $0 as? String })
     guard !unique.isEmpty else { return (0, 0) }
-    guard capabilities.contains("routes.delete.batch") else {
-      throw DocumentSaveError.unavailable
-    }
     try await waitUntilWritable()
     let beforeVisible = Set(routes.filter { !$0.hidden }.map(\.id))
     do {

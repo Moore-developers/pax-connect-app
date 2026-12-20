@@ -42,11 +42,11 @@ public enum TrafficAlertDeliveryFailure: Error { case denied }
 
   public func consume(_ update: ConnectionUpdate) {
     switch update {
-    case .ready(let handshake, let snapshot):
+    case .ready(_, let snapshot):
       connected = true
-      supported = handshake.capabilities.contains("traffic.alerts.v1")
+      supported = true
       state = nil
-      if supported, let value = snapshot.trafficAlerts { apply(value) }
+      if let value = snapshot.trafficAlerts { apply(value) }
     case .events(let events):
       guard connected, supported else { return }
       for event in events {

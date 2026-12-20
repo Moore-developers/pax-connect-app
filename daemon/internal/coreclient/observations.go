@@ -59,6 +59,19 @@ func (s *Session) StreamObservations(ctx context.Context, q config.ObservationRe
 	if err != nil {
 		return err
 	}
+	if inproc, ok := client.(interface {
+		StreamObservationsNative(context.Context, config.ObservationRead, func(config.ObservationBatch) error) (bool, error)
+	}); ok {
+		if handled, nerr := inproc.StreamObservationsNative(ctx, q, onBatch); handled {
+			if nerr != nil {
+				if status.Code(nerr) == codes.Unimplemented {
+					return ErrStreamUnsupported
+				}
+				return nerr
+			}
+			return nil
+		}
+	}
 	stream, err := client.StreamObservations(ctx, &pb.ObservationRequest{
 		Session:       q.Session,
 		AfterSequence: q.After,

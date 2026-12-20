@@ -2,16 +2,73 @@ package historystore
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
 )
 
+const searchEvidencePKCols = "resolution,bucket_ms,dimension,object,route,direction,evidence"
+
+// WITHOUT ROWID eliminates the duplicate full-width sqlite_autoindex_search_evidence_1
+// copy (~43% of search_evidence size) and the redundant search_evidence_time index
+// since every query & prune predicate leads with (resolution, bucket_ms).
 const trafficSearchDDL = `CREATE TABLE IF NOT EXISTS search_evidence(
  resolution INTEGER NOT NULL,bucket_ms INTEGER NOT NULL,dimension TEXT NOT NULL,object TEXT NOT NULL,
  route TEXT NOT NULL,direction TEXT NOT NULL,evidence TEXT NOT NULL,
- PRIMARY KEY(resolution,bucket_ms,dimension,object,route,direction,evidence));
- CREATE INDEX IF NOT EXISTS search_evidence_time ON search_evidence(bucket_ms);`
+ PRIMARY KEY(resolution,bucket_ms,dimension,object,route,direction,evidence)) WITHOUT ROWID;`
+
+// CompactSearchEvidence upgrades a legacy ROWID search_evidence table in-place into
+// a WITHOUT ROWID clustered B-tree and drops the redundant search_evidence_time index.
+// Safe, atomic, and O(1) memoized once compacted.
+func (t *Traffic) CompactSearchEvidence(ctx context.Context) (bool, error) {
+	if t == nil || t.store == nil {
+		return false, nil
+	}
+	if t.searchEvidenceCompacted.Load() {
+		return false, nil
+	}
+	var tableSQL string
+	err := t.w.QueryRowContext(ctx, "SELECT COALESCE(sql,'') FROM sqlite_master WHERE type='table' AND name='search_evidence'").Scan(&tableSQL)
+	if err != nil {
+		return false, err
+	}
+	if tableSQL == "" {
+		t.searchEvidenceCompacted.Store(true)
+		return false, nil
+	}
+	if strings.Contains(strings.ToUpper(tableSQL), "WITHOUT ROWID") {
+		_, _ = t.w.ExecContext(ctx, "DROP INDEX IF EXISTS search_evidence_time")
+		t.searchEvidenceCompacted.Store(true)
+		return false, nil
+	}
+	err = t.update(ctx, func(tx *sql.Tx) error {
+		if _, e := tx.ExecContext(ctx, `DROP TABLE IF EXISTS search_evidence_v2;
+CREATE TABLE search_evidence_v2(
+ resolution INTEGER NOT NULL,bucket_ms INTEGER NOT NULL,dimension TEXT NOT NULL,object TEXT NOT NULL,
+ route TEXT NOT NULL,direction TEXT NOT NULL,evidence TEXT NOT NULL,
+ PRIMARY KEY(resolution,bucket_ms,dimension,object,route,direction,evidence)) WITHOUT ROWID;`); e != nil {
+			return e
+		}
+		if _, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO search_evidence_v2 SELECT resolution,bucket_ms,dimension,object,route,direction,evidence FROM search_evidence`); e != nil {
+			return e
+		}
+		if _, e := tx.ExecContext(ctx, `DROP TABLE search_evidence; ALTER TABLE search_evidence_v2 RENAME TO search_evidence;`); e != nil {
+			return e
+		}
+		_, e := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key,value) VALUES('search_evidence_without_rowid','1')`)
+		return e
+	})
+	if err != nil {
+		return false, fmt.Errorf("historystore: compact search_evidence: %w", err)
+	}
+	// Best-effort one-time VACUUM immediately returns both dropped autoindex pages
+	// and accumulated B-tree fragmentation to the OS (~50% size cut on mature DBs).
+	_, _ = t.w.ExecContext(ctx, "VACUUM")
+	_, _ = t.Checkpoint(ctx)
+	t.searchEvidenceCompacted.Store(true)
+	return true, nil
+}
 
 // PutSearchEvidence appends distinct text, without rewriting the aggregate row's
 // accumulated index. resolution is 0 for five-minute buckets, 1 for exact cuts.

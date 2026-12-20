@@ -6,7 +6,7 @@
 |---|---|---|---|
 | UI 框架 | 前版方案 | 纯 AppKit + Core Animation 自绘图表（技术选型） | 用户决定 |
 | 最低系统 | 未定 | macOS 26，首版只出 arm64 | 近 5 年的 Apple silicon Mac 都能装 26；Liquid Glass 与 AppKit Observation 自动追踪从 26 起才有；macOS 27 已不支持 Intel |
-| daemon 权限 | 普通用户权限 | 用户级 paxd + sudo-once root pax-core（计划，见 §2–§3） | 旧基线自相矛盾：macOS 上创建 utun 和写路由必须 root，普通用户 daemon 做不了 TUN |
+| daemon 权限 | 普通用户权限 | 统一 Go 引擎 `pax-engine`（冷启动免密无特权态，授权后 root LaunchDaemon 常驻） | 旧基线自相矛盾：macOS 上创建 utun 和写路由必须 root，普通用户 daemon 做不了 TUN |
 | 视觉 | Web 原型的自定义深色皮肤 | Liquid Glass 用于导航和控制层，内容层保持实底 | macOS 26 原生设计语言；见 §14.1 |
 | daemon 启动 | App 用 `Process` 拉起 | App 拉起 paxd；首次 ON sudo 拉起 core（计划） | 目录无需 root；core 会话内复用，随 App 退出 |
 | 网络变化监听 | UI 上报，daemon 决策 | daemon 自己监听；App 只转发睡眠/唤醒提示 | root daemon 可直接读路由/接口变化，少一条依赖 UI 在线的链路 |

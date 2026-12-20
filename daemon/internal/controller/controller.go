@@ -12,12 +12,12 @@ package controller
 import (
 	"context"
 	"google.golang.org/protobuf/proto"
-	"pax-connect/daemon/internal/aiusage"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/environment"
 	"pax-connect/daemon/internal/historystore"
 	"pax-connect/daemon/internal/ipc"
 	"pax-connect/daemon/internal/measurement"
+	"pax-connect/daemon/internal/network"
 	"pax-connect/daemon/internal/siteicon"
 	"sync"
 	"sync/atomic"
@@ -36,11 +36,6 @@ const ProtocolVersion uint32 = ipc.ProtocolVersion
 type Controller struct {
 	initialInstallKnown   bool
 	initialInstall        bool
-	aiProfiles            bool
-	profileOperations     *AIProfilesServer
-	aiUsage               bool
-	aiStore               *aiusage.Store // set by ConfigureAIUsage; its state is the Snapshot.ai_usage first frame
-	aiForeground          atomic.Bool    // last AI usage visibility seen by aiUsageViewsChanged
 	privacy               *privacyOwner
 	trafficAlerts         *trafficAlertOwner
 	routing               *routingLibraryOwner
@@ -63,6 +58,8 @@ type Controller struct {
 	logsModel             *logsReadModel
 	logsChanged           chan struct{}
 	consumers             *journalConsumers
+	memoryJournal         *historystore.MemoryJournal
+	frameHub              storeCommittedHub
 	exits                 *measurement.ExitLookup
 	data                  *routeData
 	powerSequence         uint64
@@ -80,6 +77,10 @@ type Controller struct {
 	physical              *physicalOwner
 	physicalCache         *config.PhysicalEgressCacheStore
 	failover              autoFailoverState
+	candidateRacer        CandidateRacer
+	coreNetworkReset      func(context.Context, string, bool) error
+	coreInterfaceReady    func() bool
+	physicalInternetCheck func(context.Context, network.Physical) bool
 	autoLatencyTicks      <-chan time.Time // nil: a 60 s ticker; tests inject their own
 	autoLatencyObserve    func(verdict string)
 	downloadTimeout       time.Duration // 0: measurement.DownloadTimeout; tests may inject shorter timeout
@@ -153,7 +154,6 @@ func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1
 	logsReadyOrAsync := c.logState.Load() != nil || (ap != nil && ap.announceLogs)
 	trafficReadyOrAsync := c.trafficJob() != nil || (ap != nil && ap.announceTraffic)
 	iconsReadyOrAsync := c.icons.Load() != nil || (ap != nil && ap.announceIcons)
-	aiUsageReadyOrAsync := c.aiUsage || (ap != nil && ap.announceAIUsage)
 	if c.privacy != nil && c.preferences != nil && c.history != nil && logsReadyOrAsync && c.routes != nil && c.proxy != nil {
 		capabilities = append(capabilities, "settings.operations.v1")
 	}
@@ -173,7 +173,7 @@ func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1
 		capabilities = append(capabilities, "routing.library.v1")
 	}
 	if c.routes != nil && c.proxy != nil {
-		capabilities = append(capabilities, "routing.rules.read.v1", "routes.edit_view.v1")
+		capabilities = append(capabilities, "routing.rules.read.v1")
 	}
 	if iconsReadyOrAsync {
 		capabilities = append(capabilities, "objects.icons.v1")
@@ -195,12 +195,6 @@ func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1
 	}
 	if c.pathDiagnostics != nil {
 		capabilities = append(capabilities, "network.path_diagnostics", "network.connection_diagnostics.v1")
-	}
-	if aiUsageReadyOrAsync && c.userMode {
-		capabilities = append(capabilities, "ai.usage.v1", "ai.usage.antigravity_models.v1", "ai.usage.sources.v1", "ai.usage.cost_range.v1", "ai.usage.logs.snapshot.v1", "ai.usage.buckets.timezone.v1", "ai.usage.sessions.v1", "ai.usage.context.v1", "ai.usage.session_agents.v1", "ai.usage.limits.v1", "ai.usage.limits.summary.v1", "ai.usage.limits.cache_bands.v1", "ai.sessions.catalog.activity.v1", "ai.sessions.catalog.v1", "ai.sessions.catalog.range.v1")
-	}
-	if c.aiProfiles && c.userMode {
-		capabilities = append(capabilities, "ai.profiles.v1", "ai.profiles.history.v1", "ai.cli_apply.v1", "ai.profiles.sources.v1", "ai.profiles.operations.v1")
 	}
 	if c.userMode {
 		capabilities = append(capabilities, "paxd.user")
@@ -273,6 +267,28 @@ func (c *Controller) Hello(ctx context.Context, req *paxv1.HelloRequest) (*paxv1
 }
 
 func (c *Controller) GetSnapshot(ctx context.Context, _ *paxv1.GetSnapshotRequest) (*paxv1.Snapshot, error) {
+	// On-demand SQLite storage footprint refresh when the App opens or reloads its snapshot
+	// (replaces background storage-size polling in history_publish).
+	if h := c.history; h != nil && h.storageDirectory != "" {
+		now := time.Now()
+		h.appMu.Lock()
+		stale := h.sqliteStorage == nil || now.Sub(h.storageSampledAt) >= historyStorageSampleInterval
+		dir, owner := h.storageDirectory, h.storageOwner
+		h.appMu.Unlock()
+		if stale {
+			if sampled := readSQLiteStorage(dir, owner); sampled != nil {
+				h.appMu.Lock()
+				h.storageSampledAt = now
+				h.sqliteStorage = sampled
+				h.appMu.Unlock()
+				c.mu.Lock()
+				if c.current.History != nil {
+					c.current.History.SqliteStorage = sampled
+				}
+				c.mu.Unlock()
+			}
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.snapshot(), nil
@@ -298,7 +314,6 @@ func (c *Controller) Watch(req *paxv1.WatchRequest, stream grpc.ServerStreamingS
 			c.views = nil
 		}
 		c.mu.Unlock()
-		c.aiUsageViewsChanged()
 	}()
 	for {
 		select {
@@ -337,6 +352,7 @@ func (c *Controller) commitLocked() {
 	c.current.SnapshotVersion = c.snapshotSeq
 	state := c.snapshot()
 	c.fanoutLocked(&paxv1.WatchEvent{Seq: c.snapshotSeq, SnapshotVersion: c.snapshotSeq, Payload: &paxv1.WatchEvent_Snapshot{Snapshot: state}})
+	c.maybeBroadcastRoutesCommitted(c.current.CatalogRevision)
 }
 func (c *Controller) fanoutLocked(event *paxv1.WatchEvent) {
 	for queue, overflow := range c.subscribers {
@@ -362,9 +378,6 @@ func (c *Controller) snapshot() *paxv1.Snapshot {
 	}
 	if c.exits != nil {
 		value.ExitPoolState = c.exitPoolProto()
-	}
-	if c.aiStore != nil {
-		value.AiUsage = usageState(c.aiStore.State())
 	}
 	return value
 }

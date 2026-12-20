@@ -27,14 +27,20 @@ type observedFlow struct {
 	rejectionRule string
 	at            time.Time
 	up, down      uint64
+	pendingUp     atomic.Uint64
+	pendingDown   atomic.Uint64
+	dirty         atomic.Bool
+	closed        atomic.Bool
 	mainProxy     bool
 }
 
 type flowShard struct {
-	mu    sync.Mutex
-	flows map[string]*observedFlow
-	dirty map[string]*observedFlow
-	_     [64]byte
+	mu           sync.Mutex
+	flows        map[string]*observedFlow
+	dirty        map[string]*observedFlow
+	liveUpload   atomic.Uint64
+	liveDownload atomic.Uint64
+	_            [128]byte
 }
 
 type pendingSample struct {
@@ -53,6 +59,11 @@ type coreObservations struct {
 	epochPrefix          atomic.Pointer[string]
 	flowCount            atomic.Int64
 	dirtyCount           atomic.Int64
+	_                    [128]byte
+	trafficArmed         atomic.Bool
+	_                    [128]byte
+	trafficWake          chan struct{}
+	onFirstDirty         func()
 	shards               [flowShardCount]flowShard
 	mu                   sync.Mutex
 	session              string
@@ -66,16 +77,19 @@ type coreObservations struct {
 	notify               chan struct{}
 	ringSink             func(config.Observation)
 	onProxyOutcome       func(bool)
+	lastDirectSuccessNS  atomic.Int64
+	lastDirectFailureNS  atomic.Int64
 }
 
 func newCoreObservations() *coreObservations {
 	sess := rand.Text()
 	o := &coreObservations{
-		probes:   map[string]*currentPathLease{},
-		probeIDs: map[string]*currentPathLease{},
-		session:  sess,
-		totals:   map[string]config.UsageCounter{},
-		notify:   make(chan struct{}, 1),
+		probes:      map[string]*currentPathLease{},
+		probeIDs:    map[string]*currentPathLease{},
+		session:     sess,
+		totals:      map[string]config.UsageCounter{},
+		notify:      make(chan struct{}, 1),
+		trafficWake: make(chan struct{}, 1),
 	}
 	prefix := sess + "/0/"
 	o.epochPrefix.Store(&prefix)
@@ -219,32 +233,6 @@ func observationSize(e config.Observation) int {
 	return size
 }
 
-func (o *coreObservations) extractSampleLocked(s *flowShard, id string, f *observedFlow) (pendingSample, bool) {
-	if f.up == 0 && f.down == 0 {
-		return pendingSample{}, false
-	}
-	sample := pendingSample{at: f.at, fact: f.fact, up: f.up, down: f.down}
-	f.up = 0
-	f.down = 0
-	if id != "" {
-		if _, ok := s.dirty[id]; ok {
-			delete(s.dirty, id)
-			o.dirtyCount.Add(-1)
-		}
-	}
-	return sample, true
-}
-
-func (o *coreObservations) appendSampleLocked(sample pendingSample) {
-	fact := sample.fact
-	o.append(config.Observation{At: sample.at, Kind: "sample", Flow: &fact, Upload: sample.up, Download: sample.down})
-	total := o.totals[fact.RouteID]
-	total.Tag = fact.RouteID
-	total.Upload += sample.up
-	total.Download += sample.down
-	o.totals[total.Tag] = total
-}
-
 func (o *coreObservations) snapshotActiveFlows() []config.FlowFact {
 	out := make([]config.FlowFact, 0, max(0, o.flowCount.Load()))
 	for i := range o.shards {
@@ -336,11 +324,26 @@ func (o *coreObservations) capture(e paxobs.Event) {
 		f.at = at
 		up := uint64(max(0, e.Upload))
 		down := uint64(max(0, e.Download))
+		if up > 0 {
+			s.liveUpload.Add(up)
+		}
+		if down > 0 {
+			s.liveDownload.Add(down)
+		}
+		if (up > 0 || down > 0) && o.trafficArmed.Load() && o.trafficArmed.Swap(false) {
+			select {
+			case o.trafficWake <- struct{}{}:
+			default:
+			}
+		}
 		f.up += up
 		f.down += down
 		if f.up > 0 || f.down > 0 {
+			f.dirty.Store(true)
 			if _, ok := s.dirty[e.ID]; !ok {
-				o.dirtyCount.Add(1)
+				if o.dirtyCount.Add(1) == 1 && o.onFirstDirty != nil {
+					o.onFirstDirty()
+				}
 			}
 			s.dirty[e.ID] = f
 		}
@@ -415,10 +418,16 @@ func (o *coreObservations) capture(e paxobs.Event) {
 		f.fact.IP, f.fact.IPSource = e.IP, e.IPSource
 		if f.mainProxy && o.onProxyOutcome != nil {
 			o.onProxyOutcome(true)
+		} else if f.fact.Direction == "direct" && f.fact.Purpose != "dns" {
+			o.lastDirectSuccessNS.Store(time.Now().UnixNano())
 		}
 	}
-	if e.Stage == "failed" && f.mainProxy && f.fact.Purpose != "dns" && o.onProxyOutcome != nil {
-		o.onProxyOutcome(false)
+	if e.Stage == "failed" && f.fact.Purpose != "dns" {
+		if f.mainProxy && o.onProxyOutcome != nil {
+			o.onProxyOutcome(false)
+		} else if f.fact.Direction == "direct" {
+			o.lastDirectFailureNS.Store(time.Now().UnixNano())
+		}
 	}
 	if e.Stage == "dns_upstream" {
 		if f.fact.Purpose != "dns" || f.fact.DNS == nil {
@@ -450,10 +459,6 @@ func (o *coreObservations) capture(e paxobs.Event) {
 			e.Stage = "failed"
 		}
 	}
-	if e.Stage == "diagnostic" {
-		e.Raw, _, _ = telemetry.ScrubRaw(e.Raw)
-	}
-
 	if e.Stage == "ready" {
 		f.fact.EstablishmentState = "ready"
 		f.fact.EstablishmentMS = uint64(max(0, e.Duration.Milliseconds()))
@@ -492,6 +497,7 @@ func (o *coreObservations) capture(e paxobs.Event) {
 	var closeSample pendingSample
 	var hasCloseSample bool
 	if e.Stage == "closed" {
+		f.closed.Store(true)
 		closeSample, hasCloseSample = o.extractSampleLocked(s, e.ID, f)
 		at := e.At
 		f.fact.ClosedAt = &at
@@ -532,6 +538,7 @@ func (o *coreObservations) seal() {
 		s := &o.shards[i]
 		s.mu.Lock()
 		for id, f := range s.flows {
+			f.closed.Store(true)
 			if sample, ok := o.extractSampleLocked(s, id, f); ok {
 				samples = append(samples, sample)
 			}
@@ -561,6 +568,39 @@ func (o *coreObservations) seal() {
 	}
 }
 
+func (o *coreObservations) directHealthy(now time.Time) bool {
+	if o == nil {
+		return false
+	}
+	okNS := o.lastDirectSuccessNS.Load()
+	if okNS == 0 {
+		return false
+	}
+	failNS := o.lastDirectFailureNS.Load()
+	if failNS > okNS && now.UnixNano()-failNS < int64(5*time.Second) {
+		return false
+	}
+	return now.UnixNano()-okNS <= int64(30*time.Second)
+}
+
+func (o *coreObservations) setCollecting(v bool) {
+	if o == nil {
+		return
+	}
+	prev := o.collecting.Swap(v)
+	if prev != v && o.notify != nil {
+		select {
+		case o.notify <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// IsCollecting reports whether this in-process runtime is actively collecting observations.
+func (r *CoreRuntime) IsCollecting() bool {
+	return r != nil && r.observations != nil && r.observations.collecting.Load()
+}
+
 // ObservationNotify returns a channel signaled whenever a new observation is appended.
 func (r *CoreRuntime) ObservationNotify() <-chan struct{} {
 	return r.observations.notify
@@ -574,27 +614,9 @@ func (r *CoreRuntime) SetObservationRingSink(sink func(config.Observation)) {
 // ReadObservations reads replayable Pax facts without taking the lifecycle owner lock.
 func (r *CoreRuntime) ReadObservations(ctx context.Context, session string, after uint64, limit int) config.ObservationBatch {
 	o := r.observations
-	var due []pendingSample
-	if o.dirtyCount.Load() > 0 {
-		now := time.Now().UTC().Truncate(time.Second)
-		for i := range o.shards {
-			s := &o.shards[i]
-			s.mu.Lock()
-			for id, f := range s.dirty {
-				if !f.at.After(now) {
-					if sample, ok := o.extractSampleLocked(s, id, f); ok {
-						due = append(due, sample)
-					}
-				}
-			}
-			s.mu.Unlock()
-		}
-	}
+	o.flushDueSamples(time.Now())
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	for _, sample := range due {
-		o.appendSampleLocked(sample)
-	}
 	b := config.ObservationBatch{Session: o.session, HighWater: o.sequence, LostBefore: o.lostBefore, Collecting: o.collecting.Load()}
 	if session != "" && session != o.session || after > o.sequence {
 		b.ResetRequired = true

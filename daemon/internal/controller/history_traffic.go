@@ -189,7 +189,6 @@ func (c *Controller) QueryTraffic(ctx context.Context, q *pb.TrafficQuery) (*pb.
 		break
 	}
 	c.prefetchTrafficPageIcons(out)
-	c.maybeRefreshTrafficWarmAsync(q)
 	return out, nil
 }
 

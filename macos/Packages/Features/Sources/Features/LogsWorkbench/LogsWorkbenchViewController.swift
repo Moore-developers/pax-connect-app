@@ -23,6 +23,7 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
   private var detailInvalidation: UInt64 = 0
   private var lastAppliedLogsDigestEpoch: UInt64 = 0
   private var lastAppliedLogsDigestHydrated = false
+  private var lastWatchedLogsVersion: UInt64 = 0
   private var revokedDirectoryOrigin: NSPoint?
   lazy var previousPage = PaxRouteButton(
     "上一页", style: .quiet, target: self, action: #selector(previousRecords))
@@ -268,6 +269,9 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
     directory.onSelect = { id in if let id { chooseObject(id) } }
     if store.telemetry != nil { directory.onRowClick = chooseObject }
     for table in [events, systemEvents] {
+      table.onHoverChange = { [weak self] hovered in
+        self?.store.setLiveTableHovered(hovered)
+      }
       table.onScrollPosition = { [weak self] atTop in
         guard let self else { return }
         self.store.atTop = atTop
@@ -290,14 +294,20 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
   }
   private func observe() {
     // 选中行只改变详情按钮，不重建表格，保留双击与滚动位置。
+    // 通道 B 单一真源：严格由 PaxStorageWatcher (kqueue logs.db-wal) 驱动，零双写脑裂。
     withObservationTracking {
-      if let digest = store.telemetry?.logsDigest,
-        (digest.epoch != lastAppliedLogsDigestEpoch || digest.hydrated != lastAppliedLogsDigestHydrated)
-      {
-        lastAppliedLogsDigestEpoch = digest.epoch
-        lastAppliedLogsDigestHydrated = digest.hydrated
-        if !store.reading && store.pageIndex == 0 && store.requestedObject == nil {
-          store.applyLogsDigest(digest)
+      let walVer = PaxStorageWatcher.shared.logsVersion
+      if walVer != lastWatchedLogsVersion {
+        lastWatchedLogsVersion = walVer
+        if pageVisible, store.followsLatestPage, store.query.isEmpty,
+          store.requestedObject == nil, !store.isLoading, !store.pageLoading
+        {
+          if store.liveTableHovered {
+            store.pendingWALReload = true
+          } else {
+            store.pendingWALReload = false
+            store.scheduleReload(fresh: false, followsLatest: true, silent: true)
+          }
         }
       }
       syncRefresh()
@@ -451,7 +461,6 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
     let session = telemetry.sessionGeneration
     let capturedDimension = store.dimension
     let filter = store.filter()
-    let readToken = store.readToken
     let selectedRecord = store.visibleRecords.first(where: { $0.id == id })
     let perspective: LogDetailPresentation.Perspective =
       capturedDimension == .domain
@@ -463,16 +472,27 @@ final class LogsWorkbenchViewController: NSViewController, InterfaceLanguageCons
           let record = selectedRecord,
           !record.recordID.isEmpty
         {
-          // 无状态按 recordID 直查，不依赖易过期的列表 readToken。
-          var q = LogDetailFilter()
-          q.recordID = record.recordID
-          q.query = filter
-          q.query.readToken = ""
-          if let found = try? await telemetry.recordDetail(q) {
-            detail = found
+          // 优先直读 logs.db（col_groups + col_sections/col_fields/col_raw），零 RPC。
+          if let direct = await PaxLogsReadStore.shared.queryLogDetail(
+            recordID: record.recordID,
+            eventID: record.eventID.isEmpty ? id : record.eventID,
+            view: "activity"
+          ) {
+            detail = direct
           } else {
-            detail = try await telemetry.detail(record.eventID.isEmpty ? id : record.eventID)
+            // 无状态按 recordID 直查，不依赖易过期的列表 readToken。
+            var q = LogDetailFilter()
+            q.recordID = record.recordID
+            q.query = filter
+            q.query.readToken = ""
+            if let found = try? await telemetry.recordDetail(q) {
+              detail = found
+            } else {
+              detail = try await telemetry.detail(record.eventID.isEmpty ? id : record.eventID)
+            }
           }
+        } else if let direct = await PaxLogsReadStore.shared.queryLogDetail(eventID: id) {
+          detail = direct
         } else {
           detail = try await telemetry.detail(id)
         }

@@ -4,7 +4,7 @@
 
 ### 7.1 集成目标
 
-固定版本 sing-box Go module 由 root `pax-core` 内嵌，使用 `daemon.StartedService` 管理生命周期。paxd 生成配置，经 PaxCore 的 ApplyProfile 校验白名单后启动／reload；回直连调用 CloseService，core 进程保留。节点切换调用 SelectOutbound，再按老 outbound tag 在进程内关闭旧连接（spike 3 的 W3），不再采用代次／DNS 屏障切换。
+固定版本 sing-box Go module 由统一引擎 `pax-engine` 内嵌（`internal/core.StartInProcess`），使用 `daemon.StartedService` 管理生命周期。控制器生成配置，经校验白名单后在进程内启动／reload；回直连调用 CloseService，`pax-engine` 进程保留。节点切换调用 SelectOutbound，再按老 outbound tag 在进程内关闭旧连接。
 
 core 只补充 App-PID watchdog、启动时残留 Pax 系统代理清理、配置白名单、root fd 归属识别、默认接口变化 CloseAll 和 Pause/Wake；TUN、系统代理、路由、DNS、出站由 sing-box 负责。代理关闭补丁仅替换上游DarwinSystemProxy.Disable：逐协议读取当前端点，仅关闭仍指向本实例的设置，保留第三方后来写入的端点，不恢复ON前快照。补丁在patches/sing-box，scripts/prepare-box-module.py按版本/源文件哈希准备忽略目录.tools/proxy-guard/sing-box，所有正式构建经scripts/go.sh；无全局代理恢复管理器。读取与关闭不是跨应用原子事务，同时写入的竞争仍需真机验证。构建需要 `with_clash_api`，不开放 HTTP controller 端口。App 的产品边界仍是 paxd 的 `api/pax.proto`；PaxCore 服务不是 App 公共协议，sing-box 类型不越过 Go 适配边界。
 

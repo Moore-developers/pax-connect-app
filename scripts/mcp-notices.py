@@ -36,7 +36,7 @@ if (cache_dir / 'inventory.json').is_file():
 
 modules = subprocess.check_output(
     ['../scripts/go.sh', 'list', '-deps', '-f', '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}',
-     './cmd/pax-mcp', './cmd/pax-mcp-launcher'], cwd=root / 'daemon', text=True)
+     './cmd/pax-mcp'], cwd=root / 'daemon', text=True)
 
 tmp_cache = cache_dir.with_suffix('.tmp')
 if tmp_cache.exists():

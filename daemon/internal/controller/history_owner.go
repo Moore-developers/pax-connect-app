@@ -38,17 +38,29 @@ func (c *Controller) now() time.Time {
 	return time.Now()
 }
 
+// timeUntilNextMidnight computes the exact duration until the next local calendar day rollover (+1s)
+// so history_publish wakes once per day when idle instead of polling periodically.
+func timeUntilNextMidnight(now time.Time) time.Duration {
+	local := now.In(time.Local)
+	next := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 1, 0, time.Local)
+	d := next.Sub(local)
+	if d < time.Second {
+		return time.Second
+	}
+	return d
+}
+
 // ConfigureHistory initializes history publication without opening or mutating the old library.
 func (c *Controller) ConfigureHistory(ctx context.Context, directory string, owner uint32) error {
 	lifetime, cancel := context.WithCancel(ctx)
 	h := &historyOwner{cancel: cancel, done: make(chan struct{}), storageDirectory: directory, storageOwner: owner}
 	c.history = h
-	// R6: at most one publish per cadence.HistoryPublish. A change signal publishes at once when the
-	// last publish is old enough, otherwise it is merged into the publish due at the spacing; the
-	// interval round still catches changes nobody signals (live view, calendar day).
+	// R6: at most one publish per cadence.HistoryPublish. Purely event-driven via c.logsChanged;
+	// a single exact-midnight one-shot timer handles calendar day rollover with zero background polling.
 	loop := cadence.Loop{
 		Name:     "history_publish",
-		Interval: func() time.Duration { return cadence.HistoryPublish },
+		RunFirst: true,
+		Interval: func() time.Duration { return timeUntilNextMidnight(c.now()) },
 		Wake:     []<-chan struct{}{c.logsChanged},
 		Run: func(ctx context.Context) (bool, error) {
 			if wait := cadence.HistoryPublish - time.Since(h.lastPublished); wait > 0 && !cadence.Wait(ctx, wait) {

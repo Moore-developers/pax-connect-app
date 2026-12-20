@@ -173,6 +173,11 @@ func (r *CoreRuntime) runCurrentPath(ctx context.Context, lease *currentPathLeas
 			if response.StatusCode == 204 {
 				result.State = "passed"
 				result.Cause = ""
+			} else if response.StatusCode == http.StatusBadGateway || response.StatusCode == http.StatusServiceUnavailable || response.StatusCode == http.StatusGatewayTimeout {
+				// sing-box mixed HTTP forward proxy returns 502/503/504 when dialing
+				// the outbound fails (e.g. ENETUNREACH during Wi-Fi reconnect or dead node).
+				result.State = "failed"
+				result.Cause = "proxy_dial_failed"
 			} else {
 				result.Cause = "target_http_unexpected"
 			}
@@ -197,8 +202,10 @@ func (r *CoreRuntime) runCurrentPath(ctx context.Context, lease *currentPathLeas
 
 	isChain := len(lease.expected) > 1
 	if !matched {
-		result.State = "inconclusive"
-		result.Cause = "egress_unconfirmed"
+		if result.Cause != "proxy_dial_failed" {
+			result.State = "inconclusive"
+			result.Cause = "egress_unconfirmed"
+		}
 		if isChain && logicalMatched {
 			result.State = "failed"
 			result.Cause = "chain_front_unreachable"
@@ -207,7 +214,7 @@ func (r *CoreRuntime) runCurrentPath(ctx context.Context, lease *currentPathLeas
 			result.State = "failed"
 			result.Cause = "runtime_selection_mismatch"
 		}
-	} else if isChain && result.State != "passed" && result.Cause != "check_timeout" {
+	} else if isChain && result.State != "passed" && result.Cause != "check_timeout" && result.Cause != "proxy_dial_failed" {
 		result.State = "failed"
 		result.Cause = "chain_final_unreachable"
 	}

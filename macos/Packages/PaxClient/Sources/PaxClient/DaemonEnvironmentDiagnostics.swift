@@ -1,5 +1,4 @@
 import Foundation
-import GRPCCore
 import PaxProto
 
 extension DaemonConnection {
@@ -9,10 +8,10 @@ extension DaemonConnection {
     -> EnvironmentDiagnosticReport
   {
     try await withAuthenticatedClient { client in
-      var options = CallOptions.defaults
+      var options = FrameCallOptions.defaults
       options.timeout = .seconds(action == "sources" ? 23 : 5)
       do {
-        let value = try await Pax_V1_PaxService.Client(wrapping: client).inspectEnvironment(
+        let value = try await PaxFrameService(client).inspectEnvironment(
           .with {
             $0.action = action
             $0.sessionID = sessionID

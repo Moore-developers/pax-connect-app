@@ -10,21 +10,19 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 	pb "pax-connect/daemon/gen/proto/paxv1"
+	"pax-connect/daemon/internal/ipc"
 )
 
 type fakePaxClient struct {
-	pb.PaxServiceClient
+	paxClient
 	snapshotCalls atomic.Int32
 	failNext      atomic.Bool
 	slowDelay     time.Duration
 }
 
-func (f *fakePaxClient) GetSnapshot(ctx context.Context, _ *pb.GetSnapshotRequest, _ ...grpc.CallOption) (*pb.Snapshot, error) {
+func (f *fakePaxClient) GetSnapshot(ctx context.Context, _ *pb.GetSnapshotRequest) (*pb.Snapshot, error) {
 	if f.slowDelay > 0 {
 		select {
 		case <-time.After(f.slowDelay):
@@ -34,7 +32,7 @@ func (f *fakePaxClient) GetSnapshot(ctx context.Context, _ *pb.GetSnapshotReques
 	}
 	f.snapshotCalls.Add(1)
 	if f.failNext.Swap(false) {
-		return nil, status.Error(codes.Unavailable, "daemon restarted")
+		return nil, &ipc.FrameError{Code: ipc.EncodeFrameError("unavailable", "daemon restarted")}
 	}
 	return &pb.Snapshot{
 		Status:          pb.ProtectionStatus(3),
@@ -47,43 +45,43 @@ func (f *fakePaxClient) GetSnapshot(ctx context.Context, _ *pb.GetSnapshotReques
 	}, nil
 }
 
-func (f *fakePaxClient) GetTrafficPathDiagnostics(_ context.Context, _ *emptypb.Empty, _ ...grpc.CallOption) (*pb.TrafficPathDiagnostics, error) {
+func (f *fakePaxClient) GetTrafficPathDiagnostics(_ context.Context, _ *emptypb.Empty) (*pb.TrafficPathDiagnostics, error) {
 	return &pb.TrafficPathDiagnostics{}, nil
 }
 
-func (f *fakePaxClient) QueryTraffic(_ context.Context, _ *pb.TrafficQuery, _ ...grpc.CallOption) (*pb.TrafficPage, error) {
+func (f *fakePaxClient) QueryTraffic(_ context.Context, _ *pb.TrafficQuery) (*pb.TrafficPage, error) {
 	return &pb.TrafficPage{ReadToken: "tok-1"}, nil
 }
 
-func (f *fakePaxClient) QueryLogObjects(_ context.Context, _ *pb.LogQuery, _ ...grpc.CallOption) (*pb.LogObjectPage, error) {
+func (f *fakePaxClient) QueryLogObjects(_ context.Context, _ *pb.LogQuery) (*pb.LogObjectPage, error) {
 	return &pb.LogObjectPage{}, nil
 }
 
-func (f *fakePaxClient) QueryLogs(_ context.Context, _ *pb.LogQuery, _ ...grpc.CallOption) (*pb.LogPage, error) {
+func (f *fakePaxClient) QueryLogs(_ context.Context, _ *pb.LogQuery) (*pb.LogPage, error) {
 	return &pb.LogPage{}, nil
 }
 
-func (f *fakePaxClient) QueryRouteHistory(_ context.Context, _ *pb.RouteHistoryRequest, _ ...grpc.CallOption) (*pb.RouteHistoryResponse, error) {
+func (f *fakePaxClient) QueryRouteHistory(_ context.Context, _ *pb.RouteHistoryRequest) (*pb.RouteHistoryResponse, error) {
 	return &pb.RouteHistoryResponse{}, nil
 }
 
-func (f *fakePaxClient) QueryRouteUsage(_ context.Context, _ *pb.RouteHistoryRequest, _ ...grpc.CallOption) (*pb.RouteUsageResponse, error) {
+func (f *fakePaxClient) QueryRouteUsage(_ context.Context, _ *pb.RouteHistoryRequest) (*pb.RouteUsageResponse, error) {
 	return &pb.RouteUsageResponse{}, nil
 }
 
-func (f *fakePaxClient) SetProxyEnabled(_ context.Context, _ *pb.SetProxyEnabledRequest, _ ...grpc.CallOption) (*pb.OperationAck, error) {
+func (f *fakePaxClient) SetProxyEnabled(_ context.Context, _ *pb.SetProxyEnabledRequest) (*pb.OperationAck, error) {
 	return &pb.OperationAck{OperationId: "op-proxy"}, nil
 }
 
-func (f *fakePaxClient) SelectRoute(_ context.Context, _ *pb.SelectRouteRequest, _ ...grpc.CallOption) (*pb.OperationAck, error) {
+func (f *fakePaxClient) SelectRoute(_ context.Context, _ *pb.SelectRouteRequest) (*pb.OperationAck, error) {
 	return &pb.OperationAck{OperationId: "op-select"}, nil
 }
 
-func (f *fakePaxClient) TestRoute(_ context.Context, _ *pb.TestRouteRequest, _ ...grpc.CallOption) (*pb.OperationAck, error) {
+func (f *fakePaxClient) TestRoute(_ context.Context, _ *pb.TestRouteRequest) (*pb.OperationAck, error) {
 	return &pb.OperationAck{OperationId: "op-test"}, nil
 }
 
-func (f *fakePaxClient) GetOperation(_ context.Context, req *pb.GetOperationRequest, _ ...grpc.CallOption) (*pb.OperationState, error) {
+func (f *fakePaxClient) GetOperation(_ context.Context, req *pb.GetOperationRequest) (*pb.OperationState, error) {
 	return &pb.OperationState{
 		OperationId: req.GetOperationId(),
 		Kind:        "proxy",
@@ -95,18 +93,6 @@ func (f *fakePaxClient) GetOperation(_ context.Context, req *pb.GetOperationRequ
 			},
 		},
 	}, nil
-}
-
-type fakeAIClient struct {
-	pb.AIUsageServiceClient
-}
-
-func (f *fakeAIClient) SummarizeAIUsage(_ context.Context, _ *pb.AIUsageSummaryQuery, _ ...grpc.CallOption) (*pb.AIUsageBuckets, error) {
-	return &pb.AIUsageBuckets{}, nil
-}
-
-func (f *fakeAIClient) ListAISessions(_ context.Context, _ *pb.AISessionCatalogQuery, _ ...grpc.CallOption) (*pb.AISessionCatalogPage, error) {
-	return &pb.AISessionCatalogPage{}, nil
 }
 
 func connectTestSession(t *testing.T, allow string, fake *fakePaxClient, openCounter *atomic.Int32) (*Server, *mcp.ClientSession) {
@@ -121,7 +107,6 @@ func connectTestSession(t *testing.T, allow string, fake *fakePaxClient, openCou
 		}
 		return &backend{
 			rpc: fake,
-			ai:  &fakeAIClient{},
 			hello: &pb.HelloResponse{
 				DaemonVersion:  "2.0.0",
 				DaemonInstance: "inst-1",
@@ -298,7 +283,39 @@ func TestErrorCodeMapping(t *testing.T) {
 	if got := errorCode(errors.New("route_not_found")); got != "route_not_found" {
 		t.Fatalf("got %q", got)
 	}
-	if got := errorCode(status.Error(codes.Unavailable, "down")); got != "daemon_unavailable" {
+	if got := errorCode(&ipc.FrameError{Code: ipc.EncodeFrameError("unavailable", "down")}); got != "daemon_unavailable" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestFrameSocketPathMatchesEngineSockets(t *testing.T) {
+	cases := map[string]string{
+		"/private/var/run/pax-engine.sock": "/private/var/run/pax-engine.sock",
+		"/tmp/demo/run/engine.sock":        "/tmp/demo/run/engine.sock",
+		"/tmp/demo/run/engine-unpriv.sock": "/tmp/demo/run/engine-unpriv.sock",
+		"/tmp/demo/run/pax-frame.sock":     "/tmp/demo/run/pax-frame.sock",
+		"/tmp/demo/run/paxd.sock":          "/tmp/demo/run/paxd-frame.sock",
+	}
+	for in, want := range cases {
+		if got := ipc.FrameSocketPath(in); got != want {
+			t.Fatalf("FrameSocketPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDirectSQLiteAllowedWithAppBundle(t *testing.T) {
+	prod, err := New(Options{AppBundle: "/Applications/PaxConnect.app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !prod.directSQLiteAllowed() {
+		t.Fatal("production --app-bundle launch must allow direct read-only SQLite")
+	}
+	isolatedSock, err := New(Options{SocketPath: "/tmp/test.sock"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if isolatedSock.directSQLiteAllowed() {
+		t.Fatal("explicit --socket without data dir must not read host SQLite")
 	}
 }

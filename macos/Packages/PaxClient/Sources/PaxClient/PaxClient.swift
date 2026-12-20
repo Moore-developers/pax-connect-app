@@ -1,6 +1,6 @@
-// PaxClient —— 与 daemon 的 gRPC 连接、重连、事件聚合，以及 proto → 领域模型的映射。
+// PaxClient —— 与 pax-engine 的 UDS 裸帧连接、重连、事件聚合，以及 proto → 领域模型的映射。
 //
-// 本模块负责什么：维持到 `pax-connectd` 的 UDS 连接、握手、订阅唯一事件流、把 proto 类型映射成领域模型。
+// 本模块负责什么：维持到 `pax-engine` 的 UDS 12B 帧连接、握手、订阅唯一事件流、把 proto 类型映射成领域模型。
 // 本模块不负责什么：不碰主线程 UI、不持有业务状态（在 PaxCore 的 Store）、不暴露 proto 类型给上层。
 // 谁依赖它：PaxCore（及其上层）。只有本模块可以 import PaxProto。
 //

@@ -3,6 +3,8 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
+	"sync"
 	"time"
 
 	"pax-connect/daemon/internal/cadence"
@@ -25,6 +27,7 @@ const (
 	autoStopped      = "stopped"
 
 	autoLatencyWakeCooldown = 5 * time.Second
+	maxAutoLatencyRuleRoutes = 4
 )
 
 // autoLatencyTarget freezes what one round measures: the running binding plus the resolved record
@@ -37,14 +40,25 @@ type autoLatencyTarget struct {
 	limit   int
 }
 
+func (c *Controller) hasVisibleWindow() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.subscribers) > 0 && len(c.views) > 0
+}
+
 // autoLatencyLoop runs inside the route tester's lifetime and joins its worker group, so
 // daemon shutdown waits for it; ticks come from the caller (nil: the real cadence timer).
+// In production (ticks == nil), periodic probing runs only while the main window is open;
+// when closed it parks on cadence.EventOnly and wakes only on passive proxy failure events.
 func (c *Controller) autoLatencyLoop(owner *testOwner, ticks <-chan time.Time, tester RouteTester) {
 	defer owner.workers.Done()
 	loop := cadence.Loop{
 		Name: "route_auto_latency",
 		Interval: func() time.Duration {
 			visible := c.ViewVisible("dashboard")
+			if ticks == nil && !c.hasVisibleWindow() {
+				return cadence.EventOnly
+			}
 			if visible && owner.warmupRemaining.Load() > 0 {
 				return cadence.RouteAutoLatencyWarmup
 			}
@@ -153,7 +167,118 @@ func (c *Controller) autoLatencyRound(owner *testOwner, tester RouteTester) stri
 			c.autoFailoverObserveFailure(target.binding.route, target.record.Config.Name, result.code, "auto_latency")
 		}
 	}
+	c.autoLatencyRuleTargetsRound(owner, tester, target.binding.route)
 	return committed
+}
+
+// autoLatencyRuleTargets collects up to maxAutoLatencyRuleRoutes unique non-primary routes
+// explicitly targeted by enabled routing packages/rules ("route:<id>") so rule-matched routes
+// receive the same 60s https204-median-v3 background latency samples as the primary route.
+func (c *Controller) autoLatencyRuleTargets(ctx context.Context, primaryRouteID string) []autoLatencyTarget {
+	p := c.proxy
+	if !p.desired.Load() || !p.running.valid() || p.sleeping || c.routing == nil || c.routing.loadError != nil {
+		return nil
+	}
+	if c.physical != nil {
+		if local, _ := c.physical.localSnapshot(); local.generation != 0 && !local.valid {
+			return nil
+		}
+	}
+	seen := map[string]bool{primaryRouteID: true}
+	var ids []string
+	collectDest := func(dest string) {
+		if !strings.HasPrefix(dest, "route:") {
+			return
+		}
+		id := strings.TrimPrefix(dest, "route:")
+		if id == "" || seen[id] || len(ids) >= maxAutoLatencyRuleRoutes {
+			return
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	for _, pkg := range c.routing.library.Packages {
+		if !pkg.Enabled {
+			continue
+		}
+		collectDest(pkg.Destination)
+		for _, rule := range pkg.Rules {
+			if rule.Enabled {
+				collectDest(rule.Destination)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	limit, exit, _ := c.measurementParallel()
+	var targets []autoLatencyTarget
+	for _, id := range ids {
+		if _, testing := c.routes.testing[id]; testing {
+			continue
+		}
+		rec, ok := c.routes.catalog.Find(id)
+		if !ok || rec.Hidden {
+			continue
+		}
+		resolved, err := c.resolvedRecord(ctx, rec)
+		if err != nil || resolved.Config.TLSResolved.NeedsConfirmation {
+			continue
+		}
+		resolved.Config.MeasurementLatency, resolved.Config.MeasurementExit = limit, exit
+		view := resolved.Config.TLSResolved
+		b := p.running
+		b.route = id
+		targets = append(targets, autoLatencyTarget{
+			binding: b,
+			record:  resolved,
+			view:    view,
+			version: connectionVersion(resolved, view),
+			limit:   limit,
+		})
+	}
+	return targets
+}
+
+func (c *Controller) autoLatencyRuleTargetsRound(owner *testOwner, tester RouteTester, primaryRouteID string) {
+	var targets []autoLatencyTarget
+	if err := c.query(owner.lifetime, func(ctx context.Context) {
+		targets = c.autoLatencyRuleTargets(ctx, primaryRouteID)
+	}); err != nil || len(targets) == 0 {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, tgt := range targets {
+		if !c.tryAcquireLatency(owner, tgt.limit) {
+			continue
+		}
+		wg.Add(1)
+		go func(target autoLatencyTarget) {
+			defer wg.Done()
+			defer c.releaseLatency(owner)
+			result, verdict := c.measureAutoLatency(owner.lifetime, target, tester)
+			if verdict != "" {
+				return
+			}
+			_ = c.query(owner.lifetime, func(ctx context.Context) {
+				if !c.proxy.desired.Load() || !c.proxy.running.valid() || c.proxy.sleeping {
+					return
+				}
+				rec, ok := c.routes.catalog.Find(target.binding.route)
+				if !ok || rec.Hidden {
+					return
+				}
+				resolved, err := c.resolvedRecord(ctx, rec)
+				if err != nil || connectionVersion(resolved, resolved.Config.TLSResolved) != target.version {
+					return
+				}
+				latency, _ := latencyHistory(target.binding.route, result)
+				latency.Metric = config.MetricLatencyAuto
+				c.appendHistory(ctx, latency)
+			})
+		}(tgt)
+	}
+	wg.Wait()
 }
 
 // measureAutoLatency reuses the manual probe boundary and failure classification. A non-empty
@@ -232,7 +357,10 @@ func (c *Controller) tryAcquireLatency(owner *testOwner, limit int) bool {
 // so switching to a DIFFERENT route wakes immediately (0ms) and arms a 2-point 1.5s warmup burst,
 // while duplicate wakes on the SAME route within 5s remain suppressed.
 func (c *Controller) triggerAutoLatencySample(trigger string) {
-	if (trigger != "on" && trigger != "switch") || c.data == nil {
+	if (trigger != "on" && trigger != "switch" && trigger != "passive_failure") || c.data == nil {
+		return
+	}
+	if trigger != "passive_failure" && c.autoLatencyTicks == nil && !c.hasVisibleWindow() {
 		return
 	}
 	c.mu.Lock()

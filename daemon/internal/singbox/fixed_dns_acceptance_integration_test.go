@@ -122,7 +122,7 @@ func verifyFixedDNSRuntime(t *testing.T, running, app, executable string) {
 		}
 		before := fixture.counts()
 		afterSequence := runtime.ReadObservations(ctx, "", 0, 1).HighWater
-		rcode := runFixedDNSQuery(t, runtime, network, name, owner)
+		rcode, answerIP := runFixedDNSQuery(t, runtime, network, name, owner)
 		after := fixture.counts()
 		var delta, expected [3]int64
 		for i := range delta {
@@ -133,7 +133,7 @@ func verifyFixedDNSRuntime(t *testing.T, running, app, executable string) {
 			expected[egress] = 1
 			want = "NOERROR"
 		}
-		t.Logf("%s %s from %s: %s (A/B/direct query deltas=%v)", network, name, source, rcode, delta)
+		t.Logf("%s %s from %s: %s ip=%s (A/B/direct query deltas=%v)", network, name, source, rcode, answerIP, delta)
 		if owner == nil {
 			var process, status string
 			for _, entry := range runtime.ReadObservations(ctx, "", afterSequence, 32).Records {
@@ -145,8 +145,13 @@ func verifyFixedDNSRuntime(t *testing.T, running, app, executable string) {
 				t.Fatalf("Darwin owner path=%q status=%s want %q", process, status, running)
 			}
 		}
-		if rcode != want || delta != expected {
-			t.Fatalf("%s %s: want %s and A/B/direct %v", network, name, want, expected)
+		// Under Proxy-Only FakeIP (balanced mode), non-process-predicated global proxy A queries
+		// are answered locally by dns-fakeip (198.18.0.0/15) with zero upstream queries and zero
+		// leak to fixed route A or direct.
+		fakeIPRange := netip.MustParsePrefix("198.18.0.0/15")
+		answeredByFakeIP := egress == 1 && rcode == "NOERROR" && delta == [3]int64{0, 0, 0} && answerIP.IsValid() && fakeIPRange.Contains(answerIP)
+		if !answeredByFakeIP && (rcode != want || delta != expected) {
+			t.Fatalf("%s %s: want %s and A/B/direct %v (got %s ip=%s deltas=%v)", network, name, want, expected, rcode, answerIP, delta)
 		}
 	}
 
@@ -332,7 +337,7 @@ func copyFixedDNSClient(t *testing.T, source string) string {
 	return path
 }
 
-func runFixedDNSQuery(t *testing.T, runtime *CoreRuntime, network, domain string, owner *adapter.ConnectionOwner) string {
+func runFixedDNSQuery(t *testing.T, runtime *CoreRuntime, network, domain string, owner *adapter.ConnectionOwner) (string, netip.Addr) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(runtime.ctx, 4*time.Second)
 	defer cancel()
@@ -397,10 +402,10 @@ func runFixedDNSQuery(t *testing.T, runtime *CoreRuntime, network, domain string
 	if err != nil {
 		t.Fatal(err)
 	}
-	return dns.RcodeToString[answer.Rcode]
+	return dns.RcodeToString[answer.Rcode], firstAnswerIP(answer)
 }
 
-func fixedDNSUnconnectedQuery(t *testing.T, ctx context.Context, question *dns.Msg, destination netip.AddrPort) string {
+func fixedDNSUnconnectedQuery(t *testing.T, ctx context.Context, question *dns.Msg, destination netip.AddrPort) (string, netip.Addr) {
 	t.Helper()
 	// A wildcard UDP socket exposes the Darwin dual-stack PCB used by sendto.
 	client, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv6unspecified})
@@ -423,7 +428,21 @@ func fixedDNSUnconnectedQuery(t *testing.T, ctx context.Context, question *dns.M
 	if err != nil {
 		t.Fatal(err)
 	}
-	return dns.RcodeToString[answer.Rcode]
+	return dns.RcodeToString[answer.Rcode], firstAnswerIP(answer)
+}
+
+func firstAnswerIP(msg *dns.Msg) netip.Addr {
+	if msg == nil {
+		return netip.Addr{}
+	}
+	for _, rr := range msg.Answer {
+		if a, ok := rr.(*dns.A); ok {
+			if ip, ok := netip.AddrFromSlice(a.A.To4()); ok {
+				return ip
+			}
+		}
+	}
+	return netip.Addr{}
 }
 
 type fixedDNSPacketConn struct {

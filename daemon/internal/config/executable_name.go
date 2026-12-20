@@ -42,7 +42,7 @@ func FlowApplicationName(f FlowFact) string {
 		path = strings.TrimPrefix(f.ApplicationID, "process:")
 	}
 	if strings.HasPrefix(f.ApplicationID, "process:") && filepath.IsAbs(path) {
-		if name, ok := aiCLIName(path); ok {
+		if _, name, ok := aiCLIName(path); ok {
 			return name
 		}
 		return ExecutableDisplayName(path)

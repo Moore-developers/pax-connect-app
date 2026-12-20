@@ -17,6 +17,9 @@ type runningBinding struct {
 func (c *Controller) bindCurrentPath(p config.RouteConfig) {
 	tag := config.RuntimeTag(p)
 	c.proxy.running = runningBinding{route: p.ID, tag: tag, name: p.Name, revision: p.ResolvedConfigRevision}
+	c.failover.mu.Lock()
+	c.failover.activeRouteTag = tag
+	c.failover.mu.Unlock()
 	if fast, ok := c.coreSession.(interface{ LastRuntimeSession(string) string }); ok {
 		if session := fast.LastRuntimeSession(tag); session != "" {
 			c.proxy.running.session = session

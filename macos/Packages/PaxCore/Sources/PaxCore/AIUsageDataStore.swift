@@ -18,11 +18,12 @@ import PaxClient
   public private(set) var lifetimeLoaded = false
   public private(set) var invalidationVersion: UInt64 = 0
   public private(set) var logsReading = false
-  public private(set) var antigravityModelsSupported = false
-  public private(set) var costRangeSupported = false
+  public private(set) var antigravityModelsSupported = true
+  public private(set) var costRangeSupported = true
   private var observedGeneration: UInt64?
   private var observedRevision: UInt64?
   private var connected = true
+  private let standalone: Bool
   private let queryBuckets:
     @Sendable (Date, Date, String, UInt64?) async throws -> AIUsageBucketPage
   private let querySummary: @Sendable () async throws -> AIUsageBucketPage
@@ -30,6 +31,8 @@ import PaxClient
   public let sessions: AISessionStore?
   private let queryAntigravityModels: (@Sendable () async throws -> AntigravityModels)?
   private let runReprice: Reprice?
+  private let runIngest: (@Sendable () async throws -> Bool)?
+  private var ingesting = false
   public typealias Reprice =
     @Sendable (String, String?, AIRepriceRange, Bool) async throws -> AIRepriceResult
   /// The AI usage sub-page on screen; decides which read runs and which late responses are kept.
@@ -44,25 +47,58 @@ import PaxClient
   private var granularity = "hour"
   private var filter = AIUsageFilter()
   private var revision: UInt64?
-  public convenience init(connection: DaemonConnection) {
+  /// Fully local, zero-RPC store backed by Swift direct SQLite reads (`PaxAIUsageReadStore`)
+  /// and short-lived unprivileged `pax-ai-helper` for analysis, models, and repricing.
+  public convenience init(
+    direct: PaxAIUsageReadStore = .shared,
+    helper: PaxAIUsageHelper = .shared
+  ) {
     self.init(
-      buckets: {
-        try await connection.aiUsageBuckets(from: $0, to: $1, granularity: $2, revision: $3)
-      }, summary: { try await connection.aiUsageSummary() },
-      logs: { try await connection.aiUsageLogs(from: $0, to: $1, filter: $2) },
+      buckets: { from, to, granularity, revision in
+        if let local = await direct.queryBuckets(
+          from: from, to: to, granularity: granularity, revision: revision)
+        {
+          return local
+        }
+        return AIUsageBucketPage(buckets: [], state: .init(), notModified: false)
+      },
+      summary: {
+        if let local = await direct.querySummary() { return local }
+        return AIUsageBucketPage(buckets: [], state: .init(), notModified: false)
+      },
+      logs: { from, to, filter in
+        if let local = await direct.queryLogs(from: from, to: to, filter: filter) {
+          return local
+        }
+        return AIUsageLogPage(
+          requests: [], all: 0, success: 0, failed: 0, totals: .init(), state: .init())
+      },
       sessions: AISessionStore(
-        query: {
-          try await connection.aiSessionAnalysis(
-            from: $0, to: $1, sessions: $2, limitsOnly: true, comparison: $3)
+        query: { from, to, sessions, comparison in
+          try await helper.querySessionAnalysis(
+            from: from, to: to, sessions: sessions, limitsOnly: true, comparison: comparison)
         },
-        catalog: AISessionCatalogStore(query: {
-          try await connection.aiSessionCatalog(
-            from: $0, to: $1, cli: $2, query: $3, pageToken: $4, selected: $5)
-        }), usesCatalog: false),
-      antigravityModels: { try await connection.antigravityModels() },
-      reprice: {
-        try await connection.repriceAIUsage(profileID: $0, model: $1, range: $2, dryRun: $3)
-      })
+        catalog: AISessionCatalogStore(query: { from, to, cli, query, pageToken, selected in
+          if let local = await direct.querySessionCatalog(
+            from: from, to: to, cli: cli, query: query, pageToken: pageToken, selected: selected)
+          {
+            return local
+          }
+          return AISessionCatalogPage()
+        }),
+        usesCatalog: false,
+        standalone: true),
+      antigravityModels: {
+        try await helper.antigravityModels()
+      },
+      reprice: { profileID, model, range, dryRun in
+        try await helper.reprice(
+          profileID: profileID, model: model, range: range, dryRun: dryRun)
+      },
+      ingest: {
+        try await helper.ingest()
+      },
+      standalone: true)
   }
   public init(
     buckets: @escaping @Sendable (Date, Date, String, UInt64?) async throws -> AIUsageBucketPage,
@@ -70,14 +106,18 @@ import PaxClient
     logs: @escaping @Sendable (Date, Date, AIUsageFilter) async throws -> AIUsageLogPage,
     sessions: AISessionStore? = nil,
     antigravityModels: (@Sendable () async throws -> AntigravityModels)? = nil,
-    reprice: Reprice? = nil
+    reprice: Reprice? = nil,
+    ingest: (@Sendable () async throws -> Bool)? = nil,
+    standalone: Bool = false
   ) {
     self.sessions = sessions
     queryAntigravityModels = antigravityModels
     runReprice = reprice
+    runIngest = ingest
     queryBuckets = buckets
     querySummary = summary
     queryLogs = logs
+    self.standalone = standalone
   }
   public func antigravityModels() async throws -> AntigravityModels {
     guard let queryAntigravityModels else { throw ProductError(code: "ai_usage_unavailable") }
@@ -145,9 +185,22 @@ import PaxClient
     let result = try await runReprice(profileID, model, range, dryRun)
     if !dryRun {
       invalidateData()
+      PaxStorageWatcher.shared.notifyLocalCommit(.aiUsage)
       retry()
     }
     return result
+  }
+  /// Runs a single short-lived `pax-ai-helper --ingest-ai-usage` pass to catch up local CLI logs
+  /// into `ai_usage.db`, then bumps `.aiUsage` on `PaxStorageWatcher` so visible views reload.
+  public func ingestNow() async {
+    guard let runIngest, !ingesting else { return }
+    ingesting = true
+    defer { ingesting = false }
+    if (try? await runIngest()) == true {
+      PaxStorageWatcher.shared.notifyLocalCommit(.aiUsage)
+      if let active { fetch(active) }
+      sessions?.refresh()
+    }
   }
   public func retry() {
     guard connected else { return }
@@ -158,11 +211,12 @@ import PaxClient
   public func setLogsReading(_ value: Bool) { logsReading = value || filter.page > 0 }
   /// Watch invalidation must reach even an inactive subpage before any cached values are shown.
   public func consume(_ update: ConnectionUpdate) {
+    if standalone { return }
     sessions?.consume(update)
     switch update {
-    case .ready(let handshake, let snapshot):
-      antigravityModelsSupported = handshake.capabilities.contains("ai.usage.antigravity_models.v1")
-      costRangeSupported = handshake.capabilities.contains("ai.usage.cost_range.v1")
+    case .ready(_, let snapshot):
+      antigravityModelsSupported = true
+      costRangeSupported = true
       connected = true
       invalidateData()
       observedGeneration = nil
@@ -171,8 +225,7 @@ import PaxClient
       if let state = snapshot.aiUsage {
         accept(state)
       } else {
-        invalidateData()
-        error = "后台未提供本地用量状态"
+        error = nil
       }
     case .events(let events):
       for event in events {
@@ -228,6 +281,16 @@ import PaxClient
     }
     return true
   }
+  /// Releases cached usage buckets/logs when the main window is destroyed.
+  public func trimMemory() {
+    active = nil
+    cancelReads()
+    clearValues()
+    revision = nil
+    observedRevision = nil
+    sessions?.trimMemory()
+  }
+
   private func invalidateData() {
     invalidationVersion &+= 1
     cancelReads()

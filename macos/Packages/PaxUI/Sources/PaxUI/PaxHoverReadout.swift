@@ -9,6 +9,7 @@ import AppKit
 @MainActor public final class PaxHoverReadout {
   private let host = PaxPopover(behavior: .applicationDefined)
   private var panel: NSPopover { host.popover }
+  public var isShown: Bool { panel.isShown }
   private weak var owner: NSView?
   private var monitor: Any?
   private weak var scrollingWindow: NSWindow?
