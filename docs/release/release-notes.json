@@ -2,6 +2,36 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.0.2",
+      "date": "2026-12-19",
+      "zh": {
+        "headline": "应用内更新支持一次授权同步升级后台引擎（pax-engine），设置页补齐原地「更新服务」按钮",
+        "highlights": [
+          {
+            "title": "自动更新一次授权同步后台引擎",
+            "detail": "当检测到系统 LaunchDaemon 的 pax-engine 与新包不一致时，更新确认弹窗合并管理员密码输入（支持输错重试），先预检密码再停止代理、原地升级系统服务并原子换包重启；引擎未变更时保持零密码弹窗。"
+          },
+          {
+            "title": "设置页支持原地「更新服务」",
+            "detail": "后台引擎版本不一致时，主按钮由「卸载后台服务」改为「更新服务」（一次授权原地升级），并保留次按钮「卸载」，无需再先卸载后重装。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "In-app updates now upgrade the background engine (pax-engine) in one authorization step, and Settings adds an in-place Update Service action",
+        "highlights": [
+          {
+            "title": "One-Step Background Engine Sync During App Updates",
+            "detail": "When the installed LaunchDaemon pax-engine differs from the downloaded bundle, the update confirmation merges a one-time administrator password prompt (with wrong-password retry), validates sudo before stopping proxy, updates the helper in place, and atomically swaps the app. Pure UI updates remain password-free."
+          },
+          {
+            "title": "In-Place Update Service Button in Settings",
+            "detail": "When the installed daemon version differs from the current app, Settings now shows Update Service as the primary action (single-password in-place upgrade) alongside a secondary Uninstall button."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.0.1",
       "date": "2026-12-19",
       "zh": {

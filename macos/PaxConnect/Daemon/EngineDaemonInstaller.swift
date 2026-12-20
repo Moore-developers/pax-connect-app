@@ -53,6 +53,18 @@ enum EngineDaemonInstaller {
     return want == have
   }
 
+  /// True when a system LaunchDaemon is already installed and its helper binary differs
+  /// from the `pax-engine` executable inside `bundleURL`.
+  static func needsUpgrade(for bundleURL: URL) -> Bool {
+    FileManager.default.fileExists(atPath: plistPath)
+      && !isInstalledAndCurrent(bundleURL: bundleURL)
+  }
+
+  /// Validates the administrator password via `sudo` without mutating system state.
+  static func verifySudoPassword(_ password: String) async throws {
+    try await runSudoScript("true", password: password)
+  }
+
   static func plistXML(mixedPort: Int = 17890) -> String {
     let adminGID: UInt32 = getgrnam("admin")?.pointee.gr_gid ?? 80
     return """

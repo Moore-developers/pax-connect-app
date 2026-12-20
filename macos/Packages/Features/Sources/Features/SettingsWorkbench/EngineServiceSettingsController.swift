@@ -45,8 +45,23 @@ final class EngineServiceSettingsController: NSViewController, InterfaceLanguage
   private var busy = false
   private var currentStatus: EngineServiceStatus
 
+  private enum Operation {
+    case install
+    case upgrade
+    case uninstall
+  }
+
   private lazy var actionButton = PaxRouteButton(
     "", style: .quiet, target: self, action: #selector(handlePrimaryAction))
+  private lazy var secondaryButton = PaxRouteButton(
+    "", style: .quiet, target: self, action: #selector(handleSecondaryAction))
+  private lazy var buttonStack: NSStackView = {
+    let stack = NSStackView(views: [secondaryButton, actionButton])
+    stack.orientation = .horizontal
+    stack.alignment = .centerY
+    stack.spacing = 8
+    return stack
+  }()
 
   init(actions: EngineServiceActions) {
     self.actions = actions
@@ -58,7 +73,8 @@ final class EngineServiceSettingsController: NSViewController, InterfaceLanguage
 
   override func loadView() {
     actionButton.setAccessibilityIdentifier("settings-engine-service-action")
-    let row = PaxPreferenceRow(title: "", detail: "", control: actionButton, style: .compact)
+    secondaryButton.setAccessibilityIdentifier("settings-engine-service-secondary")
+    let row = PaxPreferenceRow(title: "", detail: "", control: buttonStack, style: .compact)
     serviceRow = row
     let group = PaxPreferenceGroup(
       title: "", symbol: "gearshape.2", rows: [row], style: .compact)
@@ -88,6 +104,7 @@ final class EngineServiceSettingsController: NSViewController, InterfaceLanguage
     let title = en ? "System LaunchDaemon (pax-engine)" : "系统常驻引擎（LaunchDaemon）"
     let detail: String
     let buttonTitle: String
+    let showSecondaryUninstall: Bool
     if currentStatus.installed {
       if currentStatus.current && currentStatus.socketAvailable {
         detail =
@@ -95,18 +112,21 @@ final class EngineServiceSettingsController: NSViewController, InterfaceLanguage
           ? "Installed & active (on-demand Socket Activation, zero resident window)."
           : "已安装并就绪（开机按需唤醒，关闭主窗口零内存常驻）。"
         buttonTitle = en ? "Uninstall Service" : "卸载后台服务"
+        showSecondaryUninstall = false
       } else if !currentStatus.current {
         detail =
           en
-          ? "Installed version differs from current app bundle."
-          : "已安装版本与当前应用不一致，可卸载或重新安装。"
-        buttonTitle = en ? "Uninstall Service" : "卸载后台服务"
+          ? "Installed version differs from current app. Update to sync in place."
+          : "已安装版本与当前应用不一致，点击「更新服务」一次授权原地升级。"
+        buttonTitle = en ? "Update Service" : "更新服务"
+        showSecondaryUninstall = true
       } else {
         detail =
           en
           ? "Installed in /Library/LaunchDaemons (idle until requested)."
           : "已注册至 /Library/LaunchDaemons（按需唤醒）。"
         buttonTitle = en ? "Uninstall Service" : "卸载后台服务"
+        showSecondaryUninstall = false
       }
     } else {
       detail =
@@ -114,44 +134,65 @@ final class EngineServiceSettingsController: NSViewController, InterfaceLanguage
         ? "Not installed. Running in ephemeral session mode."
         : "未安装系统后台服务（当前为临时会话模式，安装后免重复输密码）。"
       buttonTitle = en ? "Install Service" : "安装后台服务"
+      showSecondaryUninstall = false
     }
     serviceRow?.apply(title: title, detail: detail)
     serviceRow?.apply(feedback: feedback)
     actionButton.title = buttonTitle
     actionButton.isEnabled = !busy
+    secondaryButton.title = en ? "Uninstall" : "卸载"
+    secondaryButton.isHidden = !showSecondaryUninstall
+    secondaryButton.isEnabled = !busy
   }
 
   @objc private func handlePrimaryAction() {
     guard !busy else { return }
-    if currentStatus.installed {
-      confirmWithPassword(isUninstall: true)
+    if currentStatus.installed && currentStatus.current {
+      confirmWithPassword(operation: .uninstall)
+    } else if currentStatus.installed {
+      confirmWithPassword(operation: .upgrade)
     } else {
-      confirmWithPassword(isUninstall: false)
+      confirmWithPassword(operation: .install)
     }
   }
 
-  private func confirmWithPassword(isUninstall: Bool) {
+  @objc private func handleSecondaryAction() {
+    guard !busy, currentStatus.installed else { return }
+    confirmWithPassword(operation: .uninstall)
+  }
+
+  private func confirmWithPassword(operation: Operation) {
     guard let window = view.window else { return }
     let en = isEnglish
     let alert = NSAlert()
+    let isUninstall = operation == .uninstall
     alert.alertStyle = isUninstall ? .warning : .informational
-    if isUninstall {
+    switch operation {
+    case .uninstall:
       alert.messageText = en ? "Uninstall Background Engine Service?" : "卸载后台引擎服务？"
       alert.informativeText =
         en
         ? "This stops pax-engine, restores system network settings, and removes /Library/LaunchDaemons/dev.moore.pax-engine.plist. Enter administrator password to confirm."
         : "将停止后台引擎、恢复系统网络，并移除 /Library/LaunchDaemons/dev.moore.pax-engine.plist 与特权核心文件。请输入管理员密码确认。"
-    } else {
+      alert.addButton(withTitle: en ? "Uninstall" : "卸载")
+    case .upgrade:
+      alert.messageText = en ? "Update Background Engine Service" : "更新后台引擎服务"
+      alert.informativeText =
+        en
+        ? "Replaces /Library/PrivilegedHelperTools/dev.moore.pax-engine in place and reloads the LaunchDaemon to match the current app."
+        : "原地更新 /Library/PrivilegedHelperTools/dev.moore.pax-engine 并重载系统服务，与当前应用版本保持一致。"
+      alert.addButton(withTitle: en ? "Update" : "更新")
+    case .install:
       alert.messageText = en ? "Install Background Engine Service" : "安装后台引擎服务"
       alert.informativeText =
         en
         ? "Installs pax-engine to /Library/PrivilegedHelperTools with launchd Socket Activation so closing the window leaves zero UI memory and avoids repeated prompts."
         : "将引擎安装至 /Library/PrivilegedHelperTools 并注册 launchd 按需唤醒，关闭窗口后主界面零常驻且无需重复输入密码。"
+      alert.addButton(withTitle: en ? "Install" : "安装")
     }
     let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
     field.placeholderString = en ? "Administrator password" : "管理员密码"
     alert.accessoryView = field
-    alert.addButton(withTitle: isUninstall ? (en ? "Uninstall" : "卸载") : (en ? "Install" : "安装"))
     alert.addButton(withTitle: en ? "Cancel" : "取消")
 
     alert.beginSheetModal(for: window) { [weak self] response in
@@ -163,27 +204,35 @@ final class EngineServiceSettingsController: NSViewController, InterfaceLanguage
         self.render()
         return
       }
-      self.runOperation(isUninstall: isUninstall, password: pwd)
+      self.runOperation(operation, password: pwd)
     }
     window.makeFirstResponder(field)
   }
 
-  private func runOperation(isUninstall: Bool, password: String) {
+  private func runOperation(_ operation: Operation, password: String) {
     let en = isEnglish
     busy = true
-    feedback =
-      isUninstall
-      ? (en ? "Uninstalling service…" : "正在卸载后台引擎服务…")
-      : (en ? "Installing service…" : "正在安装后台引擎服务…")
+    switch operation {
+    case .uninstall:
+      feedback = en ? "Uninstalling service…" : "正在卸载后台引擎服务…"
+    case .upgrade:
+      feedback = en ? "Updating service…" : "正在更新后台引擎服务…"
+    case .install:
+      feedback = en ? "Installing service…" : "正在安装后台引擎服务…"
+    }
     render()
 
     Task { @MainActor [weak self] in
       guard let self else { return }
       do {
-        if isUninstall {
+        switch operation {
+        case .uninstall:
           try await self.actions.uninstall(password)
           self.feedback = en ? "Background service uninstalled." : "后台引擎服务已卸载。"
-        } else {
+        case .upgrade:
+          try await self.actions.installOrUpgrade(password)
+          self.feedback = en ? "Background service updated." : "后台引擎服务已更新并就绪。"
+        case .install:
           try await self.actions.installOrUpgrade(password)
           self.feedback = en ? "Background service installed." : "后台引擎服务已安装并就绪。"
         }
