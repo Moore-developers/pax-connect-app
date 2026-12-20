@@ -127,12 +127,12 @@ Everything below is strictly optional and **never intercepts AI prompts, API key
 <table>
   <tr>
     <td width="50%"><img src="docs/images/en/ai-usage.webp" alt="AI usage overview with estimated cost, tokens, requests and cache hit rate"><br><b>Local AI cost ledger (4 coding tools)</b><br><sub>Reads <b>Claude Code, Codex, DeepSeek Harness, and Antigravity</b> directly from disk — API-equivalent cost (incl. <b>Gemini Helium</b>), tokens, cache hit rate, latency, and TPS.</sub></td>
-    <td width="50%"><img src="docs/images/en/context-monitor.webp" alt="Floating session context monitor with Safe, Warning, and Over-Limit bands"><br><b>Floating context guard &amp; savings advisor</b><br><sub>Docks unobtrusively while you code (<code>Option+Shift+W</code>), tracking context growth across <b>Safe / Warning / Over-Limit</b> bands and estimating savings from starting fresh.</sub></td>
+    <td width="50%"><img src="docs/images/en/session-detail.webp" alt="Session savings advisor with Safe, Warning, and Over-Limit bands and 3/10/20-step cost comparison"><br><b>Session savings advisor (in main window)</b><br><sub>Ranks long sessions by 10–20 step savings across <b>Safe / Warning / Over-Limit</b> bands, comparing Keep vs. Compact vs. New Session vs. Switch Model.</sub></td>
   </tr>
 </table>
 
 <details>
-<summary><b>API Profiles workbench, session cost breakdown &amp; 0.12 ms local MCP (10 tools)</b></summary>
+<summary><b>API Profiles workbench &amp; 0.12 ms local MCP (10 tools)</b></summary>
 <br>
 <table>
   <tr>
@@ -140,8 +140,6 @@ Everything below is strictly optional and **never intercepts AI prompts, API key
     <td width="50%"><b>Local MCP server (10 core tools · 0.12 ms)</b><br><br>1-click setup in <b>Settings → MCP</b> for <b>Claude Code, Codex, DeepSeek Harness, and Antigravity</b>.<br><br>• <b>83% leaner schema:</b> Trimmed from 59 to 10 focused tools (<code>read</code> default / opt-in <code>control</code>) to save input tokens.<br>• <b>Persistent UDS HTTP/2 pool:</b> 0.12–0.15 ms warm calls, zero subprocesses, full concurrent execution.<br><br><sub>Try asking: <i>"Check Pax logs for why Anthropic API timed out and run a route diagnostic."</i></sub></td>
   </tr>
 </table>
-<br>
-<img src="docs/images/en/session-detail.webp" width="880" alt="Session costs showing Safe, Warning, and Over-Limit bands, cost ratio, and extra over-limit cost">
 </details>
 
 ---
