@@ -8,12 +8,17 @@ public struct EngineServiceStatus: Equatable, Sendable {
   public let current: Bool
   public let socketAvailable: Bool
   public let plistPath: String
+  public let upgradeKind: EngineUpgradeKind
 
-  public init(installed: Bool, current: Bool, socketAvailable: Bool, plistPath: String) {
+  public init(
+    installed: Bool, current: Bool, socketAvailable: Bool, plistPath: String,
+    upgradeKind: EngineUpgradeKind? = nil
+  ) {
     self.installed = installed
     self.current = current
     self.socketAvailable = socketAvailable
     self.plistPath = plistPath
+    self.upgradeKind = upgradeKind ?? (current ? .upToDate : .requiredUpgrade)
   }
 }
 
@@ -51,15 +56,27 @@ final class EngineServiceSettingsController: NSViewController, InterfaceLanguage
     case uninstall
   }
 
-  private lazy var actionButton = PaxRouteButton(
-    "", style: .quiet, target: self, action: #selector(handlePrimaryAction))
-  private lazy var secondaryButton = PaxRouteButton(
-    "", style: .quiet, target: self, action: #selector(handleSecondaryAction))
+  private lazy var actionButton: PaxRouteButton = {
+    let button = PaxRouteButton("", style: .secondary, target: self, action: #selector(handlePrimaryAction))
+    button.setContentHuggingPriority(.required, for: .horizontal)
+    button.setContentCompressionResistancePriority(.required, for: .horizontal)
+    return button
+  }()
+  private lazy var secondaryButton: PaxRouteButton = {
+    let button = PaxRouteButton("", style: .secondary, target: self, action: #selector(handleSecondaryAction))
+    button.setContentHuggingPriority(.required, for: .horizontal)
+    button.setContentCompressionResistancePriority(.required, for: .horizontal)
+    return button
+  }()
   private lazy var buttonStack: NSStackView = {
     let stack = NSStackView(views: [secondaryButton, actionButton])
     stack.orientation = .horizontal
     stack.alignment = .centerY
-    stack.spacing = 8
+    stack.spacing = PaxTheme.Spacing.tight
+    stack.detachesHiddenViews = true
+    stack.setHuggingPriority(.required, for: .horizontal)
+    stack.setContentHuggingPriority(.required, for: .horizontal)
+    stack.setContentCompressionResistancePriority(.required, for: .horizontal)
     return stack
   }()
 
@@ -101,43 +118,57 @@ final class EngineServiceSettingsController: NSViewController, InterfaceLanguage
   private func render() {
     let en = isEnglish
     group?.apply(title: en ? "Background Engine Service" : "后台引擎服务")
-    let title = en ? "System LaunchDaemon (pax-engine)" : "系统常驻引擎（LaunchDaemon）"
+    let title = en ? "System Background Engine" : "系统后台引擎"
     let detail: String
     let buttonTitle: String
+    let primaryStyle: PaxRouteButton.Style
     let showSecondaryUninstall: Bool
     if currentStatus.installed {
       if currentStatus.current && currentStatus.socketAvailable {
         detail =
           en
-          ? "Installed & active (on-demand Socket Activation, zero resident window)."
-          : "已安装并就绪（开机按需唤醒，关闭主窗口零内存常驻）。"
+          ? "Ready · On-demand wake, releases UI memory on window close"
+          : "已安装并就绪 · 按需唤醒，关窗释放主界面内存"
         buttonTitle = en ? "Uninstall Service" : "卸载后台服务"
+        primaryStyle = .secondary
         showSecondaryUninstall = false
-      } else if !currentStatus.current {
+      } else if currentStatus.upgradeKind == .compatibleUpdate {
         detail =
           en
-          ? "Installed version differs from current app. Update to sync in place."
-          : "已安装版本与当前应用不一致，点击「更新服务」一次授权原地升级。"
+          ? "Engine update available (current version still works) · Update in place"
+          : "有可用引擎更新（当前版本可继续使用）· 点「更新服务」原地升级"
         buttonTitle = en ? "Update Service" : "更新服务"
+        primaryStyle = .primary
+        showSecondaryUninstall = true
+      } else if currentStatus.upgradeKind == .requiredUpgrade {
+        detail =
+          en
+          ? "Incompatible with current app · Update in place with one prompt"
+          : "版本与当前应用不兼容 · 点「更新服务」一次授权原地升级"
+        buttonTitle = en ? "Update Service" : "更新服务"
+        primaryStyle = .primary
         showSecondaryUninstall = true
       } else {
         detail =
           en
-          ? "Installed in /Library/LaunchDaemons (idle until requested)."
-          : "已注册至 /Library/LaunchDaemons（按需唤醒）。"
+          ? "Registered · Wakes on demand"
+          : "已注册 · 按需唤醒"
         buttonTitle = en ? "Uninstall Service" : "卸载后台服务"
+        primaryStyle = .secondary
         showSecondaryUninstall = false
       }
     } else {
       detail =
         en
-        ? "Not installed. Running in ephemeral session mode."
-        : "未安装系统后台服务（当前为临时会话模式，安装后免重复输密码）。"
+        ? "Not installed · Install once to avoid repeated prompts"
+        : "未安装 · 安装一次后免重复输入密码"
       buttonTitle = en ? "Install Service" : "安装后台服务"
+      primaryStyle = .primary
       showSecondaryUninstall = false
     }
     serviceRow?.apply(title: title, detail: detail)
     serviceRow?.apply(feedback: feedback)
+    actionButton.style = primaryStyle
     actionButton.title = buttonTitle
     actionButton.isEnabled = !busy
     secondaryButton.title = en ? "Uninstall" : "卸载"

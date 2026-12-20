@@ -58,6 +58,7 @@ if [ "$CONFIG" != "Release" ] \
   && [ -x "${DESTINATION}/pax-ai-helper" ] \
   && [ -f "${RESOURCES}/core-fingerprint.txt" ] && [ -f "${RESOURCES}/daemon-fingerprint.txt" ] \
   && [ -f "${RESOURCES}/daemon-version.txt" ] && [ -f "${RESOURCES}/kernel-version.txt" ] \
+  && [ -f "${RESOURCES}/engine-identity.json" ] \
   && [ -f "${RESOURCES}/mcp-fingerprints.json" ] && [ -f "${RESOURCES}/licenses/mcp/inventory.json" ]; then
   echo "bundle-daemon: 产物与资源未变化，跳过重复拷贝与签名"
   exit 0
@@ -120,6 +121,14 @@ if not daemon_ver:
 
 core_kernel = subprocess.check_output([str(dst / 'pax-engine'), '--kernel-version'], text=True).strip()
 (res / 'kernel-version.txt').write_text(core_kernel + '\n')
+
+engine_id_raw = subprocess.check_output([str(dst / 'pax-engine'), '--engine-identity'], text=True).strip()
+engine_id = json.loads(engine_id_raw)
+if not isinstance(engine_id.get('fingerprint'), str) or not engine_id['fingerprint']:
+    raise SystemExit(f'error: invalid engine fingerprint in {engine_id_raw!r}')
+if not isinstance(engine_id.get('protocol'), int) or isinstance(engine_id.get('protocol'), bool) or engine_id['protocol'] <= 0:
+    raise SystemExit(f'error: invalid engine protocol in {engine_id_raw!r}')
+(res / 'engine-identity.json').write_text(json.dumps(engine_id) + '\n')
 
 mcp_hashes = {name: sha256(dst / name) for name in ('pax-mcp', 'pax-mcp-launcher', 'pax-ai-helper')}
 (res / 'mcp-fingerprints.json').write_text(json.dumps(mcp_hashes, indent=2) + '\n')

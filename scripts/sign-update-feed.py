@@ -137,6 +137,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
         'publishedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'ed25519Signature': sig,
     }
+    engine_fp = manifest.get('engineFingerprint')
+    if isinstance(engine_fp, str) and engine_fp.strip():
+        feed['engineFingerprint'] = engine_fp.strip()
+    engine_proto = manifest.get('engineProtocol')
+    if isinstance(engine_proto, int) and not isinstance(engine_proto, bool) and engine_proto > 0:
+        feed['engineProtocol'] = engine_proto
     if args.ledger and Path(args.ledger).is_file():
         ledger = json.loads(Path(args.ledger).read_text(encoding='utf-8'))
         releases = ledger.get('releases') or []

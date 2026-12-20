@@ -79,9 +79,13 @@ func TestMaterialityGatePresetsReadMultipleAndMixedTrendLine(t *testing.T) {
 	if l := modelLimit("gpt-6-astra"); l == nil || l.Warn != 250000 || l.Limit != 272000 || l.ReadBaseline == nil {
 		t.Fatalf("gpt-6-astra preset %+v", l)
 	}
-	for _, m := range []string{"gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"} {
-		if l := modelLimit(m); l == nil || l.Warn != 300000 || l.Limit != 350000 || l.ReadBaseline == nil {
+	for _, m := range []string{"gemini-4-hydrogen", "gemini-4-helium", "gemini-helium-tiered-xhigh", "gemini-4-hydrogen-tiered-high", "gemini-4-carbon", "gemini-4-argon"} {
+		l := modelLimit(m)
+		if l == nil || l.Model != m || l.Warn != 300000 || l.Limit != 350000 || l.ReadBaseline == nil {
 			t.Fatalf("%s preset %+v", m, l)
+		}
+		if (m == "gemini-4-helium" || m == "gemini-helium-tiered-xhigh" || m == "gemini-4-hydrogen-tiered-high") && *l.ReadBaseline != .0075 {
+			t.Fatalf("%s read baseline got %v want 0.0075", m, *l.ReadBaseline)
 		}
 	}
 

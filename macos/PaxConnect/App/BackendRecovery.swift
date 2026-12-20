@@ -190,6 +190,11 @@ extension AppDelegate {
   /// `engine-unpriv.sock` so cold start requires ZERO password prompt and handover is make-before-break.
   func recoverBackend(automatic: Bool = false) {
     guard terminationTask == nil, startupTask == nil else { return }
+    if !automatic && rootDaemonRepairRequired {
+      consecutiveRootConnectFailures = 0
+      authorizeCore(forInitialEngineInstall: true)
+      return
+    }
     if automatic {
       guard automaticBackendRecoveryAvailable else {
         stopBackendConnection(.unavailable)
@@ -219,6 +224,8 @@ extension AppDelegate {
     }
 
     if let targetSocket = existingRootSocket {
+      consecutiveRootConnectFailures = 0
+      currentAttemptReachedReady = false
       stopUnprivilegedEngineAsync()
       startSessionConnection(
         socketPath: targetSocket,
@@ -230,7 +237,20 @@ extension AppDelegate {
       return
     }
 
+    launchUnprivilegedEngineSession(
+      previous: previous,
+      isInitialLaunch: isInitialLaunch,
+      automatic: automatic
+    )
+  }
+
+  private func launchUnprivilegedEngineSession(
+    previous: Task<Void, Never>?,
+    isInitialLaunch: Bool,
+    automatic: Bool
+  ) {
     // Pre-auth cold start: launch temporary --unprivileged pax-engine on engine-unpriv.sock.
+    let customDataDir = ProcessInfo.processInfo.environment["PAX_DATA_DIR"] ?? ""
     store.setBackendRecoveryInProgress(true)
     if isInitialLaunch {
       store.setInitialBackendLaunchInProgress(true)
@@ -291,6 +311,7 @@ extension AppDelegate {
     isInitialLaunch: Bool,
     automatic: Bool
   ) {
+    currentAttemptReachedReady = false
     store.setBackendRecoveryInProgress(true)
     if isInitialLaunch {
       store.setInitialBackendLaunchInProgress(true)
@@ -343,6 +364,11 @@ extension AppDelegate {
     switch update {
     case .ready:
       hasEverConnectedBackend = true
+      currentAttemptReachedReady = true
+      consecutiveRootConnectFailures = 0
+      if paxdSocket == EngineDaemonInstaller.engineSocketPath {
+        rootDaemonRepairRequired = false
+      }
       menuBarController?.reattachLiveShm()
       store.setInitialBackendLaunchInProgress(false)
       store.setBackendRecoveryInProgress(false)
@@ -359,7 +385,28 @@ extension AppDelegate {
         else { return }
         self.automaticBackendRecoveryAvailable = true
       }
-    case .retrying, .failed, .disconnected:
+    case .retrying:
+      stableBackendTask?.cancel()
+      store.setInitialBackendLaunchInProgress(false)
+      store.setBackendRecoveryInProgress(false)
+      if paxdSocket == EngineDaemonInstaller.engineSocketPath && !currentAttemptReachedReady {
+        consecutiveRootConnectFailures += 1
+        if consecutiveRootConnectFailures >= 4 {
+          rootDaemonRepairRequired = true
+          backendLog.error(
+            "root_engine_circuit_open failures=\(self.consecutiveRootConnectFailures) socket=\(EngineDaemonInstaller.engineSocketPath, privacy: .public)"
+          )
+          if !hasEverConnectedBackend {
+            let prev = connectionTask
+            stopBackendConnection(nil)
+            launchUnprivilegedEngineSession(
+              previous: prev, isInitialLaunch: false, automatic: true)
+          } else {
+            stopBackendConnection(.unavailable)
+          }
+        }
+      }
+    case .failed, .disconnected:
       stableBackendTask?.cancel()
       store.setInitialBackendLaunchInProgress(false)
       store.setBackendRecoveryInProgress(false)

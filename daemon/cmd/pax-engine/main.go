@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -12,7 +13,25 @@ import (
 	"pax-connect/daemon/internal/singbox"
 )
 
-var version = "0.1.0-dev"
+const engineProtocol = 2
+
+var (
+	version           = "0.1.0-dev"
+	engineFingerprint = "dev"
+)
+
+type engineIdentityPayload struct {
+	Fingerprint string `json:"fingerprint"`
+	Protocol    int    `json:"protocol"`
+}
+
+func formatEngineIdentity() string {
+	b, _ := json.Marshal(engineIdentityPayload{
+		Fingerprint: engineFingerprint,
+		Protocol:    engineProtocol,
+	})
+	return string(b)
+}
 
 func main() {
 	for _, a := range os.Args[1:] {
@@ -22,6 +41,15 @@ func main() {
 			return
 		case "--kernel-version", "-kernel-version":
 			fmt.Println(singbox.PinnedModuleVersion)
+			return
+		case "--engine-fingerprint", "-engine-fingerprint":
+			fmt.Println(engineFingerprint)
+			return
+		case "--engine-protocol", "-engine-protocol":
+			fmt.Println(engineProtocol)
+			return
+		case "--engine-identity", "-engine-identity":
+			fmt.Println(formatEngineIdentity())
 			return
 		}
 	}

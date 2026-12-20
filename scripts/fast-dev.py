@@ -95,17 +95,13 @@ def snapshot_files(paths):
     return snap
 
 
-def compute_layout_stamp():
-    h = hashlib.sha256()
+def collect_layout_files():
     watched = [
         ROOT / 'macos/PaxConnect.xcodeproj/project.pbxproj',
         ROOT / 'macos/PaxConnect/Info.plist',
     ]
     watched.extend(sorted((ROOT / 'macos/Packages').glob('*/Package.swift')))
-    for p in watched:
-        if p.is_file():
-            st = p.stat()
-            h.update(f'{p}:{st.st_size}:{st.st_mtime_ns}\n'.encode())
+    files = [p for p in watched if p.is_file()]
     for res_dir in (
         ROOT / 'macos/PaxConnect/Resources',
         ROOT / 'macos/Packages/Features/Sources/Features/Resources',
@@ -113,17 +109,22 @@ def compute_layout_stamp():
         ROOT / 'macos/Packages/PaxUI/Sources/PaxUI/Resources',
     ):
         if res_dir.is_dir():
-            entries = []
             for dirpath, dirnames, filenames in os.walk(res_dir):
                 dirnames[:] = [d for d in dirnames if not d.startswith('.')]
                 for fn in filenames:
                     if fn == '.DS_Store':
                         continue
                     fp = Path(dirpath) / fn
-                    st = fp.stat()
-                    entries.append(f'{fp}:{st.st_size}:{st.st_mtime_ns}\n')
-            for line in sorted(entries):
-                h.update(line.encode())
+                    if fp.is_file():
+                        files.append(fp)
+    return sorted(set(files))
+
+
+def compute_layout_stamp():
+    h = hashlib.sha256()
+    for p in collect_layout_files():
+        st = p.stat()
+        h.update(f'{p}:{st.st_size}:{st.st_mtime_ns}\n'.encode())
     return h.hexdigest()
 
 
@@ -138,13 +139,58 @@ def needs_full_bootstrap(layout_stamp: str):
         for extra in mod['extra_files']:
             if not extra.is_file():
                 return f'缺少派生源码 {extra.name}'
-    if LAYOUT_STAMP.is_file() and LAYOUT_STAMP.read_text().strip() != layout_stamp:
-        return '工程/Package/资源配置已变更'
+    if LAYOUT_STAMP.is_file():
+        if LAYOUT_STAMP.read_text().strip() != layout_stamp:
+            return '工程/Package/资源配置已变更'
+    else:
+        dylib_mtime_ns = DEBUG_DYLIB.stat().st_mtime_ns
+        if any(p.stat().st_mtime_ns > dylib_mtime_ns for p in collect_layout_files()):
+            return '冷基线发现工程/Package/资源文件新于 Debug 产物'
     return None
+
+
+def module_artifact_mtime_ns(mod):
+    if not DEBUG_DYLIB.is_file():
+        return None
+    mtime = DEBUG_DYLIB.stat().st_mtime_ns
+    if not mod['is_app']:
+        mod_obj = PRODUCTS / f"{mod['name']}.o"
+        if not mod_obj.is_file():
+            return None
+        return min(mtime, mod_obj.stat().st_mtime_ns)
+    return mtime
+
+
+def detect_changed_modules(state, module_files, cold_baseline: bool):
+    changed_modules = set()
+    for mod in MODULES:
+        name = mod['name']
+        files = module_files[name]
+        if cold_baseline:
+            artifact_mtime = module_artifact_mtime_ns(mod)
+            if artifact_mtime is None or any(f.stat().st_mtime_ns > artifact_mtime for f in files):
+                changed_modules.add(name)
+        else:
+            snap = snapshot_files(files)
+            prev = state.get('modules', {}).get(name, {}).get('files', {})
+            if snap != prev:
+                changed_modules.add(name)
+    return changed_modules
+
+
+def clear_stale_obj_flags(state):
+    if not DEBUG_DYLIB.is_file():
+        return
+    current_mtime = DEBUG_DYLIB.stat().st_mtime_ns
+    if state.get('dylib_mtime_ns') != current_mtime:
+        for mod_state in state.get('modules', {}).values():
+            mod_state['obj_dir_active'] = False
 
 
 def capture_baseline_state():
     state = {'modules': {}}
+    if DEBUG_DYLIB.is_file():
+        state['dylib_mtime_ns'] = DEBUG_DYLIB.stat().st_mtime_ns
     for mod in MODULES:
         files = collect_swift_files(mod)
         state['modules'][mod['name']] = {
@@ -304,27 +350,22 @@ def main():
     daemon_changed = bool(current_daemon) and current_daemon != prev_daemon
 
     # 2. Scan local Swift modules (~10ms).
-    if STATE_FILE.is_file():
-        state = json.loads(STATE_FILE.read_text())
-    else:
+    cold_baseline = not STATE_FILE.is_file()
+    if cold_baseline:
         state = capture_baseline_state()
-        LAYOUT_STAMP.write_text(layout_stamp + '\n')
-        if current_daemon:
-            DAEMON_SYNC_STAMP.write_text(current_daemon + '\n')
-        STATE_FILE.write_text(json.dumps(state, indent=2) + '\n')
+    else:
+        state = json.loads(STATE_FILE.read_text())
+        clear_stale_obj_flags(state)
 
-    changed_modules = set()
-    module_files = {}
-    for mod in MODULES:
-        name = mod['name']
-        files = collect_swift_files(mod)
-        module_files[name] = files
-        snap = snapshot_files(files)
-        prev = state.get('modules', {}).get(name, {}).get('files', {})
-        if snap != prev:
-            changed_modules.add(name)
+    module_files = {mod['name']: collect_swift_files(mod) for mod in MODULES}
+    changed_modules = detect_changed_modules(state, module_files, cold_baseline)
 
     if not changed_modules and not daemon_changed:
+        if cold_baseline:
+            LAYOUT_STAMP.write_text(layout_stamp + '\n')
+            if current_daemon:
+                DAEMON_SYNC_STAMP.write_text(current_daemon + '\n')
+            STATE_FILE.write_text(json.dumps(state, indent=2) + '\n')
         print(f'fast-dev: Swift 与 Go 均无变更，跳过编译与链接（{time.monotonic() - t_start:.2f}s）', flush=True)
         return
 
@@ -373,12 +414,20 @@ def main():
                 app_obj_files = sorted(pax_obj_dir.glob('*.o'))
 
         link_and_sign(app_obj_files, sdk, toolchain_swift)
+        if DEBUG_DYLIB.is_file():
+            state['dylib_mtime_ns'] = DEBUG_DYLIB.stat().st_mtime_ns
         STATE_FILE.write_text(json.dumps(state, indent=2) + '\n')
     elif daemon_changed:
         subprocess.run(['codesign', '--force', '--sign', '-', str(APP_BUNDLE)], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if cold_baseline:
+            if DEBUG_DYLIB.is_file():
+                state['dylib_mtime_ns'] = DEBUG_DYLIB.stat().st_mtime_ns
+            STATE_FILE.write_text(json.dumps(state, indent=2) + '\n')
 
     LAYOUT_STAMP.write_text(layout_stamp + '\n')
+    if current_daemon:
+        DAEMON_SYNC_STAMP.write_text(current_daemon + '\n')
     print(f'fast-dev: 完成（{time.monotonic() - t_start:.2f}s）', flush=True)
 
 

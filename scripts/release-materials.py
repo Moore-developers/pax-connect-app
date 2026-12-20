@@ -174,6 +174,14 @@ def main():
     if len(set(kernels)) != 1 or kernels[0] != (resources / 'kernel-version.txt').read_text().strip():
         raise SystemExit('kernel version mismatch')
 
+    engine_id = json.loads(run(str(contents / 'MacOS/pax-engine'), '--engine-identity'))
+    bundled_engine_id_path = resources / 'engine-identity.json'
+    if not bundled_engine_id_path.is_file():
+        raise SystemExit('missing Resources/engine-identity.json')
+    bundled_engine_id = json.loads(bundled_engine_id_path.read_text())
+    if engine_id != bundled_engine_id or not engine_id.get('fingerprint') or int(engine_id.get('protocol', 0)) <= 0:
+        raise SystemExit(f'engine identity mismatch: binary={engine_id!r} resource={bundled_engine_id!r}')
+
     # Fail-closed isolation check: standalone CLIs must link zero gRPC / sing-box / sing-tun.
     forbidden_deps = ('google.golang.org/grpc', 'github.com/sagernet/sing-box', 'github.com/sagernet/sing-tun')
     for cli_name in ('pax-mcp', 'pax-ai-helper'):
@@ -213,6 +221,8 @@ def main():
         'sourceCommit': os.environ.get('PAX_SOURCE_COMMIT') or run('git', 'rev-parse', 'HEAD'),
         'workingTreeChanges': run('git', 'status', '--porcelain').splitlines(),
         'daemonVersion': daemon_version,
+        'engineFingerprint': engine_id['fingerprint'],
+        'engineProtocol': engine_id['protocol'],
         'kernelVersion': (resources / 'kernel-version.txt').read_text().strip(),
         'signing': 'ad-hoc', 'notarized': False, 'releaseStatus': 'stable',
         'fingerprints': {**checks, **mcp_hashes},

@@ -64,15 +64,11 @@ func ActivateLaunchdEngineSocket(name string, ownerUID uint32) (net.Listener, bo
 	if err != nil {
 		return nil, false, fmt.Errorf("ipc: FileListener(launchd): %w", err)
 	}
-	// launchd creates /private/var/run/pax-engine.sock inheriting the parent's `daemon` group;
-	// tighten ownership/mode immediately to match ListenEngine so non-daemon desktop users can connect.
-	if ua, ok := lis.Addr().(*net.UnixAddr); ok && ua.Name != "" {
-		if err := configureEngineSocketPermissions(ua.Name, ownerUID); err != nil {
-			_ = lis.Close()
-			return nil, false, fmt.Errorf("ipc: launchd socket permissions: %w", err)
-		}
-	}
-
+	// macOS launchd creates the socket at its own temporary path (/var/run/com.apple.launchd.*/EngineSocket)
+	// and renames it to SockPathName (/private/var/run/pax-engine.sock) with SockPathGroup=admin and
+	// SockPathMode=0660. Because rename() does not update getsockname(), lis.Addr() returns the deleted
+	// temp path — never chown/chmod it here. Per-connection desktop user authorization is enforced by
+	// peerListener via LOCAL_PEERCRED.
 	policy := &admission{
 		uid:        int(ownerUID),
 		production: ownerUID == 0,

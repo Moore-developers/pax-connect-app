@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Features
 import Foundation
@@ -40,24 +39,86 @@ enum EngineDaemonInstaller {
     return (st.st_mode & S_IFMT) == S_IFSOCK
   }
 
-  /// True when `/Library/LaunchDaemons` plist and `/Library/PrivilegedHelperTools` binary
-  /// exist and match the SHA-256 digest of the bundled `pax-engine` executable.
-  static func isInstalledAndCurrent(bundleURL: URL = Bundle.main.bundleURL) -> Bool {
-    guard FileManager.default.fileExists(atPath: plistPath),
-      FileManager.default.fileExists(atPath: helperPath)
-    else { return false }
-    let bundled = bundleURL.appendingPathComponent("Contents/MacOS/pax-engine").path
-    guard let want = sha256Hex(ofFileAt: bundled),
-      let have = sha256Hex(ofFileAt: helperPath)
-    else { return false }
-    return want == have
+  private struct CachedBinaryIdentity {
+    let mtimeSec: Int
+    let mtimeNsec: Int
+    let size: Int64
+    let identity: EngineIdentity?
   }
 
-  /// True when a system LaunchDaemon is already installed and its helper binary differs
-  /// from the `pax-engine` executable inside `bundleURL`.
-  static func needsUpgrade(for bundleURL: URL) -> Bool {
+  private static var binaryIdentityCache: [String: CachedBinaryIdentity] = [:]
+
+  /// True when the `/Library/LaunchDaemons` plist is installed.
+  static var isLaunchDaemonInstalled: Bool {
     FileManager.default.fileExists(atPath: plistPath)
-      && !isInstalledAndCurrent(bundleURL: bundleURL)
+  }
+
+  /// Queries a `pax-engine` binary's embedded identity via `--engine-identity`, cached by
+  /// `(mtime, size)` so repeated UI status renders never spawn a subprocess.
+  static func readBinaryIdentity(at path: String) -> EngineIdentity? {
+    var st = stat()
+    guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
+      binaryIdentityCache.removeValue(forKey: path)
+      return nil
+    }
+    let mtimeSec = Int(st.st_mtimespec.tv_sec)
+    let mtimeNsec = Int(st.st_mtimespec.tv_nsec)
+    let size = Int64(st.st_size)
+    if let cached = binaryIdentityCache[path],
+      cached.mtimeSec == mtimeSec, cached.mtimeNsec == mtimeNsec, cached.size == size
+    {
+      return cached.identity
+    }
+    let proc = Process()
+    proc.executableURL = URL(fileURLWithPath: path)
+    proc.arguments = ["--engine-identity"]
+    let pipe = Pipe()
+    proc.standardOutput = pipe
+    proc.standardError = FileHandle.nullDevice
+    var parsed: EngineIdentity?
+    if (try? proc.run()) != nil {
+      let data = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
+      try? pipe.fileHandleForReading.close()
+      proc.waitUntilExit()
+      if proc.terminationStatus == 0 {
+        parsed = try? JSONDecoder().decode(EngineIdentity.self, from: data)
+      }
+    }
+    binaryIdentityCache[path] = CachedBinaryIdentity(
+      mtimeSec: mtimeSec, mtimeNsec: mtimeNsec, size: size, identity: parsed)
+    return parsed
+  }
+
+  /// Reads the target `pax-engine` identity bundled inside `bundleURL` (prefers JSON resource).
+  static func bundledIdentity(bundleURL: URL = Bundle.main.bundleURL) -> EngineIdentity? {
+    let jsonURL = bundleURL.appendingPathComponent("Contents/Resources/engine-identity.json")
+    if let data = try? Data(contentsOf: jsonURL),
+      let decoded = try? JSONDecoder().decode(EngineIdentity.self, from: data)
+    {
+      return decoded
+    }
+    return readBinaryIdentity(at: bundleURL.appendingPathComponent("Contents/MacOS/pax-engine").path)
+  }
+
+  /// Evaluates compatibility between the installed LaunchDaemon binary and `bundleURL`.
+  static func upgradeKind(for bundleURL: URL = Bundle.main.bundleURL) -> EngineUpgradeKind {
+    guard isLaunchDaemonInstalled, FileManager.default.fileExists(atPath: helperPath) else {
+      return .requiredUpgrade
+    }
+    return EngineCompatibility.evaluate(
+      installed: readBinaryIdentity(at: helperPath),
+      target: bundledIdentity(bundleURL: bundleURL))
+  }
+
+  /// True when `/Library/LaunchDaemons` plist and `/Library/PrivilegedHelperTools` binary
+  /// exist and match the embedded engine fingerprint and protocol of `bundleURL`.
+  static func isInstalledAndCurrent(bundleURL: URL = Bundle.main.bundleURL) -> Bool {
+    isLaunchDaemonInstalled && upgradeKind(for: bundleURL) == .upToDate
+  }
+
+  /// True when a system LaunchDaemon is already installed and differs from `bundleURL`.
+  static func needsUpgrade(for bundleURL: URL) -> Bool {
+    isLaunchDaemonInstalled && upgradeKind(for: bundleURL) != .upToDate
   }
 
   /// Validates the administrator password via `sudo` without mutating system state.
@@ -96,11 +157,6 @@ enum EngineDaemonInstaller {
           <key>SockType</key>
           <string>stream</string>
         </dict>
-      </dict>
-      <key>KeepAlive</key>
-      <dict>
-        <key>SuccessfulExit</key>
-        <false/>
       </dict>
       <key>ProcessType</key>
       <string>Interactive</string>
@@ -153,6 +209,7 @@ enum EngineDaemonInstaller {
         sleep 0.1
         i=$((i + 1))
       done
+      rm -f "\(engineSocketPath)"
       launchctl bootstrap system "\(plistPath)"
       """
     try await runSudoScript(script, password: password)
@@ -272,11 +329,13 @@ enum EngineDaemonInstaller {
   ) -> EngineServiceActions {
     EngineServiceActions(
       status: {
-        EngineServiceStatus(
-          installed: FileManager.default.fileExists(atPath: plistPath),
-          current: isInstalledAndCurrent(),
+        let kind = upgradeKind()
+        return EngineServiceStatus(
+          installed: isLaunchDaemonInstalled,
+          current: isLaunchDaemonInstalled && kind == .upToDate,
           socketAvailable: isSocketAvailable(),
-          plistPath: plistPath
+          plistPath: plistPath,
+          upgradeKind: kind
         )
       },
       installOrUpgrade: { password in
@@ -432,17 +491,5 @@ enum EngineDaemonInstaller {
       .map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
       .joined(separator: " | ")
-  }
-
-  private static func sha256Hex(ofFileAt path: String) -> String? {
-    guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
-    defer { try? handle.close() }
-    var hasher = SHA256()
-    while true {
-      let chunk = handle.readData(ofLength: 65536)
-      if chunk.isEmpty { break }
-      hasher.update(data: chunk)
-    }
-    return hasher.finalize().map { String(format: "%02x", $0) }.joined()
   }
 }

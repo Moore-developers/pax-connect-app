@@ -95,9 +95,12 @@ extension AppDelegate {
   /// Pre-update explicit shutdown executed inside the normal RunLoop (never inside
   /// AppKit's `.terminateLater` modal RunLoop). Bounded by a hard timeout so a hung
   /// daemon/core can never block an in-app update from exiting.
-  func prepareForUpdateExit(timeout: Duration = .seconds(5)) async {
+  func prepareForUpdateExit(keepBackgroundEngine: Bool = false, timeout: Duration = .seconds(5))
+    async
+  {
     guard !readyForImmediateTermination else { return }
-    _ = await runBoundedTeardown(timeout: timeout, forceOnTimeout: true)
+    _ = await runBoundedTeardown(
+      timeout: timeout, forceOnTimeout: true, keepBackgroundEngine: keepBackgroundEngine)
     readyForImmediateTermination = true
   }
 
@@ -123,7 +126,9 @@ extension AppDelegate {
   /// Runs full two-process shutdown (UI + root pax-engine + observers)
   /// with a hard wall-clock deadline so quitting never hangs.
   @discardableResult
-  private func runBoundedTeardown(timeout: Duration, forceOnTimeout: Bool) async -> Bool {
+  private func runBoundedTeardown(
+    timeout: Duration, forceOnTimeout: Bool, keepBackgroundEngine: Bool = false
+  ) async -> Bool {
     windowDrainTask?.cancel()
     windowDrainTask = nil
     stableBackendTask?.cancel()
@@ -135,7 +140,7 @@ extension AppDelegate {
     authorizationController?.dismiss(nil)
     authorizationController = nil
 
-    let gracefulDone = await raceTeardownWithTimeout(timeout)
+    let gracefulDone = keepBackgroundEngine ? true : await raceTeardownWithTimeout(timeout)
     powerForwarder.stop()
     menuBarController?.stop()
     menuBarController = nil

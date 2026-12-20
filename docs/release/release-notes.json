@@ -2,6 +2,44 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.1.0",
+      "date": "2026-12-20",
+      "zh": {
+        "headline": "模型用量新增 Gemini Helium 计价与降级建议，后台引擎身份解耦实现免密不断代理更新，并根治 LaunchDaemon 重连死循环",
+        "highlights": [
+          {
+            "title": "模型用量新增 Gemini Helium 计价、水位与降级建议",
+            "detail": "内置 Gemini Helium（gemini-4-helium）Google Cloud 标准 Global 参考价（输入 $1.50 / 缓存读 $0.075 / 输出 $7.50 每百万 Token，2027-01-12 起缓存写 $1.875）与 350k / 300k 上下文水位预设；新增 Antigravity Gemini 变体后缀查价归一化（不改原始模型名），自动补算存量未计价记录，并将高价模型降级推荐升级为 gemini-4-helium。"
+          },
+          {
+            "title": "后台引擎独立指纹，非引擎更新免密不断代理",
+            "detail": "后台引擎 pax-engine 改为注入独立源码/规则集指纹与协议版本号，彻底与 App 版本号解耦。后续仅改界面、模型用量或 MCP 时自动免密静默换包且保持运行中的代理不断线；兼容引擎更新支持选择「仅更新应用（不断代理）」，设置页同步区分「有可用引擎更新」与「版本不兼容」。"
+          },
+          {
+            "title": "根治 LaunchDaemon 重连死循环并优化设置页交互",
+            "detail": "修复 pax-engine 接管 macOS launchd 临时 socket 路径触发 errno 122 / ENOENT 启动失败的问题，原地升级自动清理残留旧 socket 并切换为纯 Socket Activation 按需唤醒；客户端新增连续 4 次冷连未就绪熔断、冷启动降级恢复与一键修复闭环，并精修设置页引擎服务按钮排版。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Added Gemini Helium usage pricing and advisor support, decoupled background engine identity for password-free zero-downtime app updates, and eliminated the LaunchDaemon reconnect loop",
+        "highlights": [
+          {
+            "title": "Gemini Helium Pricing, Context Limits & Advisor Recommendations",
+            "detail": "Added Google Cloud Global standard reference rates for Gemini Helium (gemini-4-helium: $1.50 input / $0.075 cache read / $7.50 output per 1M tokens, $1.875 cache write from 2027-01-12) with 350k / 300k context limits and $0.0075 read baseline. Added canonical Antigravity Gemini suffix matching during tariff/limit lookup (preserving raw model IDs and auto-backfilling unpriced history) and updated advisor downgrade suggestions to gemini-4-helium."
+          },
+          {
+            "title": "Decoupled Engine Identity for Password-Free App-Only Updates",
+            "detail": "pax-engine now embeds a deterministic source/ruleset fingerprint and protocol version independent of the app marketing version. UI, AI usage, and MCP updates swap the app silently with zero password prompt and zero proxy drop; compatible engine updates offer an Update App Only option, and Settings distinguishes compatible engine updates from incompatible upgrades."
+          },
+          {
+            "title": "Fixed LaunchDaemon Reconnect Loop & Polished Settings Controls",
+            "detail": "Stopped mutating macOS launchd's renamed temporary socket path during activation (eliminating errno 122 and ENOENT crash loops), cleaned stale sockets on upgrade, switched to pure Socket Activation, added a 4-failure never-ready circuit breaker with cold-start fallback and repair routing, and refined Settings service button alignment."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.0.2",
       "date": "2026-12-19",
       "zh": {

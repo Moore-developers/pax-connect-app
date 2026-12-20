@@ -25,7 +25,7 @@ final class AppUpdateDriver {
 
   let connection: ConnectionStore
   let language: () -> PresentationContext
-  let prepareForExit: () async -> Void
+  let prepareForExit: (_ keepBackgroundEngine: Bool) async -> Void
   private let feedURLs: [URL]
   private let publicKeyBase64: String
   private let etagCache = FeedETagCache()
@@ -34,7 +34,7 @@ final class AppUpdateDriver {
   init(
     connection: ConnectionStore,
     language: @escaping () -> PresentationContext,
-    prepareForExit: @escaping () async -> Void = {},
+    prepareForExit: @escaping (_ keepBackgroundEngine: Bool) async -> Void = { _ in },
     bundle: Bundle = .main
   ) {
     self.connection = connection

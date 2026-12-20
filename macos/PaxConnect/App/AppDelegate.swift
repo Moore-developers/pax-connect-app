@@ -38,7 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   lazy var updateDriver = AppUpdateDriver(
     connection: store,
     language: { [weak self] in self?.languageContext ?? .chinese },
-    prepareForExit: { [weak self] in await self?.prepareForUpdateExit() }
+    prepareForExit: { [weak self] keepBackgroundEngine in
+      await self?.prepareForUpdateExit(keepBackgroundEngine: keepBackgroundEngine)
+    }
   )
   lazy var appUpdateStore = updateDriver.makeStore()
   lazy var routesStore: RoutesStore = makeRoutesStore()
@@ -207,6 +209,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var stableBackendTask: Task<Void, Never>?
   var automaticBackendRecoveryAvailable = true
   var hasEverConnectedBackend = false
+  var currentAttemptReachedReady = false
+  var consecutiveRootConnectFailures = 0
+  var rootDaemonRepairRequired = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     if maybeRunSelfUpdateE2EHook() { return }

@@ -100,6 +100,8 @@ for target in \
   "$ROOT/build/pax-ai-helper" \
   "$ROOT/build/ui-shot" \
   "$ROOT/build/.daemon-stamp" \
+  "$ROOT/build/.engine-stamp" \
+  "$ROOT/build/.mcp-stamp" \
   "$ROOT/build/.bundle-stamp-Debug" \
   "$ROOT/build/.bundle-stamp-Release" \
   "$ROOT/.tools/fast-dev"; do

@@ -230,8 +230,13 @@ func TestAntigravityPublishedRateDates(t *testing.T) {
 		{"2027-01-01", "gemini-3.8-flash", 1.5, 0},
 		{"2027-01-11", "gemini-4-neon", 3, 0},
 		{"2027-01-12", "gemini-4-neon", 3, 3.75},
+		{"2027-01-11", "gemini-4-helium", 1.5, 0},
+		{"2027-01-12", "gemini-4-helium", 1.5, 1.875},
+		{"2027-01-12", "gemini-4-hydrogen", 1.5, 1.875},
+		{"2026-12-19", "gemini-helium-tiered-xhigh", 1.5, 0},
+		{"2026-12-19", "gemini-4-hydrogen-tiered-high", 1.5, 0},
 	} {
-		t.Run(tc.day, func(t *testing.T) {
+		t.Run(tc.day+"-"+tc.model, func(t *testing.T) {
 			date, err := time.Parse(time.DateOnly, tc.day)
 			if err != nil {
 				t.Fatal(err)
@@ -242,6 +247,98 @@ func TestAntigravityPublishedRateDates(t *testing.T) {
 				t.Fatalf("price: %+v, version %q", price, version)
 			}
 		})
+	}
+	claude := Request{CLI: antigravity, Model: "claude-opus-5-5-high", At: time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC).UnixMilli()}
+	if _, version := claude.antigravityTariff(); version != "" {
+		t.Fatalf("expected non-Gemini Antigravity model to stay unpriced, got version %q", version)
+	}
+}
+
+func TestEncodeAntigravityModelsIncludesHeliumAndSchedule(t *testing.T) {
+	catalog := EncodeAntigravityModels(time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC))
+	foundModel := false
+	for _, m := range catalog.Models {
+		if m.Id == "gemini-4-helium" {
+			foundModel = true
+			if m.Name != "Gemini 4 Helium" || len(m.Plans) != 4 {
+				t.Fatalf("unexpected helium catalog entry: %+v", m)
+			}
+		}
+	}
+	if !foundModel {
+		t.Fatal("gemini-4-helium missing from AntigravityModels.Models")
+	}
+	var current, upcoming bool
+	for _, r := range catalog.Rates {
+		if r.ModelId != "gemini-4-helium" {
+			continue
+		}
+		if r.EffectiveOn == "" && r.Input == 1.5 && r.CacheRead == .075 && r.Output == 7.5 && r.CacheWrite == nil {
+			current = true
+		}
+		if r.EffectiveOn == "2027-01-12" && r.Input == 1.5 && r.CacheRead == .075 && r.Output == 7.5 && r.CacheWrite != nil && *r.CacheWrite == 1.875 {
+			upcoming = true
+		}
+	}
+	if !current || !upcoming {
+		t.Fatalf("expected current and 2027-01-12 helium rates, got current=%v upcoming=%v", current, upcoming)
+	}
+}
+
+func TestOpenBackfillsUnpricedAntigravityHeliumAndTieredRows(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	h := home(t)
+	s := openAt(t, h, &now, nil)
+	helium := Request{
+		CLI: antigravity, Key: "helium-1", Session: "agy-s1", Model: "gemini-4-helium",
+		At: now.Add(-time.Hour).UnixMilli(), Succeeded: true,
+		Input: 3000, Read: 2000, Output: 100, Multiplier: 1,
+		Details: Details{ServiceSource: "unknown", PriceVersion: "2026-11-22-google-cloud-global"},
+	}
+	tiered := Request{
+		CLI: antigravity, Key: "hydro-tiered-1", Session: "agy-s1", Model: "gemini-4-hydrogen-tiered-high",
+		At: now.Add(-30 * time.Minute).UnixMilli(), Succeeded: true,
+		Input: 3000, Read: 2000, Output: 100, Multiplier: 1,
+		Details: Details{ServiceSource: "unknown", PriceVersion: "2026-11-22-google-cloud-global"},
+	}
+	if err := s.commit(ctx, []Request{helium, tiered}, cursor{Path: "agy-before-helium"}); err != nil {
+		t.Fatal(err)
+	}
+	before := s.State()
+	if err := s.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s = openAt(t, h, &now, nil)
+	t.Cleanup(func() { _ = s.Close(ctx) })
+	after := s.State()
+	if after.Revision != before.Revision+1 || after.Generation != before.Generation {
+		t.Fatalf("expected revision +1 without generation bump: before=%+v after=%+v", before, after)
+	}
+	tx, err := s.r.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Each row: 1000 * 1.5 + 2000 * 0.075 + 100 * 7.5 = 1500 + 150 + 750 = 2400 micro-USD.
+	for _, want := range []struct{ key, model string }{
+		{"helium-1", "gemini-4-helium"},
+		{"hydro-tiered-1", "gemini-4-hydrogen-tiered-high"},
+	} {
+		got, exists, err := readRequest(ctx, tx, antigravity, want.key)
+		if err != nil || !exists {
+			t.Fatalf("missing row %s: exists=%v err=%v", want.key, exists, err)
+		}
+		if got.Model != want.model || got.InputPrice == nil || *got.InputPrice != 1.5 || got.Cost != 2400 || got.Details.PriceVersion != antigravityPriceVersion {
+			t.Fatalf("unexpected backfilled row %s: %+v", want.key, got)
+		}
+	}
+	var count, cost, official int64
+	if err := tx.QueryRowContext(ctx, "SELECT sum(count),sum(cost),sum(c0+c1+c2+c3) FROM usage_hourly WHERE cli='antigravity'").Scan(&count, &cost, &official); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 || cost != 4800 || official != 4800 {
+		t.Fatalf("hourly totals mismatch: count=%d cost=%d official=%d", count, cost, official)
 	}
 }
 

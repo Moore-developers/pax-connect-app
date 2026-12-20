@@ -312,10 +312,23 @@ enum AISessionAdvisorMapper {
     return maxPauseMin
   }
 
+  private static func canonicalGeminiModel(_ model: String) -> String {
+    var m = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard m.hasPrefix("gemini-") else { return model }
+    for suffix in [
+      "-tiered-xhigh", "-tiered-high", "-tiered-medium", "-tiered-low",
+      "-xhigh", "-high", "-medium", "-low",
+    ] where m.hasSuffix(suffix) {
+      m.removeLast(suffix.count)
+      break
+    }
+    return m == "gemini-helium" ? "gemini-4-helium" : m
+  }
+
   private static func modelProfile(_ model: String, line: AISessionModelLimit?)
     -> AISessionAdvisorRules.ModelProfile
   {
-    let m = model.lowercased()
+    let m = canonicalGeminiModel(model.lowercased())
     let lineK = line.map { max(50, Int((Double($0.limit) / 1000).rounded())) }
     let lineBase = line?.readBaseline
     switch m {
@@ -346,8 +359,8 @@ enum AISessionAdvisorMapper {
     case "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon":
       return .init(
         limitK: lineK ?? 350, doubleTier: false, readBase100k: lineBase ?? 0.015,
-        altModel: "gemini-4-hydrogen", altReadBase100k: 0.0075, cheapModel: false)
-    case "gemini-4-hydrogen":
+        altModel: "gemini-4-helium", altReadBase100k: 0.0075, cheapModel: false)
+    case "gemini-4-hydrogen", "gemini-4-helium":
       return .init(
         limitK: lineK ?? 350, doubleTier: false, readBase100k: lineBase ?? 0.0075,
         altModel: nil, altReadBase100k: nil, cheapModel: false)

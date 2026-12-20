@@ -16,28 +16,47 @@ extension AppUpdateDriver {
       && FileManager.default.isWritableFile(atPath: parentDir.path)
       && !currentApp.path.hasPrefix("/Volumes/")
 
-    let needsDaemonUpgrade =
-      canReplaceInPlace
-      && artifacts.stagedApp.map { EngineDaemonInstaller.needsUpgrade(for: $0) } == true
+    let daemonInstalled = EngineDaemonInstaller.isLaunchDaemonInstalled
+    let engineUpgrade: EngineUpgradeKind =
+      canReplaceInPlace && daemonInstalled
+      ? (artifacts.stagedApp.map { EngineDaemonInstaller.upgradeKind(for: $0) } ?? .upToDate)
+      : .upToDate
 
     var verifiedPassword: String?
-    if needsDaemonUpgrade {
-      guard
-        let password = await promptForDaemonUpgradePassword(
-          version: feed.version, proxyActive: connection.proxyEnabled, context: context)
-      else {
+    var keepBackgroundEngine = false
+    switch engineUpgrade {
+    case .upToDate:
+      keepBackgroundEngine = daemonInstalled && EngineDaemonInstaller.isSocketAvailable()
+      if !keepBackgroundEngine && connection.proxyEnabled {
+        let alert = NSAlert()
+        alert.messageText = context.text("about.update.confirm_title", ["version": feed.version])
+        alert.informativeText = context.text("about.update.confirm_proxy_detail")
+        alert.addButton(withTitle: context.text("about.update.restart_now"))
+        alert.addButton(withTitle: context.text("common.cancel"))
+        if alert.runModal() != .alertFirstButtonReturn {
+          return .cancelled
+        }
+      }
+    case .compatibleUpdate:
+      let choice = await promptForDaemonUpgradePassword(
+        version: feed.version, kind: .compatibleUpdate,
+        proxyActive: connection.proxyEnabled, context: context)
+      switch choice {
+      case .upgradeBoth(let password):
+        verifiedPassword = password
+      case .updateAppOnly:
+        keepBackgroundEngine = EngineDaemonInstaller.isSocketAvailable()
+      case .cancel:
+        return .cancelled
+      }
+    case .requiredUpgrade:
+      let choice = await promptForDaemonUpgradePassword(
+        version: feed.version, kind: .requiredUpgrade,
+        proxyActive: connection.proxyEnabled, context: context)
+      guard case .upgradeBoth(let password) = choice else {
         return .cancelled
       }
       verifiedPassword = password
-    } else if connection.proxyEnabled {
-      let alert = NSAlert()
-      alert.messageText = context.text("about.update.confirm_title", ["version": feed.version])
-      alert.informativeText = context.text("about.update.confirm_proxy_detail")
-      alert.addButton(withTitle: context.text("about.update.restart_now"))
-      alert.addButton(withTitle: context.text("common.cancel"))
-      if alert.runModal() != .alertFirstButtonReturn {
-        return .cancelled
-      }
     }
 
     guard canReplaceInPlace, let stagedApp = artifacts.stagedApp else {
@@ -45,7 +64,7 @@ extension AppUpdateDriver {
       return .openedDMG
     }
     if let password = verifiedPassword {
-      await prepareForExit()
+      await prepareForExit(false)
       try await EngineDaemonInstaller.installOrUpgrade(bundleURL: stagedApp, password: password)
       try spawnAndTerminate(
         currentApp: currentApp, stagedApp: stagedApp, fallbackDMG: artifacts.verifiedDMG,
@@ -54,34 +73,63 @@ extension AppUpdateDriver {
     }
     try await executeAtomicSwapAndExit(
       currentApp: currentApp, stagedApp: stagedApp, fallbackDMG: artifacts.verifiedDMG,
-      logFileOverride: nil)
+      logFileOverride: nil, keepBackgroundEngine: keepBackgroundEngine)
     return .terminating
   }
 
-  /// Combines update confirmation (and proxy notice when active) with one-time sudo
-  /// authorization so updating the app and matching `pax-engine` happens in one step.
+  private enum DaemonUpgradePromptResult {
+    case upgradeBoth(String)
+    case updateAppOnly
+    case cancel
+  }
+
+  /// Combines update confirmation with one-time sudo authorization. Compatible engine
+  /// updates also allow updating the app alone without dropping the active proxy.
   private func promptForDaemonUpgradePassword(
-    version: String, proxyActive: Bool, context: PresentationContext
-  ) async -> String? {
+    version: String, kind: EngineUpgradeKind, proxyActive: Bool, context: PresentationContext
+  ) async -> DaemonUpgradePromptResult {
     let en = context.language == .english
+    let allowAppOnly = kind == .compatibleUpdate
     var retryHint = ""
     while true {
       let alert = NSAlert()
       alert.alertStyle = .informational
       alert.messageText = context.text("about.update.confirm_title", ["version": version])
-      let baseDetail =
-        en
-        ? "This update also upgrades the system background engine (pax-engine). Enter your administrator password once to update both together and restart."
-        : "本次更新同时包含后台引擎（pax-engine）升级。请输入一次管理员密码，将应用与后台服务一并更新并重启。"
+      let baseDetail: String
+      if allowAppOnly {
+        baseDetail =
+          en
+          ? "This update includes a compatible background engine update. Enter your administrator password to update both, or update the app only without interrupting the proxy."
+          : "本次更新包含兼容的后台引擎优化。输入管理员密码可一并更新，也可选择仅更新应用（不断当前代理）。"
+      } else {
+        baseDetail =
+          en
+          ? "This update requires upgrading the system background engine (pax-engine). Enter your administrator password once to update both together and restart."
+          : "本次更新必须升级后台引擎（pax-engine）。请输入一次管理员密码，将应用与后台服务一并更新并重启。"
+      }
       let proxyNote = proxyActive ? ("\n" + context.text("about.update.confirm_proxy_detail")) : ""
       alert.informativeText = baseDetail + proxyNote + retryHint
       let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
       field.placeholderString = en ? "Administrator password" : "管理员密码"
       alert.accessoryView = field
-      alert.addButton(withTitle: context.text("about.update.restart_now"))
-      alert.addButton(withTitle: context.text("common.cancel"))
+      if allowAppOnly {
+        alert.addButton(withTitle: en ? "Update App & Engine" : "更新应用与引擎")
+        alert.addButton(withTitle: en ? "Update App Only" : "仅更新应用（不断代理）")
+        alert.addButton(withTitle: context.text("common.cancel"))
+      } else {
+        alert.addButton(withTitle: context.text("about.update.restart_now"))
+        alert.addButton(withTitle: context.text("common.cancel"))
+      }
       alert.window.initialFirstResponder = field
-      guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+      let response = alert.runModal()
+      if allowAppOnly && response == .alertSecondButtonReturn {
+        field.stringValue = ""
+        return .updateAppOnly
+      }
+      guard response == .alertFirstButtonReturn else {
+        field.stringValue = ""
+        return .cancel
+      }
       let pwd = field.stringValue
       field.stringValue = ""
       guard !pwd.isEmpty else {
@@ -90,7 +138,7 @@ extension AppUpdateDriver {
       }
       do {
         try await EngineDaemonInstaller.verifySudoPassword(pwd)
-        return pwd
+        return .upgradeBoth(pwd)
       } catch let err as AppSessionLaunchError where err.failure == .authenticationFailed {
         retryHint = en ? "\n\nIncorrect password. Please try again." : "\n\n密码不正确，请重试。"
         continue
@@ -107,15 +155,16 @@ extension AppUpdateDriver {
   func performInstallForSelfTest(stagedApp: URL, logFileOverride: String?) async throws {
     try await executeAtomicSwapAndExit(
       currentApp: Bundle.main.bundleURL, stagedApp: stagedApp, fallbackDMG: nil,
-      logFileOverride: logFileOverride)
+      logFileOverride: logFileOverride, keepBackgroundEngine: false)
   }
 
   private func executeAtomicSwapAndExit(
-    currentApp: URL, stagedApp: URL, fallbackDMG: URL?, logFileOverride: String?
+    currentApp: URL, stagedApp: URL, fallbackDMG: URL?, logFileOverride: String?,
+    keepBackgroundEngine: Bool = false
   ) async throws {
-    // 1. Explicitly shut down daemon/core/network in the normal RunLoop BEFORE exit,
-    //    so AppDelegate.applicationShouldTerminate synchronously returns .terminateNow.
-    await prepareForExit()
+    // 1. Explicitly shut down UI (and engine unless keeping compatible LaunchDaemon)
+    //    inside the normal RunLoop BEFORE exit.
+    await prepareForExit(keepBackgroundEngine)
     // 2. Spawn observable, self-healing swapper and trigger exit.
     try spawnAndTerminate(
       currentApp: currentApp, stagedApp: stagedApp, fallbackDMG: fallbackDMG,

@@ -7,8 +7,9 @@ import (
 // Presets live beside prices.go. Changes require user approval (limits spec §3).
 func modelLimit(model string) *ModelLimit {
 	v := &ModelLimit{Model: model}
+	canonical := canonicalAntigravityModel(model)
 	var base, readBase float64
-	switch model {
+	switch canonical {
 	case "gpt-6.1-sol":
 		v.Limit, v.Warn, v.FlatLimit, v.FlatWarn, base, readBase = 272000, 250000, 350000, 300000, .023, .010
 	case "gpt-6.2-sol":
@@ -33,18 +34,18 @@ func modelLimit(model string) *ModelLimit {
 		v.Limit, v.Warn, readBase = 300000, 250000, .0003
 	case "gemini-4-neon":
 		v.Limit, v.Warn, base, readBase = 350000, 300000, .034625, .015
-	case "gemini-4-hydrogen":
+	case "gemini-4-hydrogen", "gemini-4-helium":
 		v.Limit, v.Warn, readBase = 350000, 300000, .0075
 	case "gemini-4-carbon", "gemini-4-argon":
 		v.Limit, v.Warn, readBase = 350000, 300000, .020
 	default:
-		if strings.HasPrefix(model, "gpt-") {
+		if strings.HasPrefix(canonical, "gpt-") {
 			v.Limit, v.Warn = 272000, 250000
-		} else if strings.HasPrefix(model, "claude-") {
+		} else if strings.HasPrefix(canonical, "claude-") {
 			v.Limit, v.Warn = 200000, 150000
-		} else if strings.HasPrefix(model, "deepseek") {
+		} else if strings.HasPrefix(canonical, "deepseek") {
 			v.Limit, v.Warn = 300000, 250000
-		} else if strings.HasPrefix(model, "gemini-4-") {
+		} else if strings.HasPrefix(canonical, "gemini-4-") {
 			v.Limit, v.Warn = 350000, 300000
 		} else {
 			return nil

@@ -343,6 +343,7 @@ func EncodeAntigravityModels(now time.Time) *pb.AntigravityModels {
 		{Id: "gemini-4-carbon", Name: "Gemini 4 Carbon", Plans: ultra},
 		{Id: "gemini-4-argon", Name: "Gemini 4 Argon", Plans: pro},
 		{Id: "gemini-4-hydrogen", Name: "Gemini 4 Hydrogen", Plans: pro},
+		{Id: "gemini-4-helium", Name: "Gemini 4 Helium", Plans: all},
 		{Id: "gemini-3.8-flash", Name: "Gemini 3.8 Flash", Plans: all},
 		{Id: "gemini-3.7-flash", Name: "Gemini 3.7 Flash", Plans: enterprise},
 		{Id: "gemini-3.6-flash", Name: "Gemini 3.6 Flash", Plans: enterprise},

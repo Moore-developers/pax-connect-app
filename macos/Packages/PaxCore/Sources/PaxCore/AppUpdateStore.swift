@@ -21,6 +21,8 @@ public struct AppUpdateFeed: Codable, Equatable, Sendable {
   public let highlights: [ReleaseHighlightItem]?
   public let highlightsEn: [ReleaseHighlightItem]?
   public let history: [ReleaseHistoryEntry]?
+  public let engineFingerprint: String?
+  public let engineProtocol: Int?
 
   public init(
     schemaVersion: Int = 1, version: String, build: String, minMacOS: String = "15.0",
@@ -28,7 +30,8 @@ public struct AppUpdateFeed: Codable, Equatable, Sendable {
     releaseNotes: String = "", sha256: String, size: Int64, publishedAt: String = "",
     ed25519Signature: String = "", headline: String? = nil, headlineEn: String? = nil,
     highlights: [ReleaseHighlightItem]? = nil, highlightsEn: [ReleaseHighlightItem]? = nil,
-    history: [ReleaseHistoryEntry]? = nil
+    history: [ReleaseHistoryEntry]? = nil,
+    engineFingerprint: String? = nil, engineProtocol: Int? = nil
   ) {
     self.schemaVersion = schemaVersion
     self.version = version
@@ -47,6 +50,8 @@ public struct AppUpdateFeed: Codable, Equatable, Sendable {
     self.highlights = highlights
     self.highlightsEn = highlightsEn
     self.history = history
+    self.engineFingerprint = engineFingerprint
+    self.engineProtocol = engineProtocol
   }
 
   public func asHistoryEntry() -> ReleaseHistoryEntry? {
