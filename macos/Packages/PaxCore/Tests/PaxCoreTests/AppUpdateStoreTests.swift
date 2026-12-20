@@ -313,4 +313,56 @@ struct AppUpdateStoreTests {
     let savedSize = try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64
     #expect(savedSize == totalBytes)
   }
+
+  @Test("下载或安装失败后保留目标版本 feed 上下文，不回退为当前版本")
+  func failedDownloadAndInstallPreserveTargetFeed() async throws {
+    let suiteName = "dev.moore.PaxConnect.test.update.failed.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let feed = AppUpdateFeed(
+      version: "2.1.0", build: "1900", singboxVersion: "1.14.10",
+      downloadURL: "https://example.com/PaxConnect-2.1.0-arm64.dmg",
+      releaseNotesURL: "https://github.com/Moore-developers/pax-connect-app/releases/tag/v2.1.0",
+      sha256: String(repeating: "b", count: 64), size: 128,
+      publishedAt: "2026-12-20T00:00:00Z",
+      headline: "新版本特性", headlineEn: "New features")
+    let localEntry = ReleaseHistoryEntry(
+      version: "2.0.0", date: "2026-12-19",
+      zh: ReleaseLocaleNotes(headline: "本地版本", highlights: []),
+      en: ReleaseLocaleNotes(headline: "Local version", highlights: []))
+
+    let dlStore = AppUpdateStore(
+      currentVersion: "2.0.0", currentBuild: "1851", defaults: defaults,
+      bundledHistory: [localEntry],
+      fetchFeed: { feed },
+      downloadAndVerify: { _, _ in throw AppUpdateError.bundleInvalid },
+      installUpdate: { _, _ in .cancelled })
+
+    dlStore.checkNow()
+    try await waitUntil { dlStore.state == .available(feed) }
+    dlStore.downloadAvailableUpdate()
+    try await waitUntil { dlStore.state == .failed("about.update.error_bundle", feed: feed) }
+    #expect(dlStore.activeFeed() == feed)
+    #expect(dlStore.pendingUpgradeEntries().map(\.version) == ["2.1.0"])
+
+    let dmgURL = URL(fileURLWithPath: "/tmp/PaxConnect-2.1.0-arm64.dmg")
+    let installStore = AppUpdateStore(
+      currentVersion: "2.0.0", currentBuild: "1851", defaults: defaults,
+      bundledHistory: [localEntry],
+      fetchFeed: { feed },
+      downloadAndVerify: { _, _ in AppUpdateStagedArtifacts(stagedApp: nil, verifiedDMG: dmgURL) },
+      installUpdate: { _, _ in throw AppUpdateError.installFailed })
+
+    installStore.checkNow()
+    try await waitUntil { installStore.state == .available(feed) }
+    installStore.downloadAvailableUpdate()
+    try await waitUntil {
+      installStore.state == .readyToInstall(feed, stagedApp: nil, verifiedDMG: dmgURL)
+    }
+    installStore.installReadyUpdate()
+    try await waitUntil { installStore.state == .failed("about.update.error_install", feed: feed) }
+    #expect(installStore.activeFeed() == feed)
+    #expect(installStore.pendingUpgradeEntries().map(\.version) == ["2.1.0"])
+  }
 }

@@ -64,6 +64,14 @@ func ActivateLaunchdEngineSocket(name string, ownerUID uint32) (net.Listener, bo
 	if err != nil {
 		return nil, false, fmt.Errorf("ipc: FileListener(launchd): %w", err)
 	}
+	// launchd creates /private/var/run/pax-engine.sock inheriting the parent's `daemon` group;
+	// tighten ownership/mode immediately to match ListenEngine so non-daemon desktop users can connect.
+	if ua, ok := lis.Addr().(*net.UnixAddr); ok && ua.Name != "" {
+		if err := configureEngineSocketPermissions(ua.Name, ownerUID); err != nil {
+			_ = lis.Close()
+			return nil, false, fmt.Errorf("ipc: launchd socket permissions: %w", err)
+		}
+	}
 
 	policy := &admission{
 		uid:        int(ownerUID),

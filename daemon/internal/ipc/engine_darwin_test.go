@@ -69,4 +69,19 @@ func TestResolveUserPathsAndListenEngine(t *testing.T) {
 	if lis2, ok, err := ActivateLaunchdEngineSocket(LaunchdEngineSocketName, uid); err != nil || ok || lis2 != nil {
 		t.Fatalf("expected non-launchd activation to return (nil, false, nil), got (%v, %v, %v)", lis2, ok, err)
 	}
+
+	// Verify configureEngineSocketPermissions tightens a pre-created 0660 socket down to 0600.
+	if err := os.Chmod(sock, 0660); err != nil {
+		t.Fatalf("Chmod 0660: %v", err)
+	}
+	if err := configureEngineSocketPermissions(sock, uid); err != nil {
+		t.Fatalf("configureEngineSocketPermissions: %v", err)
+	}
+	info, err := os.Stat(sock)
+	if err != nil {
+		t.Fatalf("Stat engine.sock: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0600 {
+		t.Fatalf("expected mode 0600 after configureEngineSocketPermissions, got %04o", got)
+	}
 }

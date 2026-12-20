@@ -54,7 +54,8 @@ enum EngineDaemonInstaller {
   }
 
   static func plistXML(mixedPort: Int = 17890) -> String {
-    """
+    let adminGID: UInt32 = getgrnam("admin")?.pointee.gr_gid ?? 80
+    return """
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
     <plist version="1.0">
@@ -76,6 +77,8 @@ enum EngineDaemonInstaller {
         <dict>
           <key>SockPathName</key>
           <string>\(engineSocketPath)</string>
+          <key>SockPathGroup</key>
+          <integer>\(adminGID)</integer>
           <key>SockPathMode</key>
           <integer>432</integer>
           <key>SockType</key>
@@ -133,6 +136,11 @@ enum EngineDaemonInstaller {
       fi
       install -o root -g wheel -m 644 "\(tempPlist.path)" "\(plistPath)"
       launchctl bootout system/\(label) 2>/dev/null || true
+      i=0
+      while launchctl print system/\(label) >/dev/null 2>&1 && [ "$i" -lt 20 ]; do
+        sleep 0.1
+        i=$((i + 1))
+      done
       launchctl bootstrap system "\(plistPath)"
       """
     try await runSudoScript(script, password: password)

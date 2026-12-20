@@ -2,6 +2,44 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.0.1",
+      "date": "2026-12-19",
+      "zh": {
+        "headline": "修复 2.0.0 正式版 LaunchDaemon socket 权限导致「正在重连后台」及重试报错 exit=5，并保留更新失败时的目标版本上下文",
+        "highlights": [
+          {
+            "title": "修复后台引擎 socket 权限导致无法连接",
+            "detail": "修复 launchd 按默认 daemon 属组创建 /private/var/run/pax-engine.sock 导致当前桌面用户被拒（EACCES）并卡在「正在重连后台…」的问题：plist 显式指定 admin 属组，Pax Engine 接管 socket 后立即收紧为 ownerUID:0600，与独立监听路径保持一致。"
+          },
+          {
+            "title": "修复重复安装后台服务时的 launchctl exit=5",
+            "detail": "在 launchctl bootout 后增加异步卸载等待（最多 2 秒），确认旧任务退出后再执行 bootstrap，消除重试升级时的 Input/output error。"
+          },
+          {
+            "title": "更新失败态保留目标版本上下文",
+            "detail": "AppUpdateState.failed 现在保留目标版本 feed，失败后不再丢失新版本标题与发布说明入口，避免界面误回退为当前版本号。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Fixed 2.0.0 LaunchDaemon socket permissions causing stuck reconnects and exit=5 on retry, and preserved target feed context on update failure",
+        "highlights": [
+          {
+            "title": "Fix LaunchDaemon Socket Permissions Blocking Connections",
+            "detail": "Fixed launchd creating /private/var/run/pax-engine.sock with the parent daemon group, which caused EACCES and stuck reconnecting states for non-daemon desktop users. The plist now sets SockPathGroup to admin and Pax Engine tightens ownership/mode to ownerUID:0600 upon activation."
+          },
+          {
+            "title": "Fix launchctl exit=5 on Retry",
+            "detail": "Added a bounded wait (up to 2s) after launchctl bootout before calling launchctl bootstrap, preventing Input/output error during service reinstall or retry."
+          },
+          {
+            "title": "Preserve Target Feed Context on Update Failure",
+            "detail": "AppUpdateState.failed now retains the target AppUpdateFeed so failed updates keep showing the target version release notes link instead of falling back to the installed version."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.0.0",
       "date": "2026-12-19",
       "zh": {

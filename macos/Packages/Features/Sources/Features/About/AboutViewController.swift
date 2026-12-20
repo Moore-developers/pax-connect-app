@@ -446,10 +446,11 @@ final class AboutViewController: NSViewController, InterfaceLanguageConsumer {
       headline = interfaceCopy.text("about.update.installing")
       buttonKey = "about.update.install_action"
       enabled = false
-    case .failed(let key):
+    case .failed(let key, let feed):
       badgeText = interfaceCopy.text("about.update.badge_failed")
       badgeTone = .error
       headline = interfaceCopy.text(key)
+      showNotes = feed != nil && (hasChangelog || !(feed?.releaseNotesURL.isEmpty ?? true))
     }
     updateHeadlineRow.apply(
       badge: badgeText, tone: badgeTone, headline: headline,

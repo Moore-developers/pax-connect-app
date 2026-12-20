@@ -92,7 +92,7 @@ public enum AppUpdateState: Equatable, Sendable {
   case verifying(AppUpdateFeed)
   case readyToInstall(AppUpdateFeed, stagedApp: URL?, verifiedDMG: URL)
   case installing(AppUpdateFeed)
-  case failed(String)
+  case failed(String, feed: AppUpdateFeed? = nil)
 }
 
 public struct AppUpdateStagedArtifacts: Equatable, Sendable {
@@ -364,9 +364,9 @@ public final class AppUpdateStore {
         self.state = .readyToInstall(
           feed, stagedApp: staged.stagedApp, verifiedDMG: staged.verifiedDMG)
       } catch let err as AppUpdateError {
-        self.state = .failed(err.messageKey)
+        self.state = .failed(err.messageKey, feed: feed)
       } catch {
-        self.state = .failed("about.update.error_download")
+        self.state = .failed("about.update.error_download", feed: feed)
       }
     }
   }
@@ -389,9 +389,9 @@ public final class AppUpdateStore {
           self.armInstallWatchdog(feed: feed, stagedApp: stagedApp, verifiedDMG: verifiedDMG)
         }
       } catch let err as AppUpdateError {
-        self.state = .failed(err.messageKey)
+        self.state = .failed(err.messageKey, feed: feed)
       } catch {
-        self.state = .failed("about.update.error_install")
+        self.state = .failed("about.update.error_install", feed: feed)
       }
     }
   }
@@ -410,6 +410,8 @@ public final class AppUpdateStore {
     switch state {
     case .available(let f), .downloading(let f, _, _), .verifying(let f),
       .readyToInstall(let f, _, _), .installing(let f):
+      return f
+    case .failed(_, let f):
       return f
     default:
       return nil
@@ -451,15 +453,9 @@ public final class AppUpdateStore {
   }
 
   public func openCurrentReleaseNotes() {
-    let urlString: String?
-    switch state {
-    case .available(let f), .downloading(let f, _, _), .verifying(let f),
-      .readyToInstall(let f, _, _), .installing(let f):
-      urlString = f.releaseNotesURL
-    default:
-      urlString = nil
-    }
-    if let urlString, let url = URL(string: urlString), url.scheme == "https" {
+    if let urlString = activeFeed()?.releaseNotesURL, let url = URL(string: urlString),
+      url.scheme == "https"
+    {
       openReleasePage(url)
     }
   }

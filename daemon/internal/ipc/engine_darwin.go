@@ -87,31 +87,36 @@ func ListenEngine(socketPath string, ownerUID uint32) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if os.Geteuid() == 0 {
-		if ownerUID != 0 {
-			_ = os.Chown(socketPath, int(ownerUID), -1)
-			if err := os.Chmod(socketPath, 0600); err != nil {
-				_ = lis.Close()
-				return nil, err
-			}
-		} else {
-			if gid, gerr := adminGID(); gerr == nil {
-				_ = os.Chown(socketPath, 0, gid)
-			}
-			if err := os.Chmod(socketPath, 0660); err != nil {
-				_ = lis.Close()
-				return nil, err
-			}
-		}
-	} else {
-		if err := os.Chmod(socketPath, 0600); err != nil {
-			_ = lis.Close()
-			return nil, err
-		}
+	if err := configureEngineSocketPermissions(socketPath, ownerUID); err != nil {
+		_ = lis.Close()
+		return nil, err
 	}
 	policy := &admission{
 		uid:        int(ownerUID),
 		production: false,
 	}
 	return &peerListener{Listener: lis, policy: policy}, nil
+}
+
+// configureEngineSocketPermissions enforces ownership and permissions on the pax-engine
+// Unix socket so the desktop user (and only the authorized owner/admin) can connect.
+func configureEngineSocketPermissions(socketPath string, ownerUID uint32) error {
+	if os.Geteuid() == 0 {
+		if ownerUID != 0 {
+			if err := os.Chown(socketPath, int(ownerUID), -1); err != nil {
+				return fmt.Errorf("ipc: chown engine socket %q: %w", socketPath, err)
+			}
+			if err := os.Chmod(socketPath, 0600); err != nil {
+				return err
+			}
+			return nil
+		}
+		if gid, gerr := adminGID(); gerr == nil {
+			if err := os.Chown(socketPath, 0, gid); err != nil {
+				return fmt.Errorf("ipc: chown engine socket group %q: %w", socketPath, err)
+			}
+		}
+		return os.Chmod(socketPath, 0660)
+	}
+	return os.Chmod(socketPath, 0600)
 }
