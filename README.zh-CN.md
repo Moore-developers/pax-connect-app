@@ -250,8 +250,6 @@ Go 构建经由 `scripts/go.sh` 拉取固定版本 `sing-box`/`sing-tun` 并应�
 
 **致谢：** [sing-box](https://github.com/SagerNet/sing-box)、[gRPC Swift](https://github.com/grpc/grpc-swift-2) 与 [SwiftNIO](https://github.com/apple/swift-nio)、[v2fly domain-list-community](https://github.com/v2fly/domain-list-community)、[MaxMind GeoLite2](https://www.maxmind.com/)、[217heidai/adblockfilters](https://github.com/217heidai/adblockfilters)、[Simple Icons](https://simpleicons.org/)、[Lobe Icons](https://github.com/lobehub/lobe-icons) 与 [Lucide](https://lucide.dev/)。
 
-**社区：** 欢迎在 [LINUX DO](https://linux.do) 社区交流与反馈。
-
 如果 Pax Connect 帮到了你，欢迎点个 **Star** 支持一下；遇到协议或分流问题，欢迎提 [Issue](https://github.com/Moore-developers/pax-connect-app/issues)。
 
 Copyright (C) 2026 Moore-developers.
