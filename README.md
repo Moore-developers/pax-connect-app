@@ -15,6 +15,7 @@ Pure AppKit (Swift 6) + embedded `sing-box 1.14.10` (`GPL-3.0`). Zero YAML, per-
 [![Latest release](https://img.shields.io/github/v/release/Moore-developers/pax-connect-app?include_prereleases&label=release)](https://github.com/Moore-developers/pax-connect-app/releases/latest)
 [![Stars](https://img.shields.io/github/stars/Moore-developers/pax-connect-app?style=flat&color=f59e0b)](https://github.com/Moore-developers/pax-connect-app/stargazers)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Glama MCP](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app/badges/score.svg)](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app)
 
 [Download DMG (22.8 MB)](https://github.com/Moore-developers/pax-connect-app/releases/latest) ·
 [Homebrew](#install) ·
@@ -137,7 +138,7 @@ Everything below is strictly optional and **never intercepts AI prompts, API key
 <table>
   <tr>
     <td width="50%"><img src="docs/images/en/profiles.webp" alt="API profiles for Claude Code and Codex"><br><b>API profiles workbench</b><br><sub>Auto-detects official logins, APIs, and relays for Claude Code &amp; Codex with config validation, diff previews, clean apply, and 1-click reset.</sub></td>
-    <td width="50%"><b>Local MCP server (10 core tools · 0.12 ms)</b><br><br>1-click setup in <b>Settings → MCP</b> for <b>Claude Code, Codex, DeepSeek Harness, and Antigravity</b>.<br><br>• <b>83% leaner schema:</b> Trimmed from 59 to 10 focused tools (<code>read</code> default / opt-in <code>control</code>) to save input tokens.<br>• <b>Persistent UDS HTTP/2 pool:</b> 0.12–0.15 ms warm calls, zero subprocesses, full concurrent execution.<br><br><sub>Try asking: <i>"Check Pax logs for why Anthropic API timed out and run a route diagnostic."</i></sub></td>
+    <td width="50%"><b>Local MCP server (10 core tools · 0.12 ms)</b><br><br>1-click setup in <b>Settings → MCP</b> for <b>Claude Code, Codex, DeepSeek Harness, and Antigravity</b>.<br><br>• <b>83% leaner schema:</b> Trimmed from 59 to 10 focused tools (<code>read</code> default / opt-in <code>control</code>) to save input tokens.<br>• <b>Persistent UDS HTTP/2 pool:</b> 0.12–0.15 ms warm calls, zero subprocesses, full concurrent execution.<br><br><sub>Try asking: <i>"Check Pax logs for why Anthropic API timed out and run a route diagnostic."</i></sub><br><br><sub>Listed on <a href="https://glama.ai/mcp/servers/Moore-developers/pax-connect-app">Glama MCP Directory</a> (inspect metadata, score, or try via <a href="https://glama.ai/mcp/inspector">MCP Inspector</a>).</sub></td>
   </tr>
 </table>
 </details>

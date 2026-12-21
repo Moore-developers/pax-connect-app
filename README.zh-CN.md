@@ -15,6 +15,7 @@
 [![最新版本](https://img.shields.io/github/v/release/Moore-developers/pax-connect-app?include_prereleases&label=release)](https://github.com/Moore-developers/pax-connect-app/releases/latest)
 [![Stars](https://img.shields.io/github/stars/Moore-developers/pax-connect-app?style=flat&color=f59e0b)](https://github.com/Moore-developers/pax-connect-app/stargazers)
 [![许可证: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Glama MCP](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app/badges/score.svg)](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app)
 
 [下载 DMG（22.8 MB）](https://github.com/Moore-developers/pax-connect-app/releases/latest) ·
 [Homebrew](#安装) ·
@@ -137,7 +138,7 @@ https://github.com/user-attachments/assets/de4ecf27-e2c1-4d6a-9c64-4a7ae0b5bcb1
 <table>
   <tr>
     <td width="50%"><img src="docs/images/zh/profiles.webp" alt="Claude Code 与 Codex 的 API 配置"><br><b>API Profile 工作台</b><br><sub>自动识别 Claude Code 与 Codex 官方账号、官方 API 与中转站，支持配置校验、差异预览、安全写入与一键重置。</sub></td>
-    <td width="50%"><b>本地 MCP（10 核心工具 · 0.12 ms）</b><br><br>在 <b>设置 → MCP</b> 一键接入 <b>Claude Code、Codex、DeepSeek Harness 与 Antigravity</b>。<br><br>• <b>工具面精简 83%：</b> 从 59 个收敛为 10 个高频核心工具（默认 <code>read</code> / 按需 <code>control</code>），大幅节省输入 Token。<br>• <b>持久化 UDS HTTP/2 长连接：</b> 热路径 0.12–0.15 ms、零子进程、支持多工具真并发。<br><br><sub>可尝试提问：<i>「查一下 Pax 日志，看看刚才 Anthropic API 为什么超时，并跑次线路诊断。」</i></sub></td>
+    <td width="50%"><b>本地 MCP（10 核心工具 · 0.12 ms）</b><br><br>在 <b>设置 → MCP</b> 一键接入 <b>Claude Code、Codex、DeepSeek Harness 与 Antigravity</b>。<br><br>• <b>工具面精简 83%：</b> 从 59 个收敛为 10 个高频核心工具（默认 <code>read</code> / 按需 <code>control</code>），大幅节省输入 Token。<br>• <b>持久化 UDS HTTP/2 长连接：</b> 热路径 0.12–0.15 ms、零子进程、支持多工具真并发。<br><br><sub>可尝试提问：<i>「查一下 Pax 日志，看看刚才 Anthropic API 为什么超时，并跑次线路诊断。」</i></sub><br><br><sub>已收录于 <a href="https://glama.ai/mcp/servers/Moore-developers/pax-connect-app">Glama MCP 目录</a>（可查看目录页与评分，或经 <a href="https://glama.ai/mcp/inspector">MCP Inspector</a> 查阅）。</sub></td>
   </tr>
 </table>
 </details>
