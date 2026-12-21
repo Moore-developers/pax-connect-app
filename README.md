@@ -35,11 +35,11 @@ brew install --cask moore-developers/tap/pax-connect
 
 <br>
 
-https://github.com/user-attachments/assets/ff5f8fed-ce1c-40df-8d70-400bcb0355e1
+https://github.com/user-attachments/assets/604c9e5a-a065-4cc3-be1a-495ebdac8889
 
 <div align="center">
 
-<sub>▶ 30s product preview (60fps) · Watch the full 37s Launch Film at <a href="https://paxproxy.org/en/">paxproxy.org/en/</a></sub>
+<sub>▶ 24s product demo (muted) · Per-app routing, fail-closed lock, 2-hop chains & egress diagnostics · <a href="https://paxproxy.org/en/">paxproxy.org/en/</a></sub>
 
 <br><br>
 
