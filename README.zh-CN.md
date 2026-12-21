@@ -35,11 +35,11 @@ brew install --cask moore-developers/tap/pax-connect
 
 <br>
 
-https://github.com/user-attachments/assets/4c396180-1d3d-4587-979a-04e9462e467e
+https://github.com/user-attachments/assets/de4ecf27-e2c1-4d6a-9c64-4a7ae0b5bcb1
 
 <div align="center">
 
-<sub>▶ 37 秒产品宣传片（60fps）· 前往 <a href="https://paxproxy.org">paxproxy.org</a> 观看完整高清版</sub>
+<sub>▶ 24 秒产品演示（无声）· 按进程分流、断线拦截、两跳链式代理与一键出口体检 · <a href="https://paxproxy.org">paxproxy.org</a></sub>
 
 <br><br>
 
