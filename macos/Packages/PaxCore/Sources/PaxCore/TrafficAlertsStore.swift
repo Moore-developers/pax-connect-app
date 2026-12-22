@@ -65,7 +65,7 @@ public enum TrafficAlertDeliveryFailure: Error { case denied }
   private func apply(_ value: TrafficAlertState) {
     guard value.settings.revision >= (state?.settings.revision ?? 0) else { return }
     guard value.revision >= (state?.revision ?? 0) else { return }
-    if state?.settings.revision != value.settings.revision || state?.notices != value.notices {
+    if !value.settings.enabled {
       cancelDelivery()
     }
     state = value

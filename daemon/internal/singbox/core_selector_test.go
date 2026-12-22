@@ -66,6 +66,34 @@ func TestCoreCatalogProfileOmitsRouteRejectedByNativeConstructor(t *testing.T) {
 	}
 }
 
+func TestValidateCatalogRouteMatchesCoreCatalogProfile(t *testing.T) {
+	ctx := context.Background()
+	valid := testProfile()
+	valid.ID = "valid"
+	if err := ValidateCatalogRoute(ctx, valid, false); err != nil {
+		t.Fatalf("valid dual-stack route failed: %v", err)
+	}
+	if err := ValidateCatalogRoute(ctx, valid, true); err != nil {
+		t.Fatalf("valid ipv4-only route failed: %v", err)
+	}
+	v6 := valid
+	v6.ID, v6.Server = "v6", "2001:db8::1"
+	if err := ValidateCatalogRoute(ctx, v6, true); !errors.Is(err, config.ErrIPv6Unavailable) {
+		t.Fatalf("ipv6 literal with ipv4Only=true got %v, want ErrIPv6Unavailable", err)
+	}
+	invalid, err := config.RouteFromDocument([]byte(`{
+		"type":"vmess","tag":"A","server":"test.invalid","server_port":443,
+		"uuid":"00000000-0000-4000-8000-000000000001","packet_encoding":"unknown",
+		"transport":{"type":"ws","path":"/"}
+	}`), "invalid", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateCatalogRoute(ctx, invalid, false); err == nil {
+		t.Fatal("route rejected by native constructor must fail ValidateCatalogRoute")
+	}
+}
+
 func TestCoreCatalogProfileBuildsSelectableRoutes(t *testing.T) {
 	a := testProfile()
 	a.ID = "a"

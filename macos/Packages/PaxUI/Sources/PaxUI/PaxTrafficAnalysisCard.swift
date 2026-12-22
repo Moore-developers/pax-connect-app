@@ -156,7 +156,8 @@ public final class PaxTransferView: NSView {
 
   func update(
     uploadText: String, downloadText: String, upload: Double, download: Double,
-    tooltip: PaxChartTooltipCoordinator?, accessibilityReadout: String?
+    tooltip: PaxChartTooltipCoordinator?, accessibilityReadout: String?,
+    animated: Bool = true
   ) {
     if self.tooltip !== tooltip {
       self.tooltip?.close(from: self)
@@ -168,9 +169,10 @@ public final class PaxTransferView: NSView {
     downloadValue = download
     fallbackUploadText = uploadText
     fallbackDownloadText = downloadText
-    let uploadChanged = up.setNumericValue(known ? upload : nil, fallback: uploadText, animated: true)
+    let uploadChanged = up.setNumericValue(
+      known ? upload : nil, fallback: uploadText, animated: animated)
     let downloadChanged = down.setNumericValue(
-      known ? download : nil, fallback: downloadText, animated: true)
+      known ? download : nil, fallback: downloadText, animated: animated)
     if uploadChanged || downloadChanged { needsLayout = true }
     let nextReadout =
       accessibilityReadout ?? Self.readout(uploadText: uploadText, downloadText: downloadText)
@@ -182,7 +184,7 @@ public final class PaxTransferView: NSView {
     let next = Proportion(upload: upload, download: download)
     guard proportion != next else { return }
     proportion = next
-    updateBarLayers(animated: window != nil)
+    updateBarLayers(animated: animated && window != nil)
   }
 
   private static func readout(uploadText: String, downloadText: String) -> String {

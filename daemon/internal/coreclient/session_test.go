@@ -105,6 +105,44 @@ func TestSessionUsesAdmittedOutboundsForUnavailableRouteLabelsAndHotUpdate(t *te
 	}
 }
 
+func TestUpdateRoutingRequestsRefreshForUncatalogedFixedRoute(t *testing.T) {
+	ctx := context.Background()
+	f := &fixtureCore{hello: &pb.HelloResponse{
+		ProtocolVersion: 6, Fingerprint: "fixture", OwnerPid: 123, ServiceStatus: "IDLE",
+	}}
+	s := fixtureSession(t, f)
+	library := config.NewRoutingLibrary()
+	a := config.RouteConfig{NodeProfile: config.NodeProfile{ID: "a"}}
+	b := config.RouteConfig{NodeProfile: config.NodeProfile{ID: "b"}}
+	c := config.RouteConfig{NodeProfile: config.NodeProfile{ID: "c"}}
+	s.ConfigureCatalogBuilder(func(context.Context, []config.RouteConfig, config.RouteConfig) (string, error) {
+		return "{\"outbounds\":[{\"tag\":\"" + config.RuntimeTag(b) + "\"}],\"route\":{},\"dns\":{}}", nil
+	})
+	if err := s.ApplyCatalog(ctx, []config.RouteConfig{a, b}, b); err != nil {
+		t.Fatal(err)
+	}
+	// Newly added route c was not part of the previous ApplyCatalog call.
+	library.Packages[0].Rules = []config.RoutingEntry{
+		{ID: "r1", Method: "domain", Target: "example.com", Destination: "route:c", Enabled: true},
+	}
+	routes := map[string]string{
+		"route:a": config.RuntimeTag(a),
+		"route:b": config.RuntimeTag(b),
+		"route:c": config.RuntimeTag(c),
+	}
+	if err := s.UpdateRouting(ctx, library, nil, routes); err == nil || err.Error() != "routing_refresh_required" {
+		t.Fatalf("UpdateRouting for uncataloged route=%v, want routing_refresh_required", err)
+	}
+	if f.update != nil {
+		t.Fatal("UpdateRouting must not silently push a reject rule for an uncataloged route")
+	}
+	// Deleted route (absent from catalog routes map) must not trigger a reload loop.
+	library.Packages[0].Rules[0].Destination = "route:deleted"
+	if err := s.UpdateRouting(ctx, library, nil, routes); err != nil {
+		t.Fatalf("UpdateRouting for deleted route=%v, want nil", err)
+	}
+}
+
 func TestSessionPreservesScrubbedCoreStartFailureDetail(t *testing.T) {
 	f := &fixtureCore{
 		hello:    &pb.HelloResponse{ProtocolVersion: 6, Fingerprint: "fixture", OwnerPid: 123, ServiceStatus: "IDLE"},

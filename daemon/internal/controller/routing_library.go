@@ -481,12 +481,19 @@ func (c *Controller) routingCommandEvidenceMode(ctx context.Context, evidence *c
 func (c *Controller) commitRoutingLibrary(ctx context.Context, next config.RoutingLibrary, apps []config.RoutingApplication) error {
 	o := c.routing
 	old := o.library
+	oldApps := o.apps
 	tags := c.routingRouteTags(ctx)
 	if failure := validateNewRoutingDestinations(old, next, tags); failure != nil {
 		return failure
 	}
 	// Keep validating the match table while OFF as well.
 	if _, failure := config.CompileRouting(next, apps, tags, true); failure != nil {
+		return failure
+	}
+	c.mu.Lock()
+	active := c.current.Status != pb.ProtectionStatus_PROTECTION_STATUS_OFF
+	c.mu.Unlock()
+	if failure := c.precheckNewFixedRoutingDestinations(ctx, old, next, tags, active); failure != nil {
 		return failure
 	}
 	var failure error
@@ -499,13 +506,8 @@ func (c *Controller) commitRoutingLibrary(ctx context.Context, next config.Routi
 		}
 		return failure
 	}
-	c.mu.Lock()
-	active := c.current.Status != pb.ProtectionStatus_PROTECTION_STATUS_OFF
-	c.mu.Unlock()
 	if active {
-		runtime, ok := c.coreSession.(interface {
-			UpdateRouting(context.Context, config.RoutingLibrary, []config.RoutingApplication, map[string]string) error
-		})
+		runtime, ok := c.coreSession.(routingUpdater)
 		if !ok {
 			failure = errors.New("routing_update_unavailable")
 		} else {
@@ -518,11 +520,19 @@ func (c *Controller) commitRoutingLibrary(ctx context.Context, next config.Routi
 				if runningProfile, resolveErr := c.resolveRunningProfileForReload(ctx); resolveErr == nil {
 					failure = c.applyCore(ctx, runningProfile)
 					if failure == nil {
+						if checker, ok := c.coreSession.(routeAdmissionChecker); ok {
+							failure = validateLoadedNewRoutingDestinations(old, next, tags, checker.HasLoadedRoute)
+						}
+					}
+					if failure == nil {
 						c.bindCurrentPath(runningProfile)
 					}
+				} else {
+					failure = resolveErr
 				}
 				if failure != nil {
 					o.library = old
+					o.apps = oldApps
 				}
 			}
 		}
@@ -536,8 +546,7 @@ func (c *Controller) commitRoutingLibrary(ctx context.Context, next config.Routi
 			restore := o.store.Save(recovery, old)
 			var runtimeRestore error
 			if ok {
-				old.RouteNames = c.routingRouteNames()
-				runtimeRestore = runtime.UpdateRouting(recovery, old, apps, tags)
+				runtimeRestore = c.restoreRoutingRuntime(recovery, runtime, old, apps, tags)
 			}
 			if restore != nil || runtimeRestore != nil {
 				o.loadError = errors.New("routing_recovery_required")

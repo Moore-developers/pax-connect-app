@@ -145,4 +145,38 @@ extension TrafficAlertsStoreTests {
     #expect(calls == 1)
     #expect(store.state?.notices.isEmpty == true)
   }
+  @Test("投递期间收到新通知不取消在途任务，不重复投递")
+  func concurrentNoticeDoesNotRedeliverInFlightNotice() async throws {
+    let first = state("one")
+    let entered = Mutex(false)
+    let pending = Mutex<CheckedContinuation<Void, Never>?>(nil)
+    var calls: [String] = []
+    var ledger: [String] = []
+    let store = TrafficAlertsStore(
+      read: { first }, write: { _ in first },
+      deliver: { notice in
+        calls.append(notice.id)
+        if notice.id == "one" {
+          await withCheckedContinuation { continuation in
+            entered.withLock { $0 = true }
+            pending.withLock { $0 = continuation }
+          }
+        }
+      }, persist: { ledger = $0 })
+    store.consume(ready(first))
+    try await settle { entered.withLock { $0 } }
+    var second = first
+    second.revision = 2
+    second.notices = [notice("one"), notice("two")]
+    second.activeNoticeIDs = ["one", "two"]
+    store.consume(.events([.trafficAlerts(second)]))
+    pending.withLock {
+      $0?.resume()
+      $0 = nil
+    }
+    try await settle { calls.count == 2 }
+    try await Task.sleep(for: .milliseconds(10))
+    #expect(calls == ["one", "two"])
+    #expect(ledger == ["one", "two"])
+  }
 }

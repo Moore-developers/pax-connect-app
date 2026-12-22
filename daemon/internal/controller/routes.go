@@ -443,24 +443,6 @@ func (c *Controller) admitRouteOperation(_ context.Context, operation *routeOper
 	p.queue <- proxyIntent{id: id, serial: p.serial.Add(1), label: label, routeOp: operation}
 	return &paxv1.OperationAck{OperationId: id}, nil
 }
-func (c *Controller) saveCatalog(ctx context.Context, next config.Catalog) error {
-	for _, r := range c.routes.catalog.Routes {
-		if _, exists := next.Find(r.Config.ID); !exists && c.routingReferences(r.Config.ID) {
-			return errors.New("route_referenced")
-		}
-	}
-
-	next.PruneGroupMembers()
-	if c.routes.loadError != nil {
-		return c.routes.loadError
-	}
-	if err := c.routes.store.Save(ctx, next); err != nil {
-		return err
-	}
-	c.routes.catalog = next
-	c.publishCatalog(ctx)
-	return nil
-}
 func (c *Controller) PreviewRoutes(ctx context.Context, req *paxv1.PreviewRoutesRequest) (*paxv1.RoutesPreview, error) {
 	if err := c.checkPreviewContext(req.Context); err != nil {
 		return nil, err

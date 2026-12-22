@@ -220,6 +220,55 @@ func validateNewRoutingDestinations(old, next config.RoutingLibrary, available m
 	return nil
 }
 
+func newEnabledFixedDestinations(old, next config.RoutingLibrary) []string {
+	type state struct {
+		destination string
+		enabled     bool
+	}
+	previous := map[[2]string]state{}
+	for _, p := range old.Packages {
+		previous[[2]string{p.ID, ""}] = state{destination: p.Destination, enabled: p.Enabled}
+		if p.Kind == "priority" {
+			for _, r := range p.Rules {
+				previous[[2]string{p.ID, r.ID}] = state{destination: r.Destination, enabled: p.Enabled && r.Enabled}
+			}
+		}
+	}
+	var changed []string
+	collect := func(packageID, ruleID, destination string, enabled bool) {
+		if !enabled || !strings.HasPrefix(destination, "route:") {
+			return
+		}
+		prev := previous[[2]string{packageID, ruleID}]
+		if prev.enabled && prev.destination == destination {
+			return
+		}
+		changed = append(changed, destination)
+	}
+	for _, p := range next.Packages {
+		collect(p.ID, "", p.Destination, p.Enabled)
+		if p.Kind == "priority" {
+			for _, r := range p.Rules {
+				collect(p.ID, r.ID, r.Destination, p.Enabled && r.Enabled)
+			}
+		}
+	}
+	return changed
+}
+
+// validateLoadedNewRoutingDestinations rejects newly assigned or newly enabled
+// fixed routes that are absent from the running core, while preserving older
+// saved rules whose routes later became unavailable.
+func validateLoadedNewRoutingDestinations(old, next config.RoutingLibrary, available map[string]string, loaded func(string) bool) error {
+	for _, destination := range newEnabledFixedDestinations(old, next) {
+		tag := available[destination]
+		if tag == "" || !loaded(tag) {
+			return errors.New("routing_route_unavailable")
+		}
+	}
+	return nil
+}
+
 // References include disabled rules: deleting a route cannot silently break a saved choice.
 func (c *Controller) routingReferences(id string) bool {
 	if c.routing == nil {

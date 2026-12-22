@@ -18,6 +18,7 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 	"github.com/sagernet/sing/service"
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/telemetry"
 )
 
 // CoreProfile builds the product's TUN profile without constructing or probing
@@ -68,6 +69,11 @@ func CoreCatalogProfile(ctx context.Context, profiles []config.RouteConfig, p co
 			if tag == selectedTag {
 				return "", err
 			}
+			telemetry.RecordDiagnostic(telemetry.Diagnostic{
+				Stage: "catalog_route",
+				Code:  catalogRouteDiagnosticCode(err),
+				Route: telemetry.RouteToken(candidate.ID),
+			})
 			// A failed leaf (or either hop of a chain) contributes no tag to
 			// the traffic or DNS rule tables.
 			continue
@@ -139,6 +145,34 @@ func catalogValidationContext(ctx context.Context) (context.Context, error) {
 		return nil, ErrConfig
 	}
 	return ctx, nil
+}
+
+// ValidateCatalogRoute checks a single route (and its fixed-route DNS entry)
+// using the same in-memory construction path as CoreCatalogProfile without
+// starting sing-box or performing network I/O.
+func ValidateCatalogRoute(ctx context.Context, p config.RouteConfig, ipv4Only bool) error {
+	ctx = runtimeContext(ctx)
+	checkCtx, err := catalogValidationContext(ctx)
+	if err != nil {
+		return err
+	}
+	candidate := config.WithIPv4Only(p, ipv4Only)
+	tag := config.RuntimeTag(candidate)
+	_, _, err = catalogRouteOptions(checkCtx, candidate, tag, "dns-route-"+tag)
+	return err
+}
+
+func catalogRouteDiagnosticCode(err error) string {
+	switch {
+	case errors.Is(err, config.ErrTLSConfirmation):
+		return "tls_confirmation_required"
+	case errors.Is(err, config.ErrIPv6Unavailable):
+		return "ipv6_unavailable"
+	case errors.Is(err, config.ErrDocumentField):
+		return "route_document_unsupported"
+	default:
+		return "config_invalid"
+	}
 }
 
 func catalogRouteOptions(ctx context.Context, p config.RouteConfig, tag, dnsTag string) ([]option.Outbound, []option.DNSServerOptions, error) {

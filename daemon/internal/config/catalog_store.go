@@ -36,6 +36,9 @@ func (s *CatalogStore) Load() (Catalog, bool, error) {
 	file := os.NewFile(uintptr(fd), "catalog")
 	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
+	if err == nil {
+		info, err = healRootOwnedPrivateFile(file, info, s.policy.owner)
+	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() > 16*1024*1024 || info.Sys().(*syscall.Stat_t).Uid != s.policy.owner {
 		return Catalog{}, false, ErrCatalogDocument
 	}
@@ -149,11 +152,9 @@ func (s *CatalogStore) Save(ctx context.Context, c Catalog) error {
 	}
 	name := file.Name()
 	defer func() { _ = os.Remove(name) }()
-	if s.policy.owner == 0 {
-		if file.Chown(0, 0) != nil {
-			_ = file.Close()
-			return ErrCatalogWrite
-		}
+	if ensureOwnedPrivateFile(file, s.policy.owner) != nil {
+		_ = file.Close()
+		return ErrCatalogWrite
 	}
 	if _, err := file.Write(data); err != nil {
 		_ = file.Close()
@@ -208,11 +209,9 @@ func (s *CatalogStore) backupSchema1(ctx context.Context) error {
 	}
 	name := file.Name()
 	defer func() { _ = os.Remove(name) }()
-	if s.policy.owner == 0 {
-		if err = file.Chown(0, 0); err != nil {
-			_ = file.Close()
-			return ErrCatalogWrite
-		}
+	if err = ensureOwnedPrivateFile(file, s.policy.owner); err != nil {
+		_ = file.Close()
+		return ErrCatalogWrite
 	}
 	if _, err = file.Write(data); err != nil {
 		_ = file.Close()

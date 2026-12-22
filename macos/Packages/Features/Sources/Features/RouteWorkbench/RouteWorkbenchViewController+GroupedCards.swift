@@ -91,8 +91,8 @@ extension RouteWorkbenchViewController {
     if let summary = monitor?.liveSummary(
       for: n.id, proxyRunning: store.isRunning, isPrimary: store.isCurrent(n.id))
     {
-      row.uploadText = TrafficFormatting.compactBytes(summary.todayUpload)
-      row.downloadText = TrafficFormatting.compactBytes(summary.todayDownload)
+      row.uploadText = TrafficFormatting.bytes(summary.todayUpload)
+      row.downloadText = TrafficFormatting.bytes(summary.todayDownload)
       row.upload = Double(summary.todayUpload)
       row.download = Double(summary.todayDownload)
       if summary.peakFraction >= 0.75 {

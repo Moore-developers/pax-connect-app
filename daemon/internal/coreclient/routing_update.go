@@ -18,11 +18,16 @@ func (s *Session) UpdateRouting(ctx context.Context, l config.RoutingLibrary, ap
 	if hello.ServiceStatus != "STARTED" || s.lastProfile == "" || hello.RuntimeSession != s.rulesRuntimeSession {
 		return errors.New("routing_runtime_unavailable")
 	}
+	neededFixed := referencedFixedRoutes(l, true)
 	loaded := make(map[string]string, len(routes))
 	for id, tag := range routes {
-		if s.tags[tag] {
-			loaded[id] = tag
+		if !s.tags[tag] {
+			if neededFixed[id] && !s.catalogTags[tag] {
+				return errors.New("routing_refresh_required")
+			}
+			continue
 		}
+		loaded[id] = tag
 	}
 	l.WebRTC = s.lastWebRTC
 	compiled, sources, err := config.CompileRoutingEvidence(l, apps, loaded, !s.lastIPv4Only)
@@ -47,7 +52,6 @@ func (s *Session) UpdateRouting(ctx context.Context, l config.RoutingLibrary, ap
 	route["rules"] = compiled
 	dnsTags := map[string]string{}
 	existingDNS := dnsServerTags(dns)
-	neededFixed := referencedFixedRoutes(l, true)
 	for id, tag := range loaded {
 		dnsTag := "dns-route-" + tag
 		if existingDNS[dnsTag] {

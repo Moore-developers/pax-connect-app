@@ -82,6 +82,10 @@ import UserNotifications
 extension AppDelegate {
   func makeTrafficAlertsStore() -> TrafficAlertsStore {
     let connection = commandConnection
+    let isIsolated =
+      !(ProcessInfo.processInfo.environment["PAX_DATA_DIR"] ?? "").isEmpty || debugSocket != nil
+    let deliveredIDs =
+      isIsolated ? [] : (UserDefaults.standard.stringArray(forKey: "traffic-alert-delivered") ?? [])
     return TrafficAlertsStore(
       read: { try await connection.trafficAlerts() },
       write: { try await connection.saveTrafficAlertSettings($0) },
@@ -89,7 +93,11 @@ extension AppDelegate {
       deliver: { [weak self] notice in
         guard let self else { throw CancellationError() }
         try await self.trafficNotifications.deliver(notice)
-      }, deliveredIDs: UserDefaults.standard.stringArray(forKey: "traffic-alert-delivered") ?? [],
-      persist: { UserDefaults.standard.set($0, forKey: "traffic-alert-delivered") })
+      }, deliveredIDs: deliveredIDs,
+      persist: { ids in
+        if !isIsolated {
+          UserDefaults.standard.set(ids, forKey: "traffic-alert-delivered")
+        }
+      })
   }
 }

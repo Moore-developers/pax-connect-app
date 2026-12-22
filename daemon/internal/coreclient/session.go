@@ -76,6 +76,7 @@ type Session struct {
 	build               func(context.Context, config.RouteConfig) (string, error)
 	buildCatalog        func(context.Context, []config.RouteConfig, config.RouteConfig) (string, error)
 	tags                map[string]bool
+	catalogTags         map[string]bool
 	selected            string
 	pendingCatalog      []config.RouteConfig
 	rulesRuntimeSession string
@@ -169,6 +170,17 @@ func (s *Session) Apply(ctx context.Context, p config.RouteConfig) error {
 		return err
 	}
 	var sources []string
+	attempted := make(map[string]bool, len(s.pendingCatalog)+1)
+	for _, r := range s.pendingCatalog {
+		if tag := config.RuntimeTag(r); tag != "" {
+			attempted[tag] = true
+		}
+	}
+	if p.ID != "" {
+		if tag := config.RuntimeTag(p); tag != "" {
+			attempted[tag] = true
+		}
+	}
 	if p.Routing != nil {
 		tags := map[string]string{}
 		for _, r := range s.pendingCatalog {
@@ -216,6 +228,7 @@ func (s *Session) Apply(ctx context.Context, p config.RouteConfig) error {
 	s.hasApplied = true
 	s.selected = config.RuntimeTag(p)
 	s.tags = loaded
+	s.catalogTags = attempted
 	return nil
 }
 
@@ -241,6 +254,7 @@ func (s *Session) Clear(ctx context.Context) error {
 	s.applied = [32]byte{}
 	s.selected = ""
 	s.tags = nil
+	s.catalogTags = nil
 	return nil
 }
 
@@ -271,7 +285,7 @@ func (s *Session) ConfigureCatalogBuilder(build func(context.Context, []config.R
 // catalog change uses this same explicit reload path, never a second TUN owner.
 func (s *Session) ApplyCatalog(ctx context.Context, routes []config.RouteConfig, p config.RouteConfig) error {
 	previousSources := s.lastRoutingSources
-	previous, revision, tag, tags, digest := s.lastProfile, s.lastRevision, s.selected, s.tags, s.applied
+	previous, revision, tag, tags, catalogTags, digest := s.lastProfile, s.lastRevision, s.selected, s.tags, s.catalogTags, s.applied
 	if previous != "" {
 		_, _, hello, err := s.openHello(ctx)
 		if err != nil {
@@ -316,7 +330,7 @@ func (s *Session) ApplyCatalog(ctx context.Context, routes []config.RouteConfig,
 		return errors.New("core_selection_unknown")
 	}
 	s.recordVerifiedRuntime(&pb.HelloResponse{ServiceStatus: "STARTED", RuntimeSession: hello.RuntimeSession, SelectedTag: tag})
-	s.lastProfile, s.lastRevision, s.selected, s.tags, s.applied = previous, revision, tag, tags, digest
+	s.lastProfile, s.lastRevision, s.selected, s.tags, s.catalogTags, s.applied = previous, revision, tag, tags, catalogTags, digest
 	return err
 }
 
@@ -424,3 +438,9 @@ func (s *Session) ObserveCore(ctx context.Context) (config.CoreObservation, erro
 
 // MatchesAddressFamily reports the policy frozen into the currently applied profile.
 func (s *Session) MatchesAddressFamily(ipv4Only bool) bool { return s.lastIPv4Only == ipv4Only }
+
+// HasCatalogRoute reports whether tag was included in the last applied catalog build.
+func (s *Session) HasCatalogRoute(tag string) bool { return s.catalogTags[tag] }
+
+// HasLoadedRoute reports whether tag was admitted into the currently running core.
+func (s *Session) HasLoadedRoute(tag string) bool { return s.tags[tag] }

@@ -292,6 +292,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       menuBarController?.bindUpdateStore(appUpdateStore)
     }
 
+    // Ensure UNUserNotificationCenter delegate is registered before backend events arrive.
+    _ = trafficNotifications
     // Kick off single-engine connection concurrently with AppKit window layout & paint.
     recoverBackend()
     prepareLiveWindow()

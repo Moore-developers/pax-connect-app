@@ -2,11 +2,9 @@ package controller
 
 import (
 	"encoding/json"
-	"fmt"
 	"sync"
 	"sync/atomic"
 
-	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/ipc"
 )
 
@@ -151,37 +149,5 @@ func (c *Controller) BroadcastUserAlert(id, title, body string) {
 	}
 	for _, fc := range targets {
 		_ = fc.SendPush(ipc.DaemonMsgUserAlert, payload)
-	}
-}
-
-func (c *Controller) broadcastTrafficAlertNotice(n config.TrafficAlertNotice) {
-	dir := "下载"
-	if n.Direction == "upload" {
-		dir = "上传"
-	}
-	src := n.Source
-	if src == "" {
-		src = "全局流量"
-	}
-	body := fmt.Sprintf("%s %s流量已达 %s（阈值 %s）", src, dir, formatAlertBytes(n.Bytes), formatAlertBytes(n.Threshold))
-	c.BroadcastUserAlert("pax.traffic."+n.ID, "Pax Connect · 流量告警", body)
-}
-
-func formatAlertBytes(b uint64) string {
-	const (
-		kb = 1024.0
-		mb = 1024.0 * kb
-		gb = 1024.0 * mb
-	)
-	v := float64(b)
-	switch {
-	case v >= gb:
-		return fmt.Sprintf("%.2f GB", v/gb)
-	case v >= mb:
-		return fmt.Sprintf("%.1f MB", v/mb)
-	case v >= kb:
-		return fmt.Sprintf("%.0f KB", v/kb)
-	default:
-		return fmt.Sprintf("%d B", b)
 	}
 }

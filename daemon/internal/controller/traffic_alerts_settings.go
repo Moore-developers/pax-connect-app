@@ -81,9 +81,23 @@ func (c *Controller) SaveTrafficAlertSettings(ctx context.Context, q *pb.Traffic
 			}
 			return status.Error(codes.Internal, "traffic_alerts_save_failed")
 		}
+		wasEnabled := p.settings.Enabled
 		p.settings = next
-		p.runtime = config.TrafficAlertRuntime{Revision: next.Revision, Episodes: map[string]config.TrafficAlertEpisode{}}
-		result = &pb.TrafficAlertState{Settings: alertSettingsProto(next), MonitorState: "checking"}
+		episodes := map[string]config.TrafficAlertEpisode{}
+		if wasEnabled && next.Enabled {
+			for k, v := range p.runtime.Episodes {
+				episodes[k] = v
+			}
+		}
+		p.runtime = config.TrafficAlertRuntime{Revision: next.Revision, Episodes: episodes}
+		if len(episodes) > 0 {
+			_ = p.store.SaveRuntime(operation, p.runtime)
+		}
+		result = &pb.TrafficAlertState{
+			Settings:        alertSettingsProto(next),
+			MonitorState:    "checking",
+			ActiveNoticeIds: alertActiveIDs(p.runtime),
+		}
 		if !next.Enabled {
 			result.MonitorState = "disabled"
 		}

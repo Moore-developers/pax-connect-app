@@ -176,6 +176,7 @@ func (c *Controller) saveTLS(ctx context.Context, intent *tlsIntent) string {
 		if record, ok := c.routes.catalog.Find(p.ID); ok {
 			c.enqueueAutomaticTests([]automaticRouteTest{{id: p.ID, revision: record.Revision}})
 		}
+		c.syncActiveFixedRoutes(ctx)
 	}
 	return ""
 }

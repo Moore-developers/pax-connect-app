@@ -2,10 +2,12 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"net"
 	"os"
 	"path/filepath"
 	pb "pax-connect/daemon/gen/proto/paxv1"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"pax-connect/daemon/internal/config"
+	"pax-connect/daemon/internal/ipc"
 )
 
 func TestTrafficAlertEpisodeDirectionsEscalationAndRecovery(t *testing.T) {
@@ -364,5 +367,155 @@ func TestTrafficAlertPublishedRevisionTracksVisibleChangesOnly(t *testing.T) {
 	c.publishTrafficAlerts(next)
 	if c.current.TrafficAlerts.Revision != first+1 || c.snapshotSeq != seq+1 {
 		t.Fatal("visible change did not move state revision")
+	}
+}
+
+func TestTrafficAlertCheckDoesNotBroadcastDuplicateUserAlert(t *testing.T) {
+	t.Parallel()
+	h := newTrafficHarness(t)
+	h.clock = trafficEpoch.Add(2 * time.Hour)
+	f := trafficFlow("s/alert", func(f *config.FlowFact) {
+		f.RouteID = "a"
+		f.RouteName = "A"
+		f.ApplicationID = "Example"
+		f.Application = "Example"
+	})
+	o := h.obs(0, "sample", f, 200, 0)
+	o.At = h.clock.Add(-10 * time.Second)
+	h.append(h.clock, true, o)
+	h.settle()
+
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	p := config.DefaultTrafficAlertSettings()
+	p.Enabled = true
+	p.Short = config.TrafficAlertRule{Enabled: true, Upload: 100, Download: 100}
+	p.Hour.Enabled = false
+	p.TwoHours.Enabled = false
+	p.Day.Enabled = false
+	store := config.NewTrafficAlertStore(dir, uint32(os.Geteuid()))
+	if err := store.SaveSettings(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	c := New("test", "test")
+	c.traffic = h.tr
+	c.history = &historyOwner{clock: func() time.Time { return h.clock }}
+	in := &historyIngest{}
+	in.coverage.Store(&coverageSpan{valid: true, collecting: true, runFrom: h.clock.Add(-25 * time.Hour), last: h.clock})
+	c.ingest.Store(in)
+	c.current.Status = pb.ProtectionStatus_PROTECTION_STATUS_PROTECTED
+	c.trafficAlerts = &trafficAlertOwner{
+		store:    store,
+		settings: p,
+		runtime:  config.TrafficAlertRuntime{Revision: p.Revision, Episodes: map[string]config.TrafficAlertEpisode{}},
+	}
+
+	serverSide, clientSide := net.Pipe()
+	defer func() {
+		_ = serverSide.Close()
+		_ = clientSide.Close()
+	}()
+	sConn := ipc.NewFrameConn(serverSide, nil, nil)
+	c.registerFrameConn(sConn)
+	defer c.unregisterFrameConn(sConn)
+
+	c.checkTrafficAlerts(context.Background())
+	if len(c.current.TrafficAlerts.GetNotices()) != 1 {
+		t.Fatalf("expected 1 active notice after first check, got %v", c.current.TrafficAlerts.GetNotices())
+	}
+	firstID := c.current.TrafficAlerts.Notices[0].Id
+
+	c.checkTrafficAlerts(context.Background())
+	if len(c.current.TrafficAlerts.GetNotices()) != 1 || c.current.TrafficAlerts.Notices[0].Id != firstID {
+		t.Fatalf("expected same notice ID on repeat check, got %v", c.current.TrafficAlerts.GetNotices())
+	}
+
+	_ = clientSide.SetReadDeadline(time.Now().Add(80 * time.Millisecond))
+	for {
+		frame, err := ipc.ReadFrame(clientSide)
+		if err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				break
+			}
+			t.Fatalf("unexpected frame read error: %v", err)
+		}
+		if frame.MsgType == ipc.DaemonMsgUserAlert {
+			t.Fatalf("checkTrafficAlerts must not broadcast UserAlert (402): %s", string(frame.Payload))
+		}
+	}
+}
+
+func TestTrafficAlertSettingsEditPreservesActiveEpisodes(t *testing.T) {
+	t.Parallel()
+	c, _ := routingController(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	store := config.NewTrafficAlertStore(dir, uint32(os.Geteuid()))
+	p := config.DefaultTrafficAlertSettings()
+	p.Enabled = true
+	if err := store.SaveSettings(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	ep := config.TrafficAlertEpisode{
+		Latest: config.TrafficAlertNotice{
+			ID:            "notice-keep-1",
+			Key:           "app:example:u",
+			Source:        "Example",
+			SourceKind:    "app",
+			Direction:     "upload",
+			WindowSeconds: 300,
+			Bytes:         150,
+			Threshold:     100,
+			Until:         trafficEpoch,
+		},
+	}
+	rt := config.TrafficAlertRuntime{
+		Revision: p.Revision,
+		Episodes: map[string]config.TrafficAlertEpisode{"app:example:u": ep},
+	}
+	if err := store.SaveRuntime(context.Background(), rt); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.ConfigureTrafficAlerts(ctx, dir, uint32(os.Geteuid()))
+	defer func() { _ = c.CloseTrafficAlerts(context.Background()) }()
+
+	p.Short.Upload = 120_000_000
+	saved, err := c.SaveTrafficAlertSettings(ctx, alertSettingsProto(p))
+	if err != nil {
+		t.Fatalf("save edited threshold: %v", err)
+	}
+	if len(saved.ActiveNoticeIds) != 1 || saved.ActiveNoticeIds[0] != "notice-keep-1" {
+		t.Fatalf("expected active episode preserved on edit, got %v", saved.ActiveNoticeIds)
+	}
+	loaded, err := store.LoadRuntime()
+	if err != nil {
+		t.Fatalf("load runtime: %v", err)
+	}
+	if loaded.Revision != saved.Settings.Revision || len(loaded.Episodes) != 1 || loaded.Episodes["app:example:u"].Latest.ID != "notice-keep-1" {
+		t.Fatalf("expected persisted runtime updated to rev %d preserving episode, got %+v", saved.Settings.Revision, loaded)
+	}
+
+	p.Revision = saved.Settings.Revision
+	p.Enabled = false
+	disabled, err := c.SaveTrafficAlertSettings(ctx, alertSettingsProto(p))
+	if err != nil {
+		t.Fatalf("save disable: %v", err)
+	}
+	if len(disabled.ActiveNoticeIds) != 0 {
+		t.Fatalf("expected active episodes cleared on disable, got %v", disabled.ActiveNoticeIds)
 	}
 }

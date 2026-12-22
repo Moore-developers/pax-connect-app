@@ -490,7 +490,8 @@ final class MenuBarController: NSObject {
 
   static func relayEngineUserAlert(_ payload: Data) {
     guard let alert = try? JSONDecoder().decode(EngineUserAlertPayload.self, from: payload),
-      !alert.title.isEmpty
+      !alert.title.isEmpty,
+      !alert.id.hasPrefix("pax.traffic.")
     else { return }
     let content = UNMutableNotificationContent()
     content.title = alert.title

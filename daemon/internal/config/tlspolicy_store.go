@@ -93,6 +93,38 @@ func (s *TLSPolicyStore) validStat(info os.FileInfo) (tlsFileStamp, bool) {
 	}, true
 }
 
+var (
+	storeEffectiveUID = os.Geteuid
+	storeFileChown    = func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }
+)
+
+func ensureOwnedPrivateFile(file *os.File, owner uint32) error {
+	if owner == 0 {
+		return storeFileChown(file, 0, 0)
+	}
+	if storeEffectiveUID() == 0 {
+		if err := storeFileChown(file, int(owner), -1); err != nil {
+			return err
+		}
+		return file.Chmod(0600)
+	}
+	return nil
+}
+
+func healRootOwnedPrivateFile(file *os.File, info os.FileInfo, owner uint32) (os.FileInfo, error) {
+	if info == nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || owner == 0 || storeEffectiveUID() != 0 {
+		return info, nil
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || st.Uid != 0 {
+		return info, nil
+	}
+	if err := storeFileChown(file, int(owner), -1); err != nil {
+		return info, err
+	}
+	return file.Stat()
+}
+
 func (s *TLSPolicyStore) read() (TLSPolicies, error) {
 	if !s.parentOK() {
 		s.invalidateCache()
@@ -110,6 +142,11 @@ func (s *TLSPolicyStore) read() (TLSPolicies, error) {
 	file := os.NewFile(uintptr(fd), "tls-policies")
 	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
+	if err != nil {
+		s.invalidateCache()
+		return TLSPolicies{}, ErrTLSStore
+	}
+	info, err = healRootOwnedPrivateFile(file, info, s.owner)
 	if err != nil {
 		s.invalidateCache()
 		return TLSPolicies{}, ErrTLSStore
@@ -171,11 +208,9 @@ func (s *TLSPolicyStore) save(ctx context.Context, doc TLSPolicies) error {
 	}
 	name := file.Name()
 	defer func() { _ = os.Remove(name) }()
-	if s.owner == 0 {
-		if file.Chown(0, 0) != nil {
-			_ = file.Close()
-			return ErrTLSSave
-		}
+	if ensureOwnedPrivateFile(file, s.owner) != nil {
+		_ = file.Close()
+		return ErrTLSSave
 	}
 	if _, err = file.Write(data); err != nil {
 		_ = file.Close()

@@ -2,6 +2,52 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.1.2",
+      "date": "2026-12-22",
+      "zh": {
+        "headline": "修复编辑线路权限异常、流量提醒重复弹窗与分流规则未及时断开旧连接的问题，并统一线路页今日流量视觉样式",
+        "highlights": [
+          {
+            "title": "修复连续编辑线路提示权限不安全的问题",
+            "detail": "修复特权后台引擎 pax-engine 写入 routes.json 与 tls-policies.json 时未将文件属主归还给当前用户的问题，并在读取时自动修复此前被写成 root 属主的配置文件，彻底消除二次改名/编辑线路触发「线路校验设置文件损坏或权限不安全」及冷启动读库失败。"
+          },
+          {
+            "title": "根治流量提醒频繁重复弹窗",
+            "detail": "收口引擎每 30 秒重复广播与双通道通知冲突，修复投递取消竞态并提前注册通知委托；开启状态下调整阈值时保留当前活跃告警记录，不再引发全量重弹。"
+          },
+          {
+            "title": "分流规则改动即时断开匹配旧连接",
+            "detail": "新增、修改或删除用户分流规则（屏蔽、直连、代理及指定固定线路）和编辑固定线路时，立即关闭已匹配的存量长连接并在必要时自动重载核心，避免旧连接继续绕过新规则。"
+          },
+          {
+            "title": "统一线路管理「今日流量」图形样式",
+            "detail": "将线路管理表格「今日流量」列替换为全局通用的渐变双段流量组件，与流量监控页保持一致的箭头颜色、单位格式与视觉风格。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Fixed route-editing permission errors, repeated traffic-alert notifications, and stale connections after routing rule edits, and unified the Routes today-traffic visual bar",
+        "highlights": [
+          {
+            "title": "Fixed Route-Editing Permission Errors",
+            "detail": "Fixed privileged pax-engine writing routes.json and tls-policies.json without transferring ownership back to the desktop user, and added automatic self-healing on root reads—eliminating tls_policy_store_invalid failures on consecutive route edits and unreadable catalogs on unprivileged cold starts."
+          },
+          {
+            "title": "Eliminated Repeated Traffic Alert Notifications",
+            "detail": "Stopped the engine from rebroadcasting active episodes every 30 seconds over the secondary alert channel, guarded the menu-bar relay against legacy helper duplicates, fixed an in-flight delivery cancellation race, registered the notification delegate at launch, and preserved active episodes when editing thresholds while enabled."
+          },
+          {
+            "title": "Closed Stale Connections Immediately on Rule & Route Edits",
+            "detail": "Adding, modifying, or removing user routing rules (block, direct, proxy, or fixed route) and updating fixed routes now immediately closes matching active connections and reloads the core when needed so existing streams do not bypass new rules."
+          },
+          {
+            "title": "Unified Routes Today-Traffic Bar",
+            "detail": "Replaced the custom flat bar in the Routes table Today Traffic column with the shared gradient dual-segment transfer component used across Traffic Monitoring for consistent arrows, byte units, and visual hierarchy."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.1",
       "date": "2026-12-20",
       "zh": {
