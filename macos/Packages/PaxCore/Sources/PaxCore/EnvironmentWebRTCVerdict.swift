@@ -90,16 +90,28 @@ extension EnvironmentDiagnosticPresentation {
       || sample.rtcState == "failed"
     let failureSummary = context.text(
       timedOut ? "environment.webrtc.timeout" : "environment.webrtc.failed")
-    if stun.contains(where: { $0.state == "blocked" })
-      && !stun.contains(where: { $0.state == "proxy" })
-    {
+    let hasDirectStun = stun.contains(where: { $0.state == "direct" })
+    let hasProxyStun = stun.contains(where: { $0.state == "proxy" })
+    let hasBlockedStun = stun.contains(where: { $0.state == "blocked" })
+    if hasDirectStun {
       return verdict(
-        context.text("environment_evidence.661a67f342"), .pending,
+        context.text("environment_evidence.webrtc_direct_bypass"), .difference,
+        summary: context.text("environment.webrtc.direct_bypass"))
+    }
+    if hasBlockedStun && !hasProxyStun {
+      return verdict(
+        context.text("environment_evidence.661a67f342"), .matching,
         summary: context.text("environment.webrtc.blocked"))
     }
-    if broken && stun.contains(where: { $0.state == "proxy" }) {
+    if hasProxyStun {
+      if broken {
+        return verdict(
+          context.text("environment_evidence.c244987ba2"), .matching,
+          summary: context.text("environment.webrtc.guarded_no_udp"))
+      }
       return verdict(
-        context.text("environment_evidence.c244987ba2"), .pending, summary: failureSummary)
+        context.text("environment_evidence.webrtc_guarded_proxy"), .matching,
+        summary: context.text("environment.webrtc.guarded"))
     }
     if broken {
       return verdict(
@@ -202,6 +214,27 @@ extension EnvironmentDiagnosticPresentation {
         + [item.route, item.source, item.process].filter { !$0.isEmpty }).joined(separator: " · ")
     }
     return (sentences.joined(separator: "，"), details)
+  }
+
+  /// Formats the engine's native 20-byte UDP STUN relay capability probe for details.
+  public static func macUDPStunDetail(
+    _ mac: EnvironmentDiagnosticReport.Sample?, context: PresentationContext = .chinese
+  ) -> String? {
+    guard let check = mac?.checks?.first(where: { $0.kind == "udp_stun" }) else { return nil }
+    switch check.state {
+    case "observed":
+      return context.text(
+        "environment_evidence.udp_stun_supported",
+        ["arg0": check.value, "arg1": String(check.durationMS)])
+    case "timeout":
+      return context.text(
+        "environment_evidence.udp_stun_unsupported",
+        ["arg0": String(check.durationMS)])
+    default:
+      return context.text(
+        "environment_evidence.udp_stun_failed",
+        ["arg0": checkProblem(check.errorCode, context: context)])
+    }
   }
 
   static func timeText(_ date: Date) -> String {

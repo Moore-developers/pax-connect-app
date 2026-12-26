@@ -160,6 +160,7 @@ func (s *Store) sources() ([]source, map[string]string) {
 func (s *Store) Scan(ctx context.Context) (result error) {
 	s.scanMu.Lock()
 	defer s.scanMu.Unlock()
+	s.clearDirtySessions()
 	if s.RebuildRequired() {
 		return nil
 	}

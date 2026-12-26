@@ -93,4 +93,7 @@ public struct AISessionAnalysis: Sendable {
       retainedFrom: Date(timeIntervalSince1970: Double(p.retainedFromMs) / 1000),
       limits: p.hasLimits ? AISessionLimits(p.limits) : nil)
   }
+  public static func decode(serializedBytes data: Data) throws -> AISessionAnalysis {
+    AISessionAnalysis(try Pax_V1_AIUsageAnalysis(serializedBytes: data))
+  }
 }

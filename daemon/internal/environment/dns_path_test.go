@@ -118,3 +118,30 @@ func TestDNSPathRemoteDelegationRequiresProxyResponseAndExactNames(t *testing.T)
 		t.Fatal("suffix lookalike counted", got)
 	}
 }
+
+func TestDNSPathAllowsLocalSyntheticAlongsideVerifiedRemoteProxy(t *testing.T) {
+	names, flows, from, to := dnsFixture()
+	for i := range flows {
+		flows[i].Upstream = ""
+		flows[i].Pool = "remote"
+		flows[i].RemoteProxy, flows[i].Responded = true, true
+		flows[i].RemoteRoute = "US AT&T"
+	}
+	// Add local FakeIP + predefined HTTPS NOERROR flows and a duplicate unanswered proxy attempt.
+	for _, name := range names {
+		flows = append(flows, DNSFlow{Domain: name, StartedAt: from, LocalSynthetic: true})
+	}
+	flows = append(flows, DNSFlow{Domain: names[0], StartedAt: from, Outbound: "proxy", RemoteProxy: true, Responded: false})
+	got := DNSPathChecks(names, flows, true, from, to)
+	if got[0].State != "proxy" || !strings.Contains(got[0].Value, `"observed":12,"unverified":0`) {
+		t.Fatalf("local synthetic replies poisoned verified 12/12 remote_proxy: %+v", got)
+	}
+	// Local synthetic alone without remote_proxy or upstream proof must never confirm.
+	onlySynthetic := make([]DNSFlow, len(names))
+	for i, name := range names {
+		onlySynthetic[i] = DNSFlow{Domain: name, StartedAt: from, LocalSynthetic: true}
+	}
+	if got := DNSPathChecks(names, onlySynthetic, true, from, to); got[0].State != "unobserved" {
+		t.Fatalf("synthetic-only flows confirmed without egress evidence: %+v", got)
+	}
+}

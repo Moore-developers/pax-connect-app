@@ -342,6 +342,145 @@ func TestOpenBackfillsUnpricedAntigravityHeliumAndTieredRows(t *testing.T) {
 	}
 }
 
+func TestAntigravityClosedWALDatabaseIngestAndCatalog(t *testing.T) {
+	ctx := context.Background()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceDir := filepath.Join(home, ".gemini", antigravity, "conversations")
+	if err := os.MkdirAll(sourceDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	session := "aaaaaaaa-1234-1234-1234-123456789abc"
+	path := filepath.Join(sourceDir, session+".db")
+	now := time.Date(2026, 12, 26, 1, 15, 0, 0, time.UTC)
+
+	seedClosedWAL := func(dbPath string) {
+		t.Helper()
+		db, err := sql.Open("sqlite", dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.SetMaxOpenConns(1)
+		if _, err := db.Exec(`
+			PRAGMA journal_mode=WAL;
+			PRAGMA user_version=1;
+			CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+			CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type, status, step_format, metadata BLOB);
+		`); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+		usage := agyVarint(nil, 1, 1532)
+		usage = agyVarint(usage, 2, 1000)
+		usage = agyVarint(usage, 3, 100)
+		usage = agyVarint(usage, 5, 2000)
+		usage = agyBytes(usage, 11, []byte("closed-wal-resp-1"))
+		timestamp := agyVarint(nil, 1, uint64(now.Unix()))
+		step := agyBytes(nil, 7, timestamp)
+		step = agyBytes(step, 9, usage)
+		chat := agyBytes(nil, 4, usage)
+		chat = agyBytes(chat, 19, []byte("gemini-4-neon"))
+		if _, err := db.Exec("INSERT INTO gen_metadata VALUES (1,?)", agyBytes(nil, 1, chat)); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("INSERT INTO steps VALUES (1,15,3,0,?)", step); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		// macOS libsqlite3 may persist empty -wal/-shm files on close; upstream SQLite
+		// (used by Antigravity) unlinks them on clean close.
+		for _, suffix := range []string{"-wal", "-shm"} {
+			_ = os.Remove(dbPath + suffix)
+			if _, err := os.Stat(dbPath + suffix); !os.IsNotExist(err) {
+				t.Fatalf("expected clean closed WAL DB without %s, stat err=%v", suffix, err)
+			}
+		}
+	}
+	seedClosedWAL(path)
+
+	summaryPath := filepath.Join(filepath.Dir(sourceDir), "conversation_summaries.db")
+	summary, err := sql.Open("sqlite", summaryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary.SetMaxOpenConns(1)
+	if _, err := summary.Exec(`
+		PRAGMA journal_mode=WAL;
+		PRAGMA user_version=3;
+		CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, last_modified_time TEXT);
+		INSERT INTO conversation_summaries VALUES (?, 'Closed WAL title', '2026-12-26 01:15:00+00:00');
+		PRAGMA wal_checkpoint(TRUNCATE);
+	`, session); err != nil {
+		_ = summary.Close()
+		t.Fatal(err)
+	}
+	if err := summary.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_ = os.Remove(summaryPath + suffix)
+		if _, err := os.Stat(summaryPath + suffix); !os.IsNotExist(err) {
+			t.Fatalf("expected clean closed summary WAL DB without %s, stat err=%v", suffix, err)
+		}
+	}
+
+	opts := Options{Directory: filepath.Join(home, "pax"), Home: home, Owner: uint32(os.Geteuid()), Now: func() time.Time { return now }}
+	store, err := Open(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close(ctx) }()
+
+	if err := store.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	log, err := store.List(ctx, Query{From: now.Add(-time.Hour).UnixMilli(), To: now.Add(time.Hour).UnixMilli(), CLI: antigravity})
+	if err != nil || log.All != 1 || log.Total.Input != 3000 || log.Total.Output != 100 {
+		t.Fatalf("closed WAL ingest failed: all=%d total=%+v err=%v", log.All, log.Total, err)
+	}
+	catalog, err := store.ListSessions(ctx, SessionCatalogQuery{CLI: antigravity})
+	if err != nil || len(catalog.Items) != 1 || catalog.Items[0].Title != "Closed WAL title" {
+		t.Fatalf("closed WAL catalog title failed: %+v err=%v", catalog, err)
+	}
+	// Read-only scan must not materialize -wal/-shm sidecars on closed source DBs.
+	for _, base := range []string{path, summaryPath} {
+		for _, suffix := range []string{"-wal", "-shm"} {
+			if _, err := os.Stat(base + suffix); !os.IsNotExist(err) {
+				t.Fatalf("scan mutated closed source DB by creating %s%s", base, suffix)
+			}
+		}
+	}
+
+	// Safety boundary: when a -wal sidecar exists without -shm in a read-only directory
+	// (so normal mode=ro hits SQLITE_CANTOPEN), withAgyDB must NOT fall back to immutable=1.
+	roDir := filepath.Join(home, "ro-wal")
+	if err := os.MkdirAll(roDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(roDir, 0700) })
+	crashPath := filepath.Join(roDir, "bbbbbbbb-1234-1234-1234-123456789abc.db")
+	seedClosedWAL(crashPath)
+	if err := os.WriteFile(crashPath+"-wal", []byte("uncheckpointed-wal-bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(roDir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	if err := withAgyDB(ctx, crashPath, 1, func(*sql.Tx) error { return nil }); err == nil {
+		t.Fatalf("expected withAgyDB to refuse immutable fallback when -wal sidecar exists without -shm")
+	}
+}
+
 func agyBytes(buf []byte, field protowire.Number, value []byte) []byte {
 	return protowire.AppendBytes(protowire.AppendTag(buf, field, protowire.BytesType), value)
 }

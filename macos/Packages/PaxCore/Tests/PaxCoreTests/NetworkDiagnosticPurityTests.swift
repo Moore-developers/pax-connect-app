@@ -353,4 +353,61 @@ import Testing
     #expect(tabs[2].rows[1].id == "probe_gemini_api")
     #expect(tabs[2].rows[1].tone == .matching)
   }
+
+  @Test("Cloudflare 三字码翻译为可读地名，Mac 5 次稳态采样自动补齐波动曲线")
+  func edgeCatalogAndMacSteadyFallback() throws {
+    let pack = try #require(LanguageCatalog.bundled().packs[.english])
+    let en = PresentationContext(language: .english, messages: pack.messages)
+
+    #expect(CloudflareEdgeCatalog.shortName(for: "EWR") == "纽约")
+    #expect(CloudflareEdgeCatalog.shortName(for: "LAX") == "洛杉矶")
+    #expect(CloudflareEdgeCatalog.shortName(for: "ZZZ") == "节点 ZZZ")
+    #expect(CloudflareEdgeCatalog.tooltip(for: "EWR").contains("EWR"))
+    #expect(CloudflareEdgeCatalog.shortName(for: "EWR", context: en) == "Newark")
+    #expect(CloudflareEdgeCatalog.shortName(for: "ZZZ", context: en) == "POP ZZZ")
+
+    let env = EnvironmentDiagnosticReport(
+      .with {
+        $0.complete = true
+        $0.mac = .with {
+          $0.complete = true
+          $0.checks = [
+            .with {
+              $0.kind = "steady_cloudflare"
+              $0.target = "www.cloudflare.com"
+              $0.state = "observed"
+              $0.value = "edge=EWR;samples=620,180,195,188,210"
+              $0.durationMs = 195
+            },
+            .with {
+              $0.kind = "steady_google"
+              $0.target = "www.google.com"
+              $0.state = "observed"
+              $0.value = "samples=410,120,132,126,128"
+              $0.durationMs = 128
+            },
+          ]
+        }
+        $0.browser = .with {
+          $0.complete = true
+          $0.checks = [
+            .with { $0.kind = "echo_ipip"; $0.state = "observed"; $0.value = "14.19.1.1"; $0.durationMs = 120 }
+          ]
+        }
+      })
+    let grid = NetworkDiagnosticConnectivityPresentation.model(
+      routeReport: nil, environmentReport: env, includeDomesticReference: true,
+      routeReportStale: true)
+    let cf = try #require(grid.items.first { $0.id == "cloudflare" })
+    #expect(cf.samples == [620, 180, 195, 188, 210])
+    #expect(cf.firstMS == 620)
+    #expect(cf.edgeCode == "EWR")
+    #expect(cf.edgeLabel == "纽约")
+    #expect(cf.edgeTooltip.contains("EWR"))
+    #expect(cf.jitterMS > 0)
+
+    let domestic = try #require(grid.items.first { $0.id == "domestic" })
+    #expect(domestic.edgeCode.isEmpty)
+    #expect(domestic.edgeLabel.isEmpty)
+  }
 }

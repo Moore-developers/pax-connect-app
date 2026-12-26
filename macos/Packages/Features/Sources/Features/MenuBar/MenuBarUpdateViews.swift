@@ -2,242 +2,438 @@ import AppKit
 import PaxCore
 import PaxUI
 
+/// Persistent L2 editorial update popover view.
+/// Header & expandable highlights stay mounted while download/verify/ready progress updates
+/// strictly in place (zero view teardown, zero scroll jump, true 120fps `PaxShareBar`).
 @MainActor
-enum MenuBarUpdateViews {
-  /// High-contrast opaque secondary ink for light frosted popovers over arbitrary wallpapers.
-  static let crispSecondaryTextColor = NSColor(srgbRed: 0.29, green: 0.31, blue: 0.35, alpha: 1.0)
+final class MenuBarUpdatePopoverView: NSView {
+  static let contentWidth: CGFloat = 340
+  static let popoverWidth: CGFloat = 376
+  private static let maxNotesHeight: CGFloat = 264
 
-  static func makeScrollableNotes(_ content: NSView, width: CGFloat, maxHeight: CGFloat) -> NSView {
-    content.translatesAutoresizingMaskIntoConstraints = false
-    let measureHost = FlippedDocView()
-    measureHost.addSubview(content)
+  private let rootStack = NSStackView()
+  let titleLabel = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 14, weight: .semibold))
+  let subtitleLabel = PaxText.label(
+    "", font: .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular), secondary: true)
+  let notesLinkBtn = NSButton(title: "", target: nil, action: nil)
+
+  private let notesSlot = NSView()
+  private let notesStack = NSStackView()
+  private var notesScrollView: NSScrollView?
+  private var notesHeightConstraint: NSLayoutConstraint?
+
+  let noticeBox = UpdateSemanticStrip()
+
+  let progressContainer = NSStackView()
+  let progressLeadingLabel = PaxText.label(
+    "", font: .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold))
+  let progressTrailingLabel = PaxText.label(
+    "", font: .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular), secondary: true)
+  let progressBar = PaxShareBar(
+    segments: [PaxChartSegment("download", value: 0.015)],
+    colors: [PaxTheme.Color.accent],
+    gradient: true,
+    total: 1.0)
+  let cancelDownloadBtn = NSButton(title: "", target: nil, action: nil)
+
+  let footerSep = UpdateHairlineView()
+  let secondaryBtn = UpdateOverlayButton(.secondary, title: "")
+  let primaryBtn = UpdateOverlayButton(.primaryBlue, title: "")
+
+  var renderedNotesKey: String = ""
+  private var highlightRows: [UpdateHighlightRowView] = []
+  weak var boundStore: AppUpdateStore?
+  var currentContext: PresentationContext = .chinese
+  private let onDismissPopover: () -> Void
+  private let onRequestResize: () -> Void
+
+  init(
+    onDismissPopover: @escaping () -> Void,
+    onRequestResize: @escaping () -> Void
+  ) {
+    self.onDismissPopover = onDismissPopover
+    self.onRequestResize = onRequestResize
+    super.init(frame: .zero)
+    appearance = UpdateLightPalette.appearance
+    translatesAutoresizingMaskIntoConstraints = false
+    widthAnchor.constraint(equalToConstant: Self.contentWidth).isActive = true
+    buildSkeleton()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("代码构建") }
+
+  private func buildSkeleton() {
+    rootStack.orientation = .vertical
+    rootStack.alignment = .leading
+    rootStack.spacing = 12
+    rootStack.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(rootStack)
     NSLayoutConstraint.activate([
-      content.leadingAnchor.constraint(equalTo: measureHost.leadingAnchor),
-      content.trailingAnchor.constraint(equalTo: measureHost.trailingAnchor),
-      content.topAnchor.constraint(equalTo: measureHost.topAnchor),
-      content.bottomAnchor.constraint(equalTo: measureHost.bottomAnchor),
-      content.widthAnchor.constraint(equalToConstant: width),
+      rootStack.leadingAnchor.constraint(equalTo: leadingAnchor),
+      rootStack.trailingAnchor.constraint(equalTo: trailingAnchor),
+      rootStack.topAnchor.constraint(equalTo: topAnchor),
+      rootStack.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
-    measureHost.layoutSubtreeIfNeeded()
-    let naturalHeight = ceil(content.fittingSize.height)
-    if naturalHeight <= maxHeight + 1 {
-      return measureHost
+
+    // Zone 1: Identity header
+    let appIcon = NSImageView(image: NSApp.applicationIconImage)
+    appIcon.imageScaling = .scaleProportionallyUpOrDown
+    appIcon.translatesAutoresizingMaskIntoConstraints = false
+    appIcon.widthAnchor.constraint(equalToConstant: 34).isActive = true
+    appIcon.heightAnchor.constraint(equalToConstant: 34).isActive = true
+
+    titleLabel.textColor = UpdateLightPalette.inkPrimary
+    titleLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+    titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+    notesLinkBtn.isBordered = false
+    notesLinkBtn.font = PaxTheme.Typography.label(size: 11.5, weight: .medium)
+    notesLinkBtn.contentTintColor = UpdateLightPalette.accentBlue
+    notesLinkBtn.setContentHuggingPriority(.required, for: .horizontal)
+    notesLinkBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
+    notesLinkBtn.target = self
+    notesLinkBtn.action = #selector(openFullReleaseNotes)
+
+    let topSpacer = NSView()
+    topSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    topSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    topSpacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 8).isActive = true
+
+    let topLine = NSStackView(views: [titleLabel, topSpacer, notesLinkBtn])
+    topLine.orientation = .horizontal
+    topLine.alignment = .firstBaseline
+    topLine.spacing = 6
+
+    subtitleLabel.textColor = UpdateLightPalette.inkSecondary
+    subtitleLabel.lineBreakMode = .byTruncatingTail
+    subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    let titleCol = NSStackView(views: [topLine, subtitleLabel])
+    titleCol.orientation = .vertical
+    titleCol.alignment = .leading
+    titleCol.spacing = 3
+    topLine.widthAnchor.constraint(equalTo: titleCol.widthAnchor).isActive = true
+    subtitleLabel.widthAnchor.constraint(equalTo: titleCol.widthAnchor).isActive = true
+
+    let headerRow = NSStackView(views: [appIcon, titleCol])
+    headerRow.orientation = .horizontal
+    headerRow.alignment = .centerY
+    headerRow.spacing = 12
+    rootStack.addArrangedSubview(headerRow)
+    headerRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+    rootStack.setCustomSpacing(14, after: headerRow)
+
+    let headSep = UpdateHairlineView()
+    rootStack.addArrangedSubview(headSep)
+    headSep.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+    rootStack.setCustomSpacing(10, after: headSep)
+
+    // Zone 2: Editorial scannable highlights container
+    notesSlot.translatesAutoresizingMaskIntoConstraints = false
+    notesStack.orientation = .vertical
+    notesStack.alignment = .leading
+    notesStack.spacing = 6
+    notesStack.translatesAutoresizingMaskIntoConstraints = false
+    rootStack.addArrangedSubview(notesSlot)
+    notesSlot.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+    rootStack.setCustomSpacing(12, after: notesSlot)
+
+    // Zone 3a: Pre-flight / Verified / Error semantic notice strip
+    noticeBox.translatesAutoresizingMaskIntoConstraints = false
+    noticeBox.isHidden = true
+    rootStack.addArrangedSubview(noticeBox)
+    noticeBox.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+
+    // Zone 3b: In-place 120fps download / verify progress strip
+    progressContainer.orientation = .vertical
+    progressContainer.alignment = .leading
+    progressContainer.spacing = 8
+    progressContainer.isHidden = true
+
+    let progressTopSep = UpdateHairlineView()
+    progressContainer.addArrangedSubview(progressTopSep)
+    progressTopSep.widthAnchor.constraint(equalTo: progressContainer.widthAnchor).isActive = true
+    progressContainer.setCustomSpacing(12, after: progressTopSep)
+
+    progressLeadingLabel.textColor = UpdateLightPalette.inkPrimary
+    progressTrailingLabel.textColor = UpdateLightPalette.inkSecondary
+    let progressSpacer = NSView()
+    progressSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    progressSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let progressMetaRow = NSStackView(views: [
+      progressLeadingLabel, progressSpacer, progressTrailingLabel,
+    ])
+    progressMetaRow.orientation = .horizontal
+    progressMetaRow.alignment = .firstBaseline
+    progressMetaRow.spacing = 8
+
+    progressBar.translatesAutoresizingMaskIntoConstraints = false
+    progressBar.heightAnchor.constraint(equalToConstant: 6).isActive = true
+
+    cancelDownloadBtn.isBordered = false
+    cancelDownloadBtn.image = NSImage(
+      systemSymbolName: "xmark.circle.fill", accessibilityDescription: nil)
+    cancelDownloadBtn.symbolConfiguration = .init(pointSize: 13.5, weight: .regular)
+    cancelDownloadBtn.contentTintColor = UpdateLightPalette.inkTertiary
+    cancelDownloadBtn.translatesAutoresizingMaskIntoConstraints = false
+    cancelDownloadBtn.widthAnchor.constraint(equalToConstant: 18).isActive = true
+    cancelDownloadBtn.heightAnchor.constraint(equalToConstant: 18).isActive = true
+    cancelDownloadBtn.target = self
+    cancelDownloadBtn.action = #selector(handleCancelDownload)
+
+    let barRow = NSStackView(views: [progressBar, cancelDownloadBtn])
+    barRow.orientation = .horizontal
+    barRow.alignment = .centerY
+    barRow.spacing = 8
+
+    progressContainer.addArrangedSubview(progressMetaRow)
+    progressContainer.addArrangedSubview(barRow)
+    progressMetaRow.widthAnchor.constraint(equalTo: progressContainer.widthAnchor).isActive = true
+    barRow.widthAnchor.constraint(equalTo: progressContainer.widthAnchor).isActive = true
+
+    rootStack.addArrangedSubview(progressContainer)
+    progressContainer.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+
+    // Zone 4: Stable action footer
+    rootStack.addArrangedSubview(footerSep)
+    footerSep.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+    rootStack.setCustomSpacing(12, after: footerSep)
+
+    secondaryBtn.target = self
+    secondaryBtn.action = #selector(handleSecondaryAction(_:))
+
+    primaryBtn.keyEquivalent = "\r"
+    primaryBtn.target = self
+    primaryBtn.action = #selector(handlePrimaryAction)
+
+    let footerRow = NSStackView(views: [secondaryBtn, NSView(), primaryBtn])
+    footerRow.orientation = .horizontal
+    footerRow.alignment = .centerY
+    footerRow.spacing = 8
+    rootStack.addArrangedSubview(footerRow)
+    footerRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+  }
+
+  func measuredPopoverSize(insets: NSEdgeInsets) -> NSSize {
+    layoutSubtreeIfNeeded()
+    let fitHeight = ceil(fittingSize.height + insets.top + insets.bottom)
+    return NSSize(width: Self.popoverWidth, height: min(540, max(220, fitHeight)))
+  }
+
+  func rebuildNotes(
+    store: AppUpdateStore, feed: AppUpdateFeed?, pending: [ReleaseHistoryEntry],
+    context: PresentationContext, isEnglish: Bool
+  ) {
+    highlightRows.removeAll()
+    for view in notesStack.arrangedSubviews {
+      notesStack.removeArrangedSubview(view)
+      view.removeFromSuperview()
     }
 
-    // Re-host inside a compact inner NSScrollView with right gutter for scroller so header & footer stay pinned.
-    let scrollWidth = width
-    let contentWidth = scrollWidth - 10
-    content.removeFromSuperview()
-    let doc = FlippedDocView()
-    doc.addSubview(content)
+    let entries: [ReleaseHistoryEntry]
+    if !pending.isEmpty {
+      entries = pending
+    } else if let entry = feed?.asHistoryEntry() {
+      entries = [entry]
+    } else {
+      entries = Array(store.mergedHistory().prefix(1))
+    }
+
+    let expandCopy = context.text("about.update.prompt_expand")
+    let collapseCopy = context.text("about.update.prompt_collapse")
+    let targetVer = feed?.version ?? store.currentVersion
+
+    if entries.count > 1 {
+      let multiLabel = PaxText.label(
+        context.text("about.update.multi_version_badge", ["count": "\(entries.count)"]),
+        font: PaxTheme.Typography.label(size: 11, weight: .medium), secondary: true)
+      notesStack.addArrangedSubview(multiLabel)
+    }
+
+    for (entryIdx, entry) in entries.enumerated() {
+      if entryIdx > 0 {
+        let sep = UpdateHairlineView()
+        notesStack.addArrangedSubview(sep)
+        sep.widthAnchor.constraint(equalTo: notesStack.widthAnchor).isActive = true
+      }
+      if entries.count > 1 && (entryIdx > 0 || entry.version != targetVer) {
+        let verLabel = PaxText.label(
+          "v\(entry.version)" + (entry.date.isEmpty ? "" : " · \(entry.date)"),
+          font: .monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold), secondary: true)
+        notesStack.addArrangedSubview(verLabel)
+      }
+      let notes = entry.localizedNotes(isEnglish: isEnglish)
+      if notes.highlights.isEmpty && !notes.headline.isEmpty {
+        let summary = PaxText.label(
+          notes.headline, font: PaxTheme.Typography.label(size: 12, weight: .regular),
+          secondary: true, wrapping: true)
+        summary.preferredMaxLayoutWidth = Self.contentWidth - 8
+        notesStack.addArrangedSubview(summary)
+      } else {
+        for (itemIdx, item) in notes.highlights.enumerated() {
+          let row = UpdateHighlightRowView(
+            title: item.title,
+            detail: item.detail,
+            accentDot: entryIdx == 0 && itemIdx == 0,
+            expandLabel: expandCopy,
+            collapseLabel: collapseCopy
+          ) { [weak self] in
+            self?.relayoutNotesContainer()
+            self?.onRequestResize()
+          }
+          highlightRows.append(row)
+          notesStack.addArrangedSubview(row)
+          row.widthAnchor.constraint(equalTo: notesStack.widthAnchor).isActive = true
+        }
+      }
+    }
+    relayoutNotesContainer()
+  }
+
+  private func relayoutNotesContainer() {
+    let previousScrollY = notesScrollView?.contentView.bounds.origin.y ?? 0
+    for row in highlightRows { row.resetHover() }
+    notesScrollView?.removeFromSuperview()
+    notesScrollView = nil
+    notesStack.removeFromSuperview()
+    notesHeightConstraint?.isActive = false
+    notesHeightConstraint = nil
+
+    for row in highlightRows { row.updateWrapWidth(Self.contentWidth) }
+    let measureDoc = UpdateFlippedView()
+    measureDoc.addSubview(notesStack)
     NSLayoutConstraint.activate([
-      content.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
-      content.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -10),
-      content.topAnchor.constraint(equalTo: doc.topAnchor),
-      content.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
-      content.widthAnchor.constraint(equalToConstant: contentWidth),
+      notesStack.leadingAnchor.constraint(equalTo: measureDoc.leadingAnchor),
+      notesStack.trailingAnchor.constraint(equalTo: measureDoc.trailingAnchor),
+      notesStack.topAnchor.constraint(equalTo: measureDoc.topAnchor),
+      notesStack.bottomAnchor.constraint(equalTo: measureDoc.bottomAnchor),
+      notesStack.widthAnchor.constraint(equalToConstant: Self.contentWidth),
+    ])
+    measureDoc.layoutSubtreeIfNeeded()
+    let naturalHeight = ceil(notesStack.fittingSize.height)
+
+    if naturalHeight <= Self.maxNotesHeight + 1 {
+      notesStack.removeFromSuperview()
+      notesSlot.addSubview(notesStack)
+      NSLayoutConstraint.activate([
+        notesStack.leadingAnchor.constraint(equalTo: notesSlot.leadingAnchor),
+        notesStack.trailingAnchor.constraint(equalTo: notesSlot.trailingAnchor),
+        notesStack.topAnchor.constraint(equalTo: notesSlot.topAnchor),
+        notesStack.bottomAnchor.constraint(equalTo: notesSlot.bottomAnchor),
+      ])
+      return
+    }
+
+    notesStack.removeFromSuperview()
+    let innerWidth = Self.contentWidth - 10
+    for row in highlightRows { row.updateWrapWidth(innerWidth) }
+    let doc = UpdateFlippedView()
+    doc.addSubview(notesStack)
+    NSLayoutConstraint.activate([
+      notesStack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+      notesStack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -10),
+      notesStack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 4),
+      notesStack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -4),
+      notesStack.widthAnchor.constraint(equalToConstant: innerWidth),
     ])
     doc.layoutSubtreeIfNeeded()
-    let docHeight = ceil(content.fittingSize.height)
-    doc.frame = NSRect(x: 0, y: 0, width: scrollWidth, height: docHeight)
+    let docHeight = ceil(notesStack.fittingSize.height) + 8
+    doc.frame = NSRect(x: 0, y: 0, width: Self.contentWidth, height: docHeight)
 
-    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: scrollWidth, height: maxHeight))
+    let scroll = NSScrollView(
+      frame: NSRect(x: 0, y: 0, width: Self.contentWidth, height: Self.maxNotesHeight))
     scroll.translatesAutoresizingMaskIntoConstraints = false
     scroll.drawsBackground = false
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true
     scroll.scrollerStyle = .overlay
     scroll.documentView = doc
-    doc.scroll(.zero)
-    scroll.heightAnchor.constraint(equalToConstant: maxHeight).isActive = true
-    return scroll
-  }
+    let maxY = max(0, docHeight - Self.maxNotesHeight)
+    doc.scroll(NSPoint(x: 0, y: min(previousScrollY, maxY)))
 
-  static func makeBanner(
-    version: String, headline: String, viewHint: String,
-    onOpen: @escaping () -> Void, onDismiss: @escaping () -> Void
-  ) -> NSView {
-    let icon = NSImageView(image: NSApp.applicationIconImage)
-    icon.imageScaling = .scaleProportionallyUpOrDown
-    icon.translatesAutoresizingMaskIntoConstraints = false
-    icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: 18).isActive = true
-
-    let ver = PaxToneBadge("v\(version)", tone: .success)
-    ver.compact = true
-    ver.setContentHuggingPriority(.required, for: .horizontal)
-
-    let text = PaxText.label(headline, font: PaxTheme.Typography.label(size: 12.5, weight: .medium))
-    text.textColor = .labelColor
-    text.lineBreakMode = .byTruncatingTail
-    text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-    let viewLabel = PaxText.label(
-      "\(viewHint) ›", font: PaxTheme.Typography.label(size: 12, weight: .semibold))
-    viewLabel.textColor = .controlAccentColor
-    viewLabel.setContentHuggingPriority(.required, for: .horizontal)
-    viewLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-    let closeBtn = NSButton(
-      image: NSImage(systemSymbolName: "xmark", accessibilityDescription: nil) ?? NSImage(),
-      target: nil, action: nil)
-    closeBtn.isBordered = false
-    closeBtn.contentTintColor = .tertiaryLabelColor
-    closeBtn.setContentHuggingPriority(.required, for: .horizontal)
-
-    let clickable = BannerClickView(onClick: onOpen)
-    let inner = NSStackView(views: [icon, ver, text, viewLabel])
-    inner.orientation = .horizontal
-    inner.alignment = .centerY
-    inner.spacing = 8
-    inner.translatesAutoresizingMaskIntoConstraints = false
-    clickable.addSubview(inner)
+    notesSlot.addSubview(scroll)
+    let heightConstraint = scroll.heightAnchor.constraint(equalToConstant: Self.maxNotesHeight)
+    notesHeightConstraint = heightConstraint
     NSLayoutConstraint.activate([
-      inner.leadingAnchor.constraint(equalTo: clickable.leadingAnchor),
-      inner.trailingAnchor.constraint(equalTo: clickable.trailingAnchor),
-      inner.topAnchor.constraint(equalTo: clickable.topAnchor),
-      inner.bottomAnchor.constraint(equalTo: clickable.bottomAnchor),
+      scroll.leadingAnchor.constraint(equalTo: notesSlot.leadingAnchor),
+      scroll.trailingAnchor.constraint(equalTo: notesSlot.trailingAnchor),
+      scroll.topAnchor.constraint(equalTo: notesSlot.topAnchor),
+      scroll.bottomAnchor.constraint(equalTo: notesSlot.bottomAnchor),
+      heightConstraint,
     ])
-
-    attachAction(to: closeBtn, key: "paxCloseRelay", block: onDismiss)
-
-    let row = NSStackView(views: [clickable, closeBtn])
-    row.orientation = .horizontal
-    row.alignment = .centerY
-    row.spacing = 8
-
-    let card = PaxCard(insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
-    card.contentView = row
-    return card
+    notesScrollView = scroll
   }
 
-  static func makeHeadlineStrip(_ text: String) -> NSView {
-    let strip = TintedRoundedView(
-      radius: 10,
-      color: NSColor.controlAccentColor.withAlphaComponent(0.07),
-      borderColor: NSColor.controlAccentColor.withAlphaComponent(0.14))
-    let icon = NSImageView()
-    let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-    icon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)?
-      .withSymbolConfiguration(cfg)
-    icon.contentTintColor = .controlAccentColor
-    icon.setContentHuggingPriority(.required, for: .horizontal)
-
-    let label = PaxText.label(
-      text, font: .systemFont(ofSize: 12.5, weight: .semibold), wrapping: true)
-    label.textColor = .labelColor
-    label.preferredMaxLayoutWidth = 296
-
-    let row = NSStackView(views: [icon, label])
-    row.orientation = .horizontal
-    row.alignment = .firstBaseline
-    row.spacing = 8
-    row.translatesAutoresizingMaskIntoConstraints = false
-    strip.addSubview(row)
-    NSLayoutConstraint.activate([
-      row.leadingAnchor.constraint(equalTo: strip.leadingAnchor, constant: 10),
-      row.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -10),
-      row.topAnchor.constraint(equalTo: strip.topAnchor, constant: 8),
-      row.bottomAnchor.constraint(equalTo: strip.bottomAnchor, constant: -8),
-    ])
-    return strip
+  @objc private func openFullReleaseNotes() {
+    boundStore?.openAllReleasesPage()
   }
 
-  static func makeHighlightRow(symbol: String, title: String, detail: String) -> NSView {
-    let iconBox = TintedRoundedView(
-      radius: 7, color: NSColor.controlAccentColor.withAlphaComponent(0.10))
-    iconBox.translatesAutoresizingMaskIntoConstraints = false
-    iconBox.widthAnchor.constraint(equalToConstant: 24).isActive = true
-    iconBox.heightAnchor.constraint(equalToConstant: 24).isActive = true
-
-    let icon = NSImageView()
-    let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-    icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-      .withSymbolConfiguration(cfg)
-    icon.contentTintColor = .controlAccentColor
-    icon.translatesAutoresizingMaskIntoConstraints = false
-    iconBox.addSubview(icon)
-    NSLayoutConstraint.activate([
-      icon.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
-      icon.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
-    ])
-
-    let titleLabel = PaxText.label(
-      title, font: .systemFont(ofSize: 12.5, weight: .semibold), wrapping: true)
-    titleLabel.textColor = .labelColor
-    titleLabel.preferredMaxLayoutWidth = 300
-
-    let detailLabel = PaxText.label(
-      detail, font: .systemFont(ofSize: 11.5, weight: .regular), wrapping: true)
-    detailLabel.textColor = crispSecondaryTextColor
-    detailLabel.preferredMaxLayoutWidth = 300
-
-    let textCol = NSStackView(views: [titleLabel, detailLabel])
-    textCol.orientation = .vertical
-    textCol.alignment = .leading
-    textCol.spacing = 2
-
-    let row = NSStackView(views: [iconBox, textCol])
-    row.orientation = .horizontal
-    row.alignment = .top
-    row.spacing = 10
-    return row
+  @objc private func handleCancelDownload() {
+    boundStore?.cancelDownload()
   }
 
-  static func attachAction(to button: NSButton, key: String, block: @escaping () -> Void) {
-    let relay = ActionRelay(block)
-    button.target = relay
-    button.action = #selector(ActionRelay.invoke)
-    objc_setAssociatedObject(button, key, relay, .OBJC_ASSOCIATION_RETAIN)
-  }
-}
-
-private final class TintedRoundedView: NSView {
-  private let radius: CGFloat
-  private let fillColor: NSColor
-  private let borderColor: NSColor?
-  init(radius: CGFloat, color: NSColor, borderColor: NSColor? = nil) {
-    self.radius = radius
-    self.fillColor = color
-    self.borderColor = borderColor
-    super.init(frame: .zero)
-    wantsLayer = true
-  }
-  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-  override func draw(_ dirtyRect: NSRect) {
-    let path = NSBezierPath(
-      roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: radius, yRadius: radius)
-    fillColor.setFill()
-    path.fill()
-    if let borderColor {
-      borderColor.setStroke()
-      path.lineWidth = 0.5
-      path.stroke()
+  @objc private func handlePrimaryAction() {
+    guard let store = boundStore else { return }
+    switch store.state {
+    case .available, .failed:
+      store.downloadAvailableUpdate()
+    case .readyToInstall:
+      store.installReadyUpdate()
+    default:
+      store.checkNow()
     }
   }
-}
 
-@MainActor
-private final class BannerClickView: NSView {
-  private let onClick: () -> Void
-  init(onClick: @escaping () -> Void) {
-    self.onClick = onClick
-    super.init(frame: .zero)
+  @objc private func handleSecondaryAction(_ sender: NSButton) {
+    guard let store = boundStore else {
+      onDismissPopover()
+      return
+    }
+    switch store.state {
+    case .downloading, .verifying, .installing:
+      onDismissPopover()
+    case .readyToInstall(let feed, _, _):
+      store.dismissReadyPrompt(for: feed.version)
+      onDismissPopover()
+    default:
+      guard let version = store.activeFeed()?.version else {
+        onDismissPopover()
+        return
+      }
+      let menu = NSMenu()
+      menu.appearance = UpdateLightPalette.appearance
+      let snoozeItem = NSMenuItem(
+        title: currentContext.text("about.update.prompt_snooze_24h"),
+        action: #selector(handleSnooze24h), keyEquivalent: "")
+      snoozeItem.target = self
+      snoozeItem.representedObject = version
+      menu.addItem(snoozeItem)
+
+      let skipItem = NSMenuItem(
+        title: currentContext.text("about.update.prompt_skip_version", ["version": version]),
+        action: #selector(handleSkipVersion), keyEquivalent: "")
+      skipItem.target = self
+      skipItem.representedObject = version
+      menu.addItem(skipItem)
+
+      menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
   }
-  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-  override func mouseUp(with event: NSEvent) {
-    if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick() }
+
+  @objc private func handleSnooze24h(_ sender: NSMenuItem) {
+    if let version = sender.representedObject as? String {
+      boundStore?.snoozePrompt(for: version)
+    }
+    onDismissPopover()
   }
-  override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-}
 
-@MainActor
-private final class ActionRelay: NSObject {
-  private let block: () -> Void
-  init(_ block: @escaping () -> Void) { self.block = block }
-  @objc func invoke() { block() }
-}
-
-private final class FlippedDocView: NSView {
-  override var isFlipped: Bool { true }
+  @objc private func handleSkipVersion(_ sender: NSMenuItem) {
+    if let version = sender.representedObject as? String {
+      boundStore?.skipVersion(version)
+    }
+    onDismissPopover()
+  }
 }

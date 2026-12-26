@@ -77,7 +77,8 @@ final class AppUpdateDriver {
       installUpdate: { feed, artifacts in
         try await self.performInstall(feed: feed, artifacts: artifacts)
       },
-      openReleasePage: { url in NSWorkspace.shared.open(url) })
+      openReleasePage: { url in NSWorkspace.shared.open(url) },
+      previewEngineUpgrade: { feed in Self.previewEngineUpgrade(for: feed) })
     // 1. Cold-launch check (2s delay); no dedicated polling Task.
     Task { [weak store] in
       try? await Task.sleep(for: .seconds(2))
@@ -164,7 +165,8 @@ final class AppUpdateDriver {
           stagedApp: nil, verifiedDMG: URL(fileURLWithPath: "/tmp/PaxConnect-1.8.1-arm64.dmg"))
       },
       installUpdate: { _, _ in .cancelled },
-      openReleasePage: { url in NSWorkspace.shared.open(url) })
+      openReleasePage: { url in NSWorkspace.shared.open(url) },
+      previewEngineUpgrade: { _ in .upToDate })
     Task { @MainActor [weak store] in
       try? await Task.sleep(for: .milliseconds(400))
       store?.checkNow()
@@ -217,6 +219,19 @@ final class AppUpdateDriver {
     throw lastError
   }
 
+  private static func previewEngineUpgrade(for feed: AppUpdateFeed) -> EngineUpgradeKind? {
+    guard EngineDaemonInstaller.isLaunchDaemonInstalled,
+      let fp = feed.engineFingerprint, !fp.isEmpty,
+      let proto = feed.engineProtocol, proto > 0
+    else {
+      return nil
+    }
+    let installed = EngineDaemonInstaller.readBinaryIdentity(at: EngineDaemonInstaller.helperPath)
+    return EngineCompatibility.evaluate(
+      installed: installed,
+      target: EngineIdentity(fingerprint: fp, protocolVersion: proto))
+  }
+
   nonisolated private static func downloadAndVerify(
     feed: AppUpdateFeed, publicKeyBase64: String,
     onProgress: @escaping @Sendable (AppUpdateDownloadProgress) -> Void
@@ -236,8 +251,14 @@ final class AppUpdateDriver {
       at: cacheRoot, withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
     let dmgURL = cacheRoot.appendingPathComponent("PaxConnect-\(feed.version)-arm64.dmg")
-    try await AppUpdateDownloader.download(
-      from: url, to: dmgURL, expectedSize: feed.size, onProgress: onProgress)
+    do {
+      try await AppUpdateDownloader.download(
+        from: url, to: dmgURL, expectedSize: feed.size, onProgress: onProgress)
+    } catch {
+      try? FileManager.default.removeItem(at: cacheRoot)
+      throw error
+    }
+    try Task.checkCancellation()
     onProgress(AppUpdateDownloadProgress(fraction: 1.0, bytesWritten: feed.size, totalBytes: feed.size))
 
     guard

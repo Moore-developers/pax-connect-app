@@ -133,6 +133,9 @@ public struct AISessionLimitRow: Equatable, Sendable {
     unpriced = Int(p.unpriced)
     subagents = Int(p.subagents)
   }
+  public static func decode(serializedBytes data: Data) throws -> AISessionLimitRow {
+    AISessionLimitRow(try Pax_V1_AIUsageLimitRow(serializedBytes: data))
+  }
 }
 public struct AISessionLimitClientSummary: Equatable, Sendable {
   public let cli: String
@@ -296,5 +299,20 @@ public struct AISessionLimits: Equatable, Sendable {
     secondary = p.secondary.map(AISessionLimitRow.init)
     trend = p.hasTrend ? AISessionLimitTrend(p.trend) : nil
     agentsIncomplete = p.agentsIncomplete
+  }
+  private init(
+    summary: AISessionLimitSummary, primary: [AISessionLimitRow], secondary: [AISessionLimitRow],
+    trend: AISessionLimitTrend?, agentsIncomplete: Bool
+  ) {
+    self.summary = summary
+    self.primary = primary
+    self.secondary = secondary
+    self.trend = trend
+    self.agentsIncomplete = agentsIncomplete
+  }
+  public static func rollups(_ rows: [AISessionLimitRow]) -> AISessionLimits {
+    AISessionLimits(
+      summary: AISessionLimitSummary(Pax_V1_AIUsageLimitSummary()),
+      primary: rows, secondary: [], trend: nil, agentsIncomplete: false)
   }
 }

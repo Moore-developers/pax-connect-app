@@ -12,6 +12,11 @@ import PaxUI
   private var workbench: NetworkDiagnosticView?
   private lazy var progressView = NetworkDiagnosticProgressView(context: interfaceCopy.context)
   private var refreshButton: PaxRouteButton?
+  private var shareButton: PaxRouteButton?
+  private var shareFeedbackTask: Task<Void, Never>?
+  private var starHintBar: DiagnosticShareStarHintBar?
+  private var sharePopover: NSPopover?
+  private var keyMonitor: Any?
   private var observedEnvironmentBoundary: String?
   private var observedBoundary: String?
   private var task: Task<Void, Never>?
@@ -32,14 +37,24 @@ import PaxUI
 
   override func loadView() {
     super.loadView()
+    let share = PaxRouteButton(
+      self.interfaceCopy.text("diagnostic.share.button"),
+      symbol: "square.and.arrow.up",
+      style: .secondary,
+      target: self,
+      action: #selector(openSharePreview))
+    share.setAccessibilityIdentifier("network-diagnostic-share")
+    shareButton = share
     let refresh = button(
       self.interfaceCopy.text("action.diagnostic.start"), #selector(recheck), primary: true)
     refresh.setAccessibilityIdentifier("network-diagnostic-run")
     refreshButton = refresh
     pane.identityActions.insertArrangedSubview(refresh, at: 0)
+    pane.identityActions.insertArrangedSubview(share, at: 0)
     pane.header.addArrangedSubview(progressView)
     progressView.widthAnchor.constraint(equalTo: pane.header.widthAnchor).isActive = true
     progressView.onResize = { [weak self] in self?.pane.invalidateContentSize() }
+    installShareShortcutMonitor()
     if let network = store.network {
       network.topic = 0
       let content = NetworkDiagnosticView(
@@ -120,6 +135,12 @@ import PaxUI
         : self.interfaceCopy.text("interface_detail.a13550662f")
     refreshButton?.isEnabled = network != nil
     refreshButton?.isLoading = activeBusy
+    let canShare = hasRecord && !activeBusy
+    shareButton?.isEnabled = canShare
+    shareButton?.toolTip =
+      canShare
+      ? self.interfaceCopy.text("diagnostic.share.button_tip")
+      : self.interfaceCopy.text("diagnostic.share.disabled_tip")
     let messages = [
       network?.message(context: interfaceCopy.context),
       environment?.message(context: interfaceCopy.context),
@@ -145,9 +166,100 @@ import PaxUI
       network.startAll()
     }
   }
+  private var currentFallbackProxyMode: String {
+    connection?.connection == .connected ? "rule" : "direct"
+  }
+
+  @objc private func openSharePreview() {
+    guard let network = store.network, let anchor = shareButton, anchor.isEnabled else { return }
+    if sharePopover?.isShown == true {
+      sharePopover?.close()
+      return
+    }
+    let controller = NetworkDiagnosticSharePopover(
+      store: network,
+      fallbackProxyMode: currentFallbackProxyMode,
+      context: interfaceCopy.context
+    ) { [weak self] message in
+      self?.showShareCopiedFeedback(message)
+    }
+    let pop = NSPopover()
+    pop.behavior = .transient
+    pop.contentViewController = controller
+    pop.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+    sharePopover = pop
+  }
+
+  private func showShareCopiedFeedback(_ message: String) {
+    shareFeedbackTask?.cancel()
+    shareButton?.title = message
+    shareButton?.image = PaxRouteIcon.image("checkmark", size: PaxTheme.Routes.metaFont)
+    showOneTimeStarHintIfNeeded()
+    shareFeedbackTask = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(2))
+      guard let self, !Task.isCancelled else { return }
+      self.shareButton?.title = self.interfaceCopy.text("diagnostic.share.button")
+      self.shareButton?.image = PaxRouteIcon.image(
+        "square.and.arrow.up", size: PaxTheme.Routes.metaFont)
+    }
+  }
+
+  private func showOneTimeStarHintIfNeeded() {
+    guard starHintBar == nil, ShareStarHintPreferences.shared.shouldShowHint else { return }
+    ShareStarHintPreferences.shared.markDismissed()
+    let bar = DiagnosticShareStarHintBar(
+      context: interfaceCopy.context,
+      onOpenGitHub: { [weak self] in
+        NSWorkspace.shared.open(DiagnosticShareCardBuilder.githubRepoURL)
+        self?.hideStarHint()
+      },
+      onDismiss: { [weak self] in
+        self?.hideStarHint()
+      })
+    starHintBar = bar
+    pane.header.addArrangedSubview(bar)
+    bar.widthAnchor.constraint(equalTo: pane.header.widthAnchor).isActive = true
+    pane.invalidateContentSize()
+  }
+
+  private func hideStarHint() {
+    guard let bar = starHintBar else { return }
+    starHintBar = nil
+    pane.header.removeArrangedSubview(bar)
+    bar.removeFromSuperview()
+    pane.invalidateContentSize()
+  }
+
+  private func installShareShortcutMonitor() {
+    guard keyMonitor == nil else { return }
+    keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      guard let self,
+        let window = self.view.window,
+        event.window === window
+      else { return event }
+      let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+      if flags == [.command, .shift],
+        event.charactersIgnoringModifiers?.lowercased() == "c",
+        self.shareButton?.isEnabled == true
+      {
+        self.openSharePreview()
+        return nil
+      }
+      return event
+    }
+  }
+
   private func clear() {
     guard !retainedOnClose else { return }
     retainedOnClose = true
+    shareFeedbackTask?.cancel()
+    shareFeedbackTask = nil
+    sharePopover?.close()
+    sharePopover = nil
+    if let monitor = keyMonitor {
+      NSEvent.removeMonitor(monitor)
+      keyMonitor = nil
+    }
     progressView.invalidate()
     task?.cancel()
     task = nil

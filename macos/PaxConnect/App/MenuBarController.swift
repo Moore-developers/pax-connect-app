@@ -95,6 +95,8 @@ final class MenuBarController: NSObject {
     withObservationTracking {
       _ = updateStore.state
       _ = updateStore.dismissedPromptVersion
+      _ = updateStore.snoozedPromptVersion
+      _ = updateStore.dismissedReadyPromptVersion
       _ = languageContext()
     } onChange: { [weak self, weak updateStore] in
       Task { @MainActor [weak self, weak updateStore] in
@@ -330,6 +332,8 @@ final class MenuBarController: NSObject {
   @objc private func openStatusMenu(_ sender: NSStatusBarButton) {
     if updateOverlay.isPopoverShown {
       updateOverlay.closeAll()
+    } else {
+      updateOverlay.dismissBannerIfNeeded()
     }
     shmIdleParked = false
     consecutiveZeroTicks = 0
@@ -408,6 +412,10 @@ final class MenuBarController: NSObject {
 
     menu.addItem(.separator())
 
+    if let updateItem = makeUpdateMenuItem() {
+      menu.addItem(updateItem)
+    }
+
     let openItem = NSMenuItem(
       title: strings.openPaxConnect, action: #selector(openMainWindow), keyEquivalent: "")
     openItem.target = self
@@ -468,6 +476,48 @@ final class MenuBarController: NSObject {
   @objc private func openMainWindow() {
     guard !isTerminating else { return }
     onOpenDestination(.openMainWindow)
+  }
+
+  private func makeUpdateMenuItem() -> NSMenuItem? {
+    guard let updateStore = boundUpdateStore else { return nil }
+    let ctx = languageContext()
+    let title: String
+    let symbol: String
+    switch updateStore.state {
+    case .available(let feed):
+      title = ctx.text("about.update.menu_available", ["version": feed.version])
+      symbol = "arrow.down.circle.fill"
+    case .failed(_, let feed?):
+      title = ctx.text("about.update.menu_available", ["version": feed.version])
+      symbol = "arrow.down.circle"
+    case .downloading(let feed, let progress, _):
+      let pct = Int((progress * 100).rounded())
+      title = ctx.text(
+        "about.update.menu_downloading", ["version": feed.version, "percent": "\(pct)"])
+      symbol = "arrow.down.circle"
+    case .verifying(let feed):
+      title = ctx.text("about.update.menu_verifying", ["version": feed.version])
+      symbol = "checkmark.shield"
+    case .readyToInstall(let feed, _, _):
+      title = ctx.text("about.update.menu_ready", ["version": feed.version])
+      symbol = "arrow.triangle.2.circlepath.circle.fill"
+    default:
+      return nil
+    }
+    let item = NSMenuItem(title: title, action: #selector(openUpdatePopover), keyEquivalent: "")
+    item.target = self
+    item.image = symbolIcon(symbol)
+    item.isEnabled = !isTerminating
+    item.identifier = NSUserInterfaceItemIdentifier("menu-update-entry")
+    return item
+  }
+
+  @objc private func openUpdatePopover() {
+    guard !isTerminating, let updateStore = boundUpdateStore, let button = statusItem.button else {
+      return
+    }
+    updateOverlay.openConfirmationPopover(
+      store: updateStore, statusButton: button, context: languageContext())
   }
 
   @objc private func showProblems() {

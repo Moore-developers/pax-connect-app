@@ -100,22 +100,65 @@ import Testing
     let done = P.webRTCVerdict(r.browser, pending: false)
     #expect(done.route == "旧记录未采集线路证据")
   }
-  @Test("规则 3、4、5：阻断、经代理无 UDP、其余")
+  @Test("规则 3、4、5：阻断、经代理无 UDP、直连绕过、其余")
   func noPublicCandidates() {
     let blocked = verdict(report(state: "empty", checks: [route("blocked", "")]))
-    #expect(blocked.conclusion == "泄露风险待确认 · 探测被规则阻断，未取得公网地址")
-    #expect(blocked.tone == .pending)
+    #expect(blocked.conclusion == "未发现公网地址泄露 · STUN 已被规则阻断，无公网候选暴露")
+    #expect(blocked.summary == "已防护 · STUN 已阻断")
+    #expect(blocked.tone == .matching)
     let timeout = check(
       "rtc_stun", target: "stun", state: "timeout", error: "rtc_gathering_timeout")
     let proxied = verdict(report(state: "complete", checks: [timeout, route("proxy")]))
-    #expect(proxied.conclusion == "泄露风险待确认 · 探测经代理但未返回地址（代理可能不支持 UDP）")
-    #expect(proxied.tone == .pending)
-    #expect(proxied.summary == "STUN 超时 · 泄露待确认")
-    let failed = verdict(report(state: "failed", checks: [timeout, route("direct", "")]))
+    #expect(proxied.conclusion == "未发现公网地址泄露 · STUN 已全量经代理且无公网暴露（当前节点未转发 UDP）")
+    #expect(proxied.tone == .matching)
+    #expect(proxied.summary == "已防护 · 无公网暴露（节点未转发 UDP）")
+    let proxiedMDNS = verdict(
+      report(addresses: ["abc.local"], state: "complete", checks: [route("proxy")]))
+    #expect(proxiedMDNS.tone == .matching)
+    #expect(proxiedMDNS.summary == "已防护 · 无公网暴露")
+    let directBypass = verdict(report(state: "failed", checks: [timeout, route("direct", "")]))
+    #expect(directBypass.tone == .difference)
+    #expect(directBypass.summary == "STUN 尝试直连 · 存在绕过风险")
+    let failed = verdict(report(state: "failed", checks: [timeout, route("unobserved", "")]))
     #expect(failed.tone == .failure)
     let rest = verdict(report(addresses: ["192.168.1.2"], state: "complete"))
     #expect(rest.conclusion == "泄露风险待确认 · 仅取得局域网 / mDNS 候选，未取得公网地址")
     #expect(rest.tone == .pending)
+  }
+  @Test("本机 UDP STUN 探测结果写入详情且不改变统一判断")
+  func macUDPStunDetailPresentation() {
+    let value = EnvironmentDiagnosticReport(
+      .with {
+        $0.mac = .with {
+          $0.complete = true
+          $0.checks = [
+            .with {
+              $0.kind = "udp_stun"
+              $0.target = "stun1.l.google.com:19302"
+              $0.state = "timeout"
+              $0.errorCode = "udp_stun_timeout"
+              $0.durationMs = 3500
+            }
+          ]
+        }
+        $0.browser = .with {
+          $0.complete = true
+          $0.ipv4 = "12.12.118.57"
+          $0.rtcAddresses = ["host.local"]
+          $0.rtcState = "complete"
+          $0.checks = [
+            check("rtc_cf", target: "stun.cloudflare.com:3478", state: "timeout", error: "rtc_server_701"),
+            route("proxy", "美国 AT&T 主线\tWebRTC出口限制\t\tChrome"),
+          ]
+        }
+      })
+    let row = P.assessedRows(value, local: nil, waiting: false).first { $0.kind == "webrtc" }
+    #expect(row?.tone == .matching)
+    #expect(row?.value == "已防护 · 无公网暴露（节点未转发 UDP）")
+    #expect(row?.detail.contains("节点 UDP 转发：未响应") == true)
+    #expect(
+      EnvironmentDiagnosticStore.sampleIssues(value.mac, ipv6Off: true, context: .chinese).isEmpty
+        == true)
   }
   @Test("线路证据单独成句")
   func routeSentence() {

@@ -75,8 +75,16 @@ import PaxClient
       },
       sessions: AISessionStore(
         query: { from, to, sessions, comparison in
-          try await helper.querySessionAnalysis(
+          if let cached = await direct.querySessionAnalysis(
+            from: from, to: to, sessions: sessions, comparison: comparison)
+          {
+            return cached
+          }
+          return try await helper.querySessionAnalysis(
             from: from, to: to, sessions: sessions, limitsOnly: true, comparison: comparison)
+        },
+        rollups: { keys, now in
+          await direct.querySessionRollups(keys: keys, now: now)
         },
         catalog: AISessionCatalogStore(query: { from, to, cli, query, pageToken, selected in
           if let local = await direct.querySessionCatalog(

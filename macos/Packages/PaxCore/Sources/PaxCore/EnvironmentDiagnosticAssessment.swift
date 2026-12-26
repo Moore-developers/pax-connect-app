@@ -92,7 +92,10 @@ extension EnvironmentDiagnosticPresentation {
         let verdict = webRTCVerdict(web, pending: web.complete != true && waiting, context: context)
         value = verdict.summary
         tone = verdict.tone
-        if includePhysical, let physical = verdict.physicalDetail { extra = physical }
+        var parts: [String] = []
+        if includePhysical, let physical = verdict.physicalDetail { parts.append(physical) }
+        if let udpDetail = macUDPStunDetail(mac, context: context) { parts.append(udpDetail) }
+        extra = parts.joined(separator: "\n")
       default: break
       }
       var detail = row.value + "\n" + row.detail + (extra.isEmpty ? "" : "\n" + extra)

@@ -149,15 +149,16 @@ public final class PaxStabilityBars: NSView {
     ctx.strokePath()
     ctx.restoreGState()
 
-    // Build point coordinates (single sample renders as a crisp full-width calm line)
-    let points: [CGPoint]
+    // Single sample: render a calm centered marker on the dashed reference line
+    // instead of a full-width horizontal stroke that mimics a zero-jitter curve.
     if plotSamples.count == 1 {
-      let y = yFor(valid[0])
-      points = [CGPoint(x: padX, y: y), CGPoint(x: bounds.width - padX, y: y)]
-    } else {
-      points = plotSamples.enumerated().compactMap { idx, ms in
-        ms > 0 ? CGPoint(x: xFor(idx), y: yFor(ms)) : nil
-      }
+      let centerPt = CGPoint(x: bounds.midX, y: medY)
+      drawNode(ctx, at: centerPt, color: strokeColor, radius: hoveredIndex == 0 ? 4.0 : 3.4)
+      return
+    }
+
+    let points = plotSamples.enumerated().compactMap { idx, ms in
+      ms > 0 ? CGPoint(x: xFor(idx), y: yFor(ms)) : nil
     }
     guard let firstPt = points.first, let lastPt = points.last else { return }
 

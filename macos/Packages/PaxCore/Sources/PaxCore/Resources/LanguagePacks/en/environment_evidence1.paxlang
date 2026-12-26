@@ -5,8 +5,14 @@
   "messages": {
     "environment_evidence.2356bb2b86": "Received {arg0} public candidates; verifying exits",
     "environment_evidence.284be5ff65": "Collecting browser candidate addresses",
-    "environment_evidence.661a67f342": "Leak risk unconfirmed · Probe blocked by rules; no public address received",
-    "environment_evidence.c244987ba2": "Leak risk unconfirmed · Probe proxied but returned no address (proxy may not support UDP)",
+    "environment_evidence.661a67f342": "No public address leak found · STUN blocked by rules with no public candidates exposed",
+    "environment_evidence.c244987ba2": "No public address leak found · STUN routed via proxy with no public candidates exposed (route does not relay UDP)",
+    "environment_evidence.webrtc_guarded_proxy": "No public address leak found · STUN routed via proxy with no public candidates exposed",
+    "environment_evidence.webrtc_direct_bypass": "Bypass risk detected · STUN attempted direct egress instead of proxy",
+    "environment_evidence.udp_stun_supported": "Route UDP relay: supported (exit {arg0} · {arg1} ms)",
+    "environment_evidence.udp_stun_unsupported": "Route UDP relay: no response ({arg0} ms timeout; route may not relay UDP)",
+    "environment_evidence.udp_stun_failed": "Route UDP relay: probe failed ({arg0})",
+    "environment_evidence.udp_stun_timeout_code": "UDP STUN probe timed out",
     "environment_evidence.be6d3493fd": "Leak risk unconfirmed · Probe failed or expired; unable to compare public addresses",
     "environment_evidence.292055cffb": "Leak risk unconfirmed · No candidate address received; leak protection cannot be confirmed",
     "environment_evidence.5b2707f29b": "Leak risk unconfirmed · Only LAN / mDNS candidates received; no public address",
@@ -33,7 +39,10 @@
     "environment_evidence.195f984a5c": "Direction unknown",
     "environment.webrtc.timeout": "STUN timed out · leak risk unknown",
     "environment.webrtc.failed": "Probe failed · leak risk unknown",
-    "environment.webrtc.blocked": "STUN blocked · leak risk unknown",
+    "environment.webrtc.blocked": "Protected · STUN blocked",
+    "environment.webrtc.guarded": "Protected · no public exposure",
+    "environment.webrtc.guarded_no_udp": "Protected · no public exposure (no UDP relay)",
+    "environment.webrtc.direct_bypass": "STUN direct attempt · bypass risk",
     "environment.webrtc.no_public": "No public candidate · leak risk unknown",
     "environment.webrtc.unsupported": "Unsupported by browser"
   }

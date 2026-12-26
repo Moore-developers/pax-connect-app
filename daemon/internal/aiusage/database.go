@@ -32,6 +32,8 @@ type Store struct {
 	stampMu           sync.Mutex
 	catalogStamp      uint64 // guarded by scanMu
 	catalogStampValid bool   // guarded by scanMu
+	dirtyMu           sync.Mutex
+	dirtySessions     map[SessionKey]struct{}
 	baselinesCache    *limitBaselinesCache
 	cancel            context.CancelFunc
 	done              chan struct{}

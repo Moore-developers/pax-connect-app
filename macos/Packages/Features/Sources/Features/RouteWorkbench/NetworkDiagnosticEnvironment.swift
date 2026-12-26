@@ -149,6 +149,9 @@ extension NetworkDiagnosticView {
           context: context)
         lines += [verdict.text] + verdict.routeDetails
         if let physical = verdict.physicalDetail { lines.append(physical) }
+        if let udpDetail = E.macUDPStunDetail(report.mac, context: context) {
+          lines.append(udpDetail)
+        }
         lines.append(
           context.text(
             "native_diagnostic.963e43ae47", ["arg0": String(describing: sample.rtcAddresses.count)])

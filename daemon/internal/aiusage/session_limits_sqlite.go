@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 )
 
 const limitBaselinesDDL = `CREATE TABLE IF NOT EXISTS limit_baselines_cache(
@@ -72,7 +71,7 @@ func (c *limitBaselinesCache) get(
 	c.mu.Unlock()
 
 	if w != nil {
-		go persistBaselinesBestEffort(w, rev, gen, retainedDay, lines)
+		persistBaselinesSync(w, rev, gen, retainedDay, lines)
 	}
 	return lines, nil
 }
@@ -93,7 +92,7 @@ func readPersistedBaselines(ctx context.Context, tx *sql.Tx, rev, gen uint64, re
 	return out, true
 }
 
-func persistBaselinesBestEffort(w *sql.DB, rev, gen uint64, retainedDay int64, lines map[string]*ModelLimit) {
+func persistBaselinesSync(w *sql.DB, rev, gen uint64, retainedDay int64, lines map[string]*ModelLimit) {
 	payload, err := json.Marshal(lines)
 	if err != nil || len(payload) == 0 {
 		return
@@ -125,7 +124,7 @@ func computeLimitBaselinesStreaming(ctx context.Context, tx *sql.Tx, retainedFro
 	}
 	totals := map[string]total{}
 	modelsSeen := map[string]struct{}{}
-	var d rawLimitDetails
+	var d parsedLimitDetails
 	for rows.Next() {
 		var model, detailsRaw string
 		var at, input, read, c0, c1, c2 int64
@@ -146,9 +145,7 @@ func computeLimitBaselinesStreaming(ctx context.Context, tx *sql.Tx, retainedFro
 		if detailsRaw == "" || detailsRaw == "{}" {
 			continue
 		}
-		d = rawLimitDetails{}
-		rawBytes := unsafe.Slice(unsafe.StringData(detailsRaw), len(detailsRaw))
-		if json.Unmarshal(rawBytes, &d) != nil || len(d.Prices[0]) == 0 || string(d.Prices[0]) == "null" {
+		if !parseRawLimitDetails(detailsRaw, &d) || !d.HasInputPrice {
 			continue
 		}
 		key := limitBaselineKey(model, at)
@@ -304,7 +301,7 @@ func (s *sqliteLimitSource) trendFacts(selected SessionKey, retainedFrom int64, 
 	prefix := selected.CLI + ":" + selected.Session + ":"
 	var out []limitFact
 	partial := false
-	var d rawLimitDetails
+	var d parsedLimitDetails
 	for rows.Next() {
 		f, ok := scanOneJoinedLimitFact(rows, s.graph, lines, &d)
 		if !ok {
@@ -325,7 +322,7 @@ func (s *sqliteLimitSource) trendFacts(selected SessionKey, retainedFrom int64, 
 func scanJoinedLimitFacts(rows *sql.Rows, g agentGraph, lines map[string]*ModelLimit, capRows int) ([]limitFact, bool) {
 	var out []limitFact
 	partial := false
-	var d rawLimitDetails
+	var d parsedLimitDetails
 	for rows.Next() {
 		if len(out) == capRows {
 			partial = true
@@ -338,7 +335,7 @@ func scanJoinedLimitFacts(rows *sql.Rows, g agentGraph, lines map[string]*ModelL
 	return out, partial
 }
 
-func scanOneJoinedLimitFact(rows *sql.Rows, g agentGraph, lines map[string]*ModelLimit, d *rawLimitDetails) (limitFact, bool) {
+func scanOneJoinedLimitFact(rows *sql.Rows, g agentGraph, lines map[string]*ModelLimit, d *parsedLimitDetails) (limitFact, bool) {
 	var f limitFact
 	var detailsRaw, turn, agent string
 	var compressed int
@@ -352,12 +349,10 @@ func scanOneJoinedLimitFact(rows *sql.Rows, g agentGraph, lines map[string]*Mode
 		return f, false
 	}
 	if detailsRaw != "" && detailsRaw != "{}" {
-		*d = rawLimitDetails{}
-		rawBytes := unsafe.Slice(unsafe.StringData(detailsRaw), len(detailsRaw))
-		if json.Unmarshal(rawBytes, d) == nil {
+		if parseRawLimitDetails(detailsRaw, d) {
 			r.Effort = d.ReasoningEffort
 			r.BilledCosts[0], r.BilledCosts[1], r.BilledCosts[2] = d.Billed[0], d.Billed[1], d.Billed[2]
-			if len(d.Prices[0]) > 0 && string(d.Prices[0]) != "null" && r.Model != "unknown" {
+			if d.HasInputPrice && r.Model != "unknown" {
 				r.PricedRequests = 1
 			}
 			if d.ServiceSource == "official_account" || d.ServiceSource == "unknown" {
@@ -398,14 +393,6 @@ func scanOneJoinedLimitFact(rows *sql.Rows, g agentGraph, lines map[string]*Mode
 	}
 	bindFactLine(&f, lines)
 	return f, true
-}
-
-type rawLimitDetails struct {
-	ServiceSource      string             `json:"ServiceSource"`
-	Prices             [1]json.RawMessage `json:"Prices"`
-	Billed             [3]int64           `json:"Billed"`
-	ReasoningEffort    string             `json:"ReasoningEffort"`
-	NativeContextLimit *int64             `json:"NativeContextLimit"`
 }
 
 func bindFactLine(f *limitFact, lines map[string]*ModelLimit) {

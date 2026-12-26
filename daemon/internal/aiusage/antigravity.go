@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/encoding/protowire"
+	"pax-connect/daemon/internal/sqlitedriver"
 )
 
 const antigravity = "antigravity"
@@ -270,26 +271,79 @@ func refineAntigravity(old, observed Request) (Request, bool) {
 	return old, changed
 }
 
-func withAgyDB(ctx context.Context, path string, wantVersion int, consume func(*sql.Tx) error) error {
-	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(300)"}
+func isSQLiteCantOpen(err error) bool {
+	code, ok := sqlitedriver.ErrorCode(err)
+	return ok && (code&0xff) == 14
+}
+
+func cleanClosedSQLiteStamp(path string) (stamp, bool) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return stamp{}, false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return stamp{}, false
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Lstat(path + suffix); !os.IsNotExist(err) {
+			return stamp{}, false
+		}
+	}
+	return stamp{int64(st.Ino), info.Size(), info.ModTime().UnixNano()}, true
+}
+
+func openReadOnlyTx(ctx context.Context, path, rawQuery string, consume func(*sql.Tx) error) error {
+	uri := url.URL{Scheme: "file", Path: path, RawQuery: rawQuery}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var version int
-	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+	return consume(tx)
+}
+
+// withReadOnlySQLite opens an external SQLite database strictly read-only.
+// Cleanly-closed WAL databases have neither -wal nor -shm sidecars on disk,
+// which makes macOS libsqlite3 reject SQLITE_OPEN_READONLY with SQLITE_CANTOPEN (14).
+// Fall back to immutable=1 only while both sidecars remain absent and the file stamp is stable.
+func withReadOnlySQLite(ctx context.Context, path string, busyTimeoutMs int, consume func(*sql.Tx) error) error {
+	baseQuery := fmt.Sprintf("mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(%d)", busyTimeoutMs)
+	err := openReadOnlyTx(ctx, path, baseQuery, consume)
+	if err == nil || !isSQLiteCantOpen(err) {
 		return err
 	}
-	if version != wantVersion {
+	before, clean := cleanClosedSQLiteStamp(path)
+	if !clean {
+		return err
+	}
+	if err = openReadOnlyTx(ctx, path, baseQuery+"&immutable=1", consume); err != nil {
+		return err
+	}
+	after, stillClean := cleanClosedSQLiteStamp(path)
+	if !stillClean || after != before {
 		return ErrUnavailable
 	}
-	return consume(tx)
+	return nil
+}
+
+func withAgyDB(ctx context.Context, path string, wantVersion int, consume func(*sql.Tx) error) error {
+	return withReadOnlySQLite(ctx, path, 300, func(tx *sql.Tx) error {
+		var version int
+		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+			return err
+		}
+		if version != wantVersion {
+			return ErrUnavailable
+		}
+		return consume(tx)
+	})
 }
 
 func readAgyRows(ctx context.Context, tx *sql.Tx, query string, visit func([]byte) error) error {

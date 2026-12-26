@@ -255,3 +255,57 @@ func TestEnvironmentBrowserCannotSetCompletionOrRawIPError(t *testing.T) {
 		t.Fatal("route header", got)
 	}
 }
+
+func TestMacGeminiChecksClassifyReachableAuthAndRegionBlock(t *testing.T) {
+	okClient := fixtureClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "gemini.google.com" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(`{"error":{"status":"PERMISSION_DENIED","reason":"API_KEY_INVALID"}}`))}, nil
+	})
+	if c := geminiWebCheck(context.Background(), okClient); c.State != "observed" || c.HTTPStatus != 200 {
+		t.Fatalf("expected gemini web observed: %+v", c)
+	}
+	if c := geminiAPICheck(context.Background(), okClient); c.State != "observed" || c.ErrorCode != "target_api_auth_required" {
+		t.Fatalf("expected gemini api gateway observed: %+v", c)
+	}
+	blockedClient := fixtureClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "gemini.google.com" {
+			return &http.Response{StatusCode: 302, Header: http.Header{"Location": {"https://gemini.google.com/faq"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(`{"error":{"status":"FAILED_PRECONDITION","message":"User location is not supported"}}`))}, nil
+	})
+	if c := geminiWebCheck(context.Background(), blockedClient); c.State != "failed" || c.ErrorCode != "target_region_blocked" {
+		t.Fatalf("expected gemini web region blocked: %+v", c)
+	}
+	if c := geminiAPICheck(context.Background(), blockedClient); c.State != "failed" || c.ErrorCode != "target_region_blocked" {
+		t.Fatalf("expected gemini api region blocked: %+v", c)
+	}
+}
+
+func TestSteadyChecksCollectFiveSamplesAndEdgeCode(t *testing.T) {
+	client := fixtureClient(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/cdn-cgi/trace") {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ip=12.12.118.57\ncolo=EWR\n"))}, nil
+		}
+		if r.URL.Host == "gemini.google.com" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+	})
+	checks := steadyChecks(context.Background(), client)
+	if len(checks) != len(steadyTargets) {
+		t.Fatalf("expected %d steady checks, got %d", len(steadyTargets), len(checks))
+	}
+	for _, c := range checks {
+		if c.State != "observed" {
+			t.Fatalf("expected observed for %s: %+v", c.Kind, c)
+		}
+		if !strings.Contains(c.Value, "samples=") || len(strings.Split(strings.Split(c.Value, "samples=")[1], ",")) != steadySampleCount {
+			t.Fatalf("expected %d samples for %s: %q", steadySampleCount, c.Kind, c.Value)
+		}
+		if (c.Kind == "steady_cloudflare" || c.Kind == "steady_claude" || c.Kind == "steady_chatgpt") && !strings.HasPrefix(c.Value, "edge=EWR;") {
+			t.Fatalf("expected edge=EWR prefix for %s: %q", c.Kind, c.Value)
+		}
+	}
+}

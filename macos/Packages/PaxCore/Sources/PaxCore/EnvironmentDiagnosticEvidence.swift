@@ -23,6 +23,7 @@ extension EnvironmentDiagnosticPresentation {
     case "rtc_api_unavailable": return context.text("environment_evidence.e00844ad1f")
     case "rtc_operation_failed": return context.text("environment_evidence.1f3b0f8c0c")
     case "rtc_gathering_timeout": return context.text("environment_evidence.1d3e3981e7")
+    case "udp_stun_timeout": return context.text("environment_evidence.udp_stun_timeout_code")
     case "": return context.text("environment_evidence.3fcad6415d")
     default: return NetworkDiagnosticPresentation.problem(code, context: context)
     }

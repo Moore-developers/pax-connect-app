@@ -24,7 +24,10 @@
     "environment_evidence.195f984a5c": "方向未知",
     "environment.webrtc.timeout": "STUN 超时 · 泄露待确认",
     "environment.webrtc.failed": "探测失败 · 泄露待确认",
-    "environment.webrtc.blocked": "STUN 被阻断 · 泄露待确认",
+    "environment.webrtc.blocked": "已防护 · STUN 已阻断",
+    "environment.webrtc.guarded": "已防护 · 无公网暴露",
+    "environment.webrtc.guarded_no_udp": "已防护 · 无公网暴露（节点未转发 UDP）",
+    "environment.webrtc.direct_bypass": "STUN 尝试直连 · 存在绕过风险",
     "environment.webrtc.no_public": "无公网候选 · 泄露待确认",
     "environment.webrtc.unsupported": "浏览器不支持"
   }

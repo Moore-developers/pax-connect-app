@@ -174,7 +174,10 @@ extension EnvironmentDiagnosticStore {
     let exit = EnvironmentDiagnosticPresentation.exitAssessment(checks, context: context)
     if exit.tone == .difference { issues.append(exit.text) }
     let failures = checks.filter {
-      ["failed", "timeout", "unsupported"].contains($0.state) && !(ipv6Off && $0.kind == "ipv6")
+      ["failed", "timeout", "unsupported"].contains($0.state)
+        && !(ipv6Off && $0.kind == "ipv6")
+        && $0.kind != "udp_stun"
+        && !$0.kind.hasPrefix("steady_")
     }
     for check in failures {
       let name: String
@@ -183,6 +186,7 @@ extension EnvironmentDiagnosticStore {
       case "ipv6": name = "IPv6"
       case "dns_session", "dns_query", "dns_result": name = "DNS"
       case "rtc_cf", "rtc_google", "rtc_stun": name = "WebRTC"
+      case "gemini_web", "gemini_api": name = "Gemini"
       case "intelligence": name = context.text("diagnostic_activity.df08456568")
       default:
         name =

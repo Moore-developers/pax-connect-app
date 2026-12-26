@@ -77,8 +77,10 @@ extension NetworkDiagnosticView {
     nameField.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
     var leftHeader: [NSView] = [dot, nameField]
-    if !item.edgeCode.isEmpty {
-      let edge = PaxToneBadge(item.edgeCode, tone: .neutral)
+    if !item.edgeLabel.isEmpty {
+      let edge = PaxToneBadge(item.edgeLabel, tone: .neutral)
+      edge.compact = true
+      edge.toolTip = item.edgeTooltip
       edge.setContentHuggingPriority(.required, for: .horizontal)
       leftHeader.append(edge)
     }
@@ -108,7 +110,10 @@ extension NetworkDiagnosticView {
       failLabel.font = PaxTheme.Typography.metric(size: 10.5, weight: .regular)
       footerRow = horizontal([failLabel, NSView()], spacing: 4)
     } else if item.samples.count <= 1 {
-      let singleLabel = text(context.text("diagnostic.conn.sub_single"), secondary: true)
+      let sampling = store.busy || store.currentEnvironment?.busy == true
+      let singleLabel = text(
+        context.text(sampling ? "diagnostic.conn.sub_sampling" : "diagnostic.conn.sub_single"),
+        secondary: true)
       singleLabel.font = PaxTheme.Typography.metric(size: 10.5, weight: .regular)
       footerRow = horizontal([singleLabel, NSView()], spacing: 4)
     } else {

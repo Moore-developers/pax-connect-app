@@ -13,7 +13,7 @@ import (
 
 // Flow is the read-only slice of a live connection fact that STUN route evidence needs.
 type Flow struct {
-	IP                                                         string
+	Domain, IP                                                 string
 	Port                                                       uint16
 	Transport, Direction, RouteName, RuleSource, Rule, Process string
 	StartedAt                                                  time.Time
@@ -47,10 +47,17 @@ func RouteStunChecks(flows []Flow, available bool, from, to time.Time) []Check {
 		if f.StartedAt.Before(from) || f.StartedAt.After(to) || !strings.EqualFold(f.Transport, "udp") {
 			continue
 		}
+		if isEngineUDPStunFlow(f) {
+			continue
+		}
 		if f.Port != 3478 && f.Port != 19302 && !strings.Contains(f.RuleSource, "WebRTC出口限制") {
 			continue
 		}
-		target := net.JoinHostPort(f.IP, strconv.Itoa(int(f.Port)))
+		host := f.IP
+		if host == "" {
+			host = f.Domain
+		}
+		target := net.JoinHostPort(host, strconv.Itoa(int(f.Port)))
 		if seen[target] || len(out) >= maxRouteStun {
 			continue
 		}
@@ -67,6 +74,15 @@ func RouteStunChecks(flows []Flow, available bool, from, to time.Time) []Check {
 		return []Check{{Kind: "route_stun", Target: "stun", State: "unobserved", At: time.Now()}}
 	}
 	return out
+}
+
+func isEngineUDPStunFlow(f Flow) bool {
+	domain := strings.ToLower(strings.TrimSuffix(f.Domain, "."))
+	if domain == "stun1.l.google.com" || domain == "stun2.l.google.com" {
+		return true
+	}
+	proc := strings.ToLower(f.Process)
+	return strings.Contains(proc, "pax-engine") || strings.Contains(proc, "pax-connectd")
 }
 
 func stunPortsSeen(checks []Check) bool {

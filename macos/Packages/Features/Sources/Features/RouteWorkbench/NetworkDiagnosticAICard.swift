@@ -14,6 +14,7 @@ extension NetworkDiagnosticView {
       (store.stale && environment?.report != nil && environment?.stale != true) ? nil : report
     let models = EnvironmentAIReadinessPresentation.tabs(
       sample: sample,
+      macSample: environment?.report?.mac,
       keychain: environment?.claudeKeychain,
       checkingKeychain: environment?.checkingClaudeKeychain == true,
       routeReport: freshRouteReport,

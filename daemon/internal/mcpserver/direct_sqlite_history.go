@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"pax-connect/daemon/internal/sqlitedriver"
 )
 
 func (s *Server) directSQLiteAllowed() bool {
@@ -39,27 +41,68 @@ func (s *Server) resolveHistoryDBPath(filename string) string {
 	return p
 }
 
-func openDirectReadOnlySQLite(dbPath string) (*sql.DB, bool) {
+func isDirectSQLiteCantOpen(err error) bool {
+	code, ok := sqlitedriver.ErrorCode(err)
+	return ok && (code&0xff) == 14
+}
+
+func isCleanClosedDirectSQLite(dbPath string) bool {
+	info, err := os.Lstat(dbPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Lstat(dbPath + suffix); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
+}
+
+func openDirectReadOnlySQLite(ctx context.Context, dbPath string) (*sql.DB, int, bool) {
 	if dbPath == "" {
-		return nil, false
+		return nil, 0, false
 	}
 	if _, err := os.Stat(dbPath); err != nil {
-		return nil, false
+		return nil, 0, false
 	}
-	q := url.Values{}
-	q.Set("mode", "ro")
-	q.Add("_pragma", "query_only(1)")
-	q.Add("_pragma", "busy_timeout(500)")
-	q.Add("_pragma", "cache_size(-2048)")
-	q.Add("_pragma", "temp_store(MEMORY)")
-	q.Add("_pragma", "mmap_size(67108864)")
-	dsn := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: q.Encode()}).String()
-	db, err := sql.Open("sqlite", dsn)
+	openAndProbe := func(immutable bool) (*sql.DB, int, error) {
+		q := url.Values{}
+		q.Set("mode", "ro")
+		if immutable {
+			q.Set("immutable", "1")
+		}
+		q.Add("_pragma", "query_only(1)")
+		q.Add("_pragma", "busy_timeout(500)")
+		q.Add("_pragma", "cache_size(-2048)")
+		q.Add("_pragma", "temp_store(MEMORY)")
+		q.Add("_pragma", "mmap_size(67108864)")
+		dsn := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: q.Encode()}).String()
+		db, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			return nil, 0, err
+		}
+		db.SetMaxOpenConns(1)
+		var version int
+		if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+			_ = db.Close()
+			return nil, 0, err
+		}
+		return db, version, nil
+	}
+
+	db, version, err := openAndProbe(false)
+	if err == nil {
+		return db, version, true
+	}
+	if !isDirectSQLiteCantOpen(err) || !isCleanClosedDirectSQLite(dbPath) {
+		return nil, 0, false
+	}
+	db, version, err = openAndProbe(true)
 	if err != nil {
-		return nil, false
+		return nil, 0, false
 	}
-	db.SetMaxOpenConns(1)
-	return db, true
+	return db, version, true
 }
 
 // tryDirectTraffic serves pax_traffic window summaries directly from history/traffic.db
@@ -87,7 +130,7 @@ func (s *Server) tryDirectTraffic(ctx context.Context, args map[string]any) (map
 	}
 	limit := intArg(args, "limit", 20, 1, 50)
 
-	db, ok := openDirectReadOnlySQLite(s.resolveHistoryDBPath("traffic.db"))
+	db, _, ok := openDirectReadOnlySQLite(ctx, s.resolveHistoryDBPath("traffic.db"))
 	if !ok {
 		return nil, false
 	}
@@ -213,7 +256,7 @@ func (s *Server) tryDirectLogs(ctx context.Context, args map[string]any) (map[st
 	}
 	limit := intArg(args, "limit", 25, 1, 50)
 
-	db, ok := openDirectReadOnlySQLite(s.resolveHistoryDBPath("logs.db"))
+	db, _, ok := openDirectReadOnlySQLite(ctx, s.resolveHistoryDBPath("logs.db"))
 	if !ok {
 		return nil, false
 	}

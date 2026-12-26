@@ -191,7 +191,7 @@
     progress('dns', 'check_dns_sending');
     const q = check('dns_query', 'bash.ws'), begin = performance.now();
     const triggers = await Promise.allSettled(names.map(name =>
-      timed('https://' + name + '/css/z.css', { mode: 'no-cors' }, 1800)));
+      timed('https://' + name + '/css/z.css', { mode: 'no-cors' }, 2500)));
     const completed = triggers.filter(trigger => trigger.status === 'fulfilled').length;
     q.state = 'attempted'; q.value = '12 triggers; ' + completed + ' fetches completed';
     q.durationMS = Math.round(performance.now() - begin); result.checks.push(q);
@@ -214,7 +214,7 @@
       pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:' + target }] });
       pc.createDataChannel('pax-environment');
       await new Promise(resolve => {
-        const timer = setTimeout(() => { c.state = 'timeout'; resolve(); }, 2800);
+        const timer = setTimeout(() => { c.state = 'timeout'; resolve(); }, 4500);
         const done = () => { clearTimeout(timer); clearTimeout(grace); if (c.state !== 'timeout') c.state = addresses.size ? 'observed' : 'empty'; resolve(); };
         pc.onicecandidate = e => {
           if (!e.candidate) { done(); return; }

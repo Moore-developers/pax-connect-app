@@ -104,7 +104,7 @@ func dnsResultCheck(ctx context.Context, client measurement.Client, id string) (
 
 func dnsResultCheckWithRetry(ctx context.Context, client measurement.Client, id string) ([]Resolver, Check) {
 	resolvers, check := dnsResultCheck(ctx, client, id)
-	for _, wait := range []time.Duration{350 * time.Millisecond, 600 * time.Millisecond} {
+	for _, wait := range []time.Duration{350 * time.Millisecond, 600 * time.Millisecond, 900 * time.Millisecond} {
 		if check.State == "observed" || check.ErrorCode != "dns_no_results" || ctx.Err() != nil {
 			break
 		}

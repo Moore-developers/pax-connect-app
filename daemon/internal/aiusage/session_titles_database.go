@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"net/url"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,87 +23,105 @@ func codexDatabaseSessions(ctx context.Context, root string, updates *agentUpdat
 	}
 	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer cancel()
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(100)"}
-	db, err := sql.Open("sqlite", u.String())
+	type stagedAgent struct {
+		agent     nativeAgent
+		first, at int64
+	}
+	var (
+		entries    []SessionCatalogEntry
+		agents     []stagedAgent
+		statusCode string
+	)
+	err = withReadOnlySQLite(ctx, path, 100, func(tx *sql.Tx) error {
+		entries = nil
+		agents = nil
+		statusCode = ""
+		columns, err := tx.QueryContext(ctx, `PRAGMA table_info(threads)`)
+		if err != nil {
+			return err
+		}
+		known := map[string]bool{}
+		for columns.Next() {
+			var cid, nn, pk int
+			var name, kind string
+			var def any
+			if err := columns.Scan(&cid, &name, &kind, &nn, &def, &pk); err != nil {
+				_ = columns.Close()
+				return err
+			}
+			known[name] = true
+		}
+		err = columns.Err()
+		_ = columns.Close()
+		if err != nil {
+			return err
+		}
+		if !known["id"] || !known["title"] {
+			statusCode = "unsupported"
+			return errors.New("unsupported")
+		}
+		nick, activity, source, created := "NULL", "0", "NULL", "0"
+		if known["created_at_ms"] {
+			created = "coalesce(created_at_ms,0)"
+		} else if known["created_at"] {
+			created = "coalesce(created_at,0)*1000"
+		}
+		if known["source"] {
+			source = "source"
+		}
+		if known["agent_nickname"] {
+			nick = "agent_nickname"
+		}
+		if known["updated_at_ms"] {
+			activity = "coalesce(updated_at_ms,0)"
+		} else if known["updated_at"] {
+			activity = "coalesce(updated_at,0)*1000"
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT id,title,`+nick+`,`+activity+`,`+source+`,`+created+` FROM threads LIMIT 10001`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			if len(entries) == 10000 {
+				statusCode = "capacity"
+				return errors.New("capacity")
+			}
+			var id string
+			var title, nickname, origin sql.NullString
+			var at, first int64
+			if err := rows.Scan(&id, &title, &nickname, &at, &origin, &first); err != nil {
+				return err
+			}
+			if !validSessionKey(SessionKey{"codex", id}) {
+				continue
+			}
+			v := SessionCatalogEntry{Key: SessionKey{"codex", id}, LastActivity: at, Status: "untitled", Child: codexChildSource(origin.String) || cleanSessionTitle(nickname.String) != ""}
+			if cleanSessionTitle(title.String) != "" {
+				v.setTitle(title.String, "codex.database")
+			} else if cleanSessionTitle(nickname.String) != "" {
+				v.setTitle("子会话 · "+nickname.String, "codex.agent_nickname")
+			}
+			if v.Child {
+				agents = append(agents, stagedAgent{
+					agent: nativeAgent{Key: agentKey{"codex", id, id}, Parent: codexParentSource(origin.String), FirstAt: first, LastAt: at},
+					first: first,
+					at:    at,
+				})
+			}
+			entries = append(entries, v)
+		}
+		return rows.Err()
+	})
 	if err != nil {
+		if statusCode != "" {
+			return nil, statusCode
+		}
 		return nil, "native_database_unavailable"
 	}
-	defer func() { _ = db.Close() }()
-	db.SetMaxOpenConns(1)
-	columns, err := db.QueryContext(ctx, `PRAGMA table_info(threads)`)
-	if err != nil {
-		return nil, "native_database_unavailable"
-	}
-	known := map[string]bool{}
-	for columns.Next() {
-		var cid, nn, pk int
-		var name, kind string
-		var def any
-		if columns.Scan(&cid, &name, &kind, &nn, &def, &pk) != nil {
-			_ = columns.Close()
-			return nil, "native_database_unavailable"
-		}
-		known[name] = true
-	}
-	err = columns.Err()
-	_ = columns.Close()
-	if err != nil {
-		return nil, "native_database_unavailable"
-	}
-	if !known["id"] || !known["title"] {
-		return nil, "unsupported"
-	}
-	nick, activity, source, created := "NULL", "0", "NULL", "0"
-	if known["created_at_ms"] {
-		created = "coalesce(created_at_ms,0)"
-	} else if known["created_at"] {
-		created = "coalesce(created_at,0)*1000"
-	}
-	if known["source"] {
-		source = "source"
-	}
-	if known["agent_nickname"] {
-		nick = "agent_nickname"
-	}
-	if known["updated_at_ms"] {
-		activity = "coalesce(updated_at_ms,0)"
-	} else if known["updated_at"] {
-		activity = "coalesce(updated_at,0)*1000"
-	}
-	rows, err := db.QueryContext(ctx, `SELECT id,title,`+nick+`,`+activity+`,`+source+`,`+created+` FROM threads LIMIT 10001`)
-	if err != nil {
-		return nil, "native_database_unavailable"
-	}
-	defer func() { _ = rows.Close() }()
-	var entries []SessionCatalogEntry
-	for rows.Next() {
-		if len(entries) == 10000 {
-			return nil, "capacity"
-		}
-		var id string
-		var title, nickname, origin sql.NullString
-		var at, first int64
-		if rows.Scan(&id, &title, &nickname, &at, &origin, &first) != nil {
-			return nil, "native_database_unavailable"
-		}
-		if !validSessionKey(SessionKey{"codex", id}) {
-			continue
-		}
-		v := SessionCatalogEntry{Key: SessionKey{"codex", id}, LastActivity: at, Status: "untitled", Child: codexChildSource(origin.String) || cleanSessionTitle(nickname.String) != ""}
-		if cleanSessionTitle(title.String) != "" {
-			v.setTitle(title.String, "codex.database")
-		} else if cleanSessionTitle(nickname.String) != "" {
-			v.setTitle("子会话 · "+nickname.String, "codex.agent_nickname")
-		}
-		if v.Child {
-			a := nativeAgent{Key: agentKey{"codex", id, id}, Parent: codexParentSource(origin.String), FirstAt: first, LastAt: at}
-			updates.activity(a, first)
-			updates.activity(a, at)
-		}
-		entries = append(entries, v)
-	}
-	if rows.Err() != nil {
-		return nil, "native_database_unavailable"
+	for _, item := range agents {
+		updates.activity(item.agent, item.first)
+		updates.activity(item.agent, item.at)
 	}
 	return entries, ""
 }

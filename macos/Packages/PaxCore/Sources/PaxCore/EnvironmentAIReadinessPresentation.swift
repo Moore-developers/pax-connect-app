@@ -18,17 +18,56 @@ public struct AIEngineCheckRow: Sendable, Equatable {
 }
 
 public struct AIEngineReadinessModel: Sendable, Equatable {
+  public enum StatusKind: Sendable, Equatable {
+    case ready
+    case readyDatacenter
+    case partial
+    case regionBlocked
+    case blocked
+    case checking
+    case notRun
+  }
+
   public let engine: AIEngineTab
   public let label: String
   public let badge: String
   public let summary: String
   public let tone: EnvironmentDiagnosticPresentation.Tone
+  public let statusKind: StatusKind
   public let rows: [AIEngineCheckRow]
+
+  public init(
+    engine: AIEngineTab,
+    label: String,
+    badge: String,
+    summary: String,
+    tone: EnvironmentDiagnosticPresentation.Tone,
+    statusKind: StatusKind? = nil,
+    rows: [AIEngineCheckRow]
+  ) {
+    self.engine = engine
+    self.label = label
+    self.badge = badge
+    self.summary = summary
+    self.tone = tone
+    self.statusKind =
+      statusKind
+      ?? {
+        switch tone {
+        case .matching: .ready
+        case .difference: .partial
+        case .failure: .blocked
+        case .information, .pending: .notRun
+        }
+      }()
+    self.rows = rows
+  }
 }
 
 public enum EnvironmentAIReadinessPresentation {
   @MainActor public static func tabs(
     sample: EnvironmentDiagnosticReport.Sample?,
+    macSample: EnvironmentDiagnosticReport.Sample? = nil,
     keychain: ClaudeKeychainReading?,
     checkingKeychain: Bool,
     routeReport: NetworkDiagnosticReport?,
@@ -40,7 +79,9 @@ public enum EnvironmentAIReadinessPresentation {
         sample: sample, keychain: keychain, checkingKeychain: checkingKeychain,
         routeReport: routeReport, waiting: waiting, context: context),
       chatgptTab(sample: sample, routeReport: routeReport, waiting: waiting, context: context),
-      geminiTab(sample: sample, routeReport: routeReport, waiting: waiting, context: context),
+      geminiTab(
+        sample: sample, macSample: macSample, routeReport: routeReport, waiting: waiting,
+        context: context),
     ]
   }
 
@@ -66,9 +107,11 @@ public enum EnvironmentAIReadinessPresentation {
       let basis =
         waiting
         ? "—"
-        : (isExit && observed != nil
-          ? parts.dropLast().joined(separator: " · ")
-          : (parts.dropFirst().joined(separator: " · ").isEmpty ? reading.text : parts.dropFirst().joined(separator: " · ")))
+        : (check == .edge && observed != nil
+          ? CloudflareEdgeCatalog.displayWithCode(for: observed!.value, context: context)
+          : (isExit && observed != nil
+            ? parts.dropLast().joined(separator: " · ")
+            : (parts.dropFirst().joined(separator: " · ").isEmpty ? reading.text : parts.dropFirst().joined(separator: " · "))))
       rows.append(
         AIEngineCheckRow(
           id: check.rawValue, title: context.text(check.titleKey),
@@ -117,11 +160,12 @@ public enum EnvironmentAIReadinessPresentation {
         basis: keychain != nil ? context.text("diagnostic.overview.keychain_source") : "—",
         detail: kc.detail, tone: kc.tone, showRegionLink: false))
 
-    let (badge, tone, summary) = summarizeRows(
+    let (badge, tone, statusKind, summary) = summarizeRows(
       rows, engineName: "Claude", ipType: sample?.intelligence?.ipType ?? routeReport?.ipType,
       waiting: waiting, context: context)
     return AIEngineReadinessModel(
-      engine: .claude, label: "Claude", badge: badge, summary: summary, tone: tone, rows: rows)
+      engine: .claude, label: "Claude", badge: badge, summary: summary, tone: tone,
+      statusKind: statusKind, rows: rows)
   }
 
   @MainActor private static func chatgptTab(
@@ -173,7 +217,7 @@ public enum EnvironmentAIReadinessPresentation {
         AIEngineCheckRow(
           id: "chatgpt_edge", title: context.text("diagnostic.ai.chatgpt_edge"),
           verdict: context.text("diagnostic.ai.reachable"),
-          basis: edge.value,
+          basis: CloudflareEdgeCatalog.displayWithCode(for: edge.value, context: context),
           detail: E.checkText(edge, context: context),
           tone: .matching, showRegionLink: false))
     }
@@ -224,15 +268,17 @@ public enum EnvironmentAIReadinessPresentation {
           basis: context.text("diagnostic.ai.run_hint"),
           detail: "", tone: .pending, showRegionLink: false))
     }
-    let (badge, tone, summary) = summarizeRows(
+    let (badge, tone, statusKind, summary) = summarizeRows(
       rows, engineName: "ChatGPT", ipType: sample?.intelligence?.ipType ?? routeReport?.ipType,
       waiting: waiting, context: context)
     return AIEngineReadinessModel(
-      engine: .chatgpt, label: "ChatGPT", badge: badge, summary: summary, tone: tone, rows: rows)
+      engine: .chatgpt, label: "ChatGPT", badge: badge, summary: summary, tone: tone,
+      statusKind: statusKind, rows: rows)
   }
 
   @MainActor private static func geminiTab(
     sample: EnvironmentDiagnosticReport.Sample?,
+    macSample: EnvironmentDiagnosticReport.Sample?,
     routeReport: NetworkDiagnosticReport?,
     waiting: Bool,
     context: PresentationContext
@@ -250,6 +296,22 @@ public enum EnvironmentAIReadinessPresentation {
           verdict: context.text(ok ? "diagnostic.ai.reachable" : (regionBlocked ? "diagnostic.ai.blocked" : "diagnostic.ai.unavailable")),
           basis: [status, ms].filter { !$0.isEmpty }.joined(separator: " · "),
           detail: "https://gemini.google.com/",
+          tone: ok ? .matching : (regionBlocked ? .failure : .difference), showRegionLink: false))
+    } else if let web = macSample?.checks?.first(where: { $0.kind == "gemini_web" }) {
+      let regionBlocked = web.errorCode == "target_region_blocked" || web.httpStatus == 403
+      let ok = !regionBlocked && web.state == "observed"
+      let status = web.httpStatus > 0 ? "HTTP \(web.httpStatus)" : ""
+      let ms = web.durationMS > 0 ? "\(web.durationMS) ms" : ""
+      let basis =
+        ok || web.httpStatus > 0
+        ? [status, ms].filter { !$0.isEmpty }.joined(separator: " · ")
+        : E.checkProblem(web.errorCode, context: context)
+      rows.append(
+        AIEngineCheckRow(
+          id: "probe_gemini", title: context.text("diagnostic.ai.gemini_web"),
+          verdict: context.text(ok ? "diagnostic.ai.reachable" : (regionBlocked ? "diagnostic.ai.blocked" : "diagnostic.ai.unavailable")),
+          basis: basis,
+          detail: E.checkText(web, context: context),
           tone: ok ? .matching : (regionBlocked ? .failure : .difference), showRegionLink: false))
     }
     if let api = routeReport?.probes.first(where: { $0.target.contains("generativelanguage.googleapis.com") }) {
@@ -270,6 +332,21 @@ public enum EnvironmentAIReadinessPresentation {
           detail: "https://generativelanguage.googleapis.com/v1beta/models",
           tone: gatewayOK ? .matching : (regionBlocked || api.httpStatus == 403 ? .failure : .difference),
           showRegionLink: false))
+    } else if let api = macSample?.checks?.first(where: { $0.kind == "gemini_api" }) {
+      let regionBlocked = api.errorCode == "target_region_blocked"
+      let gatewayOK = !regionBlocked && api.state == "observed"
+      let verdictKey =
+        gatewayOK
+        ? "diagnostic.ai.api_gateway_ok"
+        : (regionBlocked || api.httpStatus == 403 ? "diagnostic.ai.blocked" : "diagnostic.ai.unavailable")
+      rows.append(
+        AIEngineCheckRow(
+          id: "probe_gemini_api", title: context.text("diagnostic.ai.gemini_api"),
+          verdict: context.text(verdictKey),
+          basis: api.httpStatus > 0 ? "HTTP \(api.httpStatus) · \(api.durationMS) ms" : E.checkProblem(api.errorCode, context: context),
+          detail: E.checkText(api, context: context),
+          tone: gatewayOK ? .matching : (regionBlocked || api.httpStatus == 403 ? .failure : .difference),
+          showRegionLink: false))
     }
     if rows.isEmpty {
       rows.append(
@@ -279,44 +356,49 @@ public enum EnvironmentAIReadinessPresentation {
           basis: context.text("diagnostic.ai.run_hint"),
           detail: "", tone: .pending, showRegionLink: false))
     }
-    let (badge, tone, summary) = summarizeRows(
-      rows, engineName: "Gemini", ipType: sample?.intelligence?.ipType ?? routeReport?.ipType,
-      waiting: waiting, context: context)
+    let ipType = sample?.intelligence?.ipType ?? macSample?.intelligence?.ipType ?? routeReport?.ipType
+    let (badge, tone, statusKind, summary) = summarizeRows(
+      rows, engineName: "Gemini", ipType: ipType, waiting: waiting, context: context)
     return AIEngineReadinessModel(
-      engine: .gemini, label: "Gemini", badge: badge, summary: summary, tone: tone, rows: rows)
+      engine: .gemini, label: "Gemini", badge: badge, summary: summary, tone: tone,
+      statusKind: statusKind, rows: rows)
   }
 
   private static func summarizeRows(
     _ rows: [AIEngineCheckRow], engineName: String, ipType: String?,
     waiting: Bool, context: PresentationContext
-  ) -> (String, EnvironmentDiagnosticPresentation.Tone, String) {
+  ) -> (String, EnvironmentDiagnosticPresentation.Tone, AIEngineReadinessModel.StatusKind, String) {
     if waiting {
       return (
-        context.text("browser.check_checking"), .pending,
+        context.text("browser.check_checking"), .pending, .checking,
         context.text("diagnostic.ai.summary_checking", ["engine": engineName]))
     }
     if rows.contains(where: { $0.tone == .failure }) {
+      let regionBlocked = rows.contains {
+        $0.tone == .failure && $0.verdict == context.text("diagnostic.ai.blocked")
+      }
       return (
         context.text("diagnostic.ai.badge_issue"), .failure,
+        regionBlocked ? .regionBlocked : .blocked,
         context.text("diagnostic.ai.summary_issue", ["engine": engineName]))
     }
     if rows.allSatisfy({ $0.tone == .pending }) {
       return (
-        context.text("native_diagnostic.4d2966c438"), .pending,
+        context.text("native_diagnostic.4d2966c438"), .pending, .notRun,
         context.text("diagnostic.ai.summary_pending", ["engine": engineName]))
-    }
-    if ipType == "hosting" {
-      return (
-        context.text("diagnostic.ai.badge_dc"), .difference,
-        context.text("diagnostic.ai.summary_dc", ["engine": engineName]))
     }
     if rows.contains(where: { $0.tone == .difference }) {
       return (
-        context.text("diagnostic.ai.badge_warn"), .difference,
+        context.text("diagnostic.ai.badge_warn"), .difference, .partial,
         context.text("diagnostic.ai.summary_warn", ["engine": engineName]))
     }
+    if ipType == "hosting" {
+      return (
+        context.text("diagnostic.ai.badge_dc"), .difference, .readyDatacenter,
+        context.text("diagnostic.ai.summary_dc", ["engine": engineName]))
+    }
     return (
-      context.text("diagnostic.ai.badge_ok"), .matching,
+      context.text("diagnostic.ai.badge_ok"), .matching, .ready,
       context.text("diagnostic.ai.summary_ok", ["engine": engineName]))
   }
 }

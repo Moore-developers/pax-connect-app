@@ -2,6 +2,44 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.3.0",
+      "date": "2026-12-26",
+      "zh": {
+        "headline": "重设计三阶浅色磨砂自动更新弹层与后台下载闭环，新增网络诊断脱敏分享卡片并校准 DNS / WebRTC / AI 探测，AI 会话分析提速至亚毫秒级直读",
+        "highlights": [
+          {
+            "title": "三阶菜单栏自动更新浮层重设计与后台下载闭环",
+            "detail": "全新浅色磨砂三阶渐进提示：10 秒悬停暂停自动收拢的顶部轻浮胶囊（全屏自动退让）、可点击展开要点的编辑级确认浮层、以及菜单栏常驻实时入口兜底；新增引擎升级影响预检条、24 小时稍后提醒与跳过版本、支持隐藏到后台继续下载与随时取消，彻底消除下载过程重绘跳顶。"
+          },
+          {
+            "title": "网络诊断脱敏分享卡片与 DNS / WebRTC / AI 探测校准",
+            "detail": "新增脱敏诊断分享卡片，支持 2× 高清 PNG 复制/保存与 Markdown 导出；修复 Mac 侧 FakeIP DNS 防漏触发并新增原生 RFC 5389 UDP STUN、Gemini 与 6 站稳态探测，同时将 Cloudflare 节点代码自动翻译为中英文城市名。"
+          },
+          {
+            "title": "AI 会话分析亚毫秒级直读与冷关闭 WAL 库容错修复",
+            "detail": "将会话限额基线、Protobuf 快照与单会话累计汇总物化落盘，Swift 侧经 mmap SQLite 直接亚毫秒读取，消除大账本上 1000–1400ms 的冷/热加载卡顿；同步修复上游工具干净关闭移除 WAL 文件后只读打开报错的问题。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Redesigned the three-tier frosted-light auto-update overlay and background download flow, added redacted diagnostic share cards with DNS / WebRTC / AI probe fixes, and accelerated AI session analysis to sub-millisecond direct reads",
+        "highlights": [
+          {
+            "title": "Three-Tier Menu Bar Update Overlay & Background Download Flow",
+            "detail": "Introduced a crisp frosted-light three-tier update experience: a 10s hover-pausable glass pill (auto-deferring in full-screen), an editorial popover with expandable highlights and zero-teardown 120fps progress, and a resident menu bar entry—complete with engine-impact pre-flight notices, 24h snooze, skip-version, background download, and safe cancellation."
+          },
+          {
+            "title": "Redacted Diagnostic Share Card & DNS / WebRTC / AI Probe Fixes",
+            "detail": "Added a redacted Style C diagnostic share card with 2x PNG copy/save and Markdown export; fixed Mac FakeIP DNS leak probing, added native RFC 5389 UDP STUN alongside Gemini and 6-site steady probes, and localized Cloudflare IATA POP codes into city names."
+          },
+          {
+            "title": "Sub-Millisecond AI Session Direct Reads & Closed-WAL Fallback",
+            "detail": "Materialized session-limit baselines, protobuf snapshots, and lifetime rollups for sub-millisecond in-process mmap SQLite reads—eliminating 1000–1400ms stalls on large ledgers—and added safe immutable read-only fallback when upstream SQLite tools unlink WAL files on clean close."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.2.0",
       "date": "2026-12-26",
       "zh": {

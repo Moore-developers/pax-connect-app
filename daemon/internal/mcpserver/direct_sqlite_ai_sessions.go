@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,31 +20,11 @@ func (s *Server) openDirectAIUsageDB(ctx context.Context) (*sql.DB, bool) {
 	if !s.directSQLiteAllowed() {
 		return nil, false
 	}
-	dbPath := s.resolveAIUsageDBPath()
-	if dbPath == "" {
+	db, version, ok := openDirectReadOnlySQLite(ctx, s.resolveAIUsageDBPath())
+	if !ok {
 		return nil, false
 	}
-	if _, err := os.Stat(dbPath); err != nil {
-		return nil, false
-	}
-
-	q := url.Values{}
-	q.Set("mode", "ro")
-	q.Add("_pragma", "query_only(1)")
-	q.Add("_pragma", "busy_timeout(500)")
-	q.Add("_pragma", "cache_size(-2048)")
-	q.Add("_pragma", "temp_store(MEMORY)")
-	q.Add("_pragma", "mmap_size(67108864)")
-	dsn := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: q.Encode()}).String()
-
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, false
-	}
-	db.SetMaxOpenConns(1)
-
-	var version int
-	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != aiUsageExpectedSchemaVersion {
+	if version != aiUsageExpectedSchemaVersion {
 		_ = db.Close()
 		return nil, false
 	}

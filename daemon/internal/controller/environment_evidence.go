@@ -20,7 +20,7 @@ func (e environmentEvidence) RouteStun(from, to time.Time) []environment.Check {
 	flows := make([]environment.Flow, 0, len(views))
 	for _, v := range views {
 		f := v.Fact
-		flows = append(flows, environment.Flow{IP: f.IP, Port: f.Port, Transport: f.Transport, Direction: f.Direction, RouteName: f.RouteName, RuleSource: f.RuleSource, Rule: f.Rule, Process: f.Process, StartedAt: f.StartedAt})
+		flows = append(flows, environment.Flow{Domain: f.Domain, IP: f.IP, Port: f.Port, Transport: f.Transport, Direction: f.Direction, RouteName: f.RouteName, RuleSource: f.RuleSource, Rule: f.Rule, Process: f.Process, StartedAt: f.StartedAt})
 	}
 	return environment.RouteStunChecks(flows, true, from, to)
 }
@@ -81,7 +81,34 @@ func (e environmentEvidence) DNSPath(names []string, from, to time.Time) []envir
 			continue
 		}
 		d := f.DNS
-		flows = append(flows, environment.DNSFlow{Domain: f.Domain, StartedAt: f.StartedAt, Upstream: d.Upstream, Outbound: d.Outbound, Pool: d.Pool, UpstreamAt: d.UpstreamAt})
+		flows = append(flows, environment.DNSFlow{
+			Domain: f.Domain, StartedAt: f.StartedAt,
+			Upstream: d.Upstream, Outbound: d.Outbound, Pool: d.Pool, UpstreamAt: d.UpstreamAt,
+			LocalSynthetic: isLocalSyntheticDNS(d.QueryType, d.Result, d.Answers, d.Upstream, d.UpstreamAt),
+		})
 	}
 	return environment.DNSPathChecks(names, flows, true, from, to)
+}
+
+// isLocalSyntheticDNS identifies purely local DNS replies synthesized by Pax TUN
+// (FakeIP A/AAAA allocations or predefined NOERROR for HTTPS/SVCB/suppressed AAAA)
+// that never leave the device.
+func isLocalSyntheticDNS(queryType, result string, answers []string, upstream string, upstreamAt time.Time) bool {
+	if upstream != "" || !upstreamAt.IsZero() || result != "NOERROR" {
+		return false
+	}
+	if len(answers) > 0 {
+		for _, ans := range answers {
+			if !environment.IsFakeIPString(ans) {
+				return false
+			}
+		}
+		return true
+	}
+	switch queryType {
+	case "HTTPS", "SVCB", "AAAA":
+		return true
+	default:
+		return false
+	}
 }

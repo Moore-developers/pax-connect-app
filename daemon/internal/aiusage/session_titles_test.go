@@ -286,6 +286,43 @@ func TestSessionTitlesDatabaseFailureKeepsIndex(t *testing.T) {
 	}
 }
 
+func TestSessionTitlesDatabaseReadsClosedWAL(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "state_5.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec(`
+		PRAGMA journal_mode=WAL;
+		CREATE TABLE threads(id TEXT PRIMARY KEY, title TEXT);
+		INSERT INTO threads VALUES ('desktop-wal', 'Closed WAL Codex title');
+		PRAGMA wal_checkpoint(TRUNCATE);
+	`); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_ = os.Remove(path + suffix)
+		if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
+			t.Fatalf("expected clean closed WAL DB without %s, stat err=%v", suffix, err)
+		}
+	}
+	entries, code := codexDatabaseSessions(context.Background(), root, nil)
+	if code != "" || len(entries) != 1 || entries[0].Title != "Closed WAL Codex title" {
+		t.Fatalf("closed WAL codex database failed: entries=%+v code=%q", entries, code)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
+			t.Fatalf("codex database read created %s%s", path, suffix)
+		}
+	}
+}
+
 func readNativeTitleForTest(ctx context.Context, path string, key SessionKey) (string, bool) {
 	info, err := os.Lstat(path)
 	if err != nil {

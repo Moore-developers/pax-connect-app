@@ -7,6 +7,8 @@ import PaxClient
 @MainActor @Observable public final class AISessionStore {
   public typealias Query =
     @Sendable (Date, Date, [AISessionKey], Range<Date>?) async throws -> AISessionAnalysis
+  public typealias RollupsQuery =
+    @Sendable ([AISessionKey], Date) async -> AISessionAnalysis?
   public private(set) var current: AISessionAnalysis?
   public private(set) var detail: AISessionAnalysis?
   public private(set) var fullRetained: AISessionAnalysis?
@@ -22,6 +24,7 @@ import PaxClient
   private let usesCatalog: Bool
   private let standalone: Bool
   private let query: Query
+  private let rollups: RollupsQuery?
   private var active = false
   private var connected = true
   private var range: Range<Date>?
@@ -32,7 +35,13 @@ import PaxClient
   private var token = 0
   private var detailToken = 0
   private var retainedToken = 0
-  private var retainedRevision: (UInt64, UInt64)?
+  private struct RevisionStamp: Equatable {
+    let generation: UInt64
+    let revision: UInt64
+  }
+  private var retainedRevision: RevisionStamp?
+  private var rollupCache: [AISessionKey: AISessionLimitRow] = [:]
+  private var rollupCacheRevision: RevisionStamp?
   private struct RangeCacheKey: Hashable {
     let from: Date
     let to: Date
@@ -42,10 +51,14 @@ import PaxClient
   private var rangeCache: [RangeCacheKey: AISessionAnalysis] = [:]
   private var observed = AIUsageCollectionState()
   public init(
-    query: @escaping Query, catalog: AISessionCatalogStore, usesCatalog: Bool = true,
+    query: @escaping Query,
+    rollups: RollupsQuery? = nil,
+    catalog: AISessionCatalogStore,
+    usesCatalog: Bool = true,
     standalone: Bool = false
   ) {
     self.query = query
+    self.rollups = rollups
     self.catalog = catalog
     self.usesCatalog = usesCatalog
     self.standalone = standalone
@@ -59,9 +72,11 @@ import PaxClient
     let key = RangeCacheKey(
       from: range.lowerBound, to: range.upperBound,
       compFrom: comparison?.lowerBound, compTo: comparison?.upperBound)
+    let todayStart = Calendar.current.startOfDay(for: Date())
+    let isClosedHistory = range.upperBound <= todayStart
     if observed.revision > 0, let cached = rangeCache[key],
-      cached.state.revision == observed.revision,
-      cached.state.generation == observed.generation
+      cached.state.generation == observed.generation,
+      isClosedHistory || cached.state.revision == observed.revision
     {
       token += 1
       task?.cancel()
@@ -145,9 +160,13 @@ import PaxClient
     guard state.generation >= observed.generation, state.revision >= observed.revision else {
       return
     }
-    if state.generation != observed.generation { clear() }
-    if state.revision != observed.revision || state.generation != observed.generation {
-      rangeCache.removeAll(keepingCapacity: true)
+    if state.generation != observed.generation {
+      clear()
+    } else if state.revision != observed.revision {
+      let todayStart = Calendar.current.startOfDay(for: Date())
+      rangeCache = rangeCache.filter { $0.key.to <= todayStart }
+      rollupCache.removeAll(keepingCapacity: true)
+      rollupCacheRevision = nil
     }
     observed = state
     if usesCatalog {
@@ -172,17 +191,73 @@ import PaxClient
     detail = nil
     fullRetained = nil
     retainedRevision = nil
+    rollupCache.removeAll(keepingCapacity: true)
+    rollupCacheRevision = nil
     rangeCache.removeAll(keepingCapacity: true)
     loading = false
   }
-  /// Fetches (and caches per revision) the full 93-day retained session summary so sessions
-  /// spanning multiple days display complete totals regardless of the active date filter.
+  /// Fetches (and caches per revision) lifetime session summaries for sessions visible in the
+  /// current period. Prefers O(K) mmap lookup in `limit_session_rollups` (< 0.1 ms) and falls
+  /// back to the full 93-day query only when materialized rollups are not yet populated.
   public func ensureFullRetained(now: Date) {
     guard active, connected, limitsSupported, supported else { return }
     let state = current?.state ?? observed
-    let target = (state.generation, state.revision)
-    if fullRetained != nil, let rev = retainedRevision, rev == target { return }
-    if retainedTask != nil, let rev = retainedRevision, rev == target { return }
+    let target = RevisionStamp(generation: state.generation, revision: state.revision)
+    if let rollups {
+      guard let primary = current?.limits?.primary else { return }
+      if rollupCacheRevision != target {
+        rollupCache.removeAll(keepingCapacity: true)
+        rollupCacheRevision = target
+      }
+      let keys = primary.map { AISessionKey(cli: $0.cli, session: $0.sessionID) }
+      let missing = keys.filter { rollupCache[$0] == nil }
+      if missing.isEmpty && fullRetained != nil && retainedRevision == target { return }
+      retainedToken += 1
+      retainedTask?.cancel()
+      retainedRevision = target
+      let ticket = retainedToken
+      let cal = Calendar.current
+      let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) ?? now
+      let from =
+        cal.date(byAdding: .day, value: -93, to: tomorrow) ?? now.addingTimeInterval(-93 * 86_400)
+      let to = tomorrow
+      retainedTask = Task { [weak self] in
+        guard let self else { return }
+        defer { if self.retainedToken == ticket { self.retainedTask = nil } }
+        if let partial = await rollups(missing, now) {
+          guard !Task.isCancelled, self.active, self.retainedToken == ticket else { return }
+          guard partial.state.generation >= self.observed.generation else { return }
+          let revPair = RevisionStamp(
+            generation: partial.state.generation, revision: partial.state.revision)
+          if self.rollupCacheRevision != revPair {
+            self.rollupCache.removeAll(keepingCapacity: true)
+            self.rollupCacheRevision = revPair
+          }
+          for row in partial.limits?.primary ?? [] {
+            self.rollupCache[AISessionKey(cli: row.cli, session: row.sessionID)] = row
+          }
+          self.fullRetained = AISessionAnalysis(
+            rows: [], state: partial.state, retainedFrom: partial.retainedFrom,
+            limits: .rollups(Array(self.rollupCache.values)))
+          self.retainedRevision = revPair
+          return
+        }
+        // Fallback when limit_session_rollups is not yet warmed.
+        do {
+          let full = try await self.query(from, to, [], nil)
+          guard !Task.isCancelled, self.active, self.retainedToken == ticket else { return }
+          guard full.state.generation >= self.observed.generation else { return }
+          self.fullRetained = full
+          self.retainedRevision = RevisionStamp(
+            generation: full.state.generation, revision: full.state.revision)
+        } catch {
+          if self.retainedToken == ticket { self.retainedRevision = nil }
+        }
+      }
+      return
+    }
+    if fullRetained != nil, retainedRevision == target { return }
+    if retainedTask != nil, retainedRevision == target { return }
     retainedToken += 1
     retainedTask?.cancel()
     retainedRevision = target
@@ -200,7 +275,8 @@ import PaxClient
         guard !Task.isCancelled, self.active, self.retainedToken == ticket else { return }
         guard full.state.generation >= self.observed.generation else { return }
         self.fullRetained = full
-        self.retainedRevision = (full.state.generation, full.state.revision)
+        self.retainedRevision = RevisionStamp(
+          generation: full.state.generation, revision: full.state.revision)
       } catch {
         if self.retainedToken == ticket { self.retainedRevision = nil }
       }

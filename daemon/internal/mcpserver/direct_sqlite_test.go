@@ -223,6 +223,146 @@ func TestDirectTrafficAndLogsWorkWithoutDaemon(t *testing.T) {
 	}
 }
 
+func TestDirectSQLiteReadsClosedWALWithoutSidecars(t *testing.T) {
+	dir := t.TempDir()
+	histDir := filepath.Join(dir, "history")
+	if err := os.MkdirAll(histDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	aiPath := filepath.Join(dir, "ai_usage.db")
+	seedMCPTestAIUsageDB(t, aiPath, 13)
+
+	now := time.Now()
+	bucketMs := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, now.Location()).UnixMilli()
+
+	trafficPath := filepath.Join(histDir, "traffic.db")
+	tdb, err := sql.Open("sqlite", trafficPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tdb.SetMaxOpenConns(1)
+	if _, err := tdb.Exec(`
+		PRAGMA journal_mode = WAL;
+		CREATE TABLE traffic_5m(
+			bucket_ms INTEGER NOT NULL, dimension TEXT NOT NULL, object TEXT NOT NULL,
+			route TEXT NOT NULL, direction TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+			source_kind TEXT NOT NULL DEFAULT '', route_name TEXT NOT NULL DEFAULT '',
+			up_bytes INTEGER NOT NULL DEFAULT 0, down_bytes INTEGER NOT NULL DEFAULT 0,
+			new_conns INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY(bucket_ms, dimension, object, route, direction)
+		);
+		INSERT INTO traffic_5m VALUES(?,'application','app:safari','r1','proxy','Safari','app','US',100,900,5,0);
+	`, bucketMs); err != nil {
+		_ = tdb.Close()
+		t.Fatal(err)
+	}
+	// Ensure ai_usage.db is checkpointed cleanly before stripping sidecars.
+	adb, err := sql.Open("sqlite", aiPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adb.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		_ = adb.Close()
+		t.Fatal(err)
+	}
+	if err := adb.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := tdb.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		_ = tdb.Close()
+		t.Fatal(err)
+	}
+	if err := tdb.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	logsPath := filepath.Join(histDir, "logs.db")
+	ldb, err := sql.Open("sqlite", logsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ldb.SetMaxOpenConns(1)
+	if _, err := ldb.Exec(`
+		PRAGMA journal_mode = WAL;
+		CREATE TABLE col_identities(id INTEGER PRIMARY KEY, application TEXT, domain TEXT, direction TEXT, route_name TEXT);
+		CREATE TABLE col_events(seq INTEGER, event_id TEXT PRIMARY KEY, at_ns INTEGER, kind TEXT, title TEXT, level TEXT, result TEXT, identity_id INTEGER, upload INTEGER, download INTEGER);
+		INSERT INTO col_identities VALUES(1,'Safari','apple.com','proxy','US');
+		INSERT INTO col_events VALUES(1,'ev-1',?,'connection','connected','info','ok',1,100,900);
+		PRAGMA wal_checkpoint(TRUNCATE);
+	`, now.Add(-5*time.Minute).UnixNano()); err != nil {
+		_ = ldb.Close()
+		t.Fatal(err)
+	}
+	if err := ldb.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, p := range []string{aiPath, trafficPath, logsPath} {
+		for _, suffix := range []string{"-wal", "-shm"} {
+			_ = os.Remove(p + suffix)
+			if _, err := os.Stat(p + suffix); !os.IsNotExist(err) {
+				t.Fatalf("expected %s without %s sidecar, stat err=%v", p, suffix, err)
+			}
+		}
+		// Verify header is genuinely WAL (writer=2, read=2 at bytes 18..19) and sidecars are absent.
+		hdr, err := os.ReadFile(p)
+		if err != nil || len(hdr) < 20 || hdr[18] != 2 || hdr[19] != 2 {
+			t.Fatalf("%s is not in WAL mode (hdr[18:20]=%v err=%v)", p, hdr[18:20], err)
+		}
+	}
+
+	s, err := New(Options{Allow: "read", DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.open = func(context.Context) (*backend, error) {
+		return nil, errors.New("daemon_should_not_be_dialed")
+	}
+
+	ctx := context.Background()
+	if _, ok := s.tryDirectAIUsage(ctx, map[string]any{"include_buckets": false}); !ok {
+		t.Fatalf("expected tryDirectAIUsage to read closed WAL DB without sidecars")
+	}
+	if _, ok := s.tryDirectTraffic(ctx, map[string]any{"dimension": "application", "window": "today", "limit": 10}); !ok {
+		t.Fatalf("expected tryDirectTraffic to read closed WAL DB without sidecars")
+	}
+	if _, ok := s.tryDirectLogs(ctx, map[string]any{"limit": 10}); !ok {
+		t.Fatalf("expected tryDirectLogs to read closed WAL DB without sidecars")
+	}
+	for _, p := range []string{aiPath, trafficPath, logsPath} {
+		for _, suffix := range []string{"-wal", "-shm"} {
+			if _, err := os.Stat(p + suffix); !os.IsNotExist(err) {
+				t.Fatalf("direct read-only query created %s%s", p, suffix)
+			}
+		}
+	}
+
+	// Safety boundary: when a -wal sidecar exists without -shm in a read-only directory
+	// (so normal mode=ro hits SQLITE_CANTOPEN), openDirectReadOnlySQLite must NOT fall back to immutable=1.
+	roDir := filepath.Join(dir, "ro-wal")
+	if err := os.MkdirAll(roDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(roDir, 0700) })
+	crashPath := filepath.Join(roDir, "ai_usage.db")
+	seedMCPTestAIUsageDB(t, crashPath, 13)
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_ = os.Remove(crashPath + suffix)
+	}
+	if err := os.WriteFile(crashPath+"-wal", []byte("uncheckpointed-wal-bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(roDir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	if db, _, ok := openDirectReadOnlySQLite(ctx, crashPath); ok {
+		_ = db.Close()
+		t.Fatalf("expected openDirectReadOnlySQLite to refuse immutable fallback when -wal exists without -shm")
+	}
+}
+
 func BenchmarkDirectMCPAIUsageRealDemoDB(b *testing.B) {
 	demoDir := filepath.Clean("../../../build/demo-data")
 	if _, err := os.Stat(filepath.Join(demoDir, "ai_usage.db")); err != nil {

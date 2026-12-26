@@ -11,10 +11,10 @@ const dnsProbeCount = 12
 
 // DNSFlow is an intercepted query or exact-domain proxy connection with response evidence.
 type DNSFlow struct {
-	Domain, Upstream, Outbound, Pool string
-	RemoteRoute                      string
-	RemoteProxy, Responded           bool
-	StartedAt, UpstreamAt            time.Time
+	Domain, Upstream, Outbound, Pool       string
+	RemoteRoute                            string
+	RemoteProxy, Responded, LocalSynthetic bool
+	StartedAt, UpstreamAt                  time.Time
 }
 
 // DNSPathProvider reads only live query facts; no configured route is a substitute.
@@ -42,6 +42,7 @@ func DNSPathChecks(names []string, flows []DNSFlow, available bool, from, to tim
 		wanted[strings.ToLower(strings.TrimSuffix(name, "."))] = true
 	}
 	covered := map[string]bool{}
+	unansweredRemote := map[string]bool{}
 	unknown, proxied, direct, bypass := 0, 0, 0, 0
 	details := []Check{}
 	seen := map[string]bool{}
@@ -50,9 +51,20 @@ func DNSPathChecks(names []string, flows []DNSFlow, available bool, from, to tim
 		if !available || !wanted[name] || flow.StartedAt.Before(from) || flow.StartedAt.After(to) {
 			continue
 		}
+		if flow.LocalSynthetic {
+			// Purely local synthetic replies (FakeIP or predefined HTTPS/SVCB/AAAA NOERROR)
+			// never emit packets upstream; they neither confirm coverage nor poison verified
+			// remote_proxy/upstream flows for the same probe domain.
+			continue
+		}
 		state := "unknown"
-		if flow.RemoteProxy && flow.Responded && validDNSProxy(flow.Outbound) {
-			state = "remote_proxy"
+		if flow.RemoteProxy && validDNSProxy(flow.Outbound) {
+			if flow.Responded {
+				state = "remote_proxy"
+			} else {
+				unansweredRemote[name] = true
+				continue
+			}
 		} else if !flow.UpstreamAt.IsZero() && !flow.UpstreamAt.Before(from) && !flow.UpstreamAt.After(to) {
 			switch {
 			case flow.Pool == "overseas" && (flow.Upstream == "1.1.1.1" || flow.Upstream == "8.8.8.8"):
@@ -91,6 +103,11 @@ func DNSPathChecks(names []string, flows []DNSFlow, available bool, from, to tim
 		if !seen[key] && len(details) < 4 {
 			details = append(details, Check{Kind: "dns_upstream", Target: "dns", State: state, Value: string(value), At: flow.UpstreamAt})
 			seen[key] = true
+		}
+	}
+	for name := range unansweredRemote {
+		if !covered[name] {
+			unknown++
 		}
 	}
 	if available {

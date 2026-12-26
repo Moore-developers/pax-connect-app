@@ -150,6 +150,7 @@ func (s *Store) commit(ctx context.Context, rows []Request, c cursor, attributio
 		return ErrUnavailable
 	}
 	if inserted > 0 {
+		s.recordDirtySessions(rows)
 		s.mutate(func(st *State) {
 			st.Revision++
 			if invalidated {
@@ -158,6 +159,40 @@ func (s *Store) commit(ctx context.Context, rows []Request, c cursor, attributio
 		})
 	}
 	return nil
+}
+
+func (s *Store) clearDirtySessions() {
+	s.dirtyMu.Lock()
+	s.dirtySessions = nil
+	s.dirtyMu.Unlock()
+}
+
+func (s *Store) recordDirtySessions(rows []Request) {
+	s.dirtyMu.Lock()
+	if s.dirtySessions == nil {
+		s.dirtySessions = map[SessionKey]struct{}{}
+	}
+	for _, r := range rows {
+		if r.CLI != "" && r.Session != "" {
+			s.dirtySessions[SessionKey{CLI: r.CLI, Session: r.Session}] = struct{}{}
+		}
+	}
+	s.dirtyMu.Unlock()
+}
+
+// DrainDirtySessions returns and clears sessions modified during the most recent Scan.
+func (s *Store) DrainDirtySessions() []SessionKey {
+	s.dirtyMu.Lock()
+	defer s.dirtyMu.Unlock()
+	if len(s.dirtySessions) == 0 {
+		return nil
+	}
+	out := make([]SessionKey, 0, len(s.dirtySessions))
+	for k := range s.dirtySessions {
+		out = append(out, k)
+	}
+	s.dirtySessions = nil
+	return out
 }
 
 func readRequest(ctx context.Context, tx *sql.Tx, cli, key string) (Request, bool, error) {

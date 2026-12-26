@@ -190,11 +190,16 @@ func runIngestAIUsage(ctx context.Context, dataDir string) int {
 		fmt.Fprintln(os.Stderr, aiusage.ErrRebuildCode)
 		return 2
 	}
+	before := store.State()
 	if err = store.Scan(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, aiUsageErrorCode(err))
 		return 1
 	}
-	store.CheckpointPassive(ctx)
+	refreshed, _ := store.RefreshLimitsCaches(ctx, store.DrainDirtySessions())
+	after := store.State()
+	if refreshed || after.Revision != before.Revision || after.CatalogRevision != before.CatalogRevision {
+		store.CheckpointPassive(ctx)
+	}
 	return 0
 }
 
@@ -236,20 +241,24 @@ func runQueryAIAnalysis(ctx context.Context, dataDir string, stdin io.Reader, st
 			To:   *q.ComparisonToMs,
 		})
 	}
-	var a aiusage.Analysis
+	var out []byte
 	if q.LimitsOnly {
-		a, err = store.AnalyzeLimits(ctx, q.FromMs, q.ToMs, keys, comparison...)
+		out, err = store.AnalyzeLimitsEncoded(ctx, q.FromMs, q.ToMs, keys, comparison...)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, aiUsageErrorCode(err))
+			return 1
+		}
 	} else {
-		a, err = store.Analyze(ctx, q.FromMs, q.ToMs, keys)
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, aiUsageErrorCode(err))
-		return 1
-	}
-	out, err := proto.Marshal(aiusage.EncodeAnalysis(a))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "ai_usage_unavailable")
-		return 1
+		a, err := store.Analyze(ctx, q.FromMs, q.ToMs, keys)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, aiUsageErrorCode(err))
+			return 1
+		}
+		out, err = proto.Marshal(aiusage.EncodeAnalysis(a))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "ai_usage_unavailable")
+			return 1
+		}
 	}
 	if _, err = stdout.Write(out); err != nil {
 		return 1
