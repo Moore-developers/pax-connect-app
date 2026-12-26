@@ -9,19 +9,16 @@
 Pure AppKit (Swift 6) + embedded `sing-box 1.14.10` (`GPL-3.0`). Zero YAML, per-app & CLI TUN routing, 2-hop chains, fail-closed pinned routes, and 1-click DNS/WebRTC/egress checks — plus optional local AI coding cost tracking and a 0.12 ms MCP server.
 
 [![Platform](https://img.shields.io/badge/macOS_15.0%2B-Apple_Silicon-black?logo=apple)](#install)
-![Pure AppKit](https://img.shields.io/badge/UI-Pure_AppKit_%C2%B7_120Hz_Liquid_Glass-0f766e)
-![Footprint](https://img.shields.io/badge/DMG-22.8_MB_%C2%B7_0.1%25_Idle_CPU-10b981)
-[![Built on sing-box](https://img.shields.io/badge/core-sing--box_1.14.10-5c6bc0)](https://github.com/SagerNet/sing-box)
 [![Latest release](https://img.shields.io/github/v/release/Moore-developers/pax-connect-app?include_prereleases&label=release)](https://github.com/Moore-developers/pax-connect-app/releases/latest)
 [![Stars](https://img.shields.io/github/stars/Moore-developers/pax-connect-app?style=flat&color=f59e0b)](https://github.com/Moore-developers/pax-connect-app/stargazers)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Glama MCP](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app/badges/score.svg)](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app)
 
-[Download DMG (22.8 MB)](https://github.com/Moore-developers/pax-connect-app/releases/latest) ·
+[**Download DMG (v2.1.2 · 22.8 MB)**](https://github.com/Moore-developers/pax-connect-app/releases/download/v2.1.2/PaxConnect-2.1.2-arm64.dmg) ·
 [Homebrew](#install) ·
 [Compare](#how-pax-compares) ·
 [Performance](#native-performance-built-for-apple-silicon) ·
-[Website](https://paxproxy.org/en/) ·
+[Website](https://paxproxy.org/en/?utm_source=github&utm_medium=readme&utm_campaign=repo_nav) ·
 [中文](README.zh-CN.md)
 
 </div>
@@ -31,7 +28,8 @@ brew install --cask moore-developers/tap/pax-connect
 ```
 
 <div align="center">
-<sub>If Pax Connect replaces a heavy proxy or saves you hours of YAML tuning, please consider giving it a <a href="https://github.com/Moore-developers/pax-connect-app/stargazers"><b>Star</b></a> — at 75★ it qualifies for the official <code>homebrew-cask</code> catalog.</sub>
+<sub>If Pax Connect replaces a heavy proxy or saves you hours of YAML tuning, please consider giving it a <a href="https://github.com/Moore-developers/pax-connect-app/stargazers"><b>Star</b></a> — at 75★ it qualifies for the official <code>homebrew-cask</code> catalog.<br>
+Guides &amp; free tools: <a href="https://paxproxy.org/en/guides/antigravity-proxy/?utm_source=github&utm_medium=readme&utm_campaign=repo_guides">Antigravity Proxy</a> · <a href="https://paxproxy.org/en/guides/codex-proxy/?utm_source=github&utm_medium=readme&utm_campaign=repo_guides">Codex &amp; CLI Proxy</a> · <a href="https://paxproxy.org/en/tools/dns-leak-test/?utm_source=github&utm_medium=readme&utm_campaign=repo_guides">Online DNS/WebRTC Check</a></sub>
 </div>
 
 <br>
@@ -40,15 +38,18 @@ https://github.com/user-attachments/assets/604c9e5a-a065-4cc3-be1a-495ebdac8889
 
 <div align="center">
 
-<sub>▶ 24s product demo (muted) · Per-app routing, fail-closed lock, 2-hop chains & egress diagnostics · <a href="https://paxproxy.org/en/">paxproxy.org/en/</a></sub>
-
-<br><br>
-
-<img src="docs/images/en/overview.webp" width="880" alt="Pax Connect overview: active route, daily traffic, routing breakdown and optional local AI usage">
-
-<sub>100% local · Zero telemetry · Demo mode uses simulated data. Pax Connect ships no servers or proxy nodes — bring your own subscriptions and routes.</sub>
+<sub>▶ 24s product demo (muted) · Per-app routing, fail-closed lock, 2-hop chains &amp; egress diagnostics · <a href="https://paxproxy.org/en/?utm_source=github&utm_medium=readme&utm_campaign=repo_demo">paxproxy.org/en/</a><br>
+100% local · Zero telemetry · Pax Connect ships no servers or proxy nodes — bring your own subscriptions and routes.</sub>
 
 </div>
+
+<details>
+<summary><b>View full-resolution overview screenshot</b></summary>
+<br>
+<div align="center">
+<img src="docs/images/en/overview.webp" width="880" alt="Pax Connect overview: active route, daily traffic, routing breakdown and optional local AI usage">
+</div>
+</details>
 
 ---
 
@@ -179,7 +180,7 @@ brew install --cask moore-developers/tap/pax-connect
 - **Zero telemetry, bring your own routes.** Independent client (not an official `sing-box` app); provides no proxy servers or API credits.
 - **Security boundaries:** Pinned-route cutoff operates while Pax and TUN are active (no OS crash firewall if Pax crashes or TUN exits); app-internal DoH and non-TUN traffic bypass TUN DNS.
 - **Cost & storage:** AI costs are local API-equivalent estimates, not provider bills. Credentials use `0600` file permissions, not an encrypted keychain vault.
-- **MCP:** Requires Pax running; tool results (logs, domains, sessions) may be sent to your AI client's provider. Privacy policy: [paxproxy.org/en/privacy/](https://paxproxy.org/en/privacy/).
+- **MCP:** Requires Pax running; tool results (logs, domains, sessions) may be sent to your AI client's provider. Privacy policy: [paxproxy.org/en/privacy/](https://paxproxy.org/en/privacy/?utm_source=github&utm_medium=readme&utm_campaign=repo_privacy).
 
 ---
 

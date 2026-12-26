@@ -9,19 +9,16 @@
 基于 Swift 6 与 Go 专为 Apple Silicon 打造，内嵌 `sing-box 1.14.10`（`GPL-3.0`）。开箱即用国内外分流、按应用/CLI 进程 TUN 分流、右键两跳链式代理、固定线路断线拦截与一键 DNS/WebRTC/出口体检——另附可选的本地 AI 编程账本与 0.12 ms MCP。
 
 [![平台](https://img.shields.io/badge/macOS_15.0%2B-Apple_Silicon-black?logo=apple)](#安装)
-![纯原生 AppKit](https://img.shields.io/badge/UI-Pure_AppKit_%C2%B7_120Hz_Liquid_Glass-0f766e)
-![轻量占用](https://img.shields.io/badge/DMG-22.8_MB_%C2%B7_0.1%25_Idle_CPU-10b981)
-[![内核 sing-box](https://img.shields.io/badge/core-sing--box_1.14.10-5c6bc0)](https://github.com/SagerNet/sing-box)
 [![最新版本](https://img.shields.io/github/v/release/Moore-developers/pax-connect-app?include_prereleases&label=release)](https://github.com/Moore-developers/pax-connect-app/releases/latest)
 [![Stars](https://img.shields.io/github/stars/Moore-developers/pax-connect-app?style=flat&color=f59e0b)](https://github.com/Moore-developers/pax-connect-app/stargazers)
 [![许可证: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Glama MCP](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app/badges/score.svg)](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app)
 
-[下载 DMG（22.8 MB）](https://github.com/Moore-developers/pax-connect-app/releases/latest) ·
+[**直接下载 DMG（v2.1.2 · 22.8 MB）**](https://github.com/Moore-developers/pax-connect-app/releases/download/v2.1.2/PaxConnect-2.1.2-arm64.dmg) ·
 [Homebrew](#安装) ·
 [竞品对比](#与常见-mac-代理客户端对比) ·
 [原生性能](#为-apple-silicon-打磨的原生性能) ·
-[官网](https://paxproxy.org) ·
+[官网](https://paxproxy.org/?utm_source=github&utm_medium=readme&utm_campaign=repo_nav) ·
 [English](README.md)
 
 </div>
@@ -31,7 +28,8 @@ brew install --cask moore-developers/tap/pax-connect
 ```
 
 <div align="center">
-<sub>如果 Pax Connect 帮你告别了笨重的跨平台代理或繁琐的 YAML 配置，欢迎点个 <a href="https://github.com/Moore-developers/pax-connect-app/stargazers"><b>Star</b></a>——满 75★ 即可提交转正官方 <code>homebrew-cask</code> 主库。</sub>
+<sub>如果 Pax Connect 帮你告别了笨重的跨平台代理或繁琐的 YAML 配置，欢迎点个 <a href="https://github.com/Moore-developers/pax-connect-app/stargazers"><b>Star</b></a>——满 75★ 即可提交转正官方 <code>homebrew-cask</code> 主库。<br>
+实用指南与工具：<a href="https://paxproxy.org/guides/antigravity-proxy/?utm_source=github&utm_medium=readme&utm_campaign=repo_guides">Antigravity 代理分流</a> · <a href="https://paxproxy.org/guides/codex-proxy/?utm_source=github&utm_medium=readme&utm_campaign=repo_guides">Codex / CLI 代理设置</a> · <a href="https://paxproxy.org/tools/dns-leak-test/?utm_source=github&utm_medium=readme&utm_campaign=repo_guides">免费在线 DNS/WebRTC 防漏检测</a></sub>
 </div>
 
 <br>
@@ -40,15 +38,18 @@ https://github.com/user-attachments/assets/de4ecf27-e2c1-4d6a-9c64-4a7ae0b5bcb1
 
 <div align="center">
 
-<sub>▶ 24 秒产品演示（无声）· 按进程分流、断线拦截、两跳链式代理与一键出口体检 · <a href="https://paxproxy.org">paxproxy.org</a></sub>
-
-<br><br>
-
-<img src="docs/images/zh/overview.webp" width="880" alt="Pax Connect 网络概览：当前线路、今日流量、分流排行与可选 AI 模型用量">
-
-<sub>100% 本地运行 · 零遥测 · 演示模式为模拟数据。Pax Connect 不提供任何代理节点或 API 额度，请自备线路。</sub>
+<sub>▶ 24 秒产品演示（无声）· 按进程分流、断线拦截、两跳链式代理与一键出口体检 · <a href="https://paxproxy.org/?utm_source=github&utm_medium=readme&utm_campaign=repo_demo">paxproxy.org</a><br>
+100% 本地运行 · 零遥测 · Pax Connect 不提供任何代理节点或 API 额度，请自备线路。</sub>
 
 </div>
+
+<details>
+<summary><b>展开查看主界面高清大图</b></summary>
+<br>
+<div align="center">
+<img src="docs/images/zh/overview.webp" width="880" alt="Pax Connect 网络概览：当前线路、今日流量、分流排行与可选 AI 模型用量">
+</div>
+</details>
 
 ---
 
@@ -179,7 +180,7 @@ brew install --cask moore-developers/tap/pax-connect
 - **零遥测，不提供节点。** Pax Connect 是独立客户端（非 `sing-box` 官方产品），不埋点、不建账号，也不提供代理节点或 API 额度。
 - **安全边界：** 固定线路断线拦截只在 Pax 与 TUN 运行期间生效，不含崩溃后的系统级防火墙兜底；应用自带 DoH 或未经过 TUN 的流量不在 TUN DNS 接管范围内。
 - **费用与凭据：** AI 费用是基于公开单价与本地日志的 API 等值估算，并非账单；凭据以 `0600` 文件权限存本机，非加密保险库。
-- **MCP 边界：** 用 MCP 时 Pax 须已运行，查询所得日志、域名与会话可能被 AI 客户端发往其模型服务商。详见 [paxproxy.org/privacy/](https://paxproxy.org/privacy/)。
+- **MCP 边界：** 用 MCP 时 Pax 须已运行，查询所得日志、域名与会话可能被 AI 客户端发往其模型服务商。详见 [paxproxy.org/privacy/](https://paxproxy.org/privacy/?utm_source=github&utm_medium=readme&utm_campaign=repo_privacy)。
 
 ---
 
