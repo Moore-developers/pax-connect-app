@@ -438,19 +438,42 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     let base = columns.reduce(CGFloat(0)) { $0 + $1.width }
     let growth = columns.reduce(CGFloat(0)) { $0 + $1.growth }
     let extra = max(0, available - base)
+    var headerDirty = false
     for (index, column) in table.tableColumns.enumerated() {
       let width = columns[index].width + (growth > 0 ? extra * columns[index].growth / growth : 0)
-      if column.width != width { column.width = width }
+      if column.width != width {
+        column.width = width
+        headerDirty = true
+      }
     }
-    table.headerView?.frame.size.height = metrics.headerHeight
-    if scrollMode == .fixedHeader {
+    let totalWidth = max(available, table.tableColumns.reduce(CGFloat(0)) { $0 + $1.width })
+    if scrollMode == .page {
+      if table.frame.width != totalWidth {
+        table.frame.size.width = totalWidth
+        headerDirty = true
+      }
+      let nextHeader = NSRect(x: 0, y: 0, width: totalWidth, height: metrics.headerHeight)
+      if table.headerView?.frame != nextHeader {
+        table.headerView?.frame = nextHeader
+        headerDirty = true
+      }
+    } else {
+      table.headerView?.frame.size.height = metrics.headerHeight
       scroll.tile()
       // Native insertions can add rows to the empty viewport's minimum height.
       let height = max(bodyHeight, scroll.contentSize.height)
-      if table.frame.height != height {
-        table.setFrameSize(NSSize(width: table.frame.width, height: height))
+      if table.frame.width != totalWidth || table.frame.height != height {
+        table.setFrameSize(NSSize(width: totalWidth, height: height))
+        headerDirty = true
+      }
+      if let header = table.headerView,
+        header.frame.width != totalWidth || header.frame.height != metrics.headerHeight
+      {
+        header.setFrameSize(NSSize(width: totalWidth, height: metrics.headerHeight))
+        headerDirty = true
       }
     }
+    if headerDirty { table.headerView?.needsDisplay = true }
     if scrollMode == .fixedHeader, initialScroll, window != nil, !rows.isEmpty,
       scroll.contentSize.height > 0
     {

@@ -53,9 +53,11 @@ public struct EnvironmentDiagnosticReport: Sendable, Equatable, Codable {
   public let at: Date
   public let mac, browser: Sample
   public let complete: Bool
+  /// Frozen routing mode captured at session start: "rule", "global", "direct", or "" on legacy records.
+  public let proxyMode: String
 
   // The session and loopback URL are short-lived credentials, never persisted.
-  private enum CodingKeys: String, CodingKey { case at, mac, browser, complete }
+  private enum CodingKeys: String, CodingKey { case at, mac, browser, complete, proxyMode }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -67,6 +69,7 @@ public struct EnvironmentDiagnosticReport: Sendable, Equatable, Codable {
     mac = try container.decode(Sample.self, forKey: .mac)
     browser = try container.decode(Sample.self, forKey: .browser)
     complete = try container.decode(Bool.self, forKey: .complete)
+    proxyMode = try container.decodeIfPresent(String.self, forKey: .proxyMode) ?? ""
   }
   init(_ p: Pax_V1_EnvironmentDiagnosticReport) {
     operationID = p.operationID
@@ -77,5 +80,6 @@ public struct EnvironmentDiagnosticReport: Sendable, Equatable, Codable {
     mac = Sample(p.mac)
     browser = Sample(p.browser)
     complete = p.complete
+    proxyMode = p.proxyMode
   }
 }

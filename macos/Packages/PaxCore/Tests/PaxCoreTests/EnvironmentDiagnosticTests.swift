@@ -288,4 +288,52 @@ import Testing
     #expect(store.message == stoppedMessage)
     #expect(!store.busy)
   }
+
+  @Test("预期感知分流判定：规则模式国内外不同判正常，全局模式国内直连判偏离，终端不同判分裂")
+  func splitExitExpectationModes() {
+    func sample(mode: String, macIP: String, overseasIP: String, domesticIP: String)
+      -> EnvironmentDiagnosticReport
+    {
+      EnvironmentDiagnosticReport(
+        .with {
+          $0.proxyMode = mode
+          $0.complete = true
+          $0.mac = .with {
+            $0.complete = true
+            $0.ipv4 = macIP
+          }
+          $0.browser = .with {
+            $0.complete = true
+            $0.ipv4 = overseasIP
+            $0.checks = [
+              .with {
+                $0.kind = "echo_ipinfo"
+                $0.state = "observed"
+                $0.value = "\(overseasIP) · US, California, Los Angeles"
+              },
+              .with {
+                $0.kind = "echo_ipip"
+                $0.state = "observed"
+                $0.value = "\(domesticIP) · 中国 广东 电信"
+              },
+            ]
+          }
+        })
+    }
+    let ruleOK = EnvironmentDiagnosticPresentation.splitExitVerdict(
+      sample(mode: "rule", macIP: "45.78.102.16", overseasIP: "45.78.102.16", domesticIP: "116.148.41.230"))
+    #expect(ruleOK.tone == .matching)
+    #expect(ruleOK.badge == "分流正常")
+    #expect(ruleOK.notice.isEmpty)
+
+    let globalDrift = EnvironmentDiagnosticPresentation.splitExitVerdict(
+      sample(mode: "global", macIP: "45.78.102.16", overseasIP: "45.78.102.16", domesticIP: "116.148.41.230"))
+    #expect(globalDrift.tone == .difference)
+    #expect(globalDrift.badge.contains("偏离全局"))
+
+    let terminalSplit = EnvironmentDiagnosticPresentation.splitExitVerdict(
+      sample(mode: "rule", macIP: "103.21.99.44", overseasIP: "45.78.102.16", domesticIP: "116.148.41.230"))
+    #expect(terminalSplit.tone == .failure)
+    #expect(terminalSplit.badge.contains("出口分裂"))
+  }
 }

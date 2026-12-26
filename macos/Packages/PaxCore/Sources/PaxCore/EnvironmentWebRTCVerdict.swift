@@ -132,17 +132,25 @@ extension EnvironmentDiagnosticPresentation {
     context: PresentationContext = .chinese
   ) -> (String, Tone) {
     enum Kind: Int { case exposed, differs, differsWeb, direct, missing, matching }
-    let kinds = publics.map { address -> Kind in
-      let v6 = address.contains(":")
-      let web = v6 ? web.v6 : web.v4
-      let local = v6 ? physical.v6 : physical.v4
-      guard !web.isEmpty else { return .missing }
-      if !local.isEmpty {
-        if address == local && local != web { return .exposed }
-        if local == web { return .direct }
-        return address == web ? .matching : .differs
+    let webV4 = canonicalIP(web.v4)
+    let webV6 = canonicalIP(web.v6)
+    let localV4 = canonicalIP(physical.v4)
+    let localV6 = canonicalIP(physical.v6)
+    let kinds = publics.map { raw -> Kind in
+      let addr = canonicalIP(raw)
+      let v6 = addr.contains(":")
+      let webAddr = v6 ? webV6 : webV4
+      let local = v6 ? localV6 : localV4
+      if webAddr.isEmpty {
+        if !local.isEmpty && addr == local { return .exposed }
+        return .missing
       }
-      return address == web ? .matching : .differsWeb
+      if !local.isEmpty {
+        if addr == local && local != webAddr { return .exposed }
+        if local == webAddr { return .direct }
+        return addr == webAddr ? .matching : .differs
+      }
+      return addr == webAddr ? .matching : .differsWeb
     }
     switch kinds.min(by: { $0.rawValue < $1.rawValue }) ?? .missing {
     case .exposed: return (context.text("environment_evidence.7b0dd5e95f"), .difference)

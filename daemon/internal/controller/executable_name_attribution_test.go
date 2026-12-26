@@ -14,12 +14,12 @@ func TestVersionNamedExecutableIsAttributedByProgramName(t *testing.T) {
 	if f.Application != "Claude Code" || f.ApplicationID != "process:"+path {
 		t.Fatalf("%q %q", f.Application, f.ApplicationID)
 	}
-	if source := config.ClassifyTrafficSource(f); source.Name != "Claude Code" || source.ID != f.ApplicationID {
+	if source := config.ClassifyTrafficSource(f); source.Name != "Claude Code" || source.ID != "tool:claude" {
 		t.Fatalf("%+v", source)
 	}
 	old := config.FlowFact{Process: path, ApplicationID: "process:" + path, Application: "2.1.301"}
 	for _, identity := range aggregateIdentities(old) {
-		if identity.Dimension == "application" && (identity.Name != "Claude Code" || identity.Object != "process:"+path) {
+		if identity.Dimension == "application" && (identity.Name != "Claude Code" || identity.Object != "tool:claude") {
 			t.Fatalf("%+v", identity)
 		}
 	}

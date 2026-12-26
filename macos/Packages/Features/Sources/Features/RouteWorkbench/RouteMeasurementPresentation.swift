@@ -96,7 +96,9 @@ extension RouteWorkbenchStore {
         }
       }
     }
-    if routes.exitOperationIDs[id] != nil {
+    if routes.exitOperationIDs[id] != nil
+      || (routes.routeMeasurementProgress[id]?.phase == .exitRunning && value.exitIP == nil)
+    {
       value.exitMessage = context.text("model_copy.f651684e94")
     }
     if routes.downloadingRouteIDs.contains(id) {

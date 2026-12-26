@@ -66,7 +66,17 @@ func TestNativeWebRTCMatcherKeepsPrivateTrafficOutsideEnforcement(t *testing.T) 
 		t.Fatal(err)
 	}
 	ctx := include.Context(context.Background())
-	raw, _ := json.Marshal(rules[1])
+	var guard map[string]any
+	for _, r := range rules {
+		if r["type"] == "logical" && r["outbound"] == "proxy" {
+			guard = r
+			break
+		}
+	}
+	if guard == nil {
+		t.Fatal("missing WebRTC guard rule", rules)
+	}
+	raw, _ := json.Marshal(guard)
 	var opts option.Rule
 	if err = boxjson.UnmarshalContext(ctx, raw, &opts); err != nil {
 		t.Fatal(err)
@@ -85,5 +95,40 @@ func TestNativeWebRTCMatcherKeepsPrivateTrafficOutsideEnforcement(t *testing.T) 
 		if matcher.Match(&metadata) != sample.want {
 			t.Fatal("STUN policy mismatch", sample)
 		}
+	}
+}
+
+func TestNativeIPv4OnlyFixedRouteSuppressesAAAA(t *testing.T) {
+	r := NewCoreRuntime(context.Background())
+	defer r.Close()
+	l := config.NewRoutingLibrary()
+	l.Packages[1].Enabled = false
+	l.Packages[0].Rules = []config.RoutingEntry{
+		{ID: "v4", Method: "domain", Target: "v4only.fixture.test", Destination: "route:v4node", Enabled: true},
+	}
+	l.IPv4OnlyRoutes = map[string]bool{"route:v4node": true}
+	dnsRules, err := config.CompileDNSRouting(l, nil, map[string]string{"route:v4node": "dns-remote"}, "balanced")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := map[string]any{
+		"log":       map[string]any{"disabled": true},
+		"outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}},
+		"dns": map[string]any{
+			"servers": []any{map[string]any{"type": "https", "tag": "dns-remote", "server": "1.1.1.1", "tls": map[string]any{"enabled": true, "server_name": "cloudflare-dns.com"}}},
+			"rules":   dnsRules,
+		},
+		"route":        map[string]any{"final": "direct", "rules": []any{}},
+		"experimental": map[string]any{"cache_file": map[string]any{"enabled": true, "path": filepath.Join(t.TempDir(), "cache.db")}},
+	}
+	raw, _ := json.Marshal(doc)
+	if err := r.Apply(string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	q := new(dns.Msg)
+	q.SetQuestion("v4only.fixture.test.", dns.TypeAAAA)
+	answer, err := r.current().Instance().Box().DNSRouter().Exchange(context.Background(), q, adapter.DNSQueryOptions{})
+	if err != nil || answer.Rcode != dns.RcodeSuccess || len(answer.Answer) != 0 {
+		t.Fatalf("expected empty NOERROR for AAAA on IPv4-only fixed route, got rcode=%v answers=%v err=%v", answer, answer.Answer, err)
 	}
 }

@@ -35,6 +35,18 @@ type geoFlight struct {
 	value ExitResult
 }
 
+type intelCacheEntry struct {
+	result intelligenceResult
+	at     time.Time
+}
+
+type intelFlight struct {
+	done   chan struct{}
+	result intelligenceResult
+}
+
+const intelCacheTTL = 5 * time.Minute
+
 // ExitLookup schedules actual HTTP requests for route and physical clients.
 // It never owns their transports, credentials, product operations or native Box.
 type ExitLookup struct {
@@ -45,6 +57,8 @@ type ExitLookup struct {
 	health                                                 map[string]*providerHealth
 	cache                                                  map[string]geoCache
 	geoFlights                                             map[string]*geoFlight
+	intelCache                                             map[string]intelCacheEntry
+	intelFlights                                           map[string]*intelFlight
 	sources                                                map[string]string
 	queue                                                  []*exitWaiter
 	changed                                                chan struct{}
@@ -54,7 +68,7 @@ type ExitLookup struct {
 }
 
 func NewExitLookup() *ExitLookup {
-	q := &ExitLookup{providers: append([]exitProvider(nil), exitProviders...), limit: 8, health: map[string]*providerHealth{}, cache: map[string]geoCache{}, geoFlights: map[string]*geoFlight{}, sources: map[string]string{}, changed: make(chan struct{}), now: time.Now, queueTimeout: ExitQueueTimeout, queryTimeout: ExitTimeout, attemptTimeout: 5 * time.Second, hedgeDelay: 450 * time.Millisecond}
+	q := &ExitLookup{providers: append([]exitProvider(nil), exitProviders...), limit: 8, health: map[string]*providerHealth{}, cache: map[string]geoCache{}, geoFlights: map[string]*geoFlight{}, intelCache: map[string]intelCacheEntry{}, intelFlights: map[string]*intelFlight{}, sources: map[string]string{}, changed: make(chan struct{}), now: time.Now, queueTimeout: ExitQueueTimeout, queryTimeout: ExitTimeout, attemptTimeout: 5 * time.Second, hedgeDelay: 450 * time.Millisecond}
 	for _, p := range q.providers {
 		q.health[p.id] = &providerHealth{}
 		q.health[p.id+"/unknown"] = &providerHealth{}
@@ -301,6 +315,26 @@ func copyGeo(ip, geo ExitResult) ExitResult {
 	ip.GeoAt = geo.GeoAt
 	return ip
 }
+// CachedGeo returns a fresh (<24h) complete geo record for ip without network I/O.
+func (q *ExitLookup) CachedGeo(ip string) (ExitResult, bool) {
+	address, err := netip.ParseAddr(strings.TrimSpace(ip))
+	if err != nil {
+		return ExitResult{}, false
+	}
+	key := address.Unmap().String()
+	q.mu.Lock()
+	cached, ok := q.cache[key]
+	q.mu.Unlock()
+	if !ok || !completeGeo(cached.value) {
+		return ExitResult{}, false
+	}
+	age := q.now().Sub(cached.at)
+	if age < 0 || age >= 24*time.Hour {
+		return ExitResult{}, false
+	}
+	return cached.value, true
+}
+
 func (q *ExitLookup) cacheGeo(value ExitResult) {
 	if value.Country == "" && value.CountryCode == "" {
 		return

@@ -427,6 +427,8 @@ type Snapshot struct {
 	TrafficAlerts    *TrafficAlertState  `protobuf:"bytes,34,opt,name=traffic_alerts,json=trafficAlerts,proto3" json:"traffic_alerts,omitempty"`
 	DashboardDigest  *DashboardDigest    `protobuf:"bytes,35,opt,name=dashboard_digest,json=dashboardDigest,proto3" json:"dashboard_digest,omitempty"`
 	LogsDigest       *LogsDigest         `protobuf:"bytes,36,opt,name=logs_digest,json=logsDigest,proto3" json:"logs_digest,omitempty"`
+	SavedPrivacy     *NetworkPrivacy     `protobuf:"bytes,37,opt,name=saved_privacy,json=savedPrivacy,proto3" json:"saved_privacy,omitempty"`
+	ActivePrivacy    *NetworkPrivacy     `protobuf:"bytes,38,opt,name=active_privacy,json=activePrivacy,proto3" json:"active_privacy,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -709,6 +711,20 @@ func (x *Snapshot) GetDashboardDigest() *DashboardDigest {
 func (x *Snapshot) GetLogsDigest() *LogsDigest {
 	if x != nil {
 		return x.LogsDigest
+	}
+	return nil
+}
+
+func (x *Snapshot) GetSavedPrivacy() *NetworkPrivacy {
+	if x != nil {
+		return x.SavedPrivacy
+	}
+	return nil
+}
+
+func (x *Snapshot) GetActivePrivacy() *NetworkPrivacy {
+	if x != nil {
+		return x.ActivePrivacy
 	}
 	return nil
 }
@@ -2803,6 +2819,98 @@ func (x *DeleteSubscriptionRequest) GetContext() *OperationContext {
 	return nil
 }
 
+type RenameSubscriptionRequest struct {
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	SubscriptionId          string                 `protobuf:"bytes,1,opt,name=subscription_id,json=subscriptionId,proto3" json:"subscription_id,omitempty"`
+	Name                    string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	ExpectedSourceRevision  uint64                 `protobuf:"varint,3,opt,name=expected_source_revision,json=expectedSourceRevision,proto3" json:"expected_source_revision,omitempty"`
+	ExpectedCatalogRevision uint64                 `protobuf:"varint,4,opt,name=expected_catalog_revision,json=expectedCatalogRevision,proto3" json:"expected_catalog_revision,omitempty"`
+	ClientId                string                 `protobuf:"bytes,5,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	RequestId               string                 `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Context                 *OperationContext      `protobuf:"bytes,7,opt,name=context,proto3" json:"context,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *RenameSubscriptionRequest) Reset() {
+	*x = RenameSubscriptionRequest{}
+	mi := &file_pax_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameSubscriptionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameSubscriptionRequest) ProtoMessage() {}
+
+func (x *RenameSubscriptionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pax_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameSubscriptionRequest.ProtoReflect.Descriptor instead.
+func (*RenameSubscriptionRequest) Descriptor() ([]byte, []int) {
+	return file_pax_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *RenameSubscriptionRequest) GetSubscriptionId() string {
+	if x != nil {
+		return x.SubscriptionId
+	}
+	return ""
+}
+
+func (x *RenameSubscriptionRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RenameSubscriptionRequest) GetExpectedSourceRevision() uint64 {
+	if x != nil {
+		return x.ExpectedSourceRevision
+	}
+	return 0
+}
+
+func (x *RenameSubscriptionRequest) GetExpectedCatalogRevision() uint64 {
+	if x != nil {
+		return x.ExpectedCatalogRevision
+	}
+	return 0
+}
+
+func (x *RenameSubscriptionRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *RenameSubscriptionRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *RenameSubscriptionRequest) GetContext() *OperationContext {
+	if x != nil {
+		return x.Context
+	}
+	return nil
+}
+
 type RestoreSubscriptionRouteRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	RouteId          string                 `protobuf:"bytes,1,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
@@ -2814,7 +2922,7 @@ type RestoreSubscriptionRouteRequest struct {
 
 func (x *RestoreSubscriptionRouteRequest) Reset() {
 	*x = RestoreSubscriptionRouteRequest{}
-	mi := &file_pax_proto_msgTypes[24]
+	mi := &file_pax_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2826,7 +2934,7 @@ func (x *RestoreSubscriptionRouteRequest) String() string {
 func (*RestoreSubscriptionRouteRequest) ProtoMessage() {}
 
 func (x *RestoreSubscriptionRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[24]
+	mi := &file_pax_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2839,7 +2947,7 @@ func (x *RestoreSubscriptionRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreSubscriptionRouteRequest.ProtoReflect.Descriptor instead.
 func (*RestoreSubscriptionRouteRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{24}
+	return file_pax_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RestoreSubscriptionRouteRequest) GetRouteId() string {
@@ -2874,7 +2982,7 @@ type CancelOperationRequest struct {
 
 func (x *CancelOperationRequest) Reset() {
 	*x = CancelOperationRequest{}
-	mi := &file_pax_proto_msgTypes[25]
+	mi := &file_pax_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2886,7 +2994,7 @@ func (x *CancelOperationRequest) String() string {
 func (*CancelOperationRequest) ProtoMessage() {}
 
 func (x *CancelOperationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[25]
+	mi := &file_pax_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2899,7 +3007,7 @@ func (x *CancelOperationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelOperationRequest.ProtoReflect.Descriptor instead.
 func (*CancelOperationRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{25}
+	return file_pax_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CancelOperationRequest) GetOperationId() string {
@@ -2921,20 +3029,21 @@ type TestRouteRequest struct {
 	state                 protoimpl.MessageState `protogen:"open.v1"`
 	RouteId               string                 `protobuf:"bytes,1,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
 	ExpectedRouteRevision uint64                 `protobuf:"varint,2,opt,name=expected_route_revision,json=expectedRouteRevision,proto3" json:"expected_route_revision,omitempty"`
-	// Independent kinds: latency (20s), exit (IP/region), download.
+	// Empty/"latency" runs the unified Stage 1->2->3 check pipeline; "exit" and "download" remain supported.
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	// Frozen visible scope; empty preserves the single-route contract.
 	Targets       []*RouteTestTarget `protobuf:"bytes,4,rep,name=targets,proto3" json:"targets,omitempty"`
 	ClientId      string             `protobuf:"bytes,5,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	RequestId     string             `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	Context       *OperationContext  `protobuf:"bytes,7,opt,name=context,proto3" json:"context,omitempty"`
+	ForceRefresh  bool               `protobuf:"varint,8,opt,name=force_refresh,json=forceRefresh,proto3" json:"force_refresh,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TestRouteRequest) Reset() {
 	*x = TestRouteRequest{}
-	mi := &file_pax_proto_msgTypes[26]
+	mi := &file_pax_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2946,7 +3055,7 @@ func (x *TestRouteRequest) String() string {
 func (*TestRouteRequest) ProtoMessage() {}
 
 func (x *TestRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[26]
+	mi := &file_pax_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2959,7 +3068,7 @@ func (x *TestRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestRouteRequest.ProtoReflect.Descriptor instead.
 func (*TestRouteRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{26}
+	return file_pax_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *TestRouteRequest) GetRouteId() string {
@@ -3011,6 +3120,13 @@ func (x *TestRouteRequest) GetContext() *OperationContext {
 	return nil
 }
 
+func (x *TestRouteRequest) GetForceRefresh() bool {
+	if x != nil {
+		return x.ForceRefresh
+	}
+	return false
+}
+
 type RouteTestTarget struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
 	RouteId                string                 `protobuf:"bytes,1,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
@@ -3022,7 +3138,7 @@ type RouteTestTarget struct {
 
 func (x *RouteTestTarget) Reset() {
 	*x = RouteTestTarget{}
-	mi := &file_pax_proto_msgTypes[27]
+	mi := &file_pax_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3034,7 +3150,7 @@ func (x *RouteTestTarget) String() string {
 func (*RouteTestTarget) ProtoMessage() {}
 
 func (x *RouteTestTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[27]
+	mi := &file_pax_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3047,7 +3163,7 @@ func (x *RouteTestTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteTestTarget.ProtoReflect.Descriptor instead.
 func (*RouteTestTarget) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{27}
+	return file_pax_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RouteTestTarget) GetRouteId() string {
@@ -3084,7 +3200,7 @@ type RouteTLSPolicy struct {
 
 func (x *RouteTLSPolicy) Reset() {
 	*x = RouteTLSPolicy{}
-	mi := &file_pax_proto_msgTypes[28]
+	mi := &file_pax_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3096,7 +3212,7 @@ func (x *RouteTLSPolicy) String() string {
 func (*RouteTLSPolicy) ProtoMessage() {}
 
 func (x *RouteTLSPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[28]
+	mi := &file_pax_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3109,7 +3225,7 @@ func (x *RouteTLSPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteTLSPolicy.ProtoReflect.Descriptor instead.
 func (*RouteTLSPolicy) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{28}
+	return file_pax_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RouteTLSPolicy) GetMode() TLSMode {
@@ -3159,7 +3275,7 @@ type ConfirmRouteTLSBatchRequest struct {
 
 func (x *ConfirmRouteTLSBatchRequest) Reset() {
 	*x = ConfirmRouteTLSBatchRequest{}
-	mi := &file_pax_proto_msgTypes[29]
+	mi := &file_pax_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3171,7 +3287,7 @@ func (x *ConfirmRouteTLSBatchRequest) String() string {
 func (*ConfirmRouteTLSBatchRequest) ProtoMessage() {}
 
 func (x *ConfirmRouteTLSBatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[29]
+	mi := &file_pax_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3184,7 +3300,7 @@ func (x *ConfirmRouteTLSBatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmRouteTLSBatchRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmRouteTLSBatchRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{29}
+	return file_pax_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ConfirmRouteTLSBatchRequest) GetRoutes() []*UpdateRouteTLSRequest {
@@ -3231,7 +3347,7 @@ type UpdateRouteTLSRequest struct {
 
 func (x *UpdateRouteTLSRequest) Reset() {
 	*x = UpdateRouteTLSRequest{}
-	mi := &file_pax_proto_msgTypes[30]
+	mi := &file_pax_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3243,7 +3359,7 @@ func (x *UpdateRouteTLSRequest) String() string {
 func (*UpdateRouteTLSRequest) ProtoMessage() {}
 
 func (x *UpdateRouteTLSRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[30]
+	mi := &file_pax_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3256,7 +3372,7 @@ func (x *UpdateRouteTLSRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRouteTLSRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRouteTLSRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{30}
+	return file_pax_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *UpdateRouteTLSRequest) GetRouteId() string {
@@ -3321,7 +3437,7 @@ type ActiveTLS struct {
 
 func (x *ActiveTLS) Reset() {
 	*x = ActiveTLS{}
-	mi := &file_pax_proto_msgTypes[31]
+	mi := &file_pax_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3333,7 +3449,7 @@ func (x *ActiveTLS) String() string {
 func (*ActiveTLS) ProtoMessage() {}
 
 func (x *ActiveTLS) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[31]
+	mi := &file_pax_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3346,7 +3462,7 @@ func (x *ActiveTLS) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActiveTLS.ProtoReflect.Descriptor instead.
 func (*ActiveTLS) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{31}
+	return file_pax_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ActiveTLS) GetRouteId() string {
@@ -3398,7 +3514,7 @@ type PreviewRoutesRequest struct {
 
 func (x *PreviewRoutesRequest) Reset() {
 	*x = PreviewRoutesRequest{}
-	mi := &file_pax_proto_msgTypes[32]
+	mi := &file_pax_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3410,7 +3526,7 @@ func (x *PreviewRoutesRequest) String() string {
 func (*PreviewRoutesRequest) ProtoMessage() {}
 
 func (x *PreviewRoutesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[32]
+	mi := &file_pax_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3423,7 +3539,7 @@ func (x *PreviewRoutesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewRoutesRequest.ProtoReflect.Descriptor instead.
 func (*PreviewRoutesRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{32}
+	return file_pax_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *PreviewRoutesRequest) GetSource() string {
@@ -3477,7 +3593,7 @@ type RoutesPreview struct {
 
 func (x *RoutesPreview) Reset() {
 	*x = RoutesPreview{}
-	mi := &file_pax_proto_msgTypes[33]
+	mi := &file_pax_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3489,7 +3605,7 @@ func (x *RoutesPreview) String() string {
 func (*RoutesPreview) ProtoMessage() {}
 
 func (x *RoutesPreview) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[33]
+	mi := &file_pax_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3502,7 +3618,7 @@ func (x *RoutesPreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutesPreview.ProtoReflect.Descriptor instead.
 func (*RoutesPreview) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{33}
+	return file_pax_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RoutesPreview) GetToken() string {
@@ -3564,7 +3680,7 @@ type RoutePreviewItem struct {
 
 func (x *RoutePreviewItem) Reset() {
 	*x = RoutePreviewItem{}
-	mi := &file_pax_proto_msgTypes[34]
+	mi := &file_pax_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3576,7 +3692,7 @@ func (x *RoutePreviewItem) String() string {
 func (*RoutePreviewItem) ProtoMessage() {}
 
 func (x *RoutePreviewItem) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[34]
+	mi := &file_pax_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3589,7 +3705,7 @@ func (x *RoutePreviewItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutePreviewItem.ProtoReflect.Descriptor instead.
 func (*RoutePreviewItem) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{34}
+	return file_pax_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RoutePreviewItem) GetItemId() string {
@@ -3659,7 +3775,7 @@ type CancelRoutesPreviewRequest struct {
 
 func (x *CancelRoutesPreviewRequest) Reset() {
 	*x = CancelRoutesPreviewRequest{}
-	mi := &file_pax_proto_msgTypes[35]
+	mi := &file_pax_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3671,7 +3787,7 @@ func (x *CancelRoutesPreviewRequest) String() string {
 func (*CancelRoutesPreviewRequest) ProtoMessage() {}
 
 func (x *CancelRoutesPreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[35]
+	mi := &file_pax_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3684,7 +3800,7 @@ func (x *CancelRoutesPreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRoutesPreviewRequest.ProtoReflect.Descriptor instead.
 func (*CancelRoutesPreviewRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{35}
+	return file_pax_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *CancelRoutesPreviewRequest) GetToken() string {
@@ -3723,7 +3839,7 @@ type ConfirmImportRoutesRequest struct {
 
 func (x *ConfirmImportRoutesRequest) Reset() {
 	*x = ConfirmImportRoutesRequest{}
-	mi := &file_pax_proto_msgTypes[36]
+	mi := &file_pax_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3735,7 +3851,7 @@ func (x *ConfirmImportRoutesRequest) String() string {
 func (*ConfirmImportRoutesRequest) ProtoMessage() {}
 
 func (x *ConfirmImportRoutesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[36]
+	mi := &file_pax_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3748,7 +3864,7 @@ func (x *ConfirmImportRoutesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmImportRoutesRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmImportRoutesRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{36}
+	return file_pax_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ConfirmImportRoutesRequest) GetToken() string {
@@ -3811,7 +3927,7 @@ type DeleteRouteRequest struct {
 
 func (x *DeleteRouteRequest) Reset() {
 	*x = DeleteRouteRequest{}
-	mi := &file_pax_proto_msgTypes[37]
+	mi := &file_pax_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3823,7 +3939,7 @@ func (x *DeleteRouteRequest) String() string {
 func (*DeleteRouteRequest) ProtoMessage() {}
 
 func (x *DeleteRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[37]
+	mi := &file_pax_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3836,7 +3952,7 @@ func (x *DeleteRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRouteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRouteRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{37}
+	return file_pax_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *DeleteRouteRequest) GetRouteId() string {
@@ -3873,7 +3989,7 @@ type DeleteRoutesRequest struct {
 
 func (x *DeleteRoutesRequest) Reset() {
 	*x = DeleteRoutesRequest{}
-	mi := &file_pax_proto_msgTypes[38]
+	mi := &file_pax_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3885,7 +4001,7 @@ func (x *DeleteRoutesRequest) String() string {
 func (*DeleteRoutesRequest) ProtoMessage() {}
 
 func (x *DeleteRoutesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[38]
+	mi := &file_pax_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3898,7 +4014,7 @@ func (x *DeleteRoutesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRoutesRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRoutesRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{38}
+	return file_pax_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *DeleteRoutesRequest) GetRouteIds() []string {
@@ -3949,7 +4065,7 @@ type SaveRouteGroupsRequest struct {
 
 func (x *SaveRouteGroupsRequest) Reset() {
 	*x = SaveRouteGroupsRequest{}
-	mi := &file_pax_proto_msgTypes[39]
+	mi := &file_pax_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3961,7 +4077,7 @@ func (x *SaveRouteGroupsRequest) String() string {
 func (*SaveRouteGroupsRequest) ProtoMessage() {}
 
 func (x *SaveRouteGroupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[39]
+	mi := &file_pax_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3974,7 +4090,7 @@ func (x *SaveRouteGroupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveRouteGroupsRequest.ProtoReflect.Descriptor instead.
 func (*SaveRouteGroupsRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{39}
+	return file_pax_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *SaveRouteGroupsRequest) GetGroups() []*RouteGroup {
@@ -4031,7 +4147,7 @@ type ConnectionEvent struct {
 
 func (x *ConnectionEvent) Reset() {
 	*x = ConnectionEvent{}
-	mi := &file_pax_proto_msgTypes[40]
+	mi := &file_pax_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4043,7 +4159,7 @@ func (x *ConnectionEvent) String() string {
 func (*ConnectionEvent) ProtoMessage() {}
 
 func (x *ConnectionEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[40]
+	mi := &file_pax_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4056,7 +4172,7 @@ func (x *ConnectionEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionEvent.ProtoReflect.Descriptor instead.
 func (*ConnectionEvent) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{40}
+	return file_pax_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ConnectionEvent) GetSession() string {
@@ -4149,7 +4265,7 @@ type SubscriptionAttempt struct {
 
 func (x *SubscriptionAttempt) Reset() {
 	*x = SubscriptionAttempt{}
-	mi := &file_pax_proto_msgTypes[41]
+	mi := &file_pax_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4161,7 +4277,7 @@ func (x *SubscriptionAttempt) String() string {
 func (*SubscriptionAttempt) ProtoMessage() {}
 
 func (x *SubscriptionAttempt) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[41]
+	mi := &file_pax_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4174,7 +4290,7 @@ func (x *SubscriptionAttempt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscriptionAttempt.ProtoReflect.Descriptor instead.
 func (*SubscriptionAttempt) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{41}
+	return file_pax_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SubscriptionAttempt) GetAt() *timestamppb.Timestamp {
@@ -4274,7 +4390,7 @@ type CFWorkspaceRequest struct {
 
 func (x *CFWorkspaceRequest) Reset() {
 	*x = CFWorkspaceRequest{}
-	mi := &file_pax_proto_msgTypes[42]
+	mi := &file_pax_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4286,7 +4402,7 @@ func (x *CFWorkspaceRequest) String() string {
 func (*CFWorkspaceRequest) ProtoMessage() {}
 
 func (x *CFWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[42]
+	mi := &file_pax_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4299,7 +4415,7 @@ func (x *CFWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CFWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*CFWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{42}
+	return file_pax_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *CFWorkspaceRequest) GetNetwork() string {
@@ -4350,7 +4466,7 @@ type CFTaskRequest struct {
 
 func (x *CFTaskRequest) Reset() {
 	*x = CFTaskRequest{}
-	mi := &file_pax_proto_msgTypes[43]
+	mi := &file_pax_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4362,7 +4478,7 @@ func (x *CFTaskRequest) String() string {
 func (*CFTaskRequest) ProtoMessage() {}
 
 func (x *CFTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[43]
+	mi := &file_pax_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4375,7 +4491,7 @@ func (x *CFTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CFTaskRequest.ProtoReflect.Descriptor instead.
 func (*CFTaskRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{43}
+	return file_pax_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *CFTaskRequest) GetAction() string {
@@ -4410,7 +4526,7 @@ type PowerEventRequest struct {
 
 func (x *PowerEventRequest) Reset() {
 	*x = PowerEventRequest{}
-	mi := &file_pax_proto_msgTypes[44]
+	mi := &file_pax_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4422,7 +4538,7 @@ func (x *PowerEventRequest) String() string {
 func (*PowerEventRequest) ProtoMessage() {}
 
 func (x *PowerEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[44]
+	mi := &file_pax_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4435,7 +4551,7 @@ func (x *PowerEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PowerEventRequest.ProtoReflect.Descriptor instead.
 func (*PowerEventRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{44}
+	return file_pax_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *PowerEventRequest) GetSleeping() bool {
@@ -4470,7 +4586,7 @@ type SaveChainRouteRequest struct {
 
 func (x *SaveChainRouteRequest) Reset() {
 	*x = SaveChainRouteRequest{}
-	mi := &file_pax_proto_msgTypes[45]
+	mi := &file_pax_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4482,7 +4598,7 @@ func (x *SaveChainRouteRequest) String() string {
 func (*SaveChainRouteRequest) ProtoMessage() {}
 
 func (x *SaveChainRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[45]
+	mi := &file_pax_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4495,7 +4611,7 @@ func (x *SaveChainRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveChainRouteRequest.ProtoReflect.Descriptor instead.
 func (*SaveChainRouteRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{45}
+	return file_pax_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *SaveChainRouteRequest) GetId() string {
@@ -4583,7 +4699,7 @@ type RouteHistoryRequest struct {
 
 func (x *RouteHistoryRequest) Reset() {
 	*x = RouteHistoryRequest{}
-	mi := &file_pax_proto_msgTypes[46]
+	mi := &file_pax_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4595,7 +4711,7 @@ func (x *RouteHistoryRequest) String() string {
 func (*RouteHistoryRequest) ProtoMessage() {}
 
 func (x *RouteHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[46]
+	mi := &file_pax_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4608,7 +4724,7 @@ func (x *RouteHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteHistoryRequest.ProtoReflect.Descriptor instead.
 func (*RouteHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{46}
+	return file_pax_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *RouteHistoryRequest) GetRouteId() string {
@@ -4678,7 +4794,7 @@ type RouteHistorySample struct {
 
 func (x *RouteHistorySample) Reset() {
 	*x = RouteHistorySample{}
-	mi := &file_pax_proto_msgTypes[47]
+	mi := &file_pax_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4690,7 +4806,7 @@ func (x *RouteHistorySample) String() string {
 func (*RouteHistorySample) ProtoMessage() {}
 
 func (x *RouteHistorySample) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[47]
+	mi := &file_pax_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4703,7 +4819,7 @@ func (x *RouteHistorySample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteHistorySample.ProtoReflect.Descriptor instead.
 func (*RouteHistorySample) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{47}
+	return file_pax_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *RouteHistorySample) GetMetric() string {
@@ -4787,7 +4903,7 @@ type RouteHistoryResponse struct {
 
 func (x *RouteHistoryResponse) Reset() {
 	*x = RouteHistoryResponse{}
-	mi := &file_pax_proto_msgTypes[48]
+	mi := &file_pax_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4799,7 +4915,7 @@ func (x *RouteHistoryResponse) String() string {
 func (*RouteHistoryResponse) ProtoMessage() {}
 
 func (x *RouteHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[48]
+	mi := &file_pax_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4812,7 +4928,7 @@ func (x *RouteHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteHistoryResponse.ProtoReflect.Descriptor instead.
 func (*RouteHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{48}
+	return file_pax_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *RouteHistoryResponse) GetItems() []*RouteHistorySample {
@@ -4867,7 +4983,7 @@ type RouteUsageResponse struct {
 
 func (x *RouteUsageResponse) Reset() {
 	*x = RouteUsageResponse{}
-	mi := &file_pax_proto_msgTypes[49]
+	mi := &file_pax_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4879,7 +4995,7 @@ func (x *RouteUsageResponse) String() string {
 func (*RouteUsageResponse) ProtoMessage() {}
 
 func (x *RouteUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[49]
+	mi := &file_pax_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4892,7 +5008,7 @@ func (x *RouteUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteUsageResponse.ProtoReflect.Descriptor instead.
 func (*RouteUsageResponse) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{49}
+	return file_pax_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *RouteUsageResponse) GetRoutes() []*RouteUsageSummary {
@@ -5069,7 +5185,7 @@ type LogQuery struct {
 
 func (x *LogQuery) Reset() {
 	*x = LogQuery{}
-	mi := &file_pax_proto_msgTypes[50]
+	mi := &file_pax_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5081,7 +5197,7 @@ func (x *LogQuery) String() string {
 func (*LogQuery) ProtoMessage() {}
 
 func (x *LogQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[50]
+	mi := &file_pax_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5094,7 +5210,7 @@ func (x *LogQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogQuery.ProtoReflect.Descriptor instead.
 func (*LogQuery) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{50}
+	return file_pax_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *LogQuery) GetDimension() string {
@@ -5251,7 +5367,7 @@ type LogCriteria struct {
 
 func (x *LogCriteria) Reset() {
 	*x = LogCriteria{}
-	mi := &file_pax_proto_msgTypes[51]
+	mi := &file_pax_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5263,7 +5379,7 @@ func (x *LogCriteria) String() string {
 func (*LogCriteria) ProtoMessage() {}
 
 func (x *LogCriteria) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[51]
+	mi := &file_pax_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5276,7 +5392,7 @@ func (x *LogCriteria) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogCriteria.ProtoReflect.Descriptor instead.
 func (*LogCriteria) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{51}
+	return file_pax_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *LogCriteria) GetKinds() []string {
@@ -5381,7 +5497,7 @@ type LogOptions struct {
 
 func (x *LogOptions) Reset() {
 	*x = LogOptions{}
-	mi := &file_pax_proto_msgTypes[52]
+	mi := &file_pax_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5393,7 +5509,7 @@ func (x *LogOptions) String() string {
 func (*LogOptions) ProtoMessage() {}
 
 func (x *LogOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[52]
+	mi := &file_pax_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5406,7 +5522,7 @@ func (x *LogOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogOptions.ProtoReflect.Descriptor instead.
 func (*LogOptions) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{52}
+	return file_pax_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *LogOptions) GetApplications() []string {
@@ -5448,7 +5564,7 @@ type LogPage struct {
 
 func (x *LogPage) Reset() {
 	*x = LogPage{}
-	mi := &file_pax_proto_msgTypes[53]
+	mi := &file_pax_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5460,7 +5576,7 @@ func (x *LogPage) String() string {
 func (*LogPage) ProtoMessage() {}
 
 func (x *LogPage) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[53]
+	mi := &file_pax_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5473,7 +5589,7 @@ func (x *LogPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogPage.ProtoReflect.Descriptor instead.
 func (*LogPage) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{53}
+	return file_pax_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *LogPage) GetItems() []*ProductLog {
@@ -5558,7 +5674,7 @@ type LogObject struct {
 
 func (x *LogObject) Reset() {
 	*x = LogObject{}
-	mi := &file_pax_proto_msgTypes[54]
+	mi := &file_pax_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5570,7 +5686,7 @@ func (x *LogObject) String() string {
 func (*LogObject) ProtoMessage() {}
 
 func (x *LogObject) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[54]
+	mi := &file_pax_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5583,7 +5699,7 @@ func (x *LogObject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogObject.ProtoReflect.Descriptor instead.
 func (*LogObject) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{54}
+	return file_pax_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *LogObject) GetId() string {
@@ -5629,7 +5745,7 @@ type LogObjectPage struct {
 
 func (x *LogObjectPage) Reset() {
 	*x = LogObjectPage{}
-	mi := &file_pax_proto_msgTypes[55]
+	mi := &file_pax_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5641,7 +5757,7 @@ func (x *LogObjectPage) String() string {
 func (*LogObjectPage) ProtoMessage() {}
 
 func (x *LogObjectPage) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[55]
+	mi := &file_pax_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5654,7 +5770,7 @@ func (x *LogObjectPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogObjectPage.ProtoReflect.Descriptor instead.
 func (*LogObjectPage) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{55}
+	return file_pax_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *LogObjectPage) GetItems() []*LogObject {
@@ -5717,7 +5833,7 @@ type LogDetailRequest struct {
 
 func (x *LogDetailRequest) Reset() {
 	*x = LogDetailRequest{}
-	mi := &file_pax_proto_msgTypes[56]
+	mi := &file_pax_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5729,7 +5845,7 @@ func (x *LogDetailRequest) String() string {
 func (*LogDetailRequest) ProtoMessage() {}
 
 func (x *LogDetailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[56]
+	mi := &file_pax_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5742,7 +5858,7 @@ func (x *LogDetailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogDetailRequest.ProtoReflect.Descriptor instead.
 func (*LogDetailRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{56}
+	return file_pax_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *LogDetailRequest) GetEventId() string {
@@ -5782,7 +5898,7 @@ type LogDetail struct {
 
 func (x *LogDetail) Reset() {
 	*x = LogDetail{}
-	mi := &file_pax_proto_msgTypes[57]
+	mi := &file_pax_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5794,7 +5910,7 @@ func (x *LogDetail) String() string {
 func (*LogDetail) ProtoMessage() {}
 
 func (x *LogDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[57]
+	mi := &file_pax_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5807,7 +5923,7 @@ func (x *LogDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogDetail.ProtoReflect.Descriptor instead.
 func (*LogDetail) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{57}
+	return file_pax_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *LogDetail) GetEvent() *ProductLog {
@@ -5877,7 +5993,7 @@ type ClearLogsRequest struct {
 
 func (x *ClearLogsRequest) Reset() {
 	*x = ClearLogsRequest{}
-	mi := &file_pax_proto_msgTypes[58]
+	mi := &file_pax_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5889,7 +6005,7 @@ func (x *ClearLogsRequest) String() string {
 func (*ClearLogsRequest) ProtoMessage() {}
 
 func (x *ClearLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[58]
+	mi := &file_pax_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5902,7 +6018,7 @@ func (x *ClearLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearLogsRequest.ProtoReflect.Descriptor instead.
 func (*ClearLogsRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{58}
+	return file_pax_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ClearLogsRequest) GetOperationId() string {
@@ -5936,7 +6052,7 @@ type CurrentPathRecheckRequest struct {
 
 func (x *CurrentPathRecheckRequest) Reset() {
 	*x = CurrentPathRecheckRequest{}
-	mi := &file_pax_proto_msgTypes[59]
+	mi := &file_pax_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5948,7 +6064,7 @@ func (x *CurrentPathRecheckRequest) String() string {
 func (*CurrentPathRecheckRequest) ProtoMessage() {}
 
 func (x *CurrentPathRecheckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[59]
+	mi := &file_pax_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5961,7 +6077,7 @@ func (x *CurrentPathRecheckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CurrentPathRecheckRequest.ProtoReflect.Descriptor instead.
 func (*CurrentPathRecheckRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{59}
+	return file_pax_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *CurrentPathRecheckRequest) GetRequestId() string {
@@ -5990,7 +6106,7 @@ type HistoryDelta struct {
 
 func (x *HistoryDelta) Reset() {
 	*x = HistoryDelta{}
-	mi := &file_pax_proto_msgTypes[60]
+	mi := &file_pax_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6002,7 +6118,7 @@ func (x *HistoryDelta) String() string {
 func (*HistoryDelta) ProtoMessage() {}
 
 func (x *HistoryDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[60]
+	mi := &file_pax_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6015,7 +6131,7 @@ func (x *HistoryDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryDelta.ProtoReflect.Descriptor instead.
 func (*HistoryDelta) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{60}
+	return file_pax_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *HistoryDelta) GetHistory() *HistoryState {
@@ -6058,7 +6174,7 @@ type LogLiveDelta struct {
 
 func (x *LogLiveDelta) Reset() {
 	*x = LogLiveDelta{}
-	mi := &file_pax_proto_msgTypes[61]
+	mi := &file_pax_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6070,7 +6186,7 @@ func (x *LogLiveDelta) String() string {
 func (*LogLiveDelta) ProtoMessage() {}
 
 func (x *LogLiveDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[61]
+	mi := &file_pax_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6083,7 +6199,7 @@ func (x *LogLiveDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLiveDelta.ProtoReflect.Descriptor instead.
 func (*LogLiveDelta) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{61}
+	return file_pax_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *LogLiveDelta) GetRecords() []*LogRecord {
@@ -6154,7 +6270,7 @@ type DashboardDigest struct {
 
 func (x *DashboardDigest) Reset() {
 	*x = DashboardDigest{}
-	mi := &file_pax_proto_msgTypes[62]
+	mi := &file_pax_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6166,7 +6282,7 @@ func (x *DashboardDigest) String() string {
 func (*DashboardDigest) ProtoMessage() {}
 
 func (x *DashboardDigest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[62]
+	mi := &file_pax_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6179,7 +6295,7 @@ func (x *DashboardDigest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DashboardDigest.ProtoReflect.Descriptor instead.
 func (*DashboardDigest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{62}
+	return file_pax_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *DashboardDigest) GetEpoch() uint64 {
@@ -6421,7 +6537,7 @@ type LogsDigestSlice struct {
 
 func (x *LogsDigestSlice) Reset() {
 	*x = LogsDigestSlice{}
-	mi := &file_pax_proto_msgTypes[63]
+	mi := &file_pax_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6433,7 +6549,7 @@ func (x *LogsDigestSlice) String() string {
 func (*LogsDigestSlice) ProtoMessage() {}
 
 func (x *LogsDigestSlice) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[63]
+	mi := &file_pax_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6446,7 +6562,7 @@ func (x *LogsDigestSlice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogsDigestSlice.ProtoReflect.Descriptor instead.
 func (*LogsDigestSlice) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{63}
+	return file_pax_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *LogsDigestSlice) GetDimension() string {
@@ -6515,7 +6631,7 @@ type LogsDigest struct {
 
 func (x *LogsDigest) Reset() {
 	*x = LogsDigest{}
-	mi := &file_pax_proto_msgTypes[64]
+	mi := &file_pax_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6527,7 +6643,7 @@ func (x *LogsDigest) String() string {
 func (*LogsDigest) ProtoMessage() {}
 
 func (x *LogsDigest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[64]
+	mi := &file_pax_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6540,7 +6656,7 @@ func (x *LogsDigest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogsDigest.ProtoReflect.Descriptor instead.
 func (*LogsDigest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{64}
+	return file_pax_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *LogsDigest) GetEpoch() uint64 {
@@ -6620,7 +6736,7 @@ type LogUpdateRequest struct {
 
 func (x *LogUpdateRequest) Reset() {
 	*x = LogUpdateRequest{}
-	mi := &file_pax_proto_msgTypes[65]
+	mi := &file_pax_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6632,7 +6748,7 @@ func (x *LogUpdateRequest) String() string {
 func (*LogUpdateRequest) ProtoMessage() {}
 
 func (x *LogUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[65]
+	mi := &file_pax_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6645,7 +6761,7 @@ func (x *LogUpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogUpdateRequest.ProtoReflect.Descriptor instead.
 func (*LogUpdateRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{65}
+	return file_pax_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *LogUpdateRequest) GetFilter() *LogQuery {
@@ -6707,7 +6823,7 @@ type LogUpdatePage struct {
 
 func (x *LogUpdatePage) Reset() {
 	*x = LogUpdatePage{}
-	mi := &file_pax_proto_msgTypes[66]
+	mi := &file_pax_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6719,7 +6835,7 @@ func (x *LogUpdatePage) String() string {
 func (*LogUpdatePage) ProtoMessage() {}
 
 func (x *LogUpdatePage) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[66]
+	mi := &file_pax_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6732,7 +6848,7 @@ func (x *LogUpdatePage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogUpdatePage.ProtoReflect.Descriptor instead.
 func (*LogUpdatePage) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{66}
+	return file_pax_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *LogUpdatePage) GetItems() []*ProductLog {
@@ -6815,7 +6931,7 @@ type ConnectionMetrics struct {
 
 func (x *ConnectionMetrics) Reset() {
 	*x = ConnectionMetrics{}
-	mi := &file_pax_proto_msgTypes[67]
+	mi := &file_pax_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6827,7 +6943,7 @@ func (x *ConnectionMetrics) String() string {
 func (*ConnectionMetrics) ProtoMessage() {}
 
 func (x *ConnectionMetrics) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[67]
+	mi := &file_pax_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6840,7 +6956,7 @@ func (x *ConnectionMetrics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionMetrics.ProtoReflect.Descriptor instead.
 func (*ConnectionMetrics) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{67}
+	return file_pax_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ConnectionMetrics) GetDurationMs() uint64 {
@@ -6926,7 +7042,7 @@ type LogRecord struct {
 
 func (x *LogRecord) Reset() {
 	*x = LogRecord{}
-	mi := &file_pax_proto_msgTypes[68]
+	mi := &file_pax_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6938,7 +7054,7 @@ func (x *LogRecord) String() string {
 func (*LogRecord) ProtoMessage() {}
 
 func (x *LogRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[68]
+	mi := &file_pax_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6951,7 +7067,7 @@ func (x *LogRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogRecord.ProtoReflect.Descriptor instead.
 func (*LogRecord) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{68}
+	return file_pax_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *LogRecord) GetKind() string {
@@ -7099,7 +7215,7 @@ type ObjectIconRequest struct {
 
 func (x *ObjectIconRequest) Reset() {
 	*x = ObjectIconRequest{}
-	mi := &file_pax_proto_msgTypes[69]
+	mi := &file_pax_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7111,7 +7227,7 @@ func (x *ObjectIconRequest) String() string {
 func (*ObjectIconRequest) ProtoMessage() {}
 
 func (x *ObjectIconRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[69]
+	mi := &file_pax_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7124,7 +7240,7 @@ func (x *ObjectIconRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObjectIconRequest.ProtoReflect.Descriptor instead.
 func (*ObjectIconRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{69}
+	return file_pax_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ObjectIconRequest) GetHost() string {
@@ -7162,7 +7278,7 @@ type ObjectIconResult struct {
 
 func (x *ObjectIconResult) Reset() {
 	*x = ObjectIconResult{}
-	mi := &file_pax_proto_msgTypes[70]
+	mi := &file_pax_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7174,7 +7290,7 @@ func (x *ObjectIconResult) String() string {
 func (*ObjectIconResult) ProtoMessage() {}
 
 func (x *ObjectIconResult) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[70]
+	mi := &file_pax_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7187,7 +7303,7 @@ func (x *ObjectIconResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObjectIconResult.ProtoReflect.Descriptor instead.
 func (*ObjectIconResult) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{70}
+	return file_pax_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ObjectIconResult) GetHost() string {
@@ -7243,7 +7359,7 @@ type BatchObjectIconRequest struct {
 
 func (x *BatchObjectIconRequest) Reset() {
 	*x = BatchObjectIconRequest{}
-	mi := &file_pax_proto_msgTypes[71]
+	mi := &file_pax_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7255,7 +7371,7 @@ func (x *BatchObjectIconRequest) String() string {
 func (*BatchObjectIconRequest) ProtoMessage() {}
 
 func (x *BatchObjectIconRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[71]
+	mi := &file_pax_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7268,7 +7384,7 @@ func (x *BatchObjectIconRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchObjectIconRequest.ProtoReflect.Descriptor instead.
 func (*BatchObjectIconRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{71}
+	return file_pax_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *BatchObjectIconRequest) GetHosts() []string {
@@ -7301,7 +7417,7 @@ type BatchObjectIconResult struct {
 
 func (x *BatchObjectIconResult) Reset() {
 	*x = BatchObjectIconResult{}
-	mi := &file_pax_proto_msgTypes[72]
+	mi := &file_pax_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7313,7 +7429,7 @@ func (x *BatchObjectIconResult) String() string {
 func (*BatchObjectIconResult) ProtoMessage() {}
 
 func (x *BatchObjectIconResult) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[72]
+	mi := &file_pax_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7326,7 +7442,7 @@ func (x *BatchObjectIconResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchObjectIconResult.ProtoReflect.Descriptor instead.
 func (*BatchObjectIconResult) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{72}
+	return file_pax_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *BatchObjectIconResult) GetItems() []*ObjectIconResult {
@@ -7350,7 +7466,7 @@ type RoutingRule struct {
 
 func (x *RoutingRule) Reset() {
 	*x = RoutingRule{}
-	mi := &file_pax_proto_msgTypes[73]
+	mi := &file_pax_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7362,7 +7478,7 @@ func (x *RoutingRule) String() string {
 func (*RoutingRule) ProtoMessage() {}
 
 func (x *RoutingRule) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[73]
+	mi := &file_pax_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7375,7 +7491,7 @@ func (x *RoutingRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingRule.ProtoReflect.Descriptor instead.
 func (*RoutingRule) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{73}
+	return file_pax_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *RoutingRule) GetId() string {
@@ -7424,7 +7540,7 @@ type RoutingRulesSnapshot struct {
 
 func (x *RoutingRulesSnapshot) Reset() {
 	*x = RoutingRulesSnapshot{}
-	mi := &file_pax_proto_msgTypes[74]
+	mi := &file_pax_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7436,7 +7552,7 @@ func (x *RoutingRulesSnapshot) String() string {
 func (*RoutingRulesSnapshot) ProtoMessage() {}
 
 func (x *RoutingRulesSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[74]
+	mi := &file_pax_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7449,7 +7565,7 @@ func (x *RoutingRulesSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingRulesSnapshot.ProtoReflect.Descriptor instead.
 func (*RoutingRulesSnapshot) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{74}
+	return file_pax_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *RoutingRulesSnapshot) GetState() string {
@@ -7488,7 +7604,7 @@ type RoutingEntry struct {
 
 func (x *RoutingEntry) Reset() {
 	*x = RoutingEntry{}
-	mi := &file_pax_proto_msgTypes[75]
+	mi := &file_pax_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7500,7 +7616,7 @@ func (x *RoutingEntry) String() string {
 func (*RoutingEntry) ProtoMessage() {}
 
 func (x *RoutingEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[75]
+	mi := &file_pax_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7513,7 +7629,7 @@ func (x *RoutingEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingEntry.ProtoReflect.Descriptor instead.
 func (*RoutingEntry) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{75}
+	return file_pax_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *RoutingEntry) GetId() string {
@@ -7573,7 +7689,7 @@ type RoutingPackage struct {
 
 func (x *RoutingPackage) Reset() {
 	*x = RoutingPackage{}
-	mi := &file_pax_proto_msgTypes[76]
+	mi := &file_pax_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7585,7 +7701,7 @@ func (x *RoutingPackage) String() string {
 func (*RoutingPackage) ProtoMessage() {}
 
 func (x *RoutingPackage) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[76]
+	mi := &file_pax_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7598,7 +7714,7 @@ func (x *RoutingPackage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingPackage.ProtoReflect.Descriptor instead.
 func (*RoutingPackage) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{76}
+	return file_pax_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *RoutingPackage) GetId() string {
@@ -7703,7 +7819,7 @@ type RoutingApplication struct {
 
 func (x *RoutingApplication) Reset() {
 	*x = RoutingApplication{}
-	mi := &file_pax_proto_msgTypes[77]
+	mi := &file_pax_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7715,7 +7831,7 @@ func (x *RoutingApplication) String() string {
 func (*RoutingApplication) ProtoMessage() {}
 
 func (x *RoutingApplication) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[77]
+	mi := &file_pax_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7728,7 +7844,7 @@ func (x *RoutingApplication) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingApplication.ProtoReflect.Descriptor instead.
 func (*RoutingApplication) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{77}
+	return file_pax_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *RoutingApplication) GetId() string {
@@ -7764,7 +7880,7 @@ type RoutingProcessCandidates struct {
 
 func (x *RoutingProcessCandidates) Reset() {
 	*x = RoutingProcessCandidates{}
-	mi := &file_pax_proto_msgTypes[78]
+	mi := &file_pax_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7776,7 +7892,7 @@ func (x *RoutingProcessCandidates) String() string {
 func (*RoutingProcessCandidates) ProtoMessage() {}
 
 func (x *RoutingProcessCandidates) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[78]
+	mi := &file_pax_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7789,7 +7905,7 @@ func (x *RoutingProcessCandidates) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingProcessCandidates.ProtoReflect.Descriptor instead.
 func (*RoutingProcessCandidates) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{78}
+	return file_pax_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *RoutingProcessCandidates) GetPaths() []string {
@@ -7830,7 +7946,7 @@ type RoutingCandidateTraffic struct {
 
 func (x *RoutingCandidateTraffic) Reset() {
 	*x = RoutingCandidateTraffic{}
-	mi := &file_pax_proto_msgTypes[79]
+	mi := &file_pax_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7842,7 +7958,7 @@ func (x *RoutingCandidateTraffic) String() string {
 func (*RoutingCandidateTraffic) ProtoMessage() {}
 
 func (x *RoutingCandidateTraffic) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[79]
+	mi := &file_pax_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7855,7 +7971,7 @@ func (x *RoutingCandidateTraffic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingCandidateTraffic.ProtoReflect.Descriptor instead.
 func (*RoutingCandidateTraffic) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{79}
+	return file_pax_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *RoutingCandidateTraffic) GetId() string {
@@ -7887,7 +8003,7 @@ type RoutingLibrarySnapshot struct {
 
 func (x *RoutingLibrarySnapshot) Reset() {
 	*x = RoutingLibrarySnapshot{}
-	mi := &file_pax_proto_msgTypes[80]
+	mi := &file_pax_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7899,7 +8015,7 @@ func (x *RoutingLibrarySnapshot) String() string {
 func (*RoutingLibrarySnapshot) ProtoMessage() {}
 
 func (x *RoutingLibrarySnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[80]
+	mi := &file_pax_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7912,7 +8028,7 @@ func (x *RoutingLibrarySnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingLibrarySnapshot.ProtoReflect.Descriptor instead.
 func (*RoutingLibrarySnapshot) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{80}
+	return file_pax_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *RoutingLibrarySnapshot) GetRevision() uint64 {
@@ -7982,7 +8098,7 @@ type RoutingMutationRequest struct {
 
 func (x *RoutingMutationRequest) Reset() {
 	*x = RoutingMutationRequest{}
-	mi := &file_pax_proto_msgTypes[81]
+	mi := &file_pax_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7994,7 +8110,7 @@ func (x *RoutingMutationRequest) String() string {
 func (*RoutingMutationRequest) ProtoMessage() {}
 
 func (x *RoutingMutationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[81]
+	mi := &file_pax_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8007,7 +8123,7 @@ func (x *RoutingMutationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingMutationRequest.ProtoReflect.Descriptor instead.
 func (*RoutingMutationRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{81}
+	return file_pax_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *RoutingMutationRequest) GetExpectedRevision() uint64 {
@@ -8091,7 +8207,7 @@ type GeoRulesQuery struct {
 
 func (x *GeoRulesQuery) Reset() {
 	*x = GeoRulesQuery{}
-	mi := &file_pax_proto_msgTypes[82]
+	mi := &file_pax_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8103,7 +8219,7 @@ func (x *GeoRulesQuery) String() string {
 func (*GeoRulesQuery) ProtoMessage() {}
 
 func (x *GeoRulesQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[82]
+	mi := &file_pax_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8116,7 +8232,7 @@ func (x *GeoRulesQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GeoRulesQuery.ProtoReflect.Descriptor instead.
 func (*GeoRulesQuery) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{82}
+	return file_pax_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *GeoRulesQuery) GetSearch() string {
@@ -8153,7 +8269,7 @@ type GeoRulesPage struct {
 
 func (x *GeoRulesPage) Reset() {
 	*x = GeoRulesPage{}
-	mi := &file_pax_proto_msgTypes[83]
+	mi := &file_pax_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8165,7 +8281,7 @@ func (x *GeoRulesPage) String() string {
 func (*GeoRulesPage) ProtoMessage() {}
 
 func (x *GeoRulesPage) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[83]
+	mi := &file_pax_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8178,7 +8294,7 @@ func (x *GeoRulesPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GeoRulesPage.ProtoReflect.Descriptor instead.
 func (*GeoRulesPage) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{83}
+	return file_pax_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *GeoRulesPage) GetRules() []*RoutingEntry {
@@ -8227,7 +8343,7 @@ type StartConnectionDiagnosticRequest struct {
 
 func (x *StartConnectionDiagnosticRequest) Reset() {
 	*x = StartConnectionDiagnosticRequest{}
-	mi := &file_pax_proto_msgTypes[84]
+	mi := &file_pax_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8239,7 +8355,7 @@ func (x *StartConnectionDiagnosticRequest) String() string {
 func (*StartConnectionDiagnosticRequest) ProtoMessage() {}
 
 func (x *StartConnectionDiagnosticRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[84]
+	mi := &file_pax_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8252,7 +8368,7 @@ func (x *StartConnectionDiagnosticRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartConnectionDiagnosticRequest.ProtoReflect.Descriptor instead.
 func (*StartConnectionDiagnosticRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{84}
+	return file_pax_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *StartConnectionDiagnosticRequest) GetRecheck() bool {
@@ -8279,7 +8395,7 @@ type StartNetworkDiagnosticRequest struct {
 
 func (x *StartNetworkDiagnosticRequest) Reset() {
 	*x = StartNetworkDiagnosticRequest{}
-	mi := &file_pax_proto_msgTypes[85]
+	mi := &file_pax_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8291,7 +8407,7 @@ func (x *StartNetworkDiagnosticRequest) String() string {
 func (*StartNetworkDiagnosticRequest) ProtoMessage() {}
 
 func (x *StartNetworkDiagnosticRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_proto_msgTypes[85]
+	mi := &file_pax_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8304,7 +8420,7 @@ func (x *StartNetworkDiagnosticRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartNetworkDiagnosticRequest.ProtoReflect.Descriptor instead.
 func (*StartNetworkDiagnosticRequest) Descriptor() ([]byte, []int) {
-	return file_pax_proto_rawDescGZIP(), []int{85}
+	return file_pax_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *StartNetworkDiagnosticRequest) GetMode() string {
@@ -8339,7 +8455,7 @@ const file_pax_proto_rawDesc = "" +
 	"\rowner_app_pid\x18\a \x01(\rR\vownerAppPid\x12'\n" +
 	"\x0fdaemon_instance\x18\b \x01(\tR\x0edaemonInstance\x12\x1a\n" +
 	"\btimezone\x18\t \x01(\tR\btimezone\"\x14\n" +
-	"\x12GetSnapshotRequest\"\xbd\x11\n" +
+	"\x12GetSnapshotRequest\"\xb9\x12\n" +
 	"\bSnapshot\x12)\n" +
 	"\x10snapshot_version\x18\x01 \x01(\x04R\x0fsnapshotVersion\x120\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x18.pax.v1.ProtectionStatusR\x06status\x12+\n" +
@@ -8380,7 +8496,9 @@ const file_pax_proto_rawDesc = "" +
 	"\x0etraffic_alerts\x18\" \x01(\v2\x19.pax.v1.TrafficAlertStateR\rtrafficAlerts\x12B\n" +
 	"\x10dashboard_digest\x18# \x01(\v2\x17.pax.v1.DashboardDigestR\x0fdashboardDigest\x123\n" +
 	"\vlogs_digest\x18$ \x01(\v2\x12.pax.v1.LogsDigestR\n" +
-	"logsDigest\x1aC\n" +
+	"logsDigest\x12;\n" +
+	"\rsaved_privacy\x18% \x01(\v2\x16.pax.v1.NetworkPrivacyR\fsavedPrivacy\x12=\n" +
+	"\x0eactive_privacy\x18& \x01(\v2\x16.pax.v1.NetworkPrivacyR\ractivePrivacy\x1aC\n" +
 	"\x15TestOperationIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aC\n" +
@@ -8593,14 +8711,23 @@ const file_pax_proto_rawDesc = "" +
 	"\tclient_id\x18\x04 \x01(\tR\bclientId\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x05 \x01(\tR\trequestId\x122\n" +
-	"\acontext\x18\x06 \x01(\v2\x18.pax.v1.OperationContextR\acontext\"\x9d\x01\n" +
+	"\acontext\x18\x06 \x01(\v2\x18.pax.v1.OperationContextR\acontext\"\xbe\x02\n" +
+	"\x19RenameSubscriptionRequest\x12'\n" +
+	"\x0fsubscription_id\x18\x01 \x01(\tR\x0esubscriptionId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x128\n" +
+	"\x18expected_source_revision\x18\x03 \x01(\x04R\x16expectedSourceRevision\x12:\n" +
+	"\x19expected_catalog_revision\x18\x04 \x01(\x04R\x17expectedCatalogRevision\x12\x1b\n" +
+	"\tclient_id\x18\x05 \x01(\tR\bclientId\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x06 \x01(\tR\trequestId\x122\n" +
+	"\acontext\x18\a \x01(\v2\x18.pax.v1.OperationContextR\acontext\"\x9d\x01\n" +
 	"\x1fRestoreSubscriptionRouteRequest\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\x04R\x10expectedRevision\x122\n" +
 	"\acontext\x18\x03 \x01(\v2\x18.pax.v1.OperationContextR\acontext\"o\n" +
 	"\x16CancelOperationRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x122\n" +
-	"\acontext\x18\x02 \x01(\v2\x18.pax.v1.OperationContextR\acontext\"\x9c\x02\n" +
+	"\acontext\x18\x02 \x01(\v2\x18.pax.v1.OperationContextR\acontext\"\xc1\x02\n" +
 	"\x10TestRouteRequest\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x126\n" +
 	"\x17expected_route_revision\x18\x02 \x01(\x04R\x15expectedRouteRevision\x12\x12\n" +
@@ -8609,7 +8736,8 @@ const file_pax_proto_rawDesc = "" +
 	"\tclient_id\x18\x05 \x01(\tR\bclientId\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x06 \x01(\tR\trequestId\x122\n" +
-	"\acontext\x18\a \x01(\v2\x18.pax.v1.OperationContextR\acontext\"\x9e\x01\n" +
+	"\acontext\x18\a \x01(\v2\x18.pax.v1.OperationContextR\acontext\x12#\n" +
+	"\rforce_refresh\x18\b \x01(\bR\fforceRefresh\"\x9e\x01\n" +
 	"\x0fRouteTestTarget\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x126\n" +
 	"\x17expected_route_revision\x18\x02 \x01(\x04R\x15expectedRouteRevision\x128\n" +
@@ -9144,7 +9272,7 @@ const file_pax_proto_rawDesc = "" +
 	"\aTLSMode\x12\x18\n" +
 	"\x14TLS_MODE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fTLS_MODE_STRICT\x10\x01\x12\x18\n" +
-	"\x14TLS_MODE_SKIP_VERIFY\x10\x022\x93%\n" +
+	"\x14TLS_MODE_SKIP_VERIFY\x10\x022\xe2%\n" +
 	"\n" +
 	"PaxService\x12C\n" +
 	"\fGetOperation\x12\x1b.pax.v1.GetOperationRequest\x1a\x16.pax.v1.OperationState\x12M\n" +
@@ -9189,7 +9317,8 @@ const file_pax_proto_rawDesc = "" +
 	"\x0eReconnectProxy\x12\x16.google.protobuf.Empty\x1a\x14.pax.v1.OperationAck\x12?\n" +
 	"\vSelectRoute\x12\x1a.pax.v1.SelectRouteRequest\x1a\x14.pax.v1.OperationAck\x12A\n" +
 	"\fImportRoutes\x12\x1b.pax.v1.ImportRoutesRequest\x1a\x14.pax.v1.ImportResult\x12M\n" +
-	"\x12DeleteSubscription\x12!.pax.v1.DeleteSubscriptionRequest\x1a\x14.pax.v1.OperationAck\x12O\n" +
+	"\x12DeleteSubscription\x12!.pax.v1.DeleteSubscriptionRequest\x1a\x14.pax.v1.OperationAck\x12M\n" +
+	"\x12RenameSubscription\x12!.pax.v1.RenameSubscriptionRequest\x1a\x14.pax.v1.OperationAck\x12O\n" +
 	"\x13RefreshSubscription\x12\".pax.v1.RefreshSubscriptionRequest\x1a\x14.pax.v1.OperationAck\x12Y\n" +
 	"\x18RestoreSubscriptionRoute\x12'.pax.v1.RestoreSubscriptionRouteRequest\x1a\x14.pax.v1.OperationAck\x12G\n" +
 	"\x0fCancelOperation\x12\x1e.pax.v1.CancelOperationRequest\x1a\x14.pax.v1.OperationAck\x12;\n" +
@@ -9226,7 +9355,7 @@ func file_pax_proto_rawDescGZIP() []byte {
 }
 
 var file_pax_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_pax_proto_msgTypes = make([]protoimpl.MessageInfo, 89)
+var file_pax_proto_msgTypes = make([]protoimpl.MessageInfo, 90)
 var file_pax_proto_goTypes = []any{
 	(RouteMeasurementPhase)(0),               // 0: pax.v1.RouteMeasurementPhase
 	(LogLevel)(0),                            // 1: pax.v1.LogLevel
@@ -9255,431 +9384,437 @@ var file_pax_proto_goTypes = []any{
 	(*ImportFailure)(nil),                    // 24: pax.v1.ImportFailure
 	(*RefreshSubscriptionRequest)(nil),       // 25: pax.v1.RefreshSubscriptionRequest
 	(*DeleteSubscriptionRequest)(nil),        // 26: pax.v1.DeleteSubscriptionRequest
-	(*RestoreSubscriptionRouteRequest)(nil),  // 27: pax.v1.RestoreSubscriptionRouteRequest
-	(*CancelOperationRequest)(nil),           // 28: pax.v1.CancelOperationRequest
-	(*TestRouteRequest)(nil),                 // 29: pax.v1.TestRouteRequest
-	(*RouteTestTarget)(nil),                  // 30: pax.v1.RouteTestTarget
-	(*RouteTLSPolicy)(nil),                   // 31: pax.v1.RouteTLSPolicy
-	(*ConfirmRouteTLSBatchRequest)(nil),      // 32: pax.v1.ConfirmRouteTLSBatchRequest
-	(*UpdateRouteTLSRequest)(nil),            // 33: pax.v1.UpdateRouteTLSRequest
-	(*ActiveTLS)(nil),                        // 34: pax.v1.ActiveTLS
-	(*PreviewRoutesRequest)(nil),             // 35: pax.v1.PreviewRoutesRequest
-	(*RoutesPreview)(nil),                    // 36: pax.v1.RoutesPreview
-	(*RoutePreviewItem)(nil),                 // 37: pax.v1.RoutePreviewItem
-	(*CancelRoutesPreviewRequest)(nil),       // 38: pax.v1.CancelRoutesPreviewRequest
-	(*ConfirmImportRoutesRequest)(nil),       // 39: pax.v1.ConfirmImportRoutesRequest
-	(*DeleteRouteRequest)(nil),               // 40: pax.v1.DeleteRouteRequest
-	(*DeleteRoutesRequest)(nil),              // 41: pax.v1.DeleteRoutesRequest
-	(*SaveRouteGroupsRequest)(nil),           // 42: pax.v1.SaveRouteGroupsRequest
-	(*ConnectionEvent)(nil),                  // 43: pax.v1.ConnectionEvent
-	(*SubscriptionAttempt)(nil),              // 44: pax.v1.SubscriptionAttempt
-	(*CFWorkspaceRequest)(nil),               // 45: pax.v1.CFWorkspaceRequest
-	(*CFTaskRequest)(nil),                    // 46: pax.v1.CFTaskRequest
-	(*PowerEventRequest)(nil),                // 47: pax.v1.PowerEventRequest
-	(*SaveChainRouteRequest)(nil),            // 48: pax.v1.SaveChainRouteRequest
-	(*RouteHistoryRequest)(nil),              // 49: pax.v1.RouteHistoryRequest
-	(*RouteHistorySample)(nil),               // 50: pax.v1.RouteHistorySample
-	(*RouteHistoryResponse)(nil),             // 51: pax.v1.RouteHistoryResponse
-	(*RouteUsageResponse)(nil),               // 52: pax.v1.RouteUsageResponse
-	(*LogQuery)(nil),                         // 53: pax.v1.LogQuery
-	(*LogCriteria)(nil),                      // 54: pax.v1.LogCriteria
-	(*LogOptions)(nil),                       // 55: pax.v1.LogOptions
-	(*LogPage)(nil),                          // 56: pax.v1.LogPage
-	(*LogObject)(nil),                        // 57: pax.v1.LogObject
-	(*LogObjectPage)(nil),                    // 58: pax.v1.LogObjectPage
-	(*LogDetailRequest)(nil),                 // 59: pax.v1.LogDetailRequest
-	(*LogDetail)(nil),                        // 60: pax.v1.LogDetail
-	(*ClearLogsRequest)(nil),                 // 61: pax.v1.ClearLogsRequest
-	(*CurrentPathRecheckRequest)(nil),        // 62: pax.v1.CurrentPathRecheckRequest
-	(*HistoryDelta)(nil),                     // 63: pax.v1.HistoryDelta
-	(*LogLiveDelta)(nil),                     // 64: pax.v1.LogLiveDelta
-	(*DashboardDigest)(nil),                  // 65: pax.v1.DashboardDigest
-	(*LogsDigestSlice)(nil),                  // 66: pax.v1.LogsDigestSlice
-	(*LogsDigest)(nil),                       // 67: pax.v1.LogsDigest
-	(*LogUpdateRequest)(nil),                 // 68: pax.v1.LogUpdateRequest
-	(*LogUpdatePage)(nil),                    // 69: pax.v1.LogUpdatePage
-	(*ConnectionMetrics)(nil),                // 70: pax.v1.ConnectionMetrics
-	(*LogRecord)(nil),                        // 71: pax.v1.LogRecord
-	(*ObjectIconRequest)(nil),                // 72: pax.v1.ObjectIconRequest
-	(*ObjectIconResult)(nil),                 // 73: pax.v1.ObjectIconResult
-	(*BatchObjectIconRequest)(nil),           // 74: pax.v1.BatchObjectIconRequest
-	(*BatchObjectIconResult)(nil),            // 75: pax.v1.BatchObjectIconResult
-	(*RoutingRule)(nil),                      // 76: pax.v1.RoutingRule
-	(*RoutingRulesSnapshot)(nil),             // 77: pax.v1.RoutingRulesSnapshot
-	(*RoutingEntry)(nil),                     // 78: pax.v1.RoutingEntry
-	(*RoutingPackage)(nil),                   // 79: pax.v1.RoutingPackage
-	(*RoutingApplication)(nil),               // 80: pax.v1.RoutingApplication
-	(*RoutingProcessCandidates)(nil),         // 81: pax.v1.RoutingProcessCandidates
-	(*RoutingCandidateTraffic)(nil),          // 82: pax.v1.RoutingCandidateTraffic
-	(*RoutingLibrarySnapshot)(nil),           // 83: pax.v1.RoutingLibrarySnapshot
-	(*RoutingMutationRequest)(nil),           // 84: pax.v1.RoutingMutationRequest
-	(*GeoRulesQuery)(nil),                    // 85: pax.v1.GeoRulesQuery
-	(*GeoRulesPage)(nil),                     // 86: pax.v1.GeoRulesPage
-	(*StartConnectionDiagnosticRequest)(nil), // 87: pax.v1.StartConnectionDiagnosticRequest
-	(*StartNetworkDiagnosticRequest)(nil),    // 88: pax.v1.StartNetworkDiagnosticRequest
-	nil,                                      // 89: pax.v1.Snapshot.TestOperationIdsEntry
-	nil,                                      // 90: pax.v1.Snapshot.ExitOperationIdsEntry
-	nil,                                      // 91: pax.v1.DownloadQueueState.OperationIdsEntry
-	(ProtectionStatus)(0),                    // 92: pax.v1.ProtectionStatus
-	(*Settings)(nil),                         // 93: pax.v1.Settings
-	(*ProductError)(nil),                     // 94: pax.v1.ProductError
-	(*RouteGroup)(nil),                       // 95: pax.v1.RouteGroup
-	(*ExitPoolState)(nil),                    // 96: pax.v1.ExitPoolState
-	(*HistoryState)(nil),                     // 97: pax.v1.HistoryState
-	(*CurrentPathCheck)(nil),                 // 98: pax.v1.CurrentPathCheck
-	(*AIUsageState)(nil),                     // 99: pax.v1.AIUsageState
-	(*ExternalTUN)(nil),                      // 100: pax.v1.ExternalTUN
-	(*TrafficAlertState)(nil),                // 101: pax.v1.TrafficAlertState
-	(*OperationResult)(nil),                  // 102: pax.v1.OperationResult
-	(*RouteTestSummary)(nil),                 // 103: pax.v1.RouteTestSummary
-	(*DownloadTestSummary)(nil),              // 104: pax.v1.DownloadTestSummary
-	(*ChainRoute)(nil),                       // 105: pax.v1.ChainRoute
-	(*RouteExitSummary)(nil),                 // 106: pax.v1.RouteExitSummary
-	(*timestamppb.Timestamp)(nil),            // 107: google.protobuf.Timestamp
-	(*CFCandidate)(nil),                      // 108: pax.v1.CFCandidate
-	(*FlowRecord)(nil),                       // 109: pax.v1.FlowRecord
-	(*SystemEvent)(nil),                      // 110: pax.v1.SystemEvent
-	(*ProductText)(nil),                      // 111: pax.v1.ProductText
-	(*OperationContext)(nil),                 // 112: pax.v1.OperationContext
-	(*ExitLocation)(nil),                     // 113: pax.v1.ExitLocation
-	(*RouteUsageSummary)(nil),                // 114: pax.v1.RouteUsageSummary
-	(*RouteUsageRank)(nil),                   // 115: pax.v1.RouteUsageRank
-	(*RouteAlertProgress)(nil),               // 116: pax.v1.RouteAlertProgress
-	(*RouteUsageBucket)(nil),                 // 117: pax.v1.RouteUsageBucket
-	(*TrafficRow)(nil),                       // 118: pax.v1.TrafficRow
-	(*GetOperationRequest)(nil),              // 119: pax.v1.GetOperationRequest
-	(*emptypb.Empty)(nil),                    // 120: google.protobuf.Empty
-	(*TrafficQuery)(nil),                     // 121: pax.v1.TrafficQuery
-	(*TrafficDetailRequest)(nil),             // 122: pax.v1.TrafficDetailRequest
-	(*TrafficAlertSettings)(nil),             // 123: pax.v1.TrafficAlertSettings
-	(*RouteEditRequest)(nil),                 // 124: pax.v1.RouteEditRequest
-	(*GetRouteEditorRequest)(nil),            // 125: pax.v1.GetRouteEditorRequest
-	(*UpdateSettingsRequest)(nil),            // 126: pax.v1.UpdateSettingsRequest
-	(*NetworkPrivacy)(nil),                   // 127: pax.v1.NetworkPrivacy
-	(*MeasurementPreferences)(nil),           // 128: pax.v1.MeasurementPreferences
-	(*ConnectionDiagnosticRequest)(nil),      // 129: pax.v1.ConnectionDiagnosticRequest
-	(*NetworkDiagnosticRequest)(nil),         // 130: pax.v1.NetworkDiagnosticRequest
-	(*EnvironmentDiagnosticRequest)(nil),     // 131: pax.v1.EnvironmentDiagnosticRequest
-	(*OperationState)(nil),                   // 132: pax.v1.OperationState
-	(*OperationAck)(nil),                     // 133: pax.v1.OperationAck
-	(*TrafficPage)(nil),                      // 134: pax.v1.TrafficPage
-	(*TrafficDetail)(nil),                    // 135: pax.v1.TrafficDetail
-	(*EngineMetrics)(nil),                    // 136: pax.v1.EngineMetrics
-	(*RouteEditor)(nil),                      // 137: pax.v1.RouteEditor
-	(*TrafficPathDiagnostics)(nil),           // 138: pax.v1.TrafficPathDiagnostics
-	(*NetworkDiagnosticReport)(nil),          // 139: pax.v1.NetworkDiagnosticReport
-	(*EnvironmentDiagnosticReport)(nil),      // 140: pax.v1.EnvironmentDiagnosticReport
-	(*CFWorkspace)(nil),                      // 141: pax.v1.CFWorkspace
+	(*RenameSubscriptionRequest)(nil),        // 27: pax.v1.RenameSubscriptionRequest
+	(*RestoreSubscriptionRouteRequest)(nil),  // 28: pax.v1.RestoreSubscriptionRouteRequest
+	(*CancelOperationRequest)(nil),           // 29: pax.v1.CancelOperationRequest
+	(*TestRouteRequest)(nil),                 // 30: pax.v1.TestRouteRequest
+	(*RouteTestTarget)(nil),                  // 31: pax.v1.RouteTestTarget
+	(*RouteTLSPolicy)(nil),                   // 32: pax.v1.RouteTLSPolicy
+	(*ConfirmRouteTLSBatchRequest)(nil),      // 33: pax.v1.ConfirmRouteTLSBatchRequest
+	(*UpdateRouteTLSRequest)(nil),            // 34: pax.v1.UpdateRouteTLSRequest
+	(*ActiveTLS)(nil),                        // 35: pax.v1.ActiveTLS
+	(*PreviewRoutesRequest)(nil),             // 36: pax.v1.PreviewRoutesRequest
+	(*RoutesPreview)(nil),                    // 37: pax.v1.RoutesPreview
+	(*RoutePreviewItem)(nil),                 // 38: pax.v1.RoutePreviewItem
+	(*CancelRoutesPreviewRequest)(nil),       // 39: pax.v1.CancelRoutesPreviewRequest
+	(*ConfirmImportRoutesRequest)(nil),       // 40: pax.v1.ConfirmImportRoutesRequest
+	(*DeleteRouteRequest)(nil),               // 41: pax.v1.DeleteRouteRequest
+	(*DeleteRoutesRequest)(nil),              // 42: pax.v1.DeleteRoutesRequest
+	(*SaveRouteGroupsRequest)(nil),           // 43: pax.v1.SaveRouteGroupsRequest
+	(*ConnectionEvent)(nil),                  // 44: pax.v1.ConnectionEvent
+	(*SubscriptionAttempt)(nil),              // 45: pax.v1.SubscriptionAttempt
+	(*CFWorkspaceRequest)(nil),               // 46: pax.v1.CFWorkspaceRequest
+	(*CFTaskRequest)(nil),                    // 47: pax.v1.CFTaskRequest
+	(*PowerEventRequest)(nil),                // 48: pax.v1.PowerEventRequest
+	(*SaveChainRouteRequest)(nil),            // 49: pax.v1.SaveChainRouteRequest
+	(*RouteHistoryRequest)(nil),              // 50: pax.v1.RouteHistoryRequest
+	(*RouteHistorySample)(nil),               // 51: pax.v1.RouteHistorySample
+	(*RouteHistoryResponse)(nil),             // 52: pax.v1.RouteHistoryResponse
+	(*RouteUsageResponse)(nil),               // 53: pax.v1.RouteUsageResponse
+	(*LogQuery)(nil),                         // 54: pax.v1.LogQuery
+	(*LogCriteria)(nil),                      // 55: pax.v1.LogCriteria
+	(*LogOptions)(nil),                       // 56: pax.v1.LogOptions
+	(*LogPage)(nil),                          // 57: pax.v1.LogPage
+	(*LogObject)(nil),                        // 58: pax.v1.LogObject
+	(*LogObjectPage)(nil),                    // 59: pax.v1.LogObjectPage
+	(*LogDetailRequest)(nil),                 // 60: pax.v1.LogDetailRequest
+	(*LogDetail)(nil),                        // 61: pax.v1.LogDetail
+	(*ClearLogsRequest)(nil),                 // 62: pax.v1.ClearLogsRequest
+	(*CurrentPathRecheckRequest)(nil),        // 63: pax.v1.CurrentPathRecheckRequest
+	(*HistoryDelta)(nil),                     // 64: pax.v1.HistoryDelta
+	(*LogLiveDelta)(nil),                     // 65: pax.v1.LogLiveDelta
+	(*DashboardDigest)(nil),                  // 66: pax.v1.DashboardDigest
+	(*LogsDigestSlice)(nil),                  // 67: pax.v1.LogsDigestSlice
+	(*LogsDigest)(nil),                       // 68: pax.v1.LogsDigest
+	(*LogUpdateRequest)(nil),                 // 69: pax.v1.LogUpdateRequest
+	(*LogUpdatePage)(nil),                    // 70: pax.v1.LogUpdatePage
+	(*ConnectionMetrics)(nil),                // 71: pax.v1.ConnectionMetrics
+	(*LogRecord)(nil),                        // 72: pax.v1.LogRecord
+	(*ObjectIconRequest)(nil),                // 73: pax.v1.ObjectIconRequest
+	(*ObjectIconResult)(nil),                 // 74: pax.v1.ObjectIconResult
+	(*BatchObjectIconRequest)(nil),           // 75: pax.v1.BatchObjectIconRequest
+	(*BatchObjectIconResult)(nil),            // 76: pax.v1.BatchObjectIconResult
+	(*RoutingRule)(nil),                      // 77: pax.v1.RoutingRule
+	(*RoutingRulesSnapshot)(nil),             // 78: pax.v1.RoutingRulesSnapshot
+	(*RoutingEntry)(nil),                     // 79: pax.v1.RoutingEntry
+	(*RoutingPackage)(nil),                   // 80: pax.v1.RoutingPackage
+	(*RoutingApplication)(nil),               // 81: pax.v1.RoutingApplication
+	(*RoutingProcessCandidates)(nil),         // 82: pax.v1.RoutingProcessCandidates
+	(*RoutingCandidateTraffic)(nil),          // 83: pax.v1.RoutingCandidateTraffic
+	(*RoutingLibrarySnapshot)(nil),           // 84: pax.v1.RoutingLibrarySnapshot
+	(*RoutingMutationRequest)(nil),           // 85: pax.v1.RoutingMutationRequest
+	(*GeoRulesQuery)(nil),                    // 86: pax.v1.GeoRulesQuery
+	(*GeoRulesPage)(nil),                     // 87: pax.v1.GeoRulesPage
+	(*StartConnectionDiagnosticRequest)(nil), // 88: pax.v1.StartConnectionDiagnosticRequest
+	(*StartNetworkDiagnosticRequest)(nil),    // 89: pax.v1.StartNetworkDiagnosticRequest
+	nil,                                      // 90: pax.v1.Snapshot.TestOperationIdsEntry
+	nil,                                      // 91: pax.v1.Snapshot.ExitOperationIdsEntry
+	nil,                                      // 92: pax.v1.DownloadQueueState.OperationIdsEntry
+	(ProtectionStatus)(0),                    // 93: pax.v1.ProtectionStatus
+	(*Settings)(nil),                         // 94: pax.v1.Settings
+	(*ProductError)(nil),                     // 95: pax.v1.ProductError
+	(*RouteGroup)(nil),                       // 96: pax.v1.RouteGroup
+	(*ExitPoolState)(nil),                    // 97: pax.v1.ExitPoolState
+	(*HistoryState)(nil),                     // 98: pax.v1.HistoryState
+	(*CurrentPathCheck)(nil),                 // 99: pax.v1.CurrentPathCheck
+	(*AIUsageState)(nil),                     // 100: pax.v1.AIUsageState
+	(*ExternalTUN)(nil),                      // 101: pax.v1.ExternalTUN
+	(*TrafficAlertState)(nil),                // 102: pax.v1.TrafficAlertState
+	(*NetworkPrivacy)(nil),                   // 103: pax.v1.NetworkPrivacy
+	(*OperationResult)(nil),                  // 104: pax.v1.OperationResult
+	(*RouteTestSummary)(nil),                 // 105: pax.v1.RouteTestSummary
+	(*DownloadTestSummary)(nil),              // 106: pax.v1.DownloadTestSummary
+	(*ChainRoute)(nil),                       // 107: pax.v1.ChainRoute
+	(*RouteExitSummary)(nil),                 // 108: pax.v1.RouteExitSummary
+	(*timestamppb.Timestamp)(nil),            // 109: google.protobuf.Timestamp
+	(*CFCandidate)(nil),                      // 110: pax.v1.CFCandidate
+	(*FlowRecord)(nil),                       // 111: pax.v1.FlowRecord
+	(*SystemEvent)(nil),                      // 112: pax.v1.SystemEvent
+	(*ProductText)(nil),                      // 113: pax.v1.ProductText
+	(*OperationContext)(nil),                 // 114: pax.v1.OperationContext
+	(*ExitLocation)(nil),                     // 115: pax.v1.ExitLocation
+	(*RouteUsageSummary)(nil),                // 116: pax.v1.RouteUsageSummary
+	(*RouteUsageRank)(nil),                   // 117: pax.v1.RouteUsageRank
+	(*RouteAlertProgress)(nil),               // 118: pax.v1.RouteAlertProgress
+	(*RouteUsageBucket)(nil),                 // 119: pax.v1.RouteUsageBucket
+	(*TrafficRow)(nil),                       // 120: pax.v1.TrafficRow
+	(*GetOperationRequest)(nil),              // 121: pax.v1.GetOperationRequest
+	(*emptypb.Empty)(nil),                    // 122: google.protobuf.Empty
+	(*TrafficQuery)(nil),                     // 123: pax.v1.TrafficQuery
+	(*TrafficDetailRequest)(nil),             // 124: pax.v1.TrafficDetailRequest
+	(*TrafficAlertSettings)(nil),             // 125: pax.v1.TrafficAlertSettings
+	(*RouteEditRequest)(nil),                 // 126: pax.v1.RouteEditRequest
+	(*GetRouteEditorRequest)(nil),            // 127: pax.v1.GetRouteEditorRequest
+	(*UpdateSettingsRequest)(nil),            // 128: pax.v1.UpdateSettingsRequest
+	(*MeasurementPreferences)(nil),           // 129: pax.v1.MeasurementPreferences
+	(*ConnectionDiagnosticRequest)(nil),      // 130: pax.v1.ConnectionDiagnosticRequest
+	(*NetworkDiagnosticRequest)(nil),         // 131: pax.v1.NetworkDiagnosticRequest
+	(*EnvironmentDiagnosticRequest)(nil),     // 132: pax.v1.EnvironmentDiagnosticRequest
+	(*OperationState)(nil),                   // 133: pax.v1.OperationState
+	(*OperationAck)(nil),                     // 134: pax.v1.OperationAck
+	(*TrafficPage)(nil),                      // 135: pax.v1.TrafficPage
+	(*TrafficDetail)(nil),                    // 136: pax.v1.TrafficDetail
+	(*EngineMetrics)(nil),                    // 137: pax.v1.EngineMetrics
+	(*RouteEditor)(nil),                      // 138: pax.v1.RouteEditor
+	(*TrafficPathDiagnostics)(nil),           // 139: pax.v1.TrafficPathDiagnostics
+	(*NetworkDiagnosticReport)(nil),          // 140: pax.v1.NetworkDiagnosticReport
+	(*EnvironmentDiagnosticReport)(nil),      // 141: pax.v1.EnvironmentDiagnosticReport
+	(*CFWorkspace)(nil),                      // 142: pax.v1.CFWorkspace
 }
 var file_pax_proto_depIdxs = []int32{
-	92,  // 0: pax.v1.Snapshot.status:type_name -> pax.v1.ProtectionStatus
+	93,  // 0: pax.v1.Snapshot.status:type_name -> pax.v1.ProtectionStatus
 	10,  // 1: pax.v1.Snapshot.routes:type_name -> pax.v1.NodeProfile
 	10,  // 2: pax.v1.Snapshot.current_route:type_name -> pax.v1.NodeProfile
 	18,  // 3: pax.v1.Snapshot.today_traffic:type_name -> pax.v1.TrafficSnapshot
-	93,  // 4: pax.v1.Snapshot.settings:type_name -> pax.v1.Settings
+	94,  // 4: pax.v1.Snapshot.settings:type_name -> pax.v1.Settings
 	19,  // 5: pax.v1.Snapshot.recent_logs:type_name -> pax.v1.ProductLog
-	94,  // 6: pax.v1.Snapshot.degraded_reason:type_name -> pax.v1.ProductError
-	34,  // 7: pax.v1.Snapshot.active_tls:type_name -> pax.v1.ActiveTLS
-	94,  // 8: pax.v1.Snapshot.degraded_reasons:type_name -> pax.v1.ProductError
+	95,  // 6: pax.v1.Snapshot.degraded_reason:type_name -> pax.v1.ProductError
+	35,  // 7: pax.v1.Snapshot.active_tls:type_name -> pax.v1.ActiveTLS
+	95,  // 8: pax.v1.Snapshot.degraded_reasons:type_name -> pax.v1.ProductError
 	16,  // 9: pax.v1.Snapshot.subscriptions:type_name -> pax.v1.SubscriptionSummary
-	95,  // 10: pax.v1.Snapshot.route_groups:type_name -> pax.v1.RouteGroup
-	94,  // 11: pax.v1.Snapshot.measurement_error:type_name -> pax.v1.ProductError
+	96,  // 10: pax.v1.Snapshot.route_groups:type_name -> pax.v1.RouteGroup
+	95,  // 11: pax.v1.Snapshot.measurement_error:type_name -> pax.v1.ProductError
 	13,  // 12: pax.v1.Snapshot.physical_egress:type_name -> pax.v1.PhysicalEgress
 	12,  // 13: pax.v1.Snapshot.route_measurement_progress:type_name -> pax.v1.RouteMeasurementProgress
-	96,  // 14: pax.v1.Snapshot.exit_pool_state:type_name -> pax.v1.ExitPoolState
-	89,  // 15: pax.v1.Snapshot.test_operation_ids:type_name -> pax.v1.Snapshot.TestOperationIdsEntry
+	97,  // 14: pax.v1.Snapshot.exit_pool_state:type_name -> pax.v1.ExitPoolState
+	90,  // 15: pax.v1.Snapshot.test_operation_ids:type_name -> pax.v1.Snapshot.TestOperationIdsEntry
 	11,  // 16: pax.v1.Snapshot.download_queue:type_name -> pax.v1.DownloadQueueState
-	97,  // 17: pax.v1.Snapshot.history:type_name -> pax.v1.HistoryState
-	98,  // 18: pax.v1.Snapshot.current_path_check:type_name -> pax.v1.CurrentPathCheck
-	90,  // 19: pax.v1.Snapshot.exit_operation_ids:type_name -> pax.v1.Snapshot.ExitOperationIdsEntry
-	99,  // 20: pax.v1.Snapshot.ai_usage:type_name -> pax.v1.AIUsageState
-	100, // 21: pax.v1.Snapshot.external_tun:type_name -> pax.v1.ExternalTUN
-	101, // 22: pax.v1.Snapshot.traffic_alerts:type_name -> pax.v1.TrafficAlertState
-	65,  // 23: pax.v1.Snapshot.dashboard_digest:type_name -> pax.v1.DashboardDigest
-	67,  // 24: pax.v1.Snapshot.logs_digest:type_name -> pax.v1.LogsDigest
-	6,   // 25: pax.v1.WatchEvent.snapshot:type_name -> pax.v1.Snapshot
-	102, // 26: pax.v1.WatchEvent.operation:type_name -> pax.v1.OperationResult
-	63,  // 27: pax.v1.WatchEvent.history_delta:type_name -> pax.v1.HistoryDelta
-	98,  // 28: pax.v1.WatchEvent.current_path_check:type_name -> pax.v1.CurrentPathCheck
-	99,  // 29: pax.v1.WatchEvent.ai_usage:type_name -> pax.v1.AIUsageState
-	101, // 30: pax.v1.WatchEvent.traffic_alerts:type_name -> pax.v1.TrafficAlertState
-	64,  // 31: pax.v1.WatchEvent.log_live_delta:type_name -> pax.v1.LogLiveDelta
-	65,  // 32: pax.v1.WatchEvent.dashboard_digest:type_name -> pax.v1.DashboardDigest
-	67,  // 33: pax.v1.WatchEvent.logs_digest:type_name -> pax.v1.LogsDigest
-	31,  // 34: pax.v1.NodeProfile.tls_policy:type_name -> pax.v1.RouteTLSPolicy
-	103, // 35: pax.v1.NodeProfile.test_summary:type_name -> pax.v1.RouteTestSummary
-	104, // 36: pax.v1.NodeProfile.download_summary:type_name -> pax.v1.DownloadTestSummary
-	105, // 37: pax.v1.NodeProfile.chain:type_name -> pax.v1.ChainRoute
-	106, // 38: pax.v1.NodeProfile.exit_summary:type_name -> pax.v1.RouteExitSummary
-	91,  // 39: pax.v1.DownloadQueueState.operation_ids:type_name -> pax.v1.DownloadQueueState.OperationIdsEntry
-	0,   // 40: pax.v1.RouteMeasurementProgress.phase:type_name -> pax.v1.RouteMeasurementPhase
-	103, // 41: pax.v1.RouteMeasurementProgress.latency_result:type_name -> pax.v1.RouteTestSummary
-	107, // 42: pax.v1.RouteMeasurementProgress.updated_at:type_name -> google.protobuf.Timestamp
-	107, // 43: pax.v1.PhysicalEgress.at:type_name -> google.protobuf.Timestamp
-	94,  // 44: pax.v1.PhysicalEgress.error:type_name -> pax.v1.ProductError
-	108, // 45: pax.v1.CFCandidates.items:type_name -> pax.v1.CFCandidate
-	94,  // 46: pax.v1.SubscriptionSummary.last_error:type_name -> pax.v1.ProductError
-	17,  // 47: pax.v1.SubscriptionSummary.last_refresh:type_name -> pax.v1.RefreshReport
-	44,  // 48: pax.v1.SubscriptionSummary.last_attempt:type_name -> pax.v1.SubscriptionAttempt
-	107, // 49: pax.v1.TrafficSnapshot.as_of:type_name -> google.protobuf.Timestamp
-	107, // 50: pax.v1.ProductLog.at:type_name -> google.protobuf.Timestamp
-	1,   // 51: pax.v1.ProductLog.level:type_name -> pax.v1.LogLevel
-	43,  // 52: pax.v1.ProductLog.connection:type_name -> pax.v1.ConnectionEvent
-	109, // 53: pax.v1.ProductLog.flow:type_name -> pax.v1.FlowRecord
-	107, // 54: pax.v1.ProductLog.first_at:type_name -> google.protobuf.Timestamp
-	107, // 55: pax.v1.ProductLog.last_at:type_name -> google.protobuf.Timestamp
-	110, // 56: pax.v1.ProductLog.system_event:type_name -> pax.v1.SystemEvent
-	111, // 57: pax.v1.ProductLog.message_text:type_name -> pax.v1.ProductText
-	112, // 58: pax.v1.SetProxyEnabledRequest.context:type_name -> pax.v1.OperationContext
-	112, // 59: pax.v1.SelectRouteRequest.context:type_name -> pax.v1.OperationContext
-	10,  // 60: pax.v1.ImportResult.imported:type_name -> pax.v1.NodeProfile
-	24,  // 61: pax.v1.ImportResult.failures:type_name -> pax.v1.ImportFailure
-	94,  // 62: pax.v1.ImportFailure.error:type_name -> pax.v1.ProductError
-	112, // 63: pax.v1.RefreshSubscriptionRequest.context:type_name -> pax.v1.OperationContext
-	112, // 64: pax.v1.DeleteSubscriptionRequest.context:type_name -> pax.v1.OperationContext
-	112, // 65: pax.v1.RestoreSubscriptionRouteRequest.context:type_name -> pax.v1.OperationContext
-	112, // 66: pax.v1.CancelOperationRequest.context:type_name -> pax.v1.OperationContext
-	30,  // 67: pax.v1.TestRouteRequest.targets:type_name -> pax.v1.RouteTestTarget
-	112, // 68: pax.v1.TestRouteRequest.context:type_name -> pax.v1.OperationContext
-	2,   // 69: pax.v1.RouteTLSPolicy.mode:type_name -> pax.v1.TLSMode
-	33,  // 70: pax.v1.ConfirmRouteTLSBatchRequest.routes:type_name -> pax.v1.UpdateRouteTLSRequest
-	112, // 71: pax.v1.ConfirmRouteTLSBatchRequest.context:type_name -> pax.v1.OperationContext
-	2,   // 72: pax.v1.UpdateRouteTLSRequest.mode:type_name -> pax.v1.TLSMode
-	112, // 73: pax.v1.UpdateRouteTLSRequest.context:type_name -> pax.v1.OperationContext
-	2,   // 74: pax.v1.ActiveTLS.mode:type_name -> pax.v1.TLSMode
-	112, // 75: pax.v1.PreviewRoutesRequest.context:type_name -> pax.v1.OperationContext
-	37,  // 76: pax.v1.RoutesPreview.items:type_name -> pax.v1.RoutePreviewItem
-	10,  // 77: pax.v1.RoutePreviewItem.route:type_name -> pax.v1.NodeProfile
-	112, // 78: pax.v1.CancelRoutesPreviewRequest.context:type_name -> pax.v1.OperationContext
-	112, // 79: pax.v1.ConfirmImportRoutesRequest.context:type_name -> pax.v1.OperationContext
-	112, // 80: pax.v1.DeleteRouteRequest.context:type_name -> pax.v1.OperationContext
-	112, // 81: pax.v1.DeleteRoutesRequest.context:type_name -> pax.v1.OperationContext
-	95,  // 82: pax.v1.SaveRouteGroupsRequest.groups:type_name -> pax.v1.RouteGroup
-	112, // 83: pax.v1.SaveRouteGroupsRequest.context:type_name -> pax.v1.OperationContext
-	107, // 84: pax.v1.SubscriptionAttempt.at:type_name -> google.protobuf.Timestamp
-	112, // 85: pax.v1.CFTaskRequest.context:type_name -> pax.v1.OperationContext
-	112, // 86: pax.v1.SaveChainRouteRequest.context:type_name -> pax.v1.OperationContext
-	107, // 87: pax.v1.RouteHistoryRequest.from:type_name -> google.protobuf.Timestamp
-	107, // 88: pax.v1.RouteHistoryRequest.until:type_name -> google.protobuf.Timestamp
-	107, // 89: pax.v1.RouteHistorySample.at:type_name -> google.protobuf.Timestamp
-	94,  // 90: pax.v1.RouteHistorySample.error:type_name -> pax.v1.ProductError
-	113, // 91: pax.v1.RouteHistorySample.exit_location:type_name -> pax.v1.ExitLocation
-	50,  // 92: pax.v1.RouteHistoryResponse.items:type_name -> pax.v1.RouteHistorySample
-	114, // 93: pax.v1.RouteUsageResponse.routes:type_name -> pax.v1.RouteUsageSummary
-	107, // 94: pax.v1.RouteUsageResponse.hour_from:type_name -> google.protobuf.Timestamp
-	115, // 95: pax.v1.RouteUsageResponse.applications:type_name -> pax.v1.RouteUsageRank
-	115, // 96: pax.v1.RouteUsageResponse.domains:type_name -> pax.v1.RouteUsageRank
-	115, // 97: pax.v1.RouteUsageResponse.ips:type_name -> pax.v1.RouteUsageRank
-	116, // 98: pax.v1.RouteUsageResponse.alert_progress:type_name -> pax.v1.RouteAlertProgress
-	117, // 99: pax.v1.RouteUsageResponse.items:type_name -> pax.v1.RouteUsageBucket
-	107, // 100: pax.v1.RouteUsageResponse.from:type_name -> google.protobuf.Timestamp
-	107, // 101: pax.v1.RouteUsageResponse.until:type_name -> google.protobuf.Timestamp
-	107, // 102: pax.v1.RouteUsageResponse.coverage_start:type_name -> google.protobuf.Timestamp
-	107, // 103: pax.v1.RouteUsageResponse.sampled_at:type_name -> google.protobuf.Timestamp
-	94,  // 104: pax.v1.RouteUsageResponse.error:type_name -> pax.v1.ProductError
-	107, // 105: pax.v1.LogQuery.from:type_name -> google.protobuf.Timestamp
-	107, // 106: pax.v1.LogQuery.until:type_name -> google.protobuf.Timestamp
-	54,  // 107: pax.v1.LogQuery.criteria:type_name -> pax.v1.LogCriteria
-	19,  // 108: pax.v1.LogPage.items:type_name -> pax.v1.ProductLog
-	97,  // 109: pax.v1.LogPage.history:type_name -> pax.v1.HistoryState
-	71,  // 110: pax.v1.LogPage.records:type_name -> pax.v1.LogRecord
-	107, // 111: pax.v1.LogPage.as_of:type_name -> google.protobuf.Timestamp
-	55,  // 112: pax.v1.LogPage.options:type_name -> pax.v1.LogOptions
-	57,  // 113: pax.v1.LogObjectPage.items:type_name -> pax.v1.LogObject
-	97,  // 114: pax.v1.LogObjectPage.history:type_name -> pax.v1.HistoryState
-	57,  // 115: pax.v1.LogObjectPage.selected_object:type_name -> pax.v1.LogObject
-	53,  // 116: pax.v1.LogDetailRequest.query:type_name -> pax.v1.LogQuery
-	19,  // 117: pax.v1.LogDetail.event:type_name -> pax.v1.ProductLog
-	109, // 118: pax.v1.LogDetail.flow:type_name -> pax.v1.FlowRecord
-	19,  // 119: pax.v1.LogDetail.timeline:type_name -> pax.v1.ProductLog
-	71,  // 120: pax.v1.LogDetail.record:type_name -> pax.v1.LogRecord
-	107, // 121: pax.v1.ClearLogsRequest.requested_at:type_name -> google.protobuf.Timestamp
-	112, // 122: pax.v1.ClearLogsRequest.context:type_name -> pax.v1.OperationContext
-	112, // 123: pax.v1.CurrentPathRecheckRequest.context:type_name -> pax.v1.OperationContext
-	97,  // 124: pax.v1.HistoryDelta.history:type_name -> pax.v1.HistoryState
-	18,  // 125: pax.v1.HistoryDelta.traffic:type_name -> pax.v1.TrafficSnapshot
-	19,  // 126: pax.v1.HistoryDelta.recent_logs:type_name -> pax.v1.ProductLog
-	71,  // 127: pax.v1.LogLiveDelta.records:type_name -> pax.v1.LogRecord
-	107, // 128: pax.v1.DashboardDigest.as_of:type_name -> google.protobuf.Timestamp
-	118, // 129: pax.v1.DashboardDigest.top_applications:type_name -> pax.v1.TrafficRow
-	118, // 130: pax.v1.DashboardDigest.top_domains:type_name -> pax.v1.TrafficRow
-	118, // 131: pax.v1.DashboardDigest.top_systems:type_name -> pax.v1.TrafficRow
-	19,  // 132: pax.v1.DashboardDigest.recent_operations:type_name -> pax.v1.ProductLog
-	19,  // 133: pax.v1.DashboardDigest.recent_problems:type_name -> pax.v1.ProductLog
-	118, // 134: pax.v1.DashboardDigest.unknown_source:type_name -> pax.v1.TrafficRow
-	118, // 135: pax.v1.DashboardDigest.dns_summary:type_name -> pax.v1.TrafficRow
-	57,  // 136: pax.v1.LogsDigestSlice.objects:type_name -> pax.v1.LogObject
-	71,  // 137: pax.v1.LogsDigestSlice.records:type_name -> pax.v1.LogRecord
-	107, // 138: pax.v1.LogsDigest.as_of:type_name -> google.protobuf.Timestamp
-	107, // 139: pax.v1.LogsDigest.from:type_name -> google.protobuf.Timestamp
-	66,  // 140: pax.v1.LogsDigest.slices:type_name -> pax.v1.LogsDigestSlice
-	53,  // 141: pax.v1.LogUpdateRequest.filter:type_name -> pax.v1.LogQuery
-	19,  // 142: pax.v1.LogUpdatePage.items:type_name -> pax.v1.ProductLog
-	97,  // 143: pax.v1.LogUpdatePage.history:type_name -> pax.v1.HistoryState
-	107, // 144: pax.v1.LogUpdatePage.as_of:type_name -> google.protobuf.Timestamp
-	107, // 145: pax.v1.ConnectionMetrics.bytes_from:type_name -> google.protobuf.Timestamp
-	107, // 146: pax.v1.ConnectionMetrics.as_of:type_name -> google.protobuf.Timestamp
-	1,   // 147: pax.v1.LogRecord.level:type_name -> pax.v1.LogLevel
-	109, // 148: pax.v1.LogRecord.flow:type_name -> pax.v1.FlowRecord
-	70,  // 149: pax.v1.LogRecord.metrics:type_name -> pax.v1.ConnectionMetrics
-	107, // 150: pax.v1.LogRecord.first_at:type_name -> google.protobuf.Timestamp
-	107, // 151: pax.v1.LogRecord.last_at:type_name -> google.protobuf.Timestamp
-	107, // 152: pax.v1.LogRecord.as_of:type_name -> google.protobuf.Timestamp
-	110, // 153: pax.v1.LogRecord.system_event:type_name -> pax.v1.SystemEvent
-	111, // 154: pax.v1.LogRecord.title_text:type_name -> pax.v1.ProductText
-	107, // 155: pax.v1.ObjectIconResult.expires_at:type_name -> google.protobuf.Timestamp
-	73,  // 156: pax.v1.BatchObjectIconResult.items:type_name -> pax.v1.ObjectIconResult
-	76,  // 157: pax.v1.RoutingRulesSnapshot.rules:type_name -> pax.v1.RoutingRule
-	107, // 158: pax.v1.RoutingRulesSnapshot.at:type_name -> google.protobuf.Timestamp
-	78,  // 159: pax.v1.RoutingPackage.rules:type_name -> pax.v1.RoutingEntry
-	111, // 160: pax.v1.RoutingPackage.update_text:type_name -> pax.v1.ProductText
-	82,  // 161: pax.v1.RoutingProcessCandidates.applications:type_name -> pax.v1.RoutingCandidateTraffic
-	82,  // 162: pax.v1.RoutingProcessCandidates.processes:type_name -> pax.v1.RoutingCandidateTraffic
-	79,  // 163: pax.v1.RoutingLibrarySnapshot.packages:type_name -> pax.v1.RoutingPackage
-	80,  // 164: pax.v1.RoutingLibrarySnapshot.applications:type_name -> pax.v1.RoutingApplication
-	10,  // 165: pax.v1.RoutingLibrarySnapshot.routes:type_name -> pax.v1.NodeProfile
-	111, // 166: pax.v1.RoutingLibrarySnapshot.message_text:type_name -> pax.v1.ProductText
-	79,  // 167: pax.v1.RoutingMutationRequest.package:type_name -> pax.v1.RoutingPackage
-	78,  // 168: pax.v1.RoutingMutationRequest.rule:type_name -> pax.v1.RoutingEntry
-	78,  // 169: pax.v1.RoutingMutationRequest.rules:type_name -> pax.v1.RoutingEntry
-	78,  // 170: pax.v1.GeoRulesPage.rules:type_name -> pax.v1.RoutingEntry
-	112, // 171: pax.v1.StartConnectionDiagnosticRequest.context:type_name -> pax.v1.OperationContext
-	112, // 172: pax.v1.StartNetworkDiagnosticRequest.context:type_name -> pax.v1.OperationContext
-	119, // 173: pax.v1.PaxService.GetOperation:input_type -> pax.v1.GetOperationRequest
-	62,  // 174: pax.v1.PaxService.RecheckCurrentPath:input_type -> pax.v1.CurrentPathRecheckRequest
-	68,  // 175: pax.v1.PaxService.QueryLogUpdates:input_type -> pax.v1.LogUpdateRequest
-	120, // 176: pax.v1.PaxService.QueryRoutingRules:input_type -> google.protobuf.Empty
-	120, // 177: pax.v1.PaxService.QueryRoutingLibrary:input_type -> google.protobuf.Empty
-	120, // 178: pax.v1.PaxService.QueryRoutingProcesses:input_type -> google.protobuf.Empty
-	85,  // 179: pax.v1.PaxService.QueryGeoRules:input_type -> pax.v1.GeoRulesQuery
-	84,  // 180: pax.v1.PaxService.MutateRoutingLibrary:input_type -> pax.v1.RoutingMutationRequest
-	72,  // 181: pax.v1.PaxService.QueryObjectIcon:input_type -> pax.v1.ObjectIconRequest
-	74,  // 182: pax.v1.PaxService.BatchQueryObjectIcons:input_type -> pax.v1.BatchObjectIconRequest
-	53,  // 183: pax.v1.PaxService.QueryLogs:input_type -> pax.v1.LogQuery
-	53,  // 184: pax.v1.PaxService.QueryLogObjects:input_type -> pax.v1.LogQuery
-	59,  // 185: pax.v1.PaxService.GetLogDetail:input_type -> pax.v1.LogDetailRequest
-	121, // 186: pax.v1.PaxService.QueryTraffic:input_type -> pax.v1.TrafficQuery
-	122, // 187: pax.v1.PaxService.QueryTrafficDetail:input_type -> pax.v1.TrafficDetailRequest
-	120, // 188: pax.v1.PaxService.GetTrafficAlerts:input_type -> google.protobuf.Empty
-	123, // 189: pax.v1.PaxService.SaveTrafficAlertSettings:input_type -> pax.v1.TrafficAlertSettings
-	120, // 190: pax.v1.PaxService.QueryEngineMetrics:input_type -> google.protobuf.Empty
-	61,  // 191: pax.v1.PaxService.ClearLogs:input_type -> pax.v1.ClearLogsRequest
-	120, // 192: pax.v1.PaxService.ShutdownAppSession:input_type -> google.protobuf.Empty
-	3,   // 193: pax.v1.PaxService.Hello:input_type -> pax.v1.HelloRequest
-	5,   // 194: pax.v1.PaxService.GetSnapshot:input_type -> pax.v1.GetSnapshotRequest
-	8,   // 195: pax.v1.PaxService.Watch:input_type -> pax.v1.WatchRequest
-	7,   // 196: pax.v1.PaxService.SetViewVisibility:input_type -> pax.v1.ViewVisibility
-	35,  // 197: pax.v1.PaxService.PreviewRoutes:input_type -> pax.v1.PreviewRoutesRequest
-	38,  // 198: pax.v1.PaxService.CancelRoutesPreview:input_type -> pax.v1.CancelRoutesPreviewRequest
-	39,  // 199: pax.v1.PaxService.ConfirmImportRoutes:input_type -> pax.v1.ConfirmImportRoutesRequest
-	124, // 200: pax.v1.PaxService.AddRoute:input_type -> pax.v1.RouteEditRequest
-	124, // 201: pax.v1.PaxService.UpdateRoute:input_type -> pax.v1.RouteEditRequest
-	40,  // 202: pax.v1.PaxService.DeleteRoute:input_type -> pax.v1.DeleteRouteRequest
-	41,  // 203: pax.v1.PaxService.DeleteRoutes:input_type -> pax.v1.DeleteRoutesRequest
-	125, // 204: pax.v1.PaxService.GetRouteEditor:input_type -> pax.v1.GetRouteEditorRequest
-	33,  // 205: pax.v1.PaxService.UpdateRouteTLS:input_type -> pax.v1.UpdateRouteTLSRequest
-	32,  // 206: pax.v1.PaxService.ConfirmRouteTLSBatch:input_type -> pax.v1.ConfirmRouteTLSBatchRequest
-	48,  // 207: pax.v1.PaxService.SaveChainRoute:input_type -> pax.v1.SaveChainRouteRequest
-	49,  // 208: pax.v1.PaxService.QueryRouteHistory:input_type -> pax.v1.RouteHistoryRequest
-	49,  // 209: pax.v1.PaxService.QueryRouteUsage:input_type -> pax.v1.RouteHistoryRequest
-	47,  // 210: pax.v1.PaxService.NotifyPowerEvent:input_type -> pax.v1.PowerEventRequest
-	20,  // 211: pax.v1.PaxService.SetProxyEnabled:input_type -> pax.v1.SetProxyEnabledRequest
-	120, // 212: pax.v1.PaxService.ReconnectProxy:input_type -> google.protobuf.Empty
-	21,  // 213: pax.v1.PaxService.SelectRoute:input_type -> pax.v1.SelectRouteRequest
-	22,  // 214: pax.v1.PaxService.ImportRoutes:input_type -> pax.v1.ImportRoutesRequest
-	26,  // 215: pax.v1.PaxService.DeleteSubscription:input_type -> pax.v1.DeleteSubscriptionRequest
-	25,  // 216: pax.v1.PaxService.RefreshSubscription:input_type -> pax.v1.RefreshSubscriptionRequest
-	27,  // 217: pax.v1.PaxService.RestoreSubscriptionRoute:input_type -> pax.v1.RestoreSubscriptionRouteRequest
-	28,  // 218: pax.v1.PaxService.CancelOperation:input_type -> pax.v1.CancelOperationRequest
-	29,  // 219: pax.v1.PaxService.TestRoute:input_type -> pax.v1.TestRouteRequest
-	42,  // 220: pax.v1.PaxService.SaveRouteGroups:input_type -> pax.v1.SaveRouteGroupsRequest
-	126, // 221: pax.v1.PaxService.UpdateSettings:input_type -> pax.v1.UpdateSettingsRequest
-	120, // 222: pax.v1.PaxService.GetNetworkPrivacy:input_type -> google.protobuf.Empty
-	127, // 223: pax.v1.PaxService.SaveNetworkPrivacy:input_type -> pax.v1.NetworkPrivacy
-	120, // 224: pax.v1.PaxService.GetMeasurementPreferences:input_type -> google.protobuf.Empty
-	128, // 225: pax.v1.PaxService.SaveMeasurementPreferences:input_type -> pax.v1.MeasurementPreferences
-	29,  // 226: pax.v1.PaxService.EvaluateMeasurementPreferences:input_type -> pax.v1.TestRouteRequest
-	120, // 227: pax.v1.PaxService.GetPhysicalEgress:input_type -> google.protobuf.Empty
-	120, // 228: pax.v1.PaxService.GetTrafficPathDiagnostics:input_type -> google.protobuf.Empty
-	129, // 229: pax.v1.PaxService.DiagnoseConnection:input_type -> pax.v1.ConnectionDiagnosticRequest
-	130, // 230: pax.v1.PaxService.DiagnoseNetwork:input_type -> pax.v1.NetworkDiagnosticRequest
-	131, // 231: pax.v1.PaxService.InspectEnvironment:input_type -> pax.v1.EnvironmentDiagnosticRequest
-	87,  // 232: pax.v1.PaxService.StartConnectionDiagnostic:input_type -> pax.v1.StartConnectionDiagnosticRequest
-	88,  // 233: pax.v1.PaxService.StartNetworkDiagnostic:input_type -> pax.v1.StartNetworkDiagnosticRequest
-	120, // 234: pax.v1.PaxService.QueryCFCandidates:input_type -> google.protobuf.Empty
-	15,  // 235: pax.v1.PaxService.ValidateCFCandidate:input_type -> pax.v1.CFValidationRequest
-	45,  // 236: pax.v1.PaxService.QueryCFWorkspace:input_type -> pax.v1.CFWorkspaceRequest
-	46,  // 237: pax.v1.PaxService.RunCFTask:input_type -> pax.v1.CFTaskRequest
-	132, // 238: pax.v1.PaxService.GetOperation:output_type -> pax.v1.OperationState
-	133, // 239: pax.v1.PaxService.RecheckCurrentPath:output_type -> pax.v1.OperationAck
-	69,  // 240: pax.v1.PaxService.QueryLogUpdates:output_type -> pax.v1.LogUpdatePage
-	77,  // 241: pax.v1.PaxService.QueryRoutingRules:output_type -> pax.v1.RoutingRulesSnapshot
-	83,  // 242: pax.v1.PaxService.QueryRoutingLibrary:output_type -> pax.v1.RoutingLibrarySnapshot
-	81,  // 243: pax.v1.PaxService.QueryRoutingProcesses:output_type -> pax.v1.RoutingProcessCandidates
-	86,  // 244: pax.v1.PaxService.QueryGeoRules:output_type -> pax.v1.GeoRulesPage
-	83,  // 245: pax.v1.PaxService.MutateRoutingLibrary:output_type -> pax.v1.RoutingLibrarySnapshot
-	73,  // 246: pax.v1.PaxService.QueryObjectIcon:output_type -> pax.v1.ObjectIconResult
-	75,  // 247: pax.v1.PaxService.BatchQueryObjectIcons:output_type -> pax.v1.BatchObjectIconResult
-	56,  // 248: pax.v1.PaxService.QueryLogs:output_type -> pax.v1.LogPage
-	58,  // 249: pax.v1.PaxService.QueryLogObjects:output_type -> pax.v1.LogObjectPage
-	60,  // 250: pax.v1.PaxService.GetLogDetail:output_type -> pax.v1.LogDetail
-	134, // 251: pax.v1.PaxService.QueryTraffic:output_type -> pax.v1.TrafficPage
-	135, // 252: pax.v1.PaxService.QueryTrafficDetail:output_type -> pax.v1.TrafficDetail
-	101, // 253: pax.v1.PaxService.GetTrafficAlerts:output_type -> pax.v1.TrafficAlertState
-	101, // 254: pax.v1.PaxService.SaveTrafficAlertSettings:output_type -> pax.v1.TrafficAlertState
-	136, // 255: pax.v1.PaxService.QueryEngineMetrics:output_type -> pax.v1.EngineMetrics
-	133, // 256: pax.v1.PaxService.ClearLogs:output_type -> pax.v1.OperationAck
-	120, // 257: pax.v1.PaxService.ShutdownAppSession:output_type -> google.protobuf.Empty
-	4,   // 258: pax.v1.PaxService.Hello:output_type -> pax.v1.HelloResponse
-	6,   // 259: pax.v1.PaxService.GetSnapshot:output_type -> pax.v1.Snapshot
-	9,   // 260: pax.v1.PaxService.Watch:output_type -> pax.v1.WatchEvent
-	120, // 261: pax.v1.PaxService.SetViewVisibility:output_type -> google.protobuf.Empty
-	36,  // 262: pax.v1.PaxService.PreviewRoutes:output_type -> pax.v1.RoutesPreview
-	120, // 263: pax.v1.PaxService.CancelRoutesPreview:output_type -> google.protobuf.Empty
-	133, // 264: pax.v1.PaxService.ConfirmImportRoutes:output_type -> pax.v1.OperationAck
-	133, // 265: pax.v1.PaxService.AddRoute:output_type -> pax.v1.OperationAck
-	133, // 266: pax.v1.PaxService.UpdateRoute:output_type -> pax.v1.OperationAck
-	133, // 267: pax.v1.PaxService.DeleteRoute:output_type -> pax.v1.OperationAck
-	133, // 268: pax.v1.PaxService.DeleteRoutes:output_type -> pax.v1.OperationAck
-	137, // 269: pax.v1.PaxService.GetRouteEditor:output_type -> pax.v1.RouteEditor
-	133, // 270: pax.v1.PaxService.UpdateRouteTLS:output_type -> pax.v1.OperationAck
-	133, // 271: pax.v1.PaxService.ConfirmRouteTLSBatch:output_type -> pax.v1.OperationAck
-	133, // 272: pax.v1.PaxService.SaveChainRoute:output_type -> pax.v1.OperationAck
-	51,  // 273: pax.v1.PaxService.QueryRouteHistory:output_type -> pax.v1.RouteHistoryResponse
-	52,  // 274: pax.v1.PaxService.QueryRouteUsage:output_type -> pax.v1.RouteUsageResponse
-	120, // 275: pax.v1.PaxService.NotifyPowerEvent:output_type -> google.protobuf.Empty
-	133, // 276: pax.v1.PaxService.SetProxyEnabled:output_type -> pax.v1.OperationAck
-	133, // 277: pax.v1.PaxService.ReconnectProxy:output_type -> pax.v1.OperationAck
-	133, // 278: pax.v1.PaxService.SelectRoute:output_type -> pax.v1.OperationAck
-	23,  // 279: pax.v1.PaxService.ImportRoutes:output_type -> pax.v1.ImportResult
-	133, // 280: pax.v1.PaxService.DeleteSubscription:output_type -> pax.v1.OperationAck
-	133, // 281: pax.v1.PaxService.RefreshSubscription:output_type -> pax.v1.OperationAck
-	133, // 282: pax.v1.PaxService.RestoreSubscriptionRoute:output_type -> pax.v1.OperationAck
-	133, // 283: pax.v1.PaxService.CancelOperation:output_type -> pax.v1.OperationAck
-	133, // 284: pax.v1.PaxService.TestRoute:output_type -> pax.v1.OperationAck
-	133, // 285: pax.v1.PaxService.SaveRouteGroups:output_type -> pax.v1.OperationAck
-	133, // 286: pax.v1.PaxService.UpdateSettings:output_type -> pax.v1.OperationAck
-	127, // 287: pax.v1.PaxService.GetNetworkPrivacy:output_type -> pax.v1.NetworkPrivacy
-	127, // 288: pax.v1.PaxService.SaveNetworkPrivacy:output_type -> pax.v1.NetworkPrivacy
-	128, // 289: pax.v1.PaxService.GetMeasurementPreferences:output_type -> pax.v1.MeasurementPreferences
-	128, // 290: pax.v1.PaxService.SaveMeasurementPreferences:output_type -> pax.v1.MeasurementPreferences
-	133, // 291: pax.v1.PaxService.EvaluateMeasurementPreferences:output_type -> pax.v1.OperationAck
-	13,  // 292: pax.v1.PaxService.GetPhysicalEgress:output_type -> pax.v1.PhysicalEgress
-	138, // 293: pax.v1.PaxService.GetTrafficPathDiagnostics:output_type -> pax.v1.TrafficPathDiagnostics
-	138, // 294: pax.v1.PaxService.DiagnoseConnection:output_type -> pax.v1.TrafficPathDiagnostics
-	139, // 295: pax.v1.PaxService.DiagnoseNetwork:output_type -> pax.v1.NetworkDiagnosticReport
-	140, // 296: pax.v1.PaxService.InspectEnvironment:output_type -> pax.v1.EnvironmentDiagnosticReport
-	133, // 297: pax.v1.PaxService.StartConnectionDiagnostic:output_type -> pax.v1.OperationAck
-	133, // 298: pax.v1.PaxService.StartNetworkDiagnostic:output_type -> pax.v1.OperationAck
-	14,  // 299: pax.v1.PaxService.QueryCFCandidates:output_type -> pax.v1.CFCandidates
-	108, // 300: pax.v1.PaxService.ValidateCFCandidate:output_type -> pax.v1.CFCandidate
-	141, // 301: pax.v1.PaxService.QueryCFWorkspace:output_type -> pax.v1.CFWorkspace
-	133, // 302: pax.v1.PaxService.RunCFTask:output_type -> pax.v1.OperationAck
-	238, // [238:303] is the sub-list for method output_type
-	173, // [173:238] is the sub-list for method input_type
-	173, // [173:173] is the sub-list for extension type_name
-	173, // [173:173] is the sub-list for extension extendee
-	0,   // [0:173] is the sub-list for field type_name
+	98,  // 17: pax.v1.Snapshot.history:type_name -> pax.v1.HistoryState
+	99,  // 18: pax.v1.Snapshot.current_path_check:type_name -> pax.v1.CurrentPathCheck
+	91,  // 19: pax.v1.Snapshot.exit_operation_ids:type_name -> pax.v1.Snapshot.ExitOperationIdsEntry
+	100, // 20: pax.v1.Snapshot.ai_usage:type_name -> pax.v1.AIUsageState
+	101, // 21: pax.v1.Snapshot.external_tun:type_name -> pax.v1.ExternalTUN
+	102, // 22: pax.v1.Snapshot.traffic_alerts:type_name -> pax.v1.TrafficAlertState
+	66,  // 23: pax.v1.Snapshot.dashboard_digest:type_name -> pax.v1.DashboardDigest
+	68,  // 24: pax.v1.Snapshot.logs_digest:type_name -> pax.v1.LogsDigest
+	103, // 25: pax.v1.Snapshot.saved_privacy:type_name -> pax.v1.NetworkPrivacy
+	103, // 26: pax.v1.Snapshot.active_privacy:type_name -> pax.v1.NetworkPrivacy
+	6,   // 27: pax.v1.WatchEvent.snapshot:type_name -> pax.v1.Snapshot
+	104, // 28: pax.v1.WatchEvent.operation:type_name -> pax.v1.OperationResult
+	64,  // 29: pax.v1.WatchEvent.history_delta:type_name -> pax.v1.HistoryDelta
+	99,  // 30: pax.v1.WatchEvent.current_path_check:type_name -> pax.v1.CurrentPathCheck
+	100, // 31: pax.v1.WatchEvent.ai_usage:type_name -> pax.v1.AIUsageState
+	102, // 32: pax.v1.WatchEvent.traffic_alerts:type_name -> pax.v1.TrafficAlertState
+	65,  // 33: pax.v1.WatchEvent.log_live_delta:type_name -> pax.v1.LogLiveDelta
+	66,  // 34: pax.v1.WatchEvent.dashboard_digest:type_name -> pax.v1.DashboardDigest
+	68,  // 35: pax.v1.WatchEvent.logs_digest:type_name -> pax.v1.LogsDigest
+	32,  // 36: pax.v1.NodeProfile.tls_policy:type_name -> pax.v1.RouteTLSPolicy
+	105, // 37: pax.v1.NodeProfile.test_summary:type_name -> pax.v1.RouteTestSummary
+	106, // 38: pax.v1.NodeProfile.download_summary:type_name -> pax.v1.DownloadTestSummary
+	107, // 39: pax.v1.NodeProfile.chain:type_name -> pax.v1.ChainRoute
+	108, // 40: pax.v1.NodeProfile.exit_summary:type_name -> pax.v1.RouteExitSummary
+	92,  // 41: pax.v1.DownloadQueueState.operation_ids:type_name -> pax.v1.DownloadQueueState.OperationIdsEntry
+	0,   // 42: pax.v1.RouteMeasurementProgress.phase:type_name -> pax.v1.RouteMeasurementPhase
+	105, // 43: pax.v1.RouteMeasurementProgress.latency_result:type_name -> pax.v1.RouteTestSummary
+	109, // 44: pax.v1.RouteMeasurementProgress.updated_at:type_name -> google.protobuf.Timestamp
+	109, // 45: pax.v1.PhysicalEgress.at:type_name -> google.protobuf.Timestamp
+	95,  // 46: pax.v1.PhysicalEgress.error:type_name -> pax.v1.ProductError
+	110, // 47: pax.v1.CFCandidates.items:type_name -> pax.v1.CFCandidate
+	95,  // 48: pax.v1.SubscriptionSummary.last_error:type_name -> pax.v1.ProductError
+	17,  // 49: pax.v1.SubscriptionSummary.last_refresh:type_name -> pax.v1.RefreshReport
+	45,  // 50: pax.v1.SubscriptionSummary.last_attempt:type_name -> pax.v1.SubscriptionAttempt
+	109, // 51: pax.v1.TrafficSnapshot.as_of:type_name -> google.protobuf.Timestamp
+	109, // 52: pax.v1.ProductLog.at:type_name -> google.protobuf.Timestamp
+	1,   // 53: pax.v1.ProductLog.level:type_name -> pax.v1.LogLevel
+	44,  // 54: pax.v1.ProductLog.connection:type_name -> pax.v1.ConnectionEvent
+	111, // 55: pax.v1.ProductLog.flow:type_name -> pax.v1.FlowRecord
+	109, // 56: pax.v1.ProductLog.first_at:type_name -> google.protobuf.Timestamp
+	109, // 57: pax.v1.ProductLog.last_at:type_name -> google.protobuf.Timestamp
+	112, // 58: pax.v1.ProductLog.system_event:type_name -> pax.v1.SystemEvent
+	113, // 59: pax.v1.ProductLog.message_text:type_name -> pax.v1.ProductText
+	114, // 60: pax.v1.SetProxyEnabledRequest.context:type_name -> pax.v1.OperationContext
+	114, // 61: pax.v1.SelectRouteRequest.context:type_name -> pax.v1.OperationContext
+	10,  // 62: pax.v1.ImportResult.imported:type_name -> pax.v1.NodeProfile
+	24,  // 63: pax.v1.ImportResult.failures:type_name -> pax.v1.ImportFailure
+	95,  // 64: pax.v1.ImportFailure.error:type_name -> pax.v1.ProductError
+	114, // 65: pax.v1.RefreshSubscriptionRequest.context:type_name -> pax.v1.OperationContext
+	114, // 66: pax.v1.DeleteSubscriptionRequest.context:type_name -> pax.v1.OperationContext
+	114, // 67: pax.v1.RenameSubscriptionRequest.context:type_name -> pax.v1.OperationContext
+	114, // 68: pax.v1.RestoreSubscriptionRouteRequest.context:type_name -> pax.v1.OperationContext
+	114, // 69: pax.v1.CancelOperationRequest.context:type_name -> pax.v1.OperationContext
+	31,  // 70: pax.v1.TestRouteRequest.targets:type_name -> pax.v1.RouteTestTarget
+	114, // 71: pax.v1.TestRouteRequest.context:type_name -> pax.v1.OperationContext
+	2,   // 72: pax.v1.RouteTLSPolicy.mode:type_name -> pax.v1.TLSMode
+	34,  // 73: pax.v1.ConfirmRouteTLSBatchRequest.routes:type_name -> pax.v1.UpdateRouteTLSRequest
+	114, // 74: pax.v1.ConfirmRouteTLSBatchRequest.context:type_name -> pax.v1.OperationContext
+	2,   // 75: pax.v1.UpdateRouteTLSRequest.mode:type_name -> pax.v1.TLSMode
+	114, // 76: pax.v1.UpdateRouteTLSRequest.context:type_name -> pax.v1.OperationContext
+	2,   // 77: pax.v1.ActiveTLS.mode:type_name -> pax.v1.TLSMode
+	114, // 78: pax.v1.PreviewRoutesRequest.context:type_name -> pax.v1.OperationContext
+	38,  // 79: pax.v1.RoutesPreview.items:type_name -> pax.v1.RoutePreviewItem
+	10,  // 80: pax.v1.RoutePreviewItem.route:type_name -> pax.v1.NodeProfile
+	114, // 81: pax.v1.CancelRoutesPreviewRequest.context:type_name -> pax.v1.OperationContext
+	114, // 82: pax.v1.ConfirmImportRoutesRequest.context:type_name -> pax.v1.OperationContext
+	114, // 83: pax.v1.DeleteRouteRequest.context:type_name -> pax.v1.OperationContext
+	114, // 84: pax.v1.DeleteRoutesRequest.context:type_name -> pax.v1.OperationContext
+	96,  // 85: pax.v1.SaveRouteGroupsRequest.groups:type_name -> pax.v1.RouteGroup
+	114, // 86: pax.v1.SaveRouteGroupsRequest.context:type_name -> pax.v1.OperationContext
+	109, // 87: pax.v1.SubscriptionAttempt.at:type_name -> google.protobuf.Timestamp
+	114, // 88: pax.v1.CFTaskRequest.context:type_name -> pax.v1.OperationContext
+	114, // 89: pax.v1.SaveChainRouteRequest.context:type_name -> pax.v1.OperationContext
+	109, // 90: pax.v1.RouteHistoryRequest.from:type_name -> google.protobuf.Timestamp
+	109, // 91: pax.v1.RouteHistoryRequest.until:type_name -> google.protobuf.Timestamp
+	109, // 92: pax.v1.RouteHistorySample.at:type_name -> google.protobuf.Timestamp
+	95,  // 93: pax.v1.RouteHistorySample.error:type_name -> pax.v1.ProductError
+	115, // 94: pax.v1.RouteHistorySample.exit_location:type_name -> pax.v1.ExitLocation
+	51,  // 95: pax.v1.RouteHistoryResponse.items:type_name -> pax.v1.RouteHistorySample
+	116, // 96: pax.v1.RouteUsageResponse.routes:type_name -> pax.v1.RouteUsageSummary
+	109, // 97: pax.v1.RouteUsageResponse.hour_from:type_name -> google.protobuf.Timestamp
+	117, // 98: pax.v1.RouteUsageResponse.applications:type_name -> pax.v1.RouteUsageRank
+	117, // 99: pax.v1.RouteUsageResponse.domains:type_name -> pax.v1.RouteUsageRank
+	117, // 100: pax.v1.RouteUsageResponse.ips:type_name -> pax.v1.RouteUsageRank
+	118, // 101: pax.v1.RouteUsageResponse.alert_progress:type_name -> pax.v1.RouteAlertProgress
+	119, // 102: pax.v1.RouteUsageResponse.items:type_name -> pax.v1.RouteUsageBucket
+	109, // 103: pax.v1.RouteUsageResponse.from:type_name -> google.protobuf.Timestamp
+	109, // 104: pax.v1.RouteUsageResponse.until:type_name -> google.protobuf.Timestamp
+	109, // 105: pax.v1.RouteUsageResponse.coverage_start:type_name -> google.protobuf.Timestamp
+	109, // 106: pax.v1.RouteUsageResponse.sampled_at:type_name -> google.protobuf.Timestamp
+	95,  // 107: pax.v1.RouteUsageResponse.error:type_name -> pax.v1.ProductError
+	109, // 108: pax.v1.LogQuery.from:type_name -> google.protobuf.Timestamp
+	109, // 109: pax.v1.LogQuery.until:type_name -> google.protobuf.Timestamp
+	55,  // 110: pax.v1.LogQuery.criteria:type_name -> pax.v1.LogCriteria
+	19,  // 111: pax.v1.LogPage.items:type_name -> pax.v1.ProductLog
+	98,  // 112: pax.v1.LogPage.history:type_name -> pax.v1.HistoryState
+	72,  // 113: pax.v1.LogPage.records:type_name -> pax.v1.LogRecord
+	109, // 114: pax.v1.LogPage.as_of:type_name -> google.protobuf.Timestamp
+	56,  // 115: pax.v1.LogPage.options:type_name -> pax.v1.LogOptions
+	58,  // 116: pax.v1.LogObjectPage.items:type_name -> pax.v1.LogObject
+	98,  // 117: pax.v1.LogObjectPage.history:type_name -> pax.v1.HistoryState
+	58,  // 118: pax.v1.LogObjectPage.selected_object:type_name -> pax.v1.LogObject
+	54,  // 119: pax.v1.LogDetailRequest.query:type_name -> pax.v1.LogQuery
+	19,  // 120: pax.v1.LogDetail.event:type_name -> pax.v1.ProductLog
+	111, // 121: pax.v1.LogDetail.flow:type_name -> pax.v1.FlowRecord
+	19,  // 122: pax.v1.LogDetail.timeline:type_name -> pax.v1.ProductLog
+	72,  // 123: pax.v1.LogDetail.record:type_name -> pax.v1.LogRecord
+	109, // 124: pax.v1.ClearLogsRequest.requested_at:type_name -> google.protobuf.Timestamp
+	114, // 125: pax.v1.ClearLogsRequest.context:type_name -> pax.v1.OperationContext
+	114, // 126: pax.v1.CurrentPathRecheckRequest.context:type_name -> pax.v1.OperationContext
+	98,  // 127: pax.v1.HistoryDelta.history:type_name -> pax.v1.HistoryState
+	18,  // 128: pax.v1.HistoryDelta.traffic:type_name -> pax.v1.TrafficSnapshot
+	19,  // 129: pax.v1.HistoryDelta.recent_logs:type_name -> pax.v1.ProductLog
+	72,  // 130: pax.v1.LogLiveDelta.records:type_name -> pax.v1.LogRecord
+	109, // 131: pax.v1.DashboardDigest.as_of:type_name -> google.protobuf.Timestamp
+	120, // 132: pax.v1.DashboardDigest.top_applications:type_name -> pax.v1.TrafficRow
+	120, // 133: pax.v1.DashboardDigest.top_domains:type_name -> pax.v1.TrafficRow
+	120, // 134: pax.v1.DashboardDigest.top_systems:type_name -> pax.v1.TrafficRow
+	19,  // 135: pax.v1.DashboardDigest.recent_operations:type_name -> pax.v1.ProductLog
+	19,  // 136: pax.v1.DashboardDigest.recent_problems:type_name -> pax.v1.ProductLog
+	120, // 137: pax.v1.DashboardDigest.unknown_source:type_name -> pax.v1.TrafficRow
+	120, // 138: pax.v1.DashboardDigest.dns_summary:type_name -> pax.v1.TrafficRow
+	58,  // 139: pax.v1.LogsDigestSlice.objects:type_name -> pax.v1.LogObject
+	72,  // 140: pax.v1.LogsDigestSlice.records:type_name -> pax.v1.LogRecord
+	109, // 141: pax.v1.LogsDigest.as_of:type_name -> google.protobuf.Timestamp
+	109, // 142: pax.v1.LogsDigest.from:type_name -> google.protobuf.Timestamp
+	67,  // 143: pax.v1.LogsDigest.slices:type_name -> pax.v1.LogsDigestSlice
+	54,  // 144: pax.v1.LogUpdateRequest.filter:type_name -> pax.v1.LogQuery
+	19,  // 145: pax.v1.LogUpdatePage.items:type_name -> pax.v1.ProductLog
+	98,  // 146: pax.v1.LogUpdatePage.history:type_name -> pax.v1.HistoryState
+	109, // 147: pax.v1.LogUpdatePage.as_of:type_name -> google.protobuf.Timestamp
+	109, // 148: pax.v1.ConnectionMetrics.bytes_from:type_name -> google.protobuf.Timestamp
+	109, // 149: pax.v1.ConnectionMetrics.as_of:type_name -> google.protobuf.Timestamp
+	1,   // 150: pax.v1.LogRecord.level:type_name -> pax.v1.LogLevel
+	111, // 151: pax.v1.LogRecord.flow:type_name -> pax.v1.FlowRecord
+	71,  // 152: pax.v1.LogRecord.metrics:type_name -> pax.v1.ConnectionMetrics
+	109, // 153: pax.v1.LogRecord.first_at:type_name -> google.protobuf.Timestamp
+	109, // 154: pax.v1.LogRecord.last_at:type_name -> google.protobuf.Timestamp
+	109, // 155: pax.v1.LogRecord.as_of:type_name -> google.protobuf.Timestamp
+	112, // 156: pax.v1.LogRecord.system_event:type_name -> pax.v1.SystemEvent
+	113, // 157: pax.v1.LogRecord.title_text:type_name -> pax.v1.ProductText
+	109, // 158: pax.v1.ObjectIconResult.expires_at:type_name -> google.protobuf.Timestamp
+	74,  // 159: pax.v1.BatchObjectIconResult.items:type_name -> pax.v1.ObjectIconResult
+	77,  // 160: pax.v1.RoutingRulesSnapshot.rules:type_name -> pax.v1.RoutingRule
+	109, // 161: pax.v1.RoutingRulesSnapshot.at:type_name -> google.protobuf.Timestamp
+	79,  // 162: pax.v1.RoutingPackage.rules:type_name -> pax.v1.RoutingEntry
+	113, // 163: pax.v1.RoutingPackage.update_text:type_name -> pax.v1.ProductText
+	83,  // 164: pax.v1.RoutingProcessCandidates.applications:type_name -> pax.v1.RoutingCandidateTraffic
+	83,  // 165: pax.v1.RoutingProcessCandidates.processes:type_name -> pax.v1.RoutingCandidateTraffic
+	80,  // 166: pax.v1.RoutingLibrarySnapshot.packages:type_name -> pax.v1.RoutingPackage
+	81,  // 167: pax.v1.RoutingLibrarySnapshot.applications:type_name -> pax.v1.RoutingApplication
+	10,  // 168: pax.v1.RoutingLibrarySnapshot.routes:type_name -> pax.v1.NodeProfile
+	113, // 169: pax.v1.RoutingLibrarySnapshot.message_text:type_name -> pax.v1.ProductText
+	80,  // 170: pax.v1.RoutingMutationRequest.package:type_name -> pax.v1.RoutingPackage
+	79,  // 171: pax.v1.RoutingMutationRequest.rule:type_name -> pax.v1.RoutingEntry
+	79,  // 172: pax.v1.RoutingMutationRequest.rules:type_name -> pax.v1.RoutingEntry
+	79,  // 173: pax.v1.GeoRulesPage.rules:type_name -> pax.v1.RoutingEntry
+	114, // 174: pax.v1.StartConnectionDiagnosticRequest.context:type_name -> pax.v1.OperationContext
+	114, // 175: pax.v1.StartNetworkDiagnosticRequest.context:type_name -> pax.v1.OperationContext
+	121, // 176: pax.v1.PaxService.GetOperation:input_type -> pax.v1.GetOperationRequest
+	63,  // 177: pax.v1.PaxService.RecheckCurrentPath:input_type -> pax.v1.CurrentPathRecheckRequest
+	69,  // 178: pax.v1.PaxService.QueryLogUpdates:input_type -> pax.v1.LogUpdateRequest
+	122, // 179: pax.v1.PaxService.QueryRoutingRules:input_type -> google.protobuf.Empty
+	122, // 180: pax.v1.PaxService.QueryRoutingLibrary:input_type -> google.protobuf.Empty
+	122, // 181: pax.v1.PaxService.QueryRoutingProcesses:input_type -> google.protobuf.Empty
+	86,  // 182: pax.v1.PaxService.QueryGeoRules:input_type -> pax.v1.GeoRulesQuery
+	85,  // 183: pax.v1.PaxService.MutateRoutingLibrary:input_type -> pax.v1.RoutingMutationRequest
+	73,  // 184: pax.v1.PaxService.QueryObjectIcon:input_type -> pax.v1.ObjectIconRequest
+	75,  // 185: pax.v1.PaxService.BatchQueryObjectIcons:input_type -> pax.v1.BatchObjectIconRequest
+	54,  // 186: pax.v1.PaxService.QueryLogs:input_type -> pax.v1.LogQuery
+	54,  // 187: pax.v1.PaxService.QueryLogObjects:input_type -> pax.v1.LogQuery
+	60,  // 188: pax.v1.PaxService.GetLogDetail:input_type -> pax.v1.LogDetailRequest
+	123, // 189: pax.v1.PaxService.QueryTraffic:input_type -> pax.v1.TrafficQuery
+	124, // 190: pax.v1.PaxService.QueryTrafficDetail:input_type -> pax.v1.TrafficDetailRequest
+	122, // 191: pax.v1.PaxService.GetTrafficAlerts:input_type -> google.protobuf.Empty
+	125, // 192: pax.v1.PaxService.SaveTrafficAlertSettings:input_type -> pax.v1.TrafficAlertSettings
+	122, // 193: pax.v1.PaxService.QueryEngineMetrics:input_type -> google.protobuf.Empty
+	62,  // 194: pax.v1.PaxService.ClearLogs:input_type -> pax.v1.ClearLogsRequest
+	122, // 195: pax.v1.PaxService.ShutdownAppSession:input_type -> google.protobuf.Empty
+	3,   // 196: pax.v1.PaxService.Hello:input_type -> pax.v1.HelloRequest
+	5,   // 197: pax.v1.PaxService.GetSnapshot:input_type -> pax.v1.GetSnapshotRequest
+	8,   // 198: pax.v1.PaxService.Watch:input_type -> pax.v1.WatchRequest
+	7,   // 199: pax.v1.PaxService.SetViewVisibility:input_type -> pax.v1.ViewVisibility
+	36,  // 200: pax.v1.PaxService.PreviewRoutes:input_type -> pax.v1.PreviewRoutesRequest
+	39,  // 201: pax.v1.PaxService.CancelRoutesPreview:input_type -> pax.v1.CancelRoutesPreviewRequest
+	40,  // 202: pax.v1.PaxService.ConfirmImportRoutes:input_type -> pax.v1.ConfirmImportRoutesRequest
+	126, // 203: pax.v1.PaxService.AddRoute:input_type -> pax.v1.RouteEditRequest
+	126, // 204: pax.v1.PaxService.UpdateRoute:input_type -> pax.v1.RouteEditRequest
+	41,  // 205: pax.v1.PaxService.DeleteRoute:input_type -> pax.v1.DeleteRouteRequest
+	42,  // 206: pax.v1.PaxService.DeleteRoutes:input_type -> pax.v1.DeleteRoutesRequest
+	127, // 207: pax.v1.PaxService.GetRouteEditor:input_type -> pax.v1.GetRouteEditorRequest
+	34,  // 208: pax.v1.PaxService.UpdateRouteTLS:input_type -> pax.v1.UpdateRouteTLSRequest
+	33,  // 209: pax.v1.PaxService.ConfirmRouteTLSBatch:input_type -> pax.v1.ConfirmRouteTLSBatchRequest
+	49,  // 210: pax.v1.PaxService.SaveChainRoute:input_type -> pax.v1.SaveChainRouteRequest
+	50,  // 211: pax.v1.PaxService.QueryRouteHistory:input_type -> pax.v1.RouteHistoryRequest
+	50,  // 212: pax.v1.PaxService.QueryRouteUsage:input_type -> pax.v1.RouteHistoryRequest
+	48,  // 213: pax.v1.PaxService.NotifyPowerEvent:input_type -> pax.v1.PowerEventRequest
+	20,  // 214: pax.v1.PaxService.SetProxyEnabled:input_type -> pax.v1.SetProxyEnabledRequest
+	122, // 215: pax.v1.PaxService.ReconnectProxy:input_type -> google.protobuf.Empty
+	21,  // 216: pax.v1.PaxService.SelectRoute:input_type -> pax.v1.SelectRouteRequest
+	22,  // 217: pax.v1.PaxService.ImportRoutes:input_type -> pax.v1.ImportRoutesRequest
+	26,  // 218: pax.v1.PaxService.DeleteSubscription:input_type -> pax.v1.DeleteSubscriptionRequest
+	27,  // 219: pax.v1.PaxService.RenameSubscription:input_type -> pax.v1.RenameSubscriptionRequest
+	25,  // 220: pax.v1.PaxService.RefreshSubscription:input_type -> pax.v1.RefreshSubscriptionRequest
+	28,  // 221: pax.v1.PaxService.RestoreSubscriptionRoute:input_type -> pax.v1.RestoreSubscriptionRouteRequest
+	29,  // 222: pax.v1.PaxService.CancelOperation:input_type -> pax.v1.CancelOperationRequest
+	30,  // 223: pax.v1.PaxService.TestRoute:input_type -> pax.v1.TestRouteRequest
+	43,  // 224: pax.v1.PaxService.SaveRouteGroups:input_type -> pax.v1.SaveRouteGroupsRequest
+	128, // 225: pax.v1.PaxService.UpdateSettings:input_type -> pax.v1.UpdateSettingsRequest
+	122, // 226: pax.v1.PaxService.GetNetworkPrivacy:input_type -> google.protobuf.Empty
+	103, // 227: pax.v1.PaxService.SaveNetworkPrivacy:input_type -> pax.v1.NetworkPrivacy
+	122, // 228: pax.v1.PaxService.GetMeasurementPreferences:input_type -> google.protobuf.Empty
+	129, // 229: pax.v1.PaxService.SaveMeasurementPreferences:input_type -> pax.v1.MeasurementPreferences
+	30,  // 230: pax.v1.PaxService.EvaluateMeasurementPreferences:input_type -> pax.v1.TestRouteRequest
+	122, // 231: pax.v1.PaxService.GetPhysicalEgress:input_type -> google.protobuf.Empty
+	122, // 232: pax.v1.PaxService.GetTrafficPathDiagnostics:input_type -> google.protobuf.Empty
+	130, // 233: pax.v1.PaxService.DiagnoseConnection:input_type -> pax.v1.ConnectionDiagnosticRequest
+	131, // 234: pax.v1.PaxService.DiagnoseNetwork:input_type -> pax.v1.NetworkDiagnosticRequest
+	132, // 235: pax.v1.PaxService.InspectEnvironment:input_type -> pax.v1.EnvironmentDiagnosticRequest
+	88,  // 236: pax.v1.PaxService.StartConnectionDiagnostic:input_type -> pax.v1.StartConnectionDiagnosticRequest
+	89,  // 237: pax.v1.PaxService.StartNetworkDiagnostic:input_type -> pax.v1.StartNetworkDiagnosticRequest
+	122, // 238: pax.v1.PaxService.QueryCFCandidates:input_type -> google.protobuf.Empty
+	15,  // 239: pax.v1.PaxService.ValidateCFCandidate:input_type -> pax.v1.CFValidationRequest
+	46,  // 240: pax.v1.PaxService.QueryCFWorkspace:input_type -> pax.v1.CFWorkspaceRequest
+	47,  // 241: pax.v1.PaxService.RunCFTask:input_type -> pax.v1.CFTaskRequest
+	133, // 242: pax.v1.PaxService.GetOperation:output_type -> pax.v1.OperationState
+	134, // 243: pax.v1.PaxService.RecheckCurrentPath:output_type -> pax.v1.OperationAck
+	70,  // 244: pax.v1.PaxService.QueryLogUpdates:output_type -> pax.v1.LogUpdatePage
+	78,  // 245: pax.v1.PaxService.QueryRoutingRules:output_type -> pax.v1.RoutingRulesSnapshot
+	84,  // 246: pax.v1.PaxService.QueryRoutingLibrary:output_type -> pax.v1.RoutingLibrarySnapshot
+	82,  // 247: pax.v1.PaxService.QueryRoutingProcesses:output_type -> pax.v1.RoutingProcessCandidates
+	87,  // 248: pax.v1.PaxService.QueryGeoRules:output_type -> pax.v1.GeoRulesPage
+	84,  // 249: pax.v1.PaxService.MutateRoutingLibrary:output_type -> pax.v1.RoutingLibrarySnapshot
+	74,  // 250: pax.v1.PaxService.QueryObjectIcon:output_type -> pax.v1.ObjectIconResult
+	76,  // 251: pax.v1.PaxService.BatchQueryObjectIcons:output_type -> pax.v1.BatchObjectIconResult
+	57,  // 252: pax.v1.PaxService.QueryLogs:output_type -> pax.v1.LogPage
+	59,  // 253: pax.v1.PaxService.QueryLogObjects:output_type -> pax.v1.LogObjectPage
+	61,  // 254: pax.v1.PaxService.GetLogDetail:output_type -> pax.v1.LogDetail
+	135, // 255: pax.v1.PaxService.QueryTraffic:output_type -> pax.v1.TrafficPage
+	136, // 256: pax.v1.PaxService.QueryTrafficDetail:output_type -> pax.v1.TrafficDetail
+	102, // 257: pax.v1.PaxService.GetTrafficAlerts:output_type -> pax.v1.TrafficAlertState
+	102, // 258: pax.v1.PaxService.SaveTrafficAlertSettings:output_type -> pax.v1.TrafficAlertState
+	137, // 259: pax.v1.PaxService.QueryEngineMetrics:output_type -> pax.v1.EngineMetrics
+	134, // 260: pax.v1.PaxService.ClearLogs:output_type -> pax.v1.OperationAck
+	122, // 261: pax.v1.PaxService.ShutdownAppSession:output_type -> google.protobuf.Empty
+	4,   // 262: pax.v1.PaxService.Hello:output_type -> pax.v1.HelloResponse
+	6,   // 263: pax.v1.PaxService.GetSnapshot:output_type -> pax.v1.Snapshot
+	9,   // 264: pax.v1.PaxService.Watch:output_type -> pax.v1.WatchEvent
+	122, // 265: pax.v1.PaxService.SetViewVisibility:output_type -> google.protobuf.Empty
+	37,  // 266: pax.v1.PaxService.PreviewRoutes:output_type -> pax.v1.RoutesPreview
+	122, // 267: pax.v1.PaxService.CancelRoutesPreview:output_type -> google.protobuf.Empty
+	134, // 268: pax.v1.PaxService.ConfirmImportRoutes:output_type -> pax.v1.OperationAck
+	134, // 269: pax.v1.PaxService.AddRoute:output_type -> pax.v1.OperationAck
+	134, // 270: pax.v1.PaxService.UpdateRoute:output_type -> pax.v1.OperationAck
+	134, // 271: pax.v1.PaxService.DeleteRoute:output_type -> pax.v1.OperationAck
+	134, // 272: pax.v1.PaxService.DeleteRoutes:output_type -> pax.v1.OperationAck
+	138, // 273: pax.v1.PaxService.GetRouteEditor:output_type -> pax.v1.RouteEditor
+	134, // 274: pax.v1.PaxService.UpdateRouteTLS:output_type -> pax.v1.OperationAck
+	134, // 275: pax.v1.PaxService.ConfirmRouteTLSBatch:output_type -> pax.v1.OperationAck
+	134, // 276: pax.v1.PaxService.SaveChainRoute:output_type -> pax.v1.OperationAck
+	52,  // 277: pax.v1.PaxService.QueryRouteHistory:output_type -> pax.v1.RouteHistoryResponse
+	53,  // 278: pax.v1.PaxService.QueryRouteUsage:output_type -> pax.v1.RouteUsageResponse
+	122, // 279: pax.v1.PaxService.NotifyPowerEvent:output_type -> google.protobuf.Empty
+	134, // 280: pax.v1.PaxService.SetProxyEnabled:output_type -> pax.v1.OperationAck
+	134, // 281: pax.v1.PaxService.ReconnectProxy:output_type -> pax.v1.OperationAck
+	134, // 282: pax.v1.PaxService.SelectRoute:output_type -> pax.v1.OperationAck
+	23,  // 283: pax.v1.PaxService.ImportRoutes:output_type -> pax.v1.ImportResult
+	134, // 284: pax.v1.PaxService.DeleteSubscription:output_type -> pax.v1.OperationAck
+	134, // 285: pax.v1.PaxService.RenameSubscription:output_type -> pax.v1.OperationAck
+	134, // 286: pax.v1.PaxService.RefreshSubscription:output_type -> pax.v1.OperationAck
+	134, // 287: pax.v1.PaxService.RestoreSubscriptionRoute:output_type -> pax.v1.OperationAck
+	134, // 288: pax.v1.PaxService.CancelOperation:output_type -> pax.v1.OperationAck
+	134, // 289: pax.v1.PaxService.TestRoute:output_type -> pax.v1.OperationAck
+	134, // 290: pax.v1.PaxService.SaveRouteGroups:output_type -> pax.v1.OperationAck
+	134, // 291: pax.v1.PaxService.UpdateSettings:output_type -> pax.v1.OperationAck
+	103, // 292: pax.v1.PaxService.GetNetworkPrivacy:output_type -> pax.v1.NetworkPrivacy
+	103, // 293: pax.v1.PaxService.SaveNetworkPrivacy:output_type -> pax.v1.NetworkPrivacy
+	129, // 294: pax.v1.PaxService.GetMeasurementPreferences:output_type -> pax.v1.MeasurementPreferences
+	129, // 295: pax.v1.PaxService.SaveMeasurementPreferences:output_type -> pax.v1.MeasurementPreferences
+	134, // 296: pax.v1.PaxService.EvaluateMeasurementPreferences:output_type -> pax.v1.OperationAck
+	13,  // 297: pax.v1.PaxService.GetPhysicalEgress:output_type -> pax.v1.PhysicalEgress
+	139, // 298: pax.v1.PaxService.GetTrafficPathDiagnostics:output_type -> pax.v1.TrafficPathDiagnostics
+	139, // 299: pax.v1.PaxService.DiagnoseConnection:output_type -> pax.v1.TrafficPathDiagnostics
+	140, // 300: pax.v1.PaxService.DiagnoseNetwork:output_type -> pax.v1.NetworkDiagnosticReport
+	141, // 301: pax.v1.PaxService.InspectEnvironment:output_type -> pax.v1.EnvironmentDiagnosticReport
+	134, // 302: pax.v1.PaxService.StartConnectionDiagnostic:output_type -> pax.v1.OperationAck
+	134, // 303: pax.v1.PaxService.StartNetworkDiagnostic:output_type -> pax.v1.OperationAck
+	14,  // 304: pax.v1.PaxService.QueryCFCandidates:output_type -> pax.v1.CFCandidates
+	110, // 305: pax.v1.PaxService.ValidateCFCandidate:output_type -> pax.v1.CFCandidate
+	142, // 306: pax.v1.PaxService.QueryCFWorkspace:output_type -> pax.v1.CFWorkspace
+	134, // 307: pax.v1.PaxService.RunCFTask:output_type -> pax.v1.OperationAck
+	242, // [242:308] is the sub-list for method output_type
+	176, // [176:242] is the sub-list for method input_type
+	176, // [176:176] is the sub-list for extension type_name
+	176, // [176:176] is the sub-list for extension extendee
+	0,   // [0:176] is the sub-list for field type_name
 }
 
 func init() { file_pax_proto_init() }
@@ -9715,7 +9850,7 @@ func file_pax_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pax_proto_rawDesc), len(file_pax_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   89,
+			NumMessages:   90,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

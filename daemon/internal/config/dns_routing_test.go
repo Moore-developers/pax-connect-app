@@ -82,3 +82,99 @@ func TestDNSRoutingPreservesFollowDefaultAndRejectsUnknownPredicates(t *testing.
 		t.Fatal("IP predicate silently dropped")
 	}
 }
+
+func TestDNSRoutingSuppressesAAAAForIPv4OnlyFixedRoute(t *testing.T) {
+	l := NewRoutingLibrary()
+	l.Packages[0].Rules = []RoutingEntry{
+		{ID: "v4", Method: "domain", Target: "v4only.example", Destination: "route:v4node", Enabled: true},
+		{ID: "dual", Method: "domain", Target: "dual.example", Destination: "route:dualnode", Enabled: true},
+	}
+	l.IPv4OnlyRoutes = map[string]bool{"route:v4node": true}
+	tags := map[string]string{"route:v4node": "dns-v4", "route:dualnode": "dns-dual"}
+	rules, err := CompileDNSRouting(l, nil, tags, "balanced")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rules) < 3 {
+		t.Fatalf("expected at least AAAA suppress + v4 route + dual route, got %d: %+v", len(rules), rules)
+	}
+	if rules[0]["action"] != "predefined" || rules[0]["rcode"] != "NOERROR" || rules[0]["type"] != "logical" {
+		t.Fatalf("expected logical AAAA NOERROR rule first, got %+v", rules[0])
+	}
+	if rules[1]["server"] != "dns-v4" || rules[2]["server"] != "dns-dual" {
+		t.Fatalf("unexpected fixed DNS route order: %+v", rules)
+	}
+	withFake := ApplyFakeIPDNSRules(rules, "balanced")
+	foundPredefined := false
+	for _, r := range withFake {
+		if r["action"] == "predefined" && r["rcode"] == "NOERROR" && r["type"] == "logical" {
+			foundPredefined = true
+		}
+	}
+	if !foundPredefined {
+		t.Fatalf("ApplyFakeIPDNSRules dropped fixed-route AAAA suppression: %+v", withFake)
+	}
+}
+
+func TestApplyFakeIPDNSRulesForProxySuppressesOnlyProxyAAAA(t *testing.T) {
+	base := []map[string]any{
+		{"domain_suffix": []string{"local", "lan", "home.arpa"}, "server": "dns-intranet"},
+		{"domain": []string{"cn.example"}, "server": "dns-domestic"},
+		{"rule_set": []string{"geosite-google"}, "server": "dns-remote"},
+		{"type": "logical", "mode": "or", "server": "dns-remote", "rules": []any{
+			map[string]any{"process_path_regex": []string{"^/"}, "invert": true},
+			map[string]any{"process_path": []string{"/usr/sbin/mDNSResponder"}},
+		}},
+		{"process_path": []string{"/Applications/App.app/Contents/MacOS/App"}, "server": "dns-remote"},
+		{"domain": []string{"dual.example"}, "server": "dns-route-dual"},
+	}
+	got := ApplyFakeIPDNSRulesForProxy(base, "balanced", true)
+	raw, _ := json.Marshal(got)
+	s := string(raw)
+	// No FakeIP rule may allocate AAAA when proxyIPv4Only is true.
+	for _, r := range got {
+		if r["server"] == "dns-fakeip" {
+			if qt, ok := r["query_type"].([]string); ok {
+				for _, q := range qt {
+					if q == "AAAA" {
+						t.Fatalf("FakeIP must not include AAAA when proxyIPv4Only: %+v", r)
+					}
+				}
+			}
+			if sub, ok := r["rules"].([]any); ok {
+				if subRaw, _ := json.Marshal(sub[0]); strings.Contains(string(subRaw), "AAAA") {
+					t.Fatalf("logical FakeIP must not include AAAA when proxyIPv4Only: %+v", r)
+				}
+			}
+		}
+	}
+	// Domestic and dual-stack fixed route must NOT be preceded by AAAA suppression.
+	for i, r := range got {
+		if r["server"] == "dns-domestic" || r["server"] == "dns-route-dual" {
+			if i > 0 && got[i-1]["action"] == "predefined" && got[i-1]["rcode"] == "NOERROR" {
+				if q, _ := got[i-1]["query_type"].([]string); len(q) == 1 && q[0] == "AAAA" {
+					t.Fatalf("direct/dual-stack rule must not suppress AAAA: %+v %+v", got[i-1], r)
+				}
+			}
+		}
+	}
+	if !strings.Contains(s, `"geosite-google"`) || !strings.Contains(s, `"rcode":"NOERROR"`) {
+		t.Fatalf("expected google AAAA suppression: %s", s)
+	}
+	// Catch-all bare dns-remote must also be preceded by AAAA suppression.
+	catchAll := ApplyFakeIPDNSRulesForProxy([]map[string]any{
+		{"domain_suffix": []string{"local"}, "server": "dns-intranet"},
+		{"server": "dns-remote"},
+	}, "balanced", true)
+	found := false
+	for i, r := range catchAll {
+		if r["server"] == "dns-remote" && len(r) == 1 {
+			if i > 0 && catchAll[i-1]["action"] == "predefined" && catchAll[i-1]["rcode"] == "NOERROR" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("catch-all dns-remote missing preceding AAAA suppression: %+v", catchAll)
+	}
+}

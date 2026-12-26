@@ -61,15 +61,15 @@ func TestHistoryFixQueryTrafficDeadlineWhileWriterLocked(t *testing.T) {
 			t.Fatalf("expected deadline error: %v", e)
 		}
 		return
-	case <-time.After(2200 * time.Millisecond):
+	case <-time.After(5300 * time.Millisecond):
 	}
 	select {
 	case e := <-done:
 		h.tr.snapshotMu.Unlock()
-		t.Logf("returned by 2.2s: %v", e)
+		t.Logf("returned by 5.3s: %v", e)
 	default:
 		h.tr.snapshotMu.Unlock()
 		err := <-done
-		t.Fatalf("QueryTraffic still blocked 2.2s after its internal 2s deadline: %v", err)
+		t.Fatalf("QueryTraffic still blocked 5.3s after its internal 5s deadline: %v", err)
 	}
 }

@@ -4,13 +4,14 @@ import PaxClient
 extension EnvironmentDiagnosticPresentation {
   public static let ipv6Title = "IPv6"
 
-  public enum IPv6Exposure: Sendable { case on, off, unreadable, old }
+  public enum IPv6Exposure: Sendable { case on, protected, off, unreadable, old }
 
   /// Judged only from the Mac's existing `ipv6_route` evidence; the browser has no switch of its own.
   public static func ipv6Exposure(_ report: EnvironmentDiagnosticReport?) -> IPv6Exposure? {
     guard let checks = report?.mac.checks else { return report == nil ? nil : .old }
     switch checks.first(where: { $0.kind == "ipv6_route" })?.state {
     case "observed": return .on
+    case "protected": return .protected
     case "absent": return .off
     default: return .unreadable
     }
@@ -63,6 +64,28 @@ extension EnvironmentDiagnosticPresentation {
       ]
       return row(
         context.text("environment_evidence.369dc78176"), lines.joined(separator: "\n"), .difference)
+    case .protected:
+      let interface = report.mac.checks?.first { $0.kind == "ipv6_route" }?.value ?? ""
+      var lines = [
+        context.text("environment_evidence.pax_ipv6_route_line")
+          + (interface.isEmpty ? "" : "（" + interface + "）")
+      ]
+      for (name, sample) in [
+        ("Mac", report.mac), (context.text("environment_evidence.e19c3b9e26"), report.browser),
+      ] {
+        let check = sample.checks?.first { $0.kind == "ipv6" && $0.state == "observed" }
+        lines.append(
+          name + context.text("environment_evidence.395529f1a4")
+            + (check.map {
+              $0.value
+                + ($0.at.map { context.text("environment_evidence.e026a44250") + timeText($0) }
+                  ?? "")
+            } ?? context.text("environment_evidence.e7954a2f3a")))
+      }
+      lines.append(context.text("environment_evidence.pax_ipv6_boundary"))
+      return row(
+        context.text("environment_evidence.pax_ipv6_protected"), lines.joined(separator: "\n"),
+        .matching)
     case .off:
       return row(
         context.text("environment_evidence.294c303e43"),
@@ -85,6 +108,7 @@ extension EnvironmentDiagnosticPresentation {
   ) -> String {
     switch ipv6Exposure(report) {
     case .on: context.text("environment_evidence.c17cf86492") + ipv6Boundary(context: context)
+    case .protected: context.text("environment_evidence.pax_ipv6_report_detail")
     case .off: context.text("environment_evidence.1a9b96b560")
     case .old: context.text("environment_evidence.883b0ebcba")
     case .unreadable: context.text("environment_evidence.069afa0808")

@@ -141,7 +141,9 @@ struct CoreAuthorizationTests {
     store.proxyToggleWatchdogTimeout = .milliseconds(40)
     await store.setProxyFromWorkbench(true)
     #expect(store.operationError == nil)
-    try? await Task.sleep(for: .milliseconds(90))
+    for _ in 0..<40 where store.operationError == nil {
+      try? await Task.sleep(for: .milliseconds(20))
+    }
     #expect(store.operationError?.code == "proxy_toggle_timeout")
   }
 }

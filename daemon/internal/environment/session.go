@@ -69,7 +69,7 @@ func StartWithPresentation(parent context.Context, lookup *measurement.ExitLooku
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
-	transport := &http.Transport{Proxy: nil, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 7 * time.Second}
+	transport := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 4 * time.Second, ResponseHeaderTimeout: 6 * time.Second}
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	s := &Session{cancel: cancel, done: make(chan struct{}), client: client, lookup: lookup, provider: provider, presentation: copyPresentation(presentation), origin: "http://" + listener.Addr().String(), path: "/" + randomToken() + "/"}
 	s.state = Snapshot{ID: randomToken(), BrowserURL: s.origin + s.path, At: time.Now()}
@@ -160,12 +160,16 @@ func (s *Session) serve(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+s.state.ID+"'; style-src 'unsafe-inline'; connect-src 'self' https://ipv4.icanhazip.com https://ipv6.icanhazip.com https://*.bash.ws https://www.cloudflare.com https://ipinfo.io https://myip.ipip.net https://claude.ai https://api.anthropic.com https://status.claude.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+s.state.ID+"'; style-src 'unsafe-inline'; connect-src 'self' https://ipv4.icanhazip.com https://ipv6.icanhazip.com https://*.bash.ws https://www.cloudflare.com https://ipinfo.io https://myip.ipip.net https://claude.ai https://api.anthropic.com https://platform.claude.com https://console.anthropic.com https://status.claude.com https://chatgpt.com https://status.openai.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	endpoint := strings.TrimPrefix(r.URL.Path, s.path)
 	if endpoint == "presentation" && r.Method == http.MethodGet {
 		s.mu.Lock()
 		value := s.presentation
+		route := s.macIPv6Route
 		s.mu.Unlock()
+		if route != "" {
+			w.Header().Set("X-Pax-IPv6-Route", route)
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(value)
 		return
@@ -251,7 +255,7 @@ func (s *Session) serve(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		sample.Resolvers = nil
 		sample.DNSError = "dns_unavailable"
 		if id != "" {
-			resolvers, check := dnsResultCheck(ctx, s.client, id)
+			resolvers, check := dnsResultCheckWithRetry(ctx, s.client, id)
 			sample.Resolvers = resolvers
 			sample.DNSError = check.ErrorCode
 			sample.Checks = append(sample.Checks, check)
@@ -286,15 +290,13 @@ func (s *Session) serve(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		w.Header().Set("X-Pax-DNS-Result", dnsState)
 		w.WriteHeader(http.StatusNoContent)
 		_ = http.NewResponseController(w).Flush()
-		s.enrich(ctx, &sample)
-		s.mu.Lock()
-		if ctx.Err() == nil {
-			s.state.Browser = sample
-		}
-		s.mu.Unlock()
 		var routeChecks, dnsChecks []Check
 		var evidence sync.WaitGroup
-		evidence.Add(1)
+		evidence.Add(2)
+		go func() {
+			defer evidence.Done()
+			s.enrich(ctx, &sample)
+		}()
 		go func() {
 			defer evidence.Done()
 			routeChecks = s.collectRouteEvidence(ctx, s.provider, started, returned)

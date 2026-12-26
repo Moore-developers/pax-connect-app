@@ -133,13 +133,18 @@ func TestCFScanPublishesNewSuccessBeforeCancellationButDoesNotSavePartial(t *tes
 	if awaitResult(t, sink, ack.OperationId).Ok {
 		t.Fatal("cancelled scan succeeded")
 	}
+	// Partial scan preserves newly discovered reachable IPs on user cancel instead of discarding them.
 	raw, _, err := repo.Read()
-	if err != nil || !bytes.Equal(raw, old) {
-		t.Fatal("partial scan overwritten saved set")
+	if err != nil || bytes.Equal(raw, old) {
+		t.Fatal("cancelled partial scan failed to persist discovered IPs")
+	}
+	doc, err := cf.Decode(raw)
+	if err != nil || len(doc.Records) != 1 || doc.Records[0].IP != "104.16.0.1" {
+		t.Fatal("unexpected saved partial scan records", doc, err)
 	}
 	w, err := c.QueryCFWorkspace(context.Background(), &pb.CFWorkspaceRequest{})
-	if err != nil || len(w.Records) != 0 || w.Phase != "scan_incomplete" {
-		t.Fatal("cancelled rows still advertised", w, err)
+	if err != nil || w.Phase != "scan_incomplete" {
+		t.Fatal("cancelled scan phase not preserved", w, err)
 	}
 }
 

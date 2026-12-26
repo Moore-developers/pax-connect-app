@@ -45,33 +45,40 @@ func (f *fakeTester) TestRoute(ctx context.Context, _ config.DebugProfile) (time
 		return 0, ctx.Err()
 	}
 	f.mu.Lock()
-	duration, err := f.duration, f.err
+	d, err := f.duration, f.err
 	f.mu.Unlock()
 	if err != nil {
 		return 0, err
 	}
-	return duration, nil
+	return d, nil
 }
 
 func newTestController(t *testing.T, tester RouteTester) *Controller {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
 	c := New("test", "")
 	c.ConfigureCatalog(&memoryCatalog{catalog: config.NewCatalog(), exists: true})
-	c.ConfigureOperations(ctx, func() (config.DebugProfile, error) {
-		return config.DebugProfile{}, config.ErrProfileUnavailable
-	})
-	// 未确认跳过的判定依赖真实 TLS 策略仓库；用私有临时目录，不触网。
-	directory, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	c.ConfigureOperations(ctx, func() (config.DebugProfile, error) { return config.DebugProfile{}, config.ErrProfileUnavailable })
+	dir, e := filepath.EvalSymlinks(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
 	}
-	if err := os.Chmod(directory, 0o700); err != nil {
-		t.Fatal(err)
+	if e = os.Chmod(dir, 0o700); e != nil {
+		t.Fatal(e)
 	}
-	c.ConfigureTLS(config.NewTLSPolicyStore(filepath.Join(directory, "tls.json"), uint32(os.Getuid())))
+	c.ConfigureTLS(config.NewTLSPolicyStore(filepath.Join(dir, "tls.json"), uint32(os.Getuid())))
 	c.ConfigureRouteTester(tester, maxParallelTests)
+	t.Cleanup(func() {
+		cancel()
+		if c.tests != nil {
+			c.tests.cancel()
+			<-c.tests.done
+			c.tests.probes.Wait()
+		}
+		if c.proxy != nil {
+			<-c.proxy.finished
+		}
+	})
 	return c
 }
 

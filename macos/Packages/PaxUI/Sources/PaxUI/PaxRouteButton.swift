@@ -19,6 +19,8 @@ public final class PaxRouteButton: NSButton {
   }
   public override var isEnabled: Bool {
     didSet {
+      guard isEnabled != oldValue else { return }
+      syncMaterialSurface()
       glassForeground?.needsDisplay = true
       needsDisplay = true
     }
@@ -173,15 +175,20 @@ public final class PaxRouteButton: NSButton {
     surface.isHidden = false
     surface.frame = bounds
     surface.cornerRadius = radius
-    surface.tintColor = style == .primary ? c.selectedBlue : nil
+    surface.tintColor = (style == .primary && isEnabled) ? c.selectedBlue : nil
     glassForeground?.needsDisplay = true
   }
   fileprivate func drawForeground(in rect: NSRect) {
     let c = PaxTheme.Routes.self
-    let color =
-      style == .primary
-      ? c.card : hovered || isHighlighted ? c.selectedBlue : contentTintColor ?? c.text
-    let alpha: CGFloat = isEnabled ? 1 : 0.45
+    let color: NSColor
+    if style == .primary {
+      color = isEnabled ? c.card : PaxTheme.Color.textDisabled
+    } else if hovered || isHighlighted, isEnabled {
+      color = c.selectedBlue
+    } else {
+      color = contentTintColor ?? c.text
+    }
+    let alpha: CGFloat = isEnabled ? 1 : (style == .primary ? 0.65 : 0.45)
     let font = font ?? PaxTheme.Typography.caption()
     let attrs: [NSAttributedString.Key: Any] = [
       .font: font, .foregroundColor: color.withAlphaComponent(alpha),
@@ -228,16 +235,35 @@ public final class PaxRouteButton: NSButton {
     let radius = isCapsule ? rect.height / 2 : c.controlRadius
     let shape = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
     if style != .quiet {
-      NSGraphicsContext.saveGraphicsState()
-      let shadow = NSShadow()
-      shadow.shadowColor = PaxTheme.Color.shadow.withAlphaComponent(0.04)
-      shadow.shadowBlurRadius = c.tagShadowBlur
-      shadow.shadowOffset = PaxTheme.Shadow.cardOffset
-      shadow.set()
-      (style == .primary ? c.selectedBlue : c.card).setFill()
-      shape.fill()
-      NSGraphicsContext.restoreGraphicsState()
-      if style == .secondary {
+      if style == .primary {
+        let fill = isEnabled ? c.selectedBlue : PaxTheme.Color.control
+        if isEnabled {
+          NSGraphicsContext.saveGraphicsState()
+          let shadow = NSShadow()
+          shadow.shadowColor = PaxTheme.Color.shadow.withAlphaComponent(0.04)
+          shadow.shadowBlurRadius = c.tagShadowBlur
+          shadow.shadowOffset = PaxTheme.Shadow.cardOffset
+          shadow.set()
+          fill.setFill()
+          shape.fill()
+          NSGraphicsContext.restoreGraphicsState()
+        } else {
+          fill.setFill()
+          shape.fill()
+          c.line.setStroke()
+          shape.lineWidth = PaxTheme.Layout.cardBorder
+          shape.stroke()
+        }
+      } else {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = PaxTheme.Color.shadow.withAlphaComponent(0.04)
+        shadow.shadowBlurRadius = c.tagShadowBlur
+        shadow.shadowOffset = PaxTheme.Shadow.cardOffset
+        shadow.set()
+        c.card.setFill()
+        shape.fill()
+        NSGraphicsContext.restoreGraphicsState()
         NSGradient(starting: c.card, ending: c.canvas)?.draw(in: shape, angle: 90)
         c.line.setStroke()
         shape.lineWidth = PaxTheme.Layout.cardBorder

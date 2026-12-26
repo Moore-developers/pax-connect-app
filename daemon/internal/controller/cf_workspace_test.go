@@ -127,12 +127,15 @@ func TestCFWorkspaceHidesOtherNetworkCandidatesWithoutMonitoring(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ConfigureCFWorkspace(&memoryCFFile{data: raw}, func(network.Physical) cf.Probe { return cf.Probe{} })
-	w, err := c.QueryCFWorkspace(context.Background(), &pb.CFWorkspaceRequest{})
-	if err != nil || len(w.GetRecords()) != 0 {
-		t.Fatal("old network candidates leaked into current list", w, err)
+	ctx := context.Background()
+	if w, e := c.QueryCFWorkspace(ctx, &pb.CFWorkspaceRequest{Network: "new"}); e != nil || len(w.GetRecords()) != 0 {
+		t.Fatal(w, e)
 	}
-	if _, err := c.RunCFTask(context.Background(), &pb.CFTaskRequest{Action: "monitor_start"}); err == nil {
-		t.Fatal("removed continuous monitoring is still accepted")
+	if w, e := c.QueryCFWorkspace(ctx, &pb.CFWorkspaceRequest{}); e != nil || len(w.GetRecords()) != 1 || w.Records[0].Network != "old" {
+		t.Fatal(w, e)
+	}
+	if _, e := c.RunCFTask(ctx, &pb.CFTaskRequest{Action: "monitor_start"}); e == nil {
+		t.Fatal("monitor")
 	}
 }
 
@@ -282,8 +285,9 @@ func TestCFLocationPersistsWithoutErasingPreviousNetworkMetrics(t *testing.T) {
 	c.ConfigureCFWorkspace(file, probe)
 	sink, stop := operationSink(c)
 	defer stop()
+	ctx := context.Background()
 	for i := 0; i < 2; i++ {
-		ack, e := c.RunCFTask(context.Background(), &pb.CFTaskRequest{Action: "locate", Ips: []string{"104.16.0.1"}})
+		ack, e := c.RunCFTask(ctx, &pb.CFTaskRequest{Action: "locate", Ips: []string{"104.16.0.1"}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -292,13 +296,13 @@ func TestCFLocationPersistsWithoutErasingPreviousNetworkMetrics(t *testing.T) {
 		}
 	}
 	c.ConfigureCFWorkspace(file, probe)
-	report, err := c.QueryCFWorkspace(context.Background(), &pb.CFWorkspaceRequest{})
-	if err != nil || len(report.GetRecords()) != 1 {
-		t.Fatal(report, err)
+	r, e := c.QueryCFWorkspace(ctx, &pb.CFWorkspaceRequest{})
+	if e != nil || len(r.GetRecords()) != 1 {
+		t.Fatal(r, e)
 	}
-	row := report.Records[0]
-	if calls != 1 || row.Tcp.Value != 0 || row.Network != "new" || row.GetLocation().GetCity() != "San Francisco" || row.ProofCurrent {
-		t.Fatal("location inherited old network metrics", report, calls)
+	row := r.Records[0]
+	if calls != 1 || row.Tcp.Value != 100 || row.Network != "new" || row.GetLocation().GetCity() != "San Francisco" || row.ProofCurrent {
+		t.Fatal(r, calls)
 	}
 }
 

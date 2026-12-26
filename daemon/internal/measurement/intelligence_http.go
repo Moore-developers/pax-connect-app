@@ -18,6 +18,7 @@ var diagnosticOnlyProviders = []exitProvider{
 	{id: "proxycheck.io", endpoint: "https://proxycheck.io/v3/", slots: 1, daily: 100},
 	{id: "iplocate", endpoint: "https://www.iplocate.io/api/lookup/", slots: 1},
 	{id: "ripestat", endpoint: "https://stat.ripe.net/data/network-info/data.json", slots: 1},
+	{id: "ripestat-rir", endpoint: "https://stat.ripe.net/data/rir-stats-country/data.json", slots: 1},
 }
 
 func diagnosticProvider(id string) (exitProvider, bool) {
@@ -37,6 +38,95 @@ func diagnosticProvider(id string) (exitProvider, bool) {
 type intelligenceResult struct {
 	report  NetworkDiagnosticReport
 	attempt NetworkDiagnosticProvider
+}
+
+func cloneIntelligenceResult(in intelligenceResult) intelligenceResult {
+	out := in
+	out.attempt.Capabilities = append([]string(nil), in.attempt.Capabilities...)
+	out.attempt.FallbackFor = append([]string(nil), in.attempt.FallbackFor...)
+	out.report.Sources = append([]NetworkDiagnosticSource(nil), in.report.Sources...)
+	out.report.Facts = append([]NetworkDiagnosticFact(nil), in.report.Facts...)
+	return out
+}
+
+func isCacheableIntelligence(state string) bool {
+	return state == "observed" || state == "not_indexed" || state == "unsupported"
+}
+
+// fetchIntelligenceCached deduplicates concurrent same-(provider, ip) lookups across
+// environment and route diagnostics (singleflight) and serves verified results from a
+// 5-minute in-process TTL cache without re-spending free-tier provider quotas.
+func (q *ExitLookup) fetchIntelligenceCached(ctx context.Context, client Client, id, ip, scope string) intelligenceResult {
+	key := id + "|" + ip
+	now := q.now()
+	q.mu.Lock()
+	if q.intelCache != nil {
+		if entry, ok := q.intelCache[key]; ok && now.Sub(entry.at) < intelCacheTTL {
+			q.mu.Unlock()
+			cached := cloneIntelligenceResult(entry.result)
+			cached.attempt.Duration = 0
+			return cached
+		}
+	}
+	if q.intelFlights != nil {
+		if flight := q.intelFlights[key]; flight != nil {
+			q.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				code := "provider_timeout"
+				if ctx.Err() == context.Canceled {
+					code = "operation_cancelled"
+				}
+				return intelligenceResult{
+					report:  NetworkDiagnosticReport{ProviderError: code},
+					attempt: NetworkDiagnosticProvider{ID: id, QueryIP: ip, State: "failed", ErrorCode: code, At: q.now()},
+				}
+			case <-flight.done:
+				return cloneIntelligenceResult(flight.result)
+			}
+		}
+	}
+	flight := &intelFlight{done: make(chan struct{})}
+	if q.intelFlights == nil {
+		q.intelFlights = map[string]*intelFlight{}
+	}
+	q.intelFlights[key] = flight
+	q.mu.Unlock()
+
+	res := q.fetchIntelligence(ctx, client, id, ip, scope)
+	flight.result = res
+
+	q.mu.Lock()
+	delete(q.intelFlights, key)
+	if isCacheableIntelligence(res.attempt.State) && ctx.Err() == nil {
+		if q.intelCache == nil {
+			q.intelCache = map[string]intelCacheEntry{}
+		}
+		if len(q.intelCache) >= 256 {
+			cutoff := q.now()
+			for k, v := range q.intelCache {
+				if cutoff.Sub(v.at) >= intelCacheTTL {
+					delete(q.intelCache, k)
+				}
+			}
+			if len(q.intelCache) >= 256 {
+				var oldestKey string
+				var oldestAt time.Time
+				for k, v := range q.intelCache {
+					if oldestKey == "" || v.at.Before(oldestAt) {
+						oldestKey, oldestAt = k, v.at
+					}
+				}
+				if oldestKey != "" {
+					delete(q.intelCache, oldestKey)
+				}
+			}
+		}
+		q.intelCache[key] = intelCacheEntry{result: cloneIntelligenceResult(res), at: q.now()}
+	}
+	q.mu.Unlock()
+	close(flight.done)
+	return res
 }
 
 // fetchIntelligence shares admission, quotas and cooldowns with exit observation.
@@ -61,7 +151,7 @@ func (q *ExitLookup) fetchIntelligence(ctx context.Context, client Client, id, i
 	}
 	p := lease.provider
 	target := providerTarget(p, ip)
-	if isRouteComparison(id) {
+	if isRouteComparison(id) || id == "ripestat-rir" {
 		target = comparisonTarget(p, ip)
 	}
 	if id == "internetdb" {

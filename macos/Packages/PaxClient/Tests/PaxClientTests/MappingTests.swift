@@ -201,6 +201,29 @@ struct MappingTests {
     #expect(snapshot.externalTUN?.at == Date(timeIntervalSince1970: 1_700_000_000))
     #expect(DaemonSnapshot(proto: Pax_V1_Snapshot()).externalTUN == nil)
 
+    let privacySnap = DaemonSnapshot(
+      proto: Pax_V1_Snapshot.with {
+        $0.savedPrivacy = .with {
+          $0.revision = 3
+          $0.dnsMode = "strict"
+          $0.webrtc = false
+          $0.bypassGuard = true
+        }
+        $0.activePrivacy = .with {
+          $0.revision = 2
+          $0.dnsMode = "balanced"
+          $0.webrtc = true
+          $0.bypassGuard = true
+        }
+      })
+    #expect(privacySnap.savedPrivacy?.dnsMode == "strict")
+    #expect(privacySnap.savedPrivacy?.webRTC == false)
+    #expect(privacySnap.savedPrivacy?.bypassGuard == true)
+    #expect(privacySnap.activePrivacy?.dnsMode == "balanced")
+    #expect(privacySnap.activePrivacy?.webRTC == true)
+    #expect(DaemonSnapshot(proto: Pax_V1_Snapshot()).savedPrivacy == nil)
+    #expect(DaemonSnapshot(proto: Pax_V1_Snapshot()).activePrivacy == nil)
+
     let exit = RouteExitSummary(
       proto: Pax_V1_RouteExitSummary.with {
         $0.errorCode = "exit_ws_handshake_failed"

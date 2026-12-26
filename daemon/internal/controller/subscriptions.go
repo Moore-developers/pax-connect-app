@@ -271,6 +271,7 @@ func (c *Controller) cancelOperation(ctx context.Context, req *paxv1.CancelOpera
 	if c.tests != nil {
 		owner := c.tests
 		owner.mu.Lock()
+		owner.cancelGeoWaitersLocked(req.OperationId)
 		cancel, ok := owner.ops[req.OperationId]
 		owner.mu.Unlock()
 		if ok {

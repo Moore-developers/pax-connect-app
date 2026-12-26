@@ -2,6 +2,52 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.2.0",
+      "date": "2026-12-26",
+      "zh": {
+        "headline": "新增物理网卡防绕过与网络纯净度护照体检，升级线路三阶段流式体检与分组工作台，并将流量提醒开关改为即拨即存",
+        "highlights": [
+          {
+            "title": "物理网卡防绕过与 IPv6 / DNS / WebRTC 防漏全面加固",
+            "detail": "新增基于 macOS pf 的「物理网卡防绕过」热开关（升级默认开启），直接拦截绕过虚拟网卡直出的公网流量与 DNS；同步增强 IPv6 AAAA 拦截、DoT 853 与 DNS 接管及 WebRTC IPv6/STUN 防漏，把后台服务偷跑直连的路彻底堵死。"
+          },
+          {
+            "title": "全新网络纯净度护照体检与首页盾牌实时联动",
+            "detail": "推出白盒评分「纯净度护照」体检卡片，支持双出口拆分体检、平滑面积稳定度曲线、多 AI 平台连通性分栏与 MCP 纯净度查询，并并行提速探测链路；网络概览盾牌浮层实时同步隐私保护状态与最新体检结论，一眼看清当前出口干不干净。"
+          },
+          {
+            "title": "线路三阶段流式体检、双栈出口探测与分组重设计",
+            "detail": "统一线路测速为三阶段流式体检管线，新增 IPv4/IPv6 双栈出口探测与纯 IPv4 固定线路 DNS 防护；重设计线路分组工作台与分组弹窗，支持订阅源重命名、行内快捷分组与自定义分组分区展示。"
+          },
+          {
+            "title": "流量提醒即拨即存、草稿防丢与后台引擎细节修复",
+            "detail": "系统设置中「开启流量提醒」总开关、各时段开关与持续时长切换改为即拨即存（与网络保护保持一致），未保存阈值草稿在切页后自动保留，禁用态主按钮视觉清晰弱化；同步修复改名版本冲突、域名汇总口径与 arm64 共享内存细节。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Added macOS pf physical-NIC bypass guard and purity-passport diagnostics, upgraded route checks and grouping workbench, and made traffic-alert toggles auto-save immediately",
+        "highlights": [
+          {
+            "title": "Physical-NIC Bypass Guard & IPv6 / DNS / WebRTC Leak Hardening",
+            "detail": "Added a hot-toggleable macOS pf physical-NIC bypass guard (enabled by default on upgrade) that blocks public traffic and DNS escaping around the TUN interface, alongside IPv6 AAAA blocking, DNS/DoT-853 takeover hardening, and WebRTC IPv6/STUN leak protection."
+          },
+          {
+            "title": "Purity Passport Diagnostics & Live Dashboard Shield Sync",
+            "detail": "Introduced the white-box Purity Passport inspection card featuring split-exit dual-scope checks, smooth area stability sparklines, multi-AI platform reachability tabs, MCP purity queries, and faster parallel probes—synced live to the Overview shield popover."
+          },
+          {
+            "title": "Three-Stage Streaming Route Checks, Dual-Stack Probes & Groups Redesign",
+            "detail": "Unified route testing into a three-stage streaming pipeline with IPv4/IPv6 egress probing and IPv4-only fixed-route DNS guards, and redesigned the route groups workbench and modal with inline assignment, subscription renaming, and grouped sections in the All Routes table."
+          },
+          {
+            "title": "Auto-Saving Traffic-Alert Toggles, Draft Preservation & Engine Fixes",
+            "detail": "Made the traffic-alert master switch, per-window toggles, and sustained duration selector auto-save immediately like Network Privacy while preserving unsaved threshold drafts across tab switches and dimming disabled primary buttons; also fixed rename revision conflicts, domain totals, and arm64 shared-memory reads."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.1.2",
       "date": "2026-12-22",
       "zh": {

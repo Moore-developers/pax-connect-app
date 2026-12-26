@@ -115,7 +115,10 @@ func CloseHistoryFixture(c *Controller, ctx context.Context) error {
 // SetHistoryFixtureClock pins the read-side clock to local noon of a fixed day and
 // returns that instant, so "today" windows do not depend on the wall clock.
 func SetHistoryFixtureClock(c *Controller) time.Time {
-	at := time.Date(2026, 1, 15, 12, 0, 0, 0, time.Local)
+	return SetHistoryFixtureClockAt(c, time.Date(2026, 1, 15, 12, 0, 0, 0, time.Local))
+}
+
+func SetHistoryFixtureClockAt(c *Controller, at time.Time) time.Time {
 	clock := func() time.Time { return at }
 	c.history.clock = clock
 	c.readTokens.now = clock

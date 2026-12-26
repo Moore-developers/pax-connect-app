@@ -1,6 +1,12 @@
 async function sampleClaude({ check, request, progress, showCheck, record, v4, v6 }) {
   const webExit = check('echo_claude', 'claude.ai');
   const apiExit = check('echo_claude_api', 'api.anthropic.com');
+  const platformExit = check('echo_claude_platform', 'platform.claude.com');
+  const consoleExit = check('echo_claude_console', 'console.anthropic.com');
+  const chatgptExit = check('echo_chatgpt', 'chatgpt.com');
+  const chatgptEdge = check('chatgpt_edge', 'chatgpt.com');
+  const chatgptProtocol = check('chatgpt_protocol', 'chatgpt.com');
+  const chatgptStatus = check('chatgpt_status', 'status.openai.com');
   const edge = check('claude_edge', 'claude.ai');
   const protocol = check('claude_protocol', 'claude.ai');
   const webStatus = check('claude_status', 'status.claude.com');
@@ -13,6 +19,12 @@ async function sampleClaude({ check, request, progress, showCheck, record, v4, v
     const ip = fields.ip?.trim();
     const country = /^[A-Z]{2}$/.test(fields.loc) ? fields.loc : '';
     return ip && (v4(ip) || v6(ip)) ? ip + (country ? ' · ' + country : '') : '';
+  }
+  function traceMeta(fields) {
+    const colo = /^[A-Z]{3}$/.test(fields.colo) ? fields.colo : '';
+    const http = /^http\/(1\.0|1\.1|2|3)$/i.exec(fields.http);
+    const tls = /^TLSv(1\.[0-3])$/.exec(fields.tls);
+    return { colo, connection: http && tls ? 'HTTP/' + http[1] + ' · TLS ' + tls[1] : '' };
   }
   function derived(source, target, value) {
     target.at = source.at;
@@ -30,10 +42,7 @@ async function sampleClaude({ check, request, progress, showCheck, record, v4, v
       return exitValue(fields);
     });
     showCheck('claude_exit', webExit);
-    const colo = /^[A-Z]{3}$/.test(fields.colo) ? fields.colo : '';
-    const http = /^http\/(1\.0|1\.1|2|3)$/i.exec(fields.http);
-    const tls = /^TLSv(1\.[0-3])$/.exec(fields.tls);
-    const connection = http && tls ? 'HTTP/' + http[1] + ' · TLS ' + tls[1] : '';
+    const { colo, connection } = traceMeta(fields);
     derived(webExit, edge, colo);
     derived(webExit, protocol, connection);
     progressTrace('claude_edge', edge);
@@ -46,6 +55,38 @@ async function sampleClaude({ check, request, progress, showCheck, record, v4, v
   async function apiTrace() {
     await request(apiExit, 'https://api.anthropic.com/cdn-cgi/trace', body => exitValue(traceFields(body)));
     showCheck('claude_api_exit', apiExit);
+  }
+  async function chatgptTrace() {
+    let fields = {};
+    await request(chatgptExit, 'https://chatgpt.com/cdn-cgi/trace', body => {
+      fields = traceFields(body);
+      return exitValue(fields);
+    });
+    const { colo, connection } = traceMeta(fields);
+    derived(chatgptExit, chatgptEdge, colo);
+    derived(chatgptExit, chatgptProtocol, connection);
+  }
+  async function openaiStatus() {
+    const indicatorMap = {
+      none: 'operational',
+      minor: 'degraded_performance',
+      major: 'partial_outage',
+      critical: 'major_outage',
+      maintenance: 'under_maintenance',
+    };
+    await request(chatgptStatus, 'https://status.openai.com/api/v2/summary.json', body => {
+      const parsed = JSON.parse(body);
+      const ind = parsed?.status?.indicator;
+      return indicatorMap[ind] || '';
+    });
+  }
+  async function extraAITraces() {
+    await Promise.all([
+      request(platformExit, 'https://platform.claude.com/cdn-cgi/trace', body => exitValue(traceFields(body))),
+      request(consoleExit, 'https://console.anthropic.com/cdn-cgi/trace', body => exitValue(traceFields(body))),
+      chatgptTrace(),
+      openaiStatus(),
+    ]);
   }
   async function officialStatus() {
     const allowed = ['operational', 'degraded_performance', 'partial_outage', 'major_outage', 'under_maintenance'];
@@ -66,5 +107,5 @@ async function sampleClaude({ check, request, progress, showCheck, record, v4, v
       } else showCheck(item.kind, item);
     }
   }
-  await Promise.all([webTrace(), apiTrace(), officialStatus()]);
+  await Promise.all([webTrace(), apiTrace(), extraAITraces(), officialStatus()]);
 }

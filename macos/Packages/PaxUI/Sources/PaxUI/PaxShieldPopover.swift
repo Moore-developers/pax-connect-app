@@ -1,48 +1,10 @@
 import AppKit
 import QuartzCore
 
-/// 防漏保护三态只读浮层的数据模型（保护中 / 未开启 / 受限）。
-public struct PaxShieldStatusModel: Equatable, Codable, Sendable {
-  public enum Tone: String, Equatable, Codable, Sendable {
-    case protected
-    case inactive
-    case degraded
-  }
-
-  public struct Row: Equatable, Codable, Sendable {
-    public var label: String
-    public var value: String
-    public var tone: Tone
-    public init(label: String, value: String, tone: Tone = .protected) {
-      self.label = label
-      self.value = value
-      self.tone = tone
-    }
-  }
-
-  public var title: String
-  public var subtitle: String
-  public var rows: [Row]
-  public var auditTitle: String
-  public var settingsTitle: String
-
-  public init(
-    title: String = "防漏保护已生效",
-    subtitle: String = "",
-    rows: [Row] = [
-      Row(label: "DNS 防泄漏", value: "DoH 加密分流", tone: .protected),
-      Row(label: "WebRTC 防泄漏", value: "公网 STUN 已限制", tone: .protected),
-      Row(label: "全局接管", value: "TUN 全进程接管", tone: .protected),
-    ],
-    auditTitle: String = "一键防漏体检",
-    settingsTitle: String = "修改设置 ›"
-  ) {
-    self.title = title
-    self.subtitle = subtitle
-    self.rows = rows
-    self.auditTitle = auditTitle
-    self.settingsTitle = settingsTitle
-  }
+/// 保证卡片内部子视图严格遵循左上角原点坐标系（避免普通 NSView 导致上下倒置）。
+@MainActor
+private final class FlippedCardView: NSView {
+  override var isFlipped: Bool { true }
 }
 
 /// 120Hz ProMotion GPU 浮层面板（替代 60Hz NSPopover，使用 PaxMotion 120fps 弹簧形变与淡入淡出）。
@@ -67,17 +29,31 @@ private final class PaxShieldFloatingPanel: NSPanel {
 
 @MainActor
 final class PaxShieldPopoverView: NSView {
+  private static let cardWidth: CGFloat = 306
+  private static let padX: CGFloat = 16
+
   private let model: PaxShieldStatusModel
   private let onAudit: () -> Void
   private let onSettings: () -> Void
   private let onHoverChanged: (Bool) -> Void
 
-  private let cardLayerView = NSView()
+  private let cardLayerView = FlippedCardView()
   private let titleLabel = PaxText.label(
     "", font: PaxTheme.Typography.label(size: 13.5, weight: .semibold))
   private let subtitleLabel = PaxText.label(
-    "", font: PaxTheme.Typography.label(size: 11.5, weight: .regular), secondary: true)
-  private var rowViews: [(label: NSTextField, value: NSTextField, sep: NSBox)] = []
+    "", font: PaxTheme.Typography.label(size: 11.5, weight: .regular), secondary: true,
+    wrapping: true)
+  private let headerSep = NSBox()
+  private let sectionLabel = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 10.5, weight: .medium), secondary: true)
+  private var rowViews: [(label: NSTextField, value: NSTextField, sep: NSBox?)] = []
+  private let diagCard = FlippedCardView()
+  private let diagHeaderLabel = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 10.5, weight: .medium), secondary: true)
+  private let diagTimeLabel = PaxText.label(
+    "", font: PaxTheme.Dashboard.readoutFont(size: 10.5), secondary: true)
+  private let diagBodyLabel = PaxText.label(
+    "", font: PaxTheme.Typography.label(size: 11.5, weight: .medium), wrapping: true)
   private let footerSep = NSBox()
   private let auditButton = PaxCompactButton("", style: .text, target: nil, action: nil)
   private let settingsButton = PaxCompactButton("", style: .text, target: nil, action: nil)
@@ -106,26 +82,52 @@ final class PaxShieldPopoverView: NSView {
     titleLabel.stringValue = model.title
     cardLayerView.addSubview(titleLabel)
     subtitleLabel.stringValue = model.subtitle
+    subtitleLabel.maximumNumberOfLines = 2
     subtitleLabel.isHidden = model.subtitle.isEmpty
     cardLayerView.addSubview(subtitleLabel)
 
-    for row in model.rows {
-      let sep = NSBox()
-      sep.boxType = .separator
+    headerSep.boxType = .separator
+    cardLayerView.addSubview(headerSep)
+
+    sectionLabel.stringValue = model.sectionTitle
+    sectionLabel.isHidden = model.sectionTitle.isEmpty || model.rows.isEmpty
+    cardLayerView.addSubview(sectionLabel)
+
+    for (idx, row) in model.rows.enumerated() {
+      let sep: NSBox? = idx == 0 ? nil : {
+        let box = NSBox()
+        box.boxType = .separator
+        box.alphaValue = 0.55
+        cardLayerView.addSubview(box)
+        return box
+      }()
       let lbl = PaxText.label(
         row.label, font: PaxTheme.Typography.label(size: 12, weight: .regular), secondary: true)
       let val = PaxText.label(
         row.value, font: PaxTheme.Typography.label(size: 12, weight: .medium))
       val.alignment = .right
-      switch row.tone {
-      case .protected: val.textColor = PaxTheme.DashboardColor.greenLabel
-      case .inactive: val.textColor = PaxTheme.Color.textSecondary
-      case .degraded: val.textColor = PaxTheme.Color.amberLabel
-      }
-      cardLayerView.addSubview(sep)
+      val.textColor = Self.toneTextColor(row.tone)
       cardLayerView.addSubview(lbl)
       cardLayerView.addSubview(val)
       rowViews.append((lbl, val, sep))
+    }
+
+    if let diag = model.diagnostic {
+      diagCard.wantsLayer = true
+      diagCard.layer?.cornerRadius = 8
+      diagCard.layer?.borderWidth = 1
+      diagHeaderLabel.stringValue = diag.header
+      diagTimeLabel.stringValue = diag.timestamp
+      diagTimeLabel.alignment = .right
+      diagBodyLabel.stringValue = diag.body
+      diagBodyLabel.maximumNumberOfLines = 2
+      diagBodyLabel.textColor = Self.diagnosticTextColor(diag.tone)
+      diagCard.addSubview(diagHeaderLabel)
+      diagCard.addSubview(diagTimeLabel)
+      diagCard.addSubview(diagBodyLabel)
+      cardLayerView.addSubview(diagCard)
+    } else {
+      diagCard.isHidden = true
     }
 
     footerSep.boxType = .separator
@@ -134,9 +136,11 @@ final class PaxShieldPopoverView: NSView {
     auditButton.title = model.auditTitle
     auditButton.target = self
     auditButton.action = #selector(handleAudit)
+    auditButton.isHidden = model.auditTitle.isEmpty
     settingsButton.title = model.settingsTitle
     settingsButton.target = self
     settingsButton.action = #selector(handleSettings)
+    settingsButton.isHidden = model.settingsTitle.isEmpty
     cardLayerView.addSubview(auditButton)
     cardLayerView.addSubview(settingsButton)
     updateSurfaceColors()
@@ -144,6 +148,24 @@ final class PaxShieldPopoverView: NSView {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("代码构建") }
+
+  private static func toneTextColor(_ tone: PaxShieldStatusModel.Tone) -> NSColor {
+    switch tone {
+    case .protected: PaxTheme.DashboardColor.greenLabel
+    case .inactive: PaxTheme.Color.textSecondary
+    case .degraded: PaxTheme.Color.amberLabel
+    case .critical: PaxTheme.DashboardColor.redLabel
+    }
+  }
+
+  private static func diagnosticTextColor(_ tone: PaxShieldStatusModel.Tone) -> NSColor {
+    switch tone {
+    case .protected: PaxTheme.Color.text
+    case .inactive: PaxTheme.Color.textSecondary
+    case .degraded: PaxTheme.Color.amberLabel
+    case .critical: PaxTheme.DashboardColor.redLabel
+    }
+  }
 
   @objc private func handleAudit() { onAudit() }
   @objc private func handleSettings() { onSettings() }
@@ -157,6 +179,8 @@ final class PaxShieldPopoverView: NSView {
     effectiveAppearance.performAsCurrentDrawingAppearance {
       cardLayerView.layer?.backgroundColor = PaxTheme.Color.card.cgColor
       cardLayerView.layer?.borderColor = PaxTheme.Color.cardBorder.cgColor
+      diagCard.layer?.backgroundColor = PaxTheme.Routes.canvas.cgColor
+      diagCard.layer?.borderColor = PaxTheme.Color.cardBorder.withAlphaComponent(0.75).cgColor
     }
   }
 
@@ -173,53 +197,111 @@ final class PaxShieldPopoverView: NSView {
   override func mouseEntered(with event: NSEvent) { onHoverChanged(true) }
   override func mouseExited(with event: NSEvent) { onHoverChanged(false) }
 
+  private func measuredHeight(for label: NSTextField, width: CGFloat) -> CGFloat {
+    let size = label.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude))
+    return max(15, ceil(size.height))
+  }
+
+  private func computeLayout(width: CGFloat, applyFrames: Bool) -> CGFloat {
+    let padX = Self.padX
+    let innerW = max(1, width - padX * 2)
+    var y: CGFloat = 14
+
+    if applyFrames {
+      titleLabel.frame = NSRect(x: padX, y: y, width: innerW, height: 19)
+    }
+    y += 20
+
+    if !subtitleLabel.isHidden {
+      let subH = measuredHeight(for: subtitleLabel, width: innerW)
+      if applyFrames {
+        subtitleLabel.frame = NSRect(x: padX, y: y + 1, width: innerW, height: subH)
+      }
+      y += subH + 4
+    }
+
+    y += 8
+    if applyFrames {
+      headerSep.frame = NSRect(x: padX, y: y, width: innerW, height: 1)
+    }
+    y += 10
+
+    if !sectionLabel.isHidden {
+      if applyFrames {
+        sectionLabel.frame = NSRect(x: padX, y: y, width: innerW, height: 14)
+      }
+      y += 18
+    }
+
+    for (idx, item) in rowViews.enumerated() {
+      if let sep = item.sep {
+        if applyFrames { sep.frame = NSRect(x: padX, y: y, width: innerW, height: 1) }
+        y += 1
+      }
+      let rowH: CGFloat = 29
+      let rowY = y + round((rowH - 17) / 2)
+      if applyFrames {
+        let ls = item.label.intrinsicContentSize
+        let lw = min(ceil(ls.width) + 4, innerW * 0.44)
+        let vw = max(1, innerW - lw - 8)
+        item.label.frame = NSRect(x: padX, y: rowY, width: lw, height: 17)
+        item.value.frame = NSRect(x: width - padX - vw, y: rowY, width: vw, height: 17)
+      }
+      y += rowH
+      if idx == rowViews.count - 1 { y += 2 }
+    }
+
+    if !diagCard.isHidden {
+      y += 6
+      let insetPadX: CGFloat = 11
+      let insetW = max(1, innerW - insetPadX * 2)
+      let bodyH = measuredHeight(for: diagBodyLabel, width: insetW)
+      let cardH = 9 + 14 + 4 + bodyH + 9
+      if applyFrames {
+        diagCard.frame = NSRect(x: padX, y: y, width: innerW, height: cardH)
+        let tw = min(ceil(diagTimeLabel.intrinsicContentSize.width) + 4, insetW * 0.42)
+        diagHeaderLabel.frame = NSRect(x: insetPadX, y: 9, width: insetW - tw - 6, height: 14)
+        diagTimeLabel.frame = NSRect(
+          x: innerW - insetPadX - tw, y: 9, width: tw, height: 14)
+        diagBodyLabel.frame = NSRect(x: insetPadX, y: 27, width: insetW, height: bodyH)
+      }
+      y += cardH + 10
+    } else {
+      y += 6
+    }
+
+    if applyFrames {
+      footerSep.frame = NSRect(x: padX, y: y, width: innerW, height: 1)
+    }
+    y += 9
+
+    let asize = auditButton.intrinsicContentSize
+    let ssize = settingsButton.intrinsicContentSize
+    let btnH = max(asize.height, ssize.height)
+    if applyFrames {
+      auditButton.frame = NSRect(x: padX - 4, y: y, width: asize.width, height: asize.height)
+      settingsButton.frame = NSRect(
+        x: width - padX - ssize.width + 4, y: y, width: ssize.width, height: ssize.height)
+    }
+    y += btnH + 10
+    return y
+  }
+
   override var intrinsicContentSize: NSSize {
-    let rowCount = CGFloat(model.rows.count)
-    let subH: CGFloat = model.subtitle.isEmpty ? 0 : 20
-    let h: CGFloat = 15 + 20 + subH + 10 + rowCount * 35 + 1 + 40
-    return NSSize(width: 288, height: h)
+    NSSize(width: Self.cardWidth, height: computeLayout(width: Self.cardWidth, applyFrames: false))
   }
 
   override func layout() {
     super.layout()
     cardLayerView.frame = bounds
-    let padX: CGFloat = 18
-    let innerW = max(1, bounds.width - padX * 2)
-    var y: CGFloat = 15
-
-    titleLabel.frame = NSRect(x: padX, y: y, width: innerW, height: 20)
-    y += 22
-    if !subtitleLabel.isHidden {
-      subtitleLabel.frame = NSRect(x: padX, y: y, width: innerW, height: 16)
-      y += 20
-    }
-    y += 8
-
-    for item in rowViews {
-      item.sep.frame = NSRect(x: padX, y: y, width: innerW, height: 1)
-      let rowY = y + 9
-      let ls = item.label.intrinsicContentSize
-      let lw = min(ceil(ls.width) + 4, innerW * 0.44)
-      let vw = max(1, innerW - lw - 8)
-      item.label.frame = NSRect(x: padX, y: rowY, width: lw, height: 18)
-      item.value.frame = NSRect(x: bounds.width - padX - vw, y: rowY, width: vw, height: 18)
-      y += 35
-    }
-
-    footerSep.frame = NSRect(x: padX, y: y, width: innerW, height: 1)
-    y += 10
-    let asize = auditButton.intrinsicContentSize
-    let ssize = settingsButton.intrinsicContentSize
-    auditButton.frame = NSRect(x: padX - 4, y: y, width: asize.width, height: asize.height)
-    settingsButton.frame = NSRect(
-      x: bounds.width - padX - ssize.width + 4, y: y, width: ssize.width, height: ssize.height)
+    _ = computeLayout(width: bounds.width, applyFrames: true)
   }
 }
 
-/// 轻克制三态防漏微标：内部图标与文字严格垂直居中，内置 120fps GPU Hover 浮层。
+/// 轻克制四态防护微标：内部图标与文字严格垂直居中，内置 120fps GPU Hover 浮层。
 @MainActor
 final class PaxShieldMicroBadge: NSView {
-  var onPrimaryAction: ((PaxShieldStatusModel.Tone) -> Void)?
+  var onPrimaryAction: ((PaxShieldStatusModel.PrimaryAction) -> Void)?
   var onOpenSettings: (() -> Void)?
 
   private var tone: PaxShieldStatusModel.Tone = .inactive
@@ -267,6 +349,11 @@ final class PaxShieldMicroBadge: NSView {
         systemSymbolName: "exclamationmark.shield.fill", accessibilityDescription: nil)
       icon.contentTintColor = PaxTheme.DashboardColor.amber
       textLabel.textColor = PaxTheme.Color.amberLabel
+    case .critical:
+      icon.image = NSImage(
+        systemSymbolName: "xmark.shield.fill", accessibilityDescription: nil)
+      icon.contentTintColor = PaxTheme.DashboardColor.red
+      textLabel.textColor = PaxTheme.DashboardColor.redLabel
     }
     invalidateIntrinsicContentSize()
     needsLayout = true
@@ -343,12 +430,12 @@ final class PaxShieldMicroBadge: NSView {
     guard let hostWindow = window else { return }
     closePanel(immediate: true)
     isClosing = false
-    let currentTone = tone
+    let action = statusModel.primaryAction
     let content = PaxShieldPopoverView(
       model: statusModel,
       onAudit: { [weak self] in
         self?.closePanel(immediate: true)
-        self?.onPrimaryAction?(currentTone)
+        self?.onPrimaryAction?(action)
       },
       onSettings: { [weak self] in
         self?.closePanel(immediate: true)

@@ -183,6 +183,7 @@ type NetworkPrivacy struct {
 	DnsMode       string                 `protobuf:"bytes,2,opt,name=dns_mode,json=dnsMode,proto3" json:"dns_mode,omitempty"`
 	Webrtc        bool                   `protobuf:"varint,3,opt,name=webrtc,proto3" json:"webrtc,omitempty"`
 	Context       *OperationContext      `protobuf:"bytes,4,opt,name=context,proto3" json:"context,omitempty"`
+	BypassGuard   bool                   `protobuf:"varint,5,opt,name=bypass_guard,json=bypassGuard,proto3" json:"bypass_guard,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -243,6 +244,13 @@ func (x *NetworkPrivacy) GetContext() *OperationContext {
 		return x.Context
 	}
 	return nil
+}
+
+func (x *NetworkPrivacy) GetBypassGuard() bool {
+	if x != nil {
+		return x.BypassGuard
+	}
+	return false
 }
 
 // Bytes use decimal units. Only one of hour/two_hours is selected by medium_seconds.
@@ -727,12 +735,13 @@ const file_privacy_proto_rawDesc = "" +
 	"\x11expected_revision\x18\x03 \x01(\x04R\x10expectedRevision\x12!\n" +
 	"\foperation_id\x18\x04 \x01(\tR\voperationId\x12=\n" +
 	"\frequested_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\vrequestedAt\x122\n" +
-	"\acontext\x18\x06 \x01(\v2\x18.pax.v1.OperationContextR\acontext\"\x93\x01\n" +
+	"\acontext\x18\x06 \x01(\v2\x18.pax.v1.OperationContextR\acontext\"\xb6\x01\n" +
 	"\x0eNetworkPrivacy\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x19\n" +
 	"\bdns_mode\x18\x02 \x01(\tR\adnsMode\x12\x16\n" +
 	"\x06webrtc\x18\x03 \x01(\bR\x06webrtc\x122\n" +
-	"\acontext\x18\x04 \x01(\v2\x18.pax.v1.OperationContextR\acontext\"`\n" +
+	"\acontext\x18\x04 \x01(\v2\x18.pax.v1.OperationContextR\acontext\x12!\n" +
+	"\fbypass_guard\x18\x05 \x01(\bR\vbypassGuard\"`\n" +
 	"\x10TrafficAlertRule\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x16\n" +
 	"\x06upload\x18\x02 \x01(\x04R\x06upload\x12\x1a\n" +

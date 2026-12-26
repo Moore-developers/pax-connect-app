@@ -467,6 +467,24 @@ public nonisolated struct Pax_V1_Snapshot: @unchecked Sendable {
   /// Clears the value of `logsDigest`. Subsequent reads from it will return its default value.
   public mutating func clearLogsDigest() {_uniqueStorage()._logsDigest = nil}
 
+  public var savedPrivacy: Pax_V1_NetworkPrivacy {
+    get {_storage._savedPrivacy ?? Pax_V1_NetworkPrivacy()}
+    set {_uniqueStorage()._savedPrivacy = newValue}
+  }
+  /// Returns true if `savedPrivacy` has been explicitly set.
+  public var hasSavedPrivacy: Bool {_storage._savedPrivacy != nil}
+  /// Clears the value of `savedPrivacy`. Subsequent reads from it will return its default value.
+  public mutating func clearSavedPrivacy() {_uniqueStorage()._savedPrivacy = nil}
+
+  public var activePrivacy: Pax_V1_NetworkPrivacy {
+    get {_storage._activePrivacy ?? Pax_V1_NetworkPrivacy()}
+    set {_uniqueStorage()._activePrivacy = newValue}
+  }
+  /// Returns true if `activePrivacy` has been explicitly set.
+  public var hasActivePrivacy: Bool {_storage._activePrivacy != nil}
+  /// Clears the value of `activePrivacy`. Subsequent reads from it will return its default value.
+  public mutating func clearActivePrivacy() {_uniqueStorage()._activePrivacy = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1480,6 +1498,39 @@ public nonisolated struct Pax_V1_DeleteSubscriptionRequest: Sendable {
   fileprivate var _context: Pax_V1_OperationContext? = nil
 }
 
+public nonisolated struct Pax_V1_RenameSubscriptionRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var subscriptionID: String = String()
+
+  public var name: String = String()
+
+  public var expectedSourceRevision: UInt64 = 0
+
+  public var expectedCatalogRevision: UInt64 = 0
+
+  public var clientID: String = String()
+
+  public var requestID: String = String()
+
+  public var context: Pax_V1_OperationContext {
+    get {_context ?? Pax_V1_OperationContext()}
+    set {_context = newValue}
+  }
+  /// Returns true if `context` has been explicitly set.
+  public var hasContext: Bool {self._context != nil}
+  /// Clears the value of `context`. Subsequent reads from it will return its default value.
+  public mutating func clearContext() {self._context = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _context: Pax_V1_OperationContext? = nil
+}
+
 public nonisolated struct Pax_V1_RestoreSubscriptionRouteRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1539,7 +1590,7 @@ public nonisolated struct Pax_V1_TestRouteRequest: Sendable {
 
   public var expectedRouteRevision: UInt64 = 0
 
-  /// Independent kinds: latency (20s), exit (IP/region), download.
+  /// Empty/"latency" runs the unified Stage 1->2->3 check pipeline; "exit" and "download" remain supported.
   public var kind: String = String()
 
   /// Frozen visible scope; empty preserves the single-route contract.
@@ -1557,6 +1608,8 @@ public nonisolated struct Pax_V1_TestRouteRequest: Sendable {
   public var hasContext: Bool {self._context != nil}
   /// Clears the value of `context`. Subsequent reads from it will return its default value.
   public mutating func clearContext() {self._context = nil}
+
+  public var forceRefresh: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3918,7 +3971,7 @@ nonisolated extension Pax_V1_GetSnapshotRequest: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Snapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}snapshot_version\0\u{1}status\0\u{1}routes\0\u{3}current_route\0\u{3}today_traffic\0\u{1}settings\0\u{3}recent_logs\0\u{3}pending_operation_id\0\u{3}degraded_reason\0\u{3}active_tls\0\u{3}degraded_reasons\0\u{3}catalog_revision\0\u{3}selected_route_id\0\u{3}pending_target_route_id\0\u{1}subscriptions\0\u{3}testing_route_ids\0\u{3}route_groups\0\u{3}downloading_route_ids\0\u{3}download_operation_id\0\u{3}measurement_error\0\u{3}physical_egress\0\u{3}connection_session\0\u{3}connection_generation\0\u{3}route_measurement_progress\0\u{3}exit_pool_state\0\u{3}latency_operation_id\0\u{3}test_operation_ids\0\u{3}download_queue\0\u{1}history\0\u{3}current_path_check\0\u{3}exit_operation_ids\0\u{3}ai_usage\0\u{3}external_tun\0\u{3}traffic_alerts\0\u{3}dashboard_digest\0\u{3}logs_digest\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}snapshot_version\0\u{1}status\0\u{1}routes\0\u{3}current_route\0\u{3}today_traffic\0\u{1}settings\0\u{3}recent_logs\0\u{3}pending_operation_id\0\u{3}degraded_reason\0\u{3}active_tls\0\u{3}degraded_reasons\0\u{3}catalog_revision\0\u{3}selected_route_id\0\u{3}pending_target_route_id\0\u{1}subscriptions\0\u{3}testing_route_ids\0\u{3}route_groups\0\u{3}downloading_route_ids\0\u{3}download_operation_id\0\u{3}measurement_error\0\u{3}physical_egress\0\u{3}connection_session\0\u{3}connection_generation\0\u{3}route_measurement_progress\0\u{3}exit_pool_state\0\u{3}latency_operation_id\0\u{3}test_operation_ids\0\u{3}download_queue\0\u{1}history\0\u{3}current_path_check\0\u{3}exit_operation_ids\0\u{3}ai_usage\0\u{3}external_tun\0\u{3}traffic_alerts\0\u{3}dashboard_digest\0\u{3}logs_digest\0\u{3}saved_privacy\0\u{3}active_privacy\0")
 
   fileprivate class _StorageClass {
     var _snapshotVersion: UInt64 = 0
@@ -3957,6 +4010,8 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
     var _trafficAlerts: Pax_V1_TrafficAlertState? = nil
     var _dashboardDigest: Pax_V1_DashboardDigest? = nil
     var _logsDigest: Pax_V1_LogsDigest? = nil
+    var _savedPrivacy: Pax_V1_NetworkPrivacy? = nil
+    var _activePrivacy: Pax_V1_NetworkPrivacy? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4003,6 +4058,8 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
       _trafficAlerts = source._trafficAlerts
       _dashboardDigest = source._dashboardDigest
       _logsDigest = source._logsDigest
+      _savedPrivacy = source._savedPrivacy
+      _activePrivacy = source._activePrivacy
     }
   }
 
@@ -4057,6 +4114,8 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
         case 34: try { try decoder.decodeSingularMessageField(value: &_storage._trafficAlerts) }()
         case 35: try { try decoder.decodeSingularMessageField(value: &_storage._dashboardDigest) }()
         case 36: try { try decoder.decodeSingularMessageField(value: &_storage._logsDigest) }()
+        case 37: try { try decoder.decodeSingularMessageField(value: &_storage._savedPrivacy) }()
+        case 38: try { try decoder.decodeSingularMessageField(value: &_storage._activePrivacy) }()
         default: break
         }
       }
@@ -4177,6 +4236,12 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
       try { if let v = _storage._logsDigest {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 36)
       } }()
+      try { if let v = _storage._savedPrivacy {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 37)
+      } }()
+      try { if let v = _storage._activePrivacy {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 38)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4222,6 +4287,8 @@ nonisolated extension Pax_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._Mes
         if _storage._trafficAlerts != rhs_storage._trafficAlerts {return false}
         if _storage._dashboardDigest != rhs_storage._dashboardDigest {return false}
         if _storage._logsDigest != rhs_storage._logsDigest {return false}
+        if _storage._savedPrivacy != rhs_storage._savedPrivacy {return false}
+        if _storage._activePrivacy != rhs_storage._activePrivacy {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -5964,6 +6031,70 @@ nonisolated extension Pax_V1_DeleteSubscriptionRequest: SwiftProtobuf.Message, S
   }
 }
 
+nonisolated extension Pax_V1_RenameSubscriptionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RenameSubscriptionRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}subscription_id\0\u{1}name\0\u{3}expected_source_revision\0\u{3}expected_catalog_revision\0\u{3}client_id\0\u{3}request_id\0\u{1}context\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.subscriptionID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.expectedSourceRevision) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.expectedCatalogRevision) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.clientID) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
+      case 7: try { try decoder.decodeSingularMessageField(value: &self._context) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.subscriptionID.isEmpty {
+      try visitor.visitSingularStringField(value: self.subscriptionID, fieldNumber: 1)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    if self.expectedSourceRevision != 0 {
+      try visitor.visitSingularUInt64Field(value: self.expectedSourceRevision, fieldNumber: 3)
+    }
+    if self.expectedCatalogRevision != 0 {
+      try visitor.visitSingularUInt64Field(value: self.expectedCatalogRevision, fieldNumber: 4)
+    }
+    if !self.clientID.isEmpty {
+      try visitor.visitSingularStringField(value: self.clientID, fieldNumber: 5)
+    }
+    if !self.requestID.isEmpty {
+      try visitor.visitSingularStringField(value: self.requestID, fieldNumber: 6)
+    }
+    try { if let v = self._context {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pax_V1_RenameSubscriptionRequest, rhs: Pax_V1_RenameSubscriptionRequest) -> Bool {
+    if lhs.subscriptionID != rhs.subscriptionID {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.expectedSourceRevision != rhs.expectedSourceRevision {return false}
+    if lhs.expectedCatalogRevision != rhs.expectedCatalogRevision {return false}
+    if lhs.clientID != rhs.clientID {return false}
+    if lhs.requestID != rhs.requestID {return false}
+    if lhs._context != rhs._context {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Pax_V1_RestoreSubscriptionRouteRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RestoreSubscriptionRouteRequest"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}route_id\0\u{3}expected_revision\0\u{1}context\0")
@@ -6049,7 +6180,7 @@ nonisolated extension Pax_V1_CancelOperationRequest: SwiftProtobuf.Message, Swif
 
 nonisolated extension Pax_V1_TestRouteRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TestRouteRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}route_id\0\u{3}expected_route_revision\0\u{1}kind\0\u{1}targets\0\u{3}client_id\0\u{3}request_id\0\u{1}context\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}route_id\0\u{3}expected_route_revision\0\u{1}kind\0\u{1}targets\0\u{3}client_id\0\u{3}request_id\0\u{1}context\0\u{3}force_refresh\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6064,6 +6195,7 @@ nonisolated extension Pax_V1_TestRouteRequest: SwiftProtobuf.Message, SwiftProto
       case 5: try { try decoder.decodeSingularStringField(value: &self.clientID) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
       case 7: try { try decoder.decodeSingularMessageField(value: &self._context) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.forceRefresh) }()
       default: break
       }
     }
@@ -6095,6 +6227,9 @@ nonisolated extension Pax_V1_TestRouteRequest: SwiftProtobuf.Message, SwiftProto
     try { if let v = self._context {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
     } }()
+    if self.forceRefresh != false {
+      try visitor.visitSingularBoolField(value: self.forceRefresh, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6106,6 +6241,7 @@ nonisolated extension Pax_V1_TestRouteRequest: SwiftProtobuf.Message, SwiftProto
     if lhs.clientID != rhs.clientID {return false}
     if lhs.requestID != rhs.requestID {return false}
     if lhs._context != rhs._context {return false}
+    if lhs.forceRefresh != rhs.forceRefresh {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

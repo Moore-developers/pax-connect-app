@@ -237,6 +237,17 @@ final class RouteWorkbenchStore {
   }
   func isDownloading(_ id: String) -> Bool { routes?.downloadingRouteIDs.contains(id) == true }
   var hasLatencyTests: Bool { routes?.hasLatencyTests == true }
+  var hasActiveChecks: Bool { hasLatencyTests || hasExitQueries || hasDownload }
+  func isChecking(_ id: String) -> Bool { isTestingLatency(id) || isQueryingExit(id) }
+  func stopCheck(_ id: String) {
+    if isTestingLatency(id) { stopTests(id) }
+    if isQueryingExit(id) { stopExitQueries(id) }
+  }
+  func stopAllChecks() {
+    if hasLatencyTests { stopTests() }
+    if hasExitQueries { stopExitQueries() }
+    if hasDownload { stopDownload() }
+  }
   func stopTests(_ id: String? = nil) {
     guard let routes else { return }
     Task { await routes.cancelTests(routeID: id) }
@@ -290,14 +301,14 @@ final class RouteWorkbenchStore {
   }
   var hasDownload: Bool { routes?.downloadOperationID.isEmpty == false }
   var downloadParallel: Int { Int(routes?.measurementPreferences?.download ?? 8) }
-  func performTest(_ frozen: [NodeProfile], kind: Test) {
+  func performTest(_ frozen: [NodeProfile], kind: Test, forceRefresh: Bool = false) {
     guard !frozen.isEmpty else { return }
     if let routes {
       Task {
         if kind == .exit {
           await routes.perform(.queryExitBatch(frozen))
         } else {
-          await routes.performBatch(frozen, download: kind == .speed)
+          await routes.performBatch(frozen, download: kind == .speed, forceRefresh: forceRefresh)
         }
       }
     } else {
@@ -491,9 +502,7 @@ final class RouteWorkbenchStore {
     return committedRevision
   }
   var defaultMembers: Set<String> {
-    let assigned = Set(displayGroups.flatMap { $0.members })
-    return Set(
-      nodes.filter { !$0.hidden && $0.sourceID.isEmpty && !assigned.contains($0.id) }.map(\.id))
+    Set(nodes.filter { !$0.hidden && $0.sourceID.isEmpty }.map(\.id))
   }
   var displayGroups: [Group] { subscriptionGroups + groups }
   var visible: [NodeProfile] {

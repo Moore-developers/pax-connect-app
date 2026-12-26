@@ -64,7 +64,7 @@ func TestRunRouteTestPreservesColdSuccessOnWarmDeadline(t *testing.T) {
 	defer cancel()
 
 	c.tests.probes.Add(1)
-	code := c.runRouteTest(parent, cancel, record, config.TLSPolicyView{}, "op-warm-deadline", c.tests, c.tester)
+	code := c.runRouteTest(parent, cancel, record, config.TLSPolicyView{}, "op-warm-deadline", c.tests, c.tester, false)
 	if code != "" {
 		t.Fatalf("expected preserved cold success (empty error code), got %q", code)
 	}
@@ -88,7 +88,7 @@ func TestRunRouteTestStillFailsWhenExplicitlyCanceledWithCold(t *testing.T) {
 	}()
 
 	c.tests.probes.Add(1)
-	code := c.runRouteTest(parent, cancel, record, config.TLSPolicyView{}, "op-explicit-cancel", c.tests, c.tester)
+	code := c.runRouteTest(parent, cancel, record, config.TLSPolicyView{}, "op-explicit-cancel", c.tests, c.tester, false)
 	if code != "operation_cancelled" {
 		t.Fatalf("expected operation_cancelled on explicit cancel, got %q", code)
 	}

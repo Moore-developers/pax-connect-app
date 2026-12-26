@@ -75,7 +75,9 @@ extension NetworkDiagnosticView {
   func pathsContent() -> NSView {
     let environment = store.currentEnvironment
     let checks = environment?.report?.browser.checks ?? []
-    let assessment = E.exitAssessment(checks, context: context)
+    let mode = environment?.report?.proxyMode.isEmpty == false
+      ? environment!.report!.proxyMode : fallbackProxyMode
+    let assessment = E.exitAssessment(checks, proxyMode: mode, context: context)
     var rows: [NSView] = []
     var unavailable: [String] = []
     for (title, kind) in [

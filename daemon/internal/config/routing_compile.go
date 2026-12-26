@@ -27,10 +27,11 @@ func CompileRoutingEvidence(l RoutingLibrary, apps []RoutingApplication, routes 
 }
 
 type compiledRoutingRule struct {
-	rule     map[string]any
-	evidence RoutingMatchEvidence
-	user     bool
-	fixed    bool
+	rule        map[string]any
+	evidence    RoutingMatchEvidence
+	destination string
+	user        bool
+	fixed       bool
 }
 
 func compileTrafficRouting(l RoutingLibrary, apps []RoutingApplication, routes map[string]string, ipv6 bool, record func(RoutingMatchEvidence)) ([]map[string]any, error) {
@@ -40,6 +41,9 @@ func compileTrafficRouting(l RoutingLibrary, apps []RoutingApplication, routes m
 	}
 	if l.WebRTC {
 		compiled = applyWebRTCGuard(compiled)
+	}
+	if l.DNSMode == "balanced" || l.DNSMode == "strict" {
+		compiled = applyEncryptedDNSGuard(compiled, l.DNSMode)
 	}
 	rules := make([]map[string]any, len(compiled))
 	for i, item := range compiled {
@@ -68,7 +72,7 @@ func compileRouting(l RoutingLibrary, apps []RoutingApplication, routes map[stri
 				}
 			}
 		}
-		out = append(out, compiledRoutingRule{rule: rule, evidence: evidence, user: destination != "", fixed: strings.HasPrefix(destination, "route:")})
+		out = append(out, compiledRoutingRule{rule: rule, evidence: evidence, destination: destination, user: destination != "", fixed: strings.HasPrefix(destination, "route:")})
 	}
 	for _, r := range policy {
 		if r.Action == "sniff" || r.Action == "hijack-dns" || r.IPVersion == 6 {
@@ -184,20 +188,40 @@ func routingAction(m map[string]any, d string, routes, names map[string]string) 
 	return ""
 }
 
+func isKernelBootstrapRule(item compiledRoutingRule) bool {
+	if item.user || item.fixed {
+		return false
+	}
+	if a, _ := item.rule["action"].(string); a == "sniff" || a == "hijack-dns" {
+		return true
+	}
+	switch v := item.rule["ip_version"].(type) {
+	case int:
+		return v == 6
+	case float64:
+		return v == 6
+	}
+	return false
+}
+
 // applyWebRTCGuard keeps unmatched public STUN on the selector while allowing
 // the first matching ordinary action to bind its fixed route, including failure.
 // Compile one guard for each preceding run of ordinary actions, preserving
 // their STUN precedence without adding copies of intervening rejections.
 func applyWebRTCGuard(rules []compiledRoutingRule) []compiledRoutingRule {
-	through := 1 // Keep the original guard directly after sniff when all routes are usable.
-	for i, item := range rules {
-		if item.fixed {
+	base := 0
+	for base < len(rules) && isKernelBootstrapRule(rules[base]) {
+		base++
+	}
+	through := base // Keep bootstrap rules (sniff, hijack-dns, IPv6 reject) before the guard.
+	for i := base; i < len(rules); i++ {
+		if rules[i].fixed {
 			through = i + 1
 		}
 	}
 	out := make([]compiledRoutingRule, 0, len(rules)+1)
-	out = append(out, rules[0])
-	start := 1
+	out = append(out, rules[:base]...)
+	start := base
 	for i := start; i < through; i++ {
 		if !rules[i].fixed {
 			continue
@@ -229,6 +253,61 @@ func webRTCGuard(preceding []compiledRoutingRule) compiledRoutingRule {
 		rule:     map[string]any{"type": "logical", "mode": "and", "rules": conditions, "outbound": "proxy"},
 		evidence: RoutingMatchEvidence{Package: "WebRTC出口限制", Method: "builtin", Target: "公网STUN经代理，不回退直连"},
 	}
+}
+
+func isLeadingWebRTCGuard(item compiledRoutingRule) bool {
+	return item.evidence.Package == "WebRTC出口限制" && item.evidence.Method == "builtin"
+}
+
+// applyEncryptedDNSGuard inserts DoT/DoQ (port 853) and strict-mode domestic DoH
+// guards immediately after bootstrap rules and any leading STUN guard so client
+// traffic cannot bypass Pax DNS via direct Geo rules. The engine's own internal
+// bootstrap DoH dials directly and never traverses route rules.
+func applyEncryptedDNSGuard(rules []compiledRoutingRule, mode string) []compiledRoutingRule {
+	var guard []compiledRoutingRule
+	switch mode {
+	case "strict":
+		guard = []compiledRoutingRule{
+			{
+				rule:     map[string]any{"port": uint16(853), "action": "reject"},
+				evidence: RoutingMatchEvidence{Package: "DNS 隐私保护", Method: "builtin", Target: "加密 DNS (853) 收口"},
+			},
+			{
+				rule: map[string]any{
+					"port":   uint16(443),
+					"domain": []string{"dns.alidns.com", "doh.pub", "dns.pub", "doh.360.cn"},
+					"action": "reject",
+				},
+				evidence: RoutingMatchEvidence{Package: "DNS 隐私保护", Method: "builtin", Target: "国内 DoH 域名防绕过"},
+			},
+			{
+				rule: map[string]any{
+					"port":    uint16(443),
+					"ip_cidr": []string{"223.5.5.5/32", "223.6.6.6/32", "2400:3200::1/128", "2400:3200:baba::1/128", "119.29.29.29/32", "119.28.28.28/32"},
+					"action":  "reject",
+				},
+				evidence: RoutingMatchEvidence{Package: "DNS 隐私保护", Method: "builtin", Target: "国内 DoH IP 防绕过"},
+			},
+		}
+	case "balanced":
+		guard = []compiledRoutingRule{
+			{
+				rule:     map[string]any{"port": uint16(853), "outbound": "proxy"},
+				evidence: RoutingMatchEvidence{Package: "DNS 隐私保护", Method: "builtin", Target: "加密 DNS (853) 经代理"},
+			},
+		}
+	default:
+		return rules
+	}
+	idx := 0
+	for idx < len(rules) && (isKernelBootstrapRule(rules[idx]) || isLeadingWebRTCGuard(rules[idx])) {
+		idx++
+	}
+	out := make([]compiledRoutingRule, 0, len(rules)+len(guard))
+	out = append(out, rules[:idx]...)
+	out = append(out, guard...)
+	out = append(out, rules[idx:]...)
+	return out
 }
 
 func routingMatch(r RoutingEntry, apps []RoutingApplication) (map[string]any, error) {

@@ -232,6 +232,8 @@ extension DaemonSnapshot {
     aiUsage = proto.hasAiUsage ? AIUsageCollectionState(proto.aiUsage) : nil
     trafficAlerts = proto.hasTrafficAlerts ? TrafficAlertState(proto.trafficAlerts) : nil
     externalTUN = proto.hasExternalTun ? ExternalTUN(proto: proto.externalTun) : nil
+    savedPrivacy = proto.hasSavedPrivacy ? NetworkPrivacy(proto: proto.savedPrivacy) : nil
+    activePrivacy = proto.hasActivePrivacy ? NetworkPrivacy(proto: proto.activePrivacy) : nil
     dashboardDigest = proto.hasDashboardDigest ? DashboardDigest(proto.dashboardDigest) : nil
     logsDigest = proto.hasLogsDigest ? LogsDigest(proto.logsDigest) : nil
   }

@@ -20,4 +20,7 @@ message RouteExitSummary {
   ExitLocation last_location = 7;
   // 与 ProductError.params 同义；ws 握手失败时放 HTTP 状态码等参数。
   repeated string error_params = 8;
+  // "", "supported", or "unsupported" (empty when unmeasured/cancelled/route unreachable).
+  string ipv4_support = 9;
+  string ipv6_support = 10;
 }

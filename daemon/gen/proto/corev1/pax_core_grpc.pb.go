@@ -33,6 +33,7 @@ const (
 	PaxCore_IdentifyTUNOwner_FullMethodName   = "/pax.core.v1.PaxCore/IdentifyTUNOwner"
 	PaxCore_SelectRoute_FullMethodName        = "/pax.core.v1.PaxCore/SelectRoute"
 	PaxCore_SetPaused_FullMethodName          = "/pax.core.v1.PaxCore/SetPaused"
+	PaxCore_SetBypassGuard_FullMethodName     = "/pax.core.v1.PaxCore/SetBypassGuard"
 	PaxCore_Shutdown_FullMethodName           = "/pax.core.v1.PaxCore/Shutdown"
 )
 
@@ -53,6 +54,7 @@ type PaxCoreClient interface {
 	IdentifyTUNOwner(ctx context.Context, in *IdentifyTUNOwnerRequest, opts ...grpc.CallOption) (*IdentifyTUNOwnerResponse, error)
 	SelectRoute(ctx context.Context, in *SelectRouteRequest, opts ...grpc.CallOption) (*SelectRouteResponse, error)
 	SetPaused(ctx context.Context, in *SetPausedRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	SetBypassGuard(ctx context.Context, in *SetBypassGuardRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	Shutdown(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
@@ -183,6 +185,16 @@ func (c *paxCoreClient) SetPaused(ctx context.Context, in *SetPausedRequest, opt
 	return out, nil
 }
 
+func (c *paxCoreClient) SetBypassGuard(ctx context.Context, in *SetBypassGuardRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, PaxCore_SetBypassGuard_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *paxCoreClient) Shutdown(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(emptypb.Empty)
@@ -210,6 +222,7 @@ type PaxCoreServer interface {
 	IdentifyTUNOwner(context.Context, *IdentifyTUNOwnerRequest) (*IdentifyTUNOwnerResponse, error)
 	SelectRoute(context.Context, *SelectRouteRequest) (*SelectRouteResponse, error)
 	SetPaused(context.Context, *SetPausedRequest) (*emptypb.Empty, error)
+	SetBypassGuard(context.Context, *SetBypassGuardRequest) (*emptypb.Empty, error)
 	Shutdown(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
 	mustEmbedUnimplementedPaxCoreServer()
 }
@@ -253,6 +266,9 @@ func (UnimplementedPaxCoreServer) SelectRoute(context.Context, *SelectRouteReque
 }
 func (UnimplementedPaxCoreServer) SetPaused(context.Context, *SetPausedRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SetPaused not implemented")
+}
+func (UnimplementedPaxCoreServer) SetBypassGuard(context.Context, *SetBypassGuardRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetBypassGuard not implemented")
 }
 func (UnimplementedPaxCoreServer) Shutdown(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Shutdown not implemented")
@@ -469,6 +485,24 @@ func _PaxCore_SetPaused_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PaxCore_SetBypassGuard_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetBypassGuardRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxCoreServer).SetBypassGuard(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaxCore_SetBypassGuard_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxCoreServer).SetBypassGuard(ctx, req.(*SetBypassGuardRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _PaxCore_Shutdown_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(emptypb.Empty)
 	if err := dec(in); err != nil {
@@ -533,6 +567,10 @@ var PaxCore_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetPaused",
 			Handler:    _PaxCore_SetPaused_Handler,
+		},
+		{
+			MethodName: "SetBypassGuard",
+			Handler:    _PaxCore_SetBypassGuard_Handler,
 		},
 		{
 			MethodName: "Shutdown",

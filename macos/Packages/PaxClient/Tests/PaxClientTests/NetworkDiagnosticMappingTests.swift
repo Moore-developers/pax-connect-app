@@ -33,6 +33,7 @@ import Testing
           $0.target = "https://api.anthropic.com/v1/models"
           $0.httpStatus = 401
           $0.expectedResponse = false
+          $0.edgeCode = "LAX"
         }
       ]
     }
@@ -44,8 +45,24 @@ import Testing
     #expect(value.facts.first?.state == "unknown")
     #expect(value.probes.first?.httpStatus == 401)
     #expect(value.probes.first?.expectedResponse == false)
+    #expect(value.probes.first?.edgeCode == "LAX")
     var zero = raw
     zero.score = 0
     #expect(NetworkDiagnosticReport(zero).score == 0)
+  }
+
+  @Test("环境报告映射 proxyMode，旧 JSON 缺省解码为空串")
+  func environmentProxyModeAndLegacyDecode() throws {
+    let raw = Pax_V1_EnvironmentDiagnosticReport.with {
+      $0.sessionID = "env-1"
+      $0.proxyMode = "rule"
+      $0.complete = true
+    }
+    let mapped = EnvironmentDiagnosticReport(raw)
+    #expect(mapped.proxyMode == "rule")
+    let legacyJSON = #"{"at":0,"mac":{"ipv4":"","ipv6":"","complete":true,"resolvers":[],"dnsError":"","languages":[],"region":"","timezone":"","browser":"","rtcAddresses":[],"rtcState":"","ipError":""},"browser":{"ipv4":"","ipv6":"","complete":true,"resolvers":[],"dnsError":"","languages":[],"region":"","timezone":"","browser":"","rtcAddresses":[],"rtcState":"","ipError":""},"complete":true}"#
+    let decoded = try JSONDecoder().decode(
+      EnvironmentDiagnosticReport.self, from: Data(legacyJSON.utf8))
+    #expect(decoded.proxyMode == "")
   }
 }

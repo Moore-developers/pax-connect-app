@@ -150,7 +150,17 @@ func (l *LiveShm) seqPtr() *uint64 {
 	return (*uint64)(unsafe.Pointer(&l.mem[8]))
 }
 
+func (l *LiveShm) u64Ptr(off int) *uint64 {
+	return (*uint64)(unsafe.Pointer(&l.mem[off]))
+}
+
+func (l *LiveShm) u32Ptr(off int) *uint32 {
+	return (*uint32)(unsafe.Pointer(&l.mem[off]))
+}
+
 // Write publishes snap atomically using a Seqlock (odd seq during write, even when consistent).
+// Uses atomic.AddUint64 (ARM64 LDADDAL full acq+rel barrier) on entry so payload stores cannot
+// reorder before the odd sequence mark, and atomic.StoreUint64 (STLR) on exit to publish.
 func (l *LiveShm) Write(snap LiveScalarSnapshot) {
 	if l == nil || len(l.mem) < LiveShmPageSize {
 		return
@@ -158,58 +168,60 @@ func (l *LiveShm) Write(snap LiveScalarSnapshot) {
 	seqPtr := l.seqPtr()
 	cur := atomic.LoadUint64(seqPtr)
 	if cur&1 != 0 {
-		cur++
+		cur = atomic.AddUint64(seqPtr, 1)
 	}
-	// Mark write in progress (odd).
-	atomic.StoreUint64(seqPtr, cur+1)
+	// Mark write in progress (odd) with full acquire+release barrier.
+	odd := atomic.AddUint64(seqPtr, 1)
 
 	m := l.mem
-	binary.LittleEndian.PutUint64(m[16:24], uint64(snap.UpdatedMs))
-	binary.LittleEndian.PutUint32(m[24:28], snap.Status)
-	binary.LittleEndian.PutUint32(m[28:32], snap.Flags)
-	binary.LittleEndian.PutUint64(m[32:40], snap.SessionHash)
-	binary.LittleEndian.PutUint64(m[40:48], snap.SelectedRouteHash)
-	binary.LittleEndian.PutUint64(m[48:56], snap.ActiveConns)
+	atomic.StoreUint64(l.u64Ptr(16), uint64(snap.UpdatedMs))
+	atomic.StoreUint32(l.u32Ptr(24), snap.Status)
+	atomic.StoreUint32(l.u32Ptr(28), snap.Flags)
+	atomic.StoreUint64(l.u64Ptr(32), snap.SessionHash)
+	atomic.StoreUint64(l.u64Ptr(40), snap.SelectedRouteHash)
+	atomic.StoreUint64(l.u64Ptr(48), snap.ActiveConns)
 
 	nRoutes := len(snap.Routes)
 	if nRoutes > LiveShmMaxRoutes {
 		nRoutes = LiveShmMaxRoutes
 	}
-	binary.LittleEndian.PutUint32(m[56:60], uint32(nRoutes))
-	binary.LittleEndian.PutUint32(m[60:64], 0)
+	atomic.StoreUint32(l.u32Ptr(56), uint32(nRoutes))
+	atomic.StoreUint32(l.u32Ptr(60), 0)
 
-	binary.LittleEndian.PutUint64(m[64:72], snap.UploadTotal)
-	binary.LittleEndian.PutUint64(m[72:80], snap.DownloadTotal)
-	binary.LittleEndian.PutUint64(m[80:88], snap.ProxyUpload)
-	binary.LittleEndian.PutUint64(m[88:96], snap.ProxyDownload)
-	binary.LittleEndian.PutUint64(m[96:104], snap.DirectUpload)
-	binary.LittleEndian.PutUint64(m[104:112], snap.DirectDownload)
-	binary.LittleEndian.PutUint64(m[112:120], snap.UploadBps)
-	binary.LittleEndian.PutUint64(m[120:128], snap.DownloadBps)
+	atomic.StoreUint64(l.u64Ptr(64), snap.UploadTotal)
+	atomic.StoreUint64(l.u64Ptr(72), snap.DownloadTotal)
+	atomic.StoreUint64(l.u64Ptr(80), snap.ProxyUpload)
+	atomic.StoreUint64(l.u64Ptr(88), snap.ProxyDownload)
+	atomic.StoreUint64(l.u64Ptr(96), snap.DirectUpload)
+	atomic.StoreUint64(l.u64Ptr(104), snap.DirectDownload)
+	atomic.StoreUint64(l.u64Ptr(112), snap.UploadBps)
+	atomic.StoreUint64(l.u64Ptr(120), snap.DownloadBps)
 
 	for i := 0; i < nRoutes; i++ {
 		r := snap.Routes[i]
 		off := liveShmHeaderSize + i*liveShmSlotSize
-		binary.LittleEndian.PutUint64(m[off:off+8], LiveShmHash(r.Tag))
-		binary.LittleEndian.PutUint64(m[off+8:off+16], r.Upload)
-		binary.LittleEndian.PutUint64(m[off+16:off+24], r.Download)
-		binary.LittleEndian.PutUint32(m[off+24:off+28], r.RttMs)
-		binary.LittleEndian.PutUint32(m[off+28:off+32], r.Flags)
+		atomic.StoreUint64(l.u64Ptr(off), LiveShmHash(r.Tag))
+		atomic.StoreUint64(l.u64Ptr(off+8), r.Upload)
+		atomic.StoreUint64(l.u64Ptr(off+16), r.Download)
+		atomic.StoreUint32(l.u32Ptr(off+24), r.RttMs)
+		atomic.StoreUint32(l.u32Ptr(off+28), r.Flags)
 		clear(m[off+32 : off+48])
 		copy(m[off+32:off+48], r.Tag)
 	}
 
-	// Publish consistent snapshot (even).
-	atomic.StoreUint64(seqPtr, cur+2)
+	// Publish consistent snapshot (even) with release semantics.
+	atomic.StoreUint64(seqPtr, odd+1)
 }
 
 // Read captures a consistent snapshot via Seqlock verification.
+// Uses Load-Acquire (LDAR) for seq and aligned scalar fields so ARM64 cannot reorder
+// payload loads past the closing s2 verification load.
 func (l *LiveShm) Read() (LiveScalarSnapshot, bool) {
 	if l == nil || len(l.mem) < LiveShmPageSize {
 		return LiveScalarSnapshot{}, false
 	}
 	m := l.mem
-	if binary.LittleEndian.Uint64(m[0:8]) != LiveShmMagic {
+	if atomic.LoadUint64(l.u64Ptr(0)) != LiveShmMagic {
 		return LiveScalarSnapshot{}, false
 	}
 	seqPtr := l.seqPtr()
@@ -219,24 +231,24 @@ func (l *LiveShm) Read() (LiveScalarSnapshot, bool) {
 			continue
 		}
 		var out LiveScalarSnapshot
-		out.UpdatedMs = int64(binary.LittleEndian.Uint64(m[16:24]))
-		out.Status = binary.LittleEndian.Uint32(m[24:28])
-		out.Flags = binary.LittleEndian.Uint32(m[28:32])
-		out.SessionHash = binary.LittleEndian.Uint64(m[32:40])
-		out.SelectedRouteHash = binary.LittleEndian.Uint64(m[40:48])
-		out.ActiveConns = binary.LittleEndian.Uint64(m[48:56])
-		nRoutes := int(binary.LittleEndian.Uint32(m[56:60]))
+		out.UpdatedMs = int64(atomic.LoadUint64(l.u64Ptr(16)))
+		out.Status = atomic.LoadUint32(l.u32Ptr(24))
+		out.Flags = atomic.LoadUint32(l.u32Ptr(28))
+		out.SessionHash = atomic.LoadUint64(l.u64Ptr(32))
+		out.SelectedRouteHash = atomic.LoadUint64(l.u64Ptr(40))
+		out.ActiveConns = atomic.LoadUint64(l.u64Ptr(48))
+		nRoutes := int(atomic.LoadUint32(l.u32Ptr(56)))
 		if nRoutes > LiveShmMaxRoutes {
 			nRoutes = LiveShmMaxRoutes
 		}
-		out.UploadTotal = binary.LittleEndian.Uint64(m[64:72])
-		out.DownloadTotal = binary.LittleEndian.Uint64(m[72:80])
-		out.ProxyUpload = binary.LittleEndian.Uint64(m[80:88])
-		out.ProxyDownload = binary.LittleEndian.Uint64(m[88:96])
-		out.DirectUpload = binary.LittleEndian.Uint64(m[96:104])
-		out.DirectDownload = binary.LittleEndian.Uint64(m[104:112])
-		out.UploadBps = binary.LittleEndian.Uint64(m[112:120])
-		out.DownloadBps = binary.LittleEndian.Uint64(m[120:128])
+		out.UploadTotal = atomic.LoadUint64(l.u64Ptr(64))
+		out.DownloadTotal = atomic.LoadUint64(l.u64Ptr(72))
+		out.ProxyUpload = atomic.LoadUint64(l.u64Ptr(80))
+		out.ProxyDownload = atomic.LoadUint64(l.u64Ptr(88))
+		out.DirectUpload = atomic.LoadUint64(l.u64Ptr(96))
+		out.DirectDownload = atomic.LoadUint64(l.u64Ptr(104))
+		out.UploadBps = atomic.LoadUint64(l.u64Ptr(112))
+		out.DownloadBps = atomic.LoadUint64(l.u64Ptr(120))
 		if nRoutes > 0 {
 			out.Routes = make([]LiveRouteSlot, nRoutes)
 			for i := 0; i < nRoutes; i++ {
@@ -247,10 +259,10 @@ func (l *LiveShm) Read() (LiveScalarSnapshot, bool) {
 				}
 				out.Routes[i] = LiveRouteSlot{
 					Tag:      string(m[off+32 : tagEnd]),
-					Upload:   binary.LittleEndian.Uint64(m[off+8 : off+16]),
-					Download: binary.LittleEndian.Uint64(m[off+16 : off+24]),
-					RttMs:    binary.LittleEndian.Uint32(m[off+24 : off+28]),
-					Flags:    binary.LittleEndian.Uint32(m[off+28 : off+32]),
+					Upload:   atomic.LoadUint64(l.u64Ptr(off + 8)),
+					Download: atomic.LoadUint64(l.u64Ptr(off + 16)),
+					RttMs:    atomic.LoadUint32(l.u32Ptr(off + 24)),
+					Flags:    atomic.LoadUint32(l.u32Ptr(off + 28)),
 				}
 			}
 		}

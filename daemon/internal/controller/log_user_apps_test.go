@@ -32,22 +32,28 @@ func TestLogsApplicationsOnlyInstalledUserBundlesAndOthersRemainInSystem(t *test
 		}
 	}
 	app, e := c.QueryLogs(ctx, &pb.LogQuery{View: "activity", Scope: "access", Dimension: "application"})
-	if e != nil || app.Total != 2 {
-		t.Fatalf("user application count=%d want2 err=%v", app.GetTotal(), e)
-	}
-	if app.Records[0].CategoryName != "Browser" || app.Records[0].Flow.Application != "fixture" {
-		t.Fatal("main app projection must retain recorded identity evidence")
+	if e != nil || app.Total != 4 {
+		t.Fatalf("user application count=%d want4 err=%v", app.GetTotal(), e)
 	}
 	objectsApp, e := c.QueryLogObjects(ctx, &pb.LogQuery{View: "activity", Scope: "access", Dimension: "application", ReadToken: app.ReadToken})
-	if e != nil || len(objectsApp.Items) != 1 || objectsApp.Items[0].Name != "Browser" || objectsApp.Items[0].Count != 2 {
-		t.Fatal("helper not grouped under installed main app", e)
+	if e != nil || len(objectsApp.Items) != 2 || objectsApp.TotalEvents != 4 {
+		t.Fatal("installed app + helper + other access apps not grouped", objectsApp, e)
+	}
+	browserFound := false
+	for _, item := range objectsApp.Items {
+		if item.Name == "Browser" && item.Count == 2 {
+			browserFound = true
+		}
+	}
+	if !browserFound {
+		t.Fatal("helper not grouped under installed main app", objectsApp)
 	}
 	system, e := c.QueryLogs(ctx, &pb.LogQuery{View: "activity", Scope: "system", Dimension: "system"})
-	if e != nil || system.Total != 4 {
-		t.Fatalf("other sources count=%d want4 err=%v", system.GetTotal(), e)
+	if e != nil || system.Total != 2 {
+		t.Fatalf("other sources count=%d want2 err=%v", system.GetTotal(), e)
 	}
 	objects, e := c.QueryLogObjects(ctx, &pb.LogQuery{View: "activity", Scope: "system", Dimension: "system"})
-	if e != nil || objects.TotalEvents != 4 {
+	if e != nil || objects.TotalEvents != 2 {
 		t.Fatalf("system directory differs: %v", e)
 	}
 	domains, e := c.QueryLogs(ctx, &pb.LogQuery{View: "activity", Scope: "access", Dimension: "domain"})

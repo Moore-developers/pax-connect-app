@@ -29,7 +29,7 @@ extension PaxTheme {
     public static let rowHeight: CGFloat = 64
     public static let headerHeight: CGFloat = 44
     public static let ordinalWidth: CGFloat = 40
-    public static let featureWidth: CGFloat = 112
+    public static let featureWidth: CGFloat = 156
     public static let valueWidth: CGFloat = 128
     public static let nameMinimum: CGFloat = 182
     public static let tableMinimum: CGFloat = 718

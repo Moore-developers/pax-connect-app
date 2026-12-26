@@ -59,40 +59,94 @@ func (r *Runtime) MeasureRoute(ctx context.Context, p config.DebugProfile, repor
 	return r.measureRoute(ctx, p, report)
 }
 
+func measureOutboundLatency(ctx context.Context, outbound adapter.Outbound) (config.RouteMeasurement, error) {
+	probe, cancel := context.WithTimeout(ctx, measurement.LatencyTimeout)
+	defer cancel()
+	client, cleanup := latencyClient(outbound)
+	defer cleanup()
+	sample, err := measurement.SessionLatency(probe, client, latencyTargets)
+	duration := sample.Stable
+	if duration == 0 {
+		duration = sample.Cold
+	} // Legacy consumers use successful reachability, not a warm claim.
+	target := "gstatic"
+	if len(latencyTargets) > 1 && sample.Target == latencyTargets[1] {
+		target = "google"
+	}
+	value := config.RouteMeasurement{Duration: duration, Cold: sample.Cold, Stable: sample.Stable, StableSamples: sample.StableSamples, StableError: sample.StableError, TestTarget: target, Method: measurement.SessionLatencyMethod, FirstError: sample.FirstError}
+	if err != nil {
+		if probe.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+			return value, &measurement.Failure{Code: "latency_timeout", Stage: "target_https"}
+		}
+		var failure *measurement.Failure
+		if errors.As(err, &failure) && failure.Code == "tls_certificate_invalid" {
+			return value, &CertificateError{Reason: failure.Reason}
+		}
+		return value, errors.Join(ErrProbe, err)
+	}
+	return value, nil
+}
+
 func (r *Runtime) measureRoute(ctx context.Context, p config.DebugProfile, report func(config.RouteMeasurement)) (config.RouteMeasurement, error) {
 	var value config.RouteMeasurement
 	err := r.withMeasurementOutbound(ctx, p, func(ctx context.Context, outbound adapter.Outbound) error {
-		probe, cancel := context.WithTimeout(ctx, measurement.LatencyTimeout)
-		client, cleanup := latencyClient(outbound)
-		defer cleanup()
-		sample, err := measurement.SessionLatency(probe, client, latencyTargets)
-		duration := sample.Stable
-		if duration == 0 {
-			duration = sample.Cold
-		} // Legacy consumers use successful reachability, not a warm claim.
-		target := "gstatic"
-		if len(latencyTargets) > 1 && sample.Target == latencyTargets[1] {
-			target = "google"
-		}
-		value = config.RouteMeasurement{Duration: duration, Cold: sample.Cold, Stable: sample.Stable, StableSamples: sample.StableSamples, StableError: sample.StableError, TestTarget: target, Method: measurement.SessionLatencyMethod, FirstError: sample.FirstError}
-
+		var err error
+		value, err = measureOutboundLatency(ctx, outbound)
 		if err != nil {
-			cancel()
-			if probe.Err() == context.DeadlineExceeded && ctx.Err() == nil {
-				return &measurement.Failure{Code: "latency_timeout", Stage: "target_https"}
-			}
-			var failure *measurement.Failure
-			if errors.As(err, &failure) && failure.Code == "tls_certificate_invalid" {
-				return &CertificateError{Reason: failure.Reason}
-			}
-			return errors.Join(ErrProbe, err)
+			return err
 		}
-		cancel()
 		if report != nil {
 			report(value)
 		}
-
 		if errors.Is(ctx.Err(), context.Canceled) || (ctx.Err() != nil && value.Cold <= 0) {
+			return ctx.Err()
+		}
+		return nil
+	})
+	return value, err
+}
+
+// CheckRoute runs Stage 1 latency and, on success when runExitTrace is true,
+// reuses the same outbound for parallel Stage 2 dual-stack trace probing.
+func (r *Runtime) CheckRoute(ctx context.Context, p config.RouteConfig, runExitTrace bool, report func(config.RouteMeasurement)) (config.RouteMeasurement, error) {
+	var value config.RouteMeasurement
+	err := r.withMeasurementOutbound(ctx, p, func(ctx context.Context, outbound adapter.Outbound) error {
+		var err error
+		value, err = measureOutboundLatency(ctx, outbound)
+		if err != nil {
+			return err
+		}
+		if report != nil {
+			report(value)
+		}
+		if errors.Is(ctx.Err(), context.Canceled) || (ctx.Err() != nil && value.Cold <= 0) {
+			return ctx.Err()
+		}
+		if runExitTrace && ctx.Err() == nil {
+			v4, v6, ip, loc := probeDualStackTrace(ctx, outbound)
+			value.IPv4Support = v4
+			value.IPv6Support = v6
+			value.ExitIP = ip
+			if ip != "" {
+				exitLoc := &config.ExitLocation{IP: ip, CountryCode: loc, Source: "cloudflare", At: time.Now()}
+				if r.exits != nil {
+					if cached, ok := r.exits.CachedGeo(ip); ok {
+						exitLoc.Country = cached.Country
+						if cached.CountryCode != "" {
+							exitLoc.CountryCode = cached.CountryCode
+						}
+						exitLoc.Region = cached.Region
+						exitLoc.City = cached.City
+						exitLoc.ISP = cached.ISP
+						exitLoc.ASN = cached.ASN
+						exitLoc.GeoSource = cached.GeoSource
+						exitLoc.GeoAt = cached.GeoAt
+					}
+				}
+				value.ExitLocation = exitLoc
+			}
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
 			return ctx.Err()
 		}
 		return nil

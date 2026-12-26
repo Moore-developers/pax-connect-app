@@ -8,6 +8,7 @@ public enum TrafficAlertDeliveryFailure: Error { case denied }
 /// Only successful system submissions enter the small per-episode delivery ledger.
 @MainActor @Observable public final class TrafficAlertsStore {
   public private(set) var state: TrafficAlertState?
+  public private(set) var unsavedDraft: TrafficAlertSettings?
   public private(set) var connected = false
   public private(set) var supported = false
   public private(set) var busy = false
@@ -77,6 +78,13 @@ public enum TrafficAlertDeliveryFailure: Error { case denied }
     scheduleDelivery()
   }
 
+  public func setUnsavedDraft(_ value: TrafficAlertSettings?) {
+    unsavedDraft = value
+  }
+  public func clearUnsavedDraft() {
+    unsavedDraft = nil
+  }
+
   public func refresh() async {
     guard connected, supported, !busy else { return }
     busy = true
@@ -89,7 +97,7 @@ public enum TrafficAlertDeliveryFailure: Error { case denied }
       apply(value)
     } catch { if token == generation { self.error = error } }
   }
-  public func save(_ draft: TrafficAlertSettings) async -> Bool {
+  public func save(_ draft: TrafficAlertSettings, clearDraft: Bool = true) async -> Bool {
     guard connected, supported, !busy else { return false }
     busy = true
     let token = generation
@@ -100,6 +108,18 @@ public enum TrafficAlertDeliveryFailure: Error { case denied }
       let value = try await write(draft)
       guard connected, token == generation else { return false }
       error = nil
+      if clearDraft {
+        unsavedDraft = nil
+      } else if var pending = unsavedDraft {
+        pending.revision = value.settings.revision
+        pending.enabled = value.settings.enabled
+        pending.mediumSeconds = value.settings.mediumSeconds
+        pending.short.enabled = value.settings.short.enabled
+        pending.hour.enabled = value.settings.hour.enabled
+        pending.twoHours.enabled = value.settings.twoHours.enabled
+        pending.day.enabled = value.settings.day.enabled
+        unsavedDraft = pending
+      }
       // A Watch frame may already contain the reevaluated state at this revision.
       apply(value)
       scheduleDelivery()

@@ -40,6 +40,7 @@ public final class PaxCardHeading: NSView {
     get { title.font ?? PaxTheme.Typography.label(size: PaxTheme.Dashboard.bodyTitle) }
     set {
       title.font = newValue
+      invalidateIntrinsicContentSize()
       needsLayout = true
     }
   }
@@ -48,16 +49,28 @@ public final class PaxCardHeading: NSView {
     set {
       title.stringValue = newValue
       title.toolTip = newValue
+      invalidateIntrinsicContentSize()
+      needsLayout = true
     }
   }
   public var trailing: String {
     get { detail.stringValue }
     set {
       detail.stringValue = newValue
+      invalidateIntrinsicContentSize()
       needsLayout = true
     }
   }
   public override var isFlipped: Bool { true }
+  public override var intrinsicContentSize: NSSize {
+    let d = PaxTheme.Dashboard.self
+    let titleW =
+      ceil((title.stringValue as NSString).size(withAttributes: [.font: titleFont]).width) + 6
+    let detailW =
+      detail.stringValue.isEmpty
+      ? 0 : ceil(detail.intrinsicContentSize.width) + PaxTheme.Spacing.xs + d.titleGap
+    return NSSize(width: d.icon + d.titleGap + titleW + detailW, height: d.icon)
+  }
   public init(_ text: String, symbol: String, trailing: String = "") {
     icon = PaxIconTile(symbol)
     title = PaxText.label(

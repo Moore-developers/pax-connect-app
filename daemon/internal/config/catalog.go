@@ -98,28 +98,32 @@ func NewCatalog() Catalog { return Catalog{SchemaVersion: 2, Revision: 1, Routes
 // normalizedConfig drops identity, display name and resolved policy so equivalence compares
 // connection parameters only.
 func normalizedConfig(p RouteConfig) RouteConfig {
-	if len(p.docNoTag) > 0 && len(p.Document) == p.docStampedLen &&
+	useCached := len(p.docNoTag) > 0 && len(p.Document) == p.docStampedLen &&
 		p.Server == p.docStampedServer && p.Port == p.docStampedPort &&
-		p.UUID == p.docStampedUUID && p.Password == p.docStampedPass {
-		p.ID = ""
-		p.Name = ""
-		p.TLSResolved = TLSPolicyView{}
-		p.Document = p.docNoTag
-		p.Server = canonicalHost(p.Server)
-		p.ServerName = canonicalHost(p.ServerName)
-		return p
+		p.UUID == p.docStampedUUID && p.Password == p.docStampedPass
+	var doc []byte
+	if useCached {
+		doc = p.docNoTag
+	} else {
+		raw := p.Document
+		if len(raw) == 0 {
+			raw = DocumentForRoute(p)
+		}
+		object, _ := ParseDocument(raw)
+		delete(object, "tag")
+		doc, _ = json.Marshal(object)
 	}
 	p.ID = ""
 	p.Name = ""
 	p.TLSResolved = TLSPolicyView{}
-	raw := p.Document
-	if len(raw) == 0 {
-		raw = DocumentForRoute(p)
-	}
-	object, _ := ParseDocument(raw)
-	delete(object, "tag")
-	p.Document, _ = json.Marshal(object)
-
+	p.Document = doc
+	p.docNoTag = nil
+	p.docStampedTag = ""
+	p.docStampedLen = 0
+	p.docStampedServer = ""
+	p.docStampedPort = 0
+	p.docStampedUUID = ""
+	p.docStampedPass = ""
 	p.Server = canonicalHost(p.Server)
 	p.ServerName = canonicalHost(p.ServerName)
 	return p

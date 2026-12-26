@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -98,5 +99,30 @@ func TestEnvironmentDNSPathRecognizesProxyDomainResponses(t *testing.T) {
 	got := environmentEvidence{c}.DNSPath(names, now.Add(-time.Minute), now.Add(time.Second))
 	if got[0].State != "proxy" {
 		t.Fatalf("Chrome handed all 12 exact domains to responding proxy flows, but paths were not recognized: %+v", got)
+	}
+}
+
+func TestEnvironmentProxyModeDetection(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, _ := diagnosticController(t, &fakeNetworkDiagnoser{})
+	if got := c.captureEnvironmentProxyMode(ctx); got != "direct" {
+		t.Fatalf("off protection must report direct, got %q", got)
+	}
+	c.mu.Lock()
+	c.current.Status = paxv1.ProtectionStatus_PROTECTION_STATUS_PROTECTED
+	c.mu.Unlock()
+	if got := c.captureEnvironmentProxyMode(ctx); got != "rule" {
+		t.Fatalf("protected without custom routing owner defaults to rule, got %q", got)
+	}
+	c.routing = &routingLibraryOwner{library: config.NewRoutingLibrary()}
+	if got := c.captureEnvironmentProxyMode(ctx); got != "rule" {
+		t.Fatalf("builtin geo CN direct enabled must report rule, got %q", got)
+	}
+	globalLib := config.NewRoutingLibrary()
+	globalLib.Packages[1].Enabled = false
+	_ = c.query(ctx, func(context.Context) { c.routing.library = globalLib })
+	if got := c.captureEnvironmentProxyMode(ctx); got != "global" {
+		t.Fatalf("disabled geo package must report global, got %q", got)
 	}
 }

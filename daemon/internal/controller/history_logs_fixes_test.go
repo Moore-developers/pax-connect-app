@@ -143,21 +143,23 @@ func TestLogsSettingsRetryAfterFailedPruneRunsAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	h := newLogsHarness(t)
-	h.l.enqueue(config.HistoryEvent{ID: "old", At: h.clock.Add(-5 * time.Hour), Kind: "operation", Title: "旧", Level: "info", Source: "Pax"})
+	h.l.enqueue(config.HistoryEvent{ID: "old", At: h.clock.Add(-2 * time.Hour), Kind: "operation", Title: "旧", Level: "info", Source: "Pax"})
 	h.l.step(ctx)
 	if n := countRows(t, h.logs, "events"); n != 1 {
 		t.Fatalf("seeded events = %d", n)
 	}
+	// Advance clock so the seeded event is now older than fixed logsRetentionHours (3h).
+	h.clock = h.clock.Add(2 * time.Hour)
 	flaky := &pruneFailing{logsStore: h.l.logs, fail: true}
 	h.l.logs = flaky
-	cmd := logsCommand{kind: logsCommandSettings, id: "retention-1", signature: "retention-1h", at: h.clock, hours: 1}
+	cmd := logsCommand{kind: logsCommandSettings, id: "retention-1", signature: "retention-3h", at: h.clock, hours: logsRetentionHours}
 	if result := h.l.executeSettings(ctx, cmd); result.err == nil || result.err.Error() != logsErrorStore {
 		t.Fatalf("failed prune result: %v", result.err)
 	}
 	if n := countRows(t, h.logs, "commands"); n != 0 {
 		t.Fatalf("receipt recorded for unfinished work: %d", n)
 	}
-	if meta, err := h.logs.SnapshotMeta(ctx); err != nil || meta.RetentionHours != 24 || meta.SettingsRevision != 0 {
+	if meta, err := h.logs.SnapshotMeta(ctx); err != nil || meta.RetentionHours != logsRetentionHours || meta.SettingsRevision != 0 {
 		t.Fatalf("settings changed by a failed command: %+v %v", meta, err)
 	}
 	flaky.fail = false
@@ -166,7 +168,7 @@ func TestLogsSettingsRetryAfterFailedPruneRunsAgain(t *testing.T) {
 			t.Fatalf("retry %d: %v", attempt, result.err)
 		}
 		meta, err := h.logs.SnapshotMeta(ctx)
-		if err != nil || meta.RetentionHours != 1 || meta.SettingsRevision != 1 || countRows(t, h.logs, "events") != 0 || countRows(t, h.logs, "commands") != 1 {
+		if err != nil || meta.RetentionHours != logsRetentionHours || meta.SettingsRevision != 1 || countRows(t, h.logs, "events") != 0 || countRows(t, h.logs, "commands") != 1 {
 			t.Fatalf("after retry %d: meta=%+v events=%d commands=%d err=%v", attempt, meta, countRows(t, h.logs, "events"), countRows(t, h.logs, "commands"), err)
 		}
 	}

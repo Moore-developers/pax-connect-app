@@ -144,6 +144,10 @@ func TestClaudeBrowserEvidenceAcceptsOnlyFixedEndpointsAndValues(t *testing.T) {
 		{Kind: "claude_api_status", Target: "status.claude.com", State: "observed", Value: "operational", At: now},
 		{Kind: "claude_edge", Target: "claude.ai", State: "observed", Value: "IAD", At: now},
 		{Kind: "claude_protocol", Target: "claude.ai", State: "observed", Value: "HTTP/2 · TLS 1.3", At: now},
+		{Kind: "echo_chatgpt", Target: "chatgpt.com", State: "observed", Value: "1.1.1.1 · US", At: now},
+		{Kind: "chatgpt_edge", Target: "chatgpt.com", State: "observed", Value: "EWR", At: now},
+		{Kind: "chatgpt_protocol", Target: "chatgpt.com", State: "observed", Value: "HTTP/2 · TLS 1.3", At: now},
+		{Kind: "chatgpt_status", Target: "status.openai.com", State: "observed", Value: "operational", At: now},
 	}
 	if err := validateChecks(valid); err != nil {
 		t.Fatal(err)
@@ -156,9 +160,27 @@ func TestClaudeBrowserEvidenceAcceptsOnlyFixedEndpointsAndValues(t *testing.T) {
 		{Kind: "claude_home", Target: "claude.ai", State: "observed", Value: "opaque", At: now},
 		{Kind: "claude_edge", Target: "claude.ai", State: "observed", Value: "invalid", At: now},
 		{Kind: "claude_protocol", Target: "claude.ai", State: "observed", Value: "HTTP/2 · TLS 4.0", At: now},
+		{Kind: "chatgpt_status", Target: "status.openai.com", State: "observed", Value: "unknown", At: now},
 	} {
 		if validateChecks([]Check{invalid}) == nil {
 			t.Fatal("accepted invalid browser evidence", invalid)
+		}
+	}
+}
+
+func TestCSPAllowsEveryBrowserFetchTarget(t *testing.T) {
+	s := &Session{state: Snapshot{ID: "nonce"}, origin: "http://127.0.0.1:1234", path: "/secret/"}
+	r := httptest.NewRequest("GET", "http://127.0.0.1:1234/secret/", nil)
+	w := httptest.NewRecorder()
+	s.serve(context.Background(), w, r)
+	csp := w.Header().Get("Content-Security-Policy")
+	for kind, host := range browserTargets {
+		if strings.HasPrefix(kind, "rtc_") || host == "bash.ws" {
+			continue
+		}
+		origin := "https://" + host
+		if !strings.Contains(csp, origin) {
+			t.Fatalf("CSP connect-src is missing %s required by browser target %s; csp=%s", origin, kind, csp)
 		}
 	}
 }

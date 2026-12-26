@@ -34,7 +34,7 @@ func dnsPolicy(p config.RouteConfig, tun bool) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		compiled = config.ApplyFakeIPDNSRules(compiled, mode)
+		compiled = config.ApplyFakeIPDNSRulesForProxy(compiled, mode, library.ProxyIPv4Only)
 		for _, rule := range compiled {
 			rules = append(rules, rule)
 		}

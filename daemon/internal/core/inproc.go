@@ -87,6 +87,10 @@ func startInProcess(
 	s.conflict = h.conflict
 	s.physical = h.physical
 	if privileged {
+		s.dnsTakeover = h.dnsTakeover
+		if h.pfGuard != nil {
+			s.pfGuard = h.pfGuard(o.State)
+		}
 		if h.release != nil {
 			s.releaseProxy = func(ctx context.Context) error { return h.release(ctx, o.MixedPort) }
 		}
@@ -95,6 +99,9 @@ func startInProcess(
 		}
 		if err = h.cleanup(parentCtx, o.MixedPort); err != nil {
 			return nil, err
+		}
+		if s.pfGuard != nil {
+			_ = s.pfGuard.CleanupStale()
 		}
 	}
 
@@ -326,6 +333,12 @@ func (ip *InProcess) Close() error {
 		}
 		<-ip.loopDone
 		clearErr := ip.server.stop()
+		if ip.server != nil && ip.server.pfGuard != nil {
+			_ = ip.server.pfGuard.Close()
+		}
+		if ip.server != nil && ip.server.dnsTakeover != nil {
+			_ = ip.server.dnsTakeover.Close()
+		}
 		ip.runtime.Close()
 		if clearErr != nil && !errors.Is(clearErr, os.ErrClosed) {
 			ip.closeError = clearErr

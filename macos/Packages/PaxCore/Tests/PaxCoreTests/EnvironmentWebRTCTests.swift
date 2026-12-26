@@ -74,6 +74,21 @@ import Testing
       report(addresses: ["2606:4700::1"], checks: [physical("v4=9.9.9.9;v6=")]))
     #expect(missing.conclusion.contains("缺少同地址族网页出口"))
     #expect(missing.tone == .pending)
+    let ipv6Leak = verdict(
+      report(
+        addresses: ["2001:4860:0000::8888"],
+        checks: [physical("v4=9.9.9.9;v6=2001:4860::8888")]))
+    #expect(ipv6Leak.conclusion == "已发现公网地址泄露 · WebRTC 暴露本机真实 IP")
+    #expect(ipv6Leak.tone == .difference)
+  }
+  @Test("isPublicAddress 覆盖 link-local/ULA/doc/IPv4-mapped")
+  func publicAddressClassification() {
+    #expect(P.isPublicAddress("fe90::1") == false)
+    #expect(P.isPublicAddress("fc12::1") == false)
+    #expect(P.isPublicAddress("2001:db8::1") == false)
+    #expect(P.isPublicAddress("::ffff:192.168.1.5") == false)
+    #expect(P.isPublicAddress("::ffff:1.2.3.4") == true)
+    #expect(P.isPublicAddress("2606:4700::1") == true)
   }
   @Test("采集中：无线路证据时不下比较结论")
   func pendingCollecting() {

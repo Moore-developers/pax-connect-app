@@ -135,7 +135,7 @@ func TestCFDisplayedTestsPersistOutsideScan(t *testing.T) {
 						t.Fatal("explicit test changed old network evidence")
 					}
 				}
-				if action == "check" && (tcp.Load() != 3 || location.Load() != 0 || download.Load() != 0) || action == "locate" && (location.Load() != 1 || tcp.Load() != 0 || download.Load() != 0) || action == "download" && (tcp.Load() != 3 || download.Load() != 1 || location.Load() != 0) {
+				if action == "check" && (tcp.Load() != 3 || location.Load() != 0 || download.Load() != 0) || action == "locate" && (location.Load() != 1 || tcp.Load() != 0 || download.Load() != 0) || action == "download" && (tcp.Load() != 1 || download.Load() != 1 || location.Load() != 0) {
 					t.Fatal("wrong test scope", tcp.Load(), download.Load(), location.Load())
 				}
 			})

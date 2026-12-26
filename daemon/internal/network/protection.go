@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"os/exec"
 	"sort"
 	"strings"
@@ -92,6 +93,34 @@ func RouteInterface(ctx context.Context, target string) (string, error) {
 		return "", err
 	}
 	return res.Interface, nil
+}
+
+// PaxTUNInterface returns the active utun interface carrying Pax's fixed TUN
+// address prefix (172.29.231.1 or fdfe:dcba:9876::1), or "" when none is up.
+func PaxTUNInterface() (string, error) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return "", err
+	}
+	for _, iface := range ifaces {
+		if !strings.HasPrefix(iface.Name, "utun") || iface.Flags&net.FlagUp == 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ip, _, err := net.ParseCIDR(addr.String())
+			if err != nil || ip == nil {
+				continue
+			}
+			if ip.String() == "172.29.231.1" || ip.String() == "fdfe:dcba:9876::1" {
+				return iface.Name, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // macOS route can report ESRCH on stderr while exiting successfully.

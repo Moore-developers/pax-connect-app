@@ -16,10 +16,14 @@ import PaxUI
   private var observedBoundary: String?
   private var task: Task<Void, Never>?
   private var retainedOnClose = false
+  private let autoStart: Bool
+  private var didAutoStart = false
+  private var wasBusy = false
 
-  init(store: TrafficPathStore, connection: ConnectionStore? = nil) {
+  init(store: TrafficPathStore, connection: ConnectionStore? = nil, autoStart: Bool = false) {
     self.store = store
     self.connection = connection
+    self.autoStart = autoStart
     super.init(
       title: "线路诊断", subtitle: "检测当前 Mac 与浏览器的网络环境",
       size: PaxTheme.Routes.diagnosticWorkspace, style: .overview, symbol: "network")
@@ -50,8 +54,26 @@ import PaxUI
     observe()
     task = Task { [weak self, store] in
       await store.refresh()
-      self?.task = nil
+      guard let self else { return }
+      self.task = nil
+      if self.autoStart, !self.didAutoStart, let network = store.network,
+        !network.busy, network.currentEnvironment?.busy != true
+      {
+        self.didAutoStart = true
+        network.startAll()
+      }
     }
+  }
+
+  private func targetRouteName() -> String {
+    if let selectedID = connection?.routesStore?.selectedRouteID,
+      let route = connection?.routesStore?.routes.first(where: { $0.id == selectedID }),
+      !route.name.isEmpty
+    {
+      return route.name
+    }
+    if let current = connection?.currentRoute?.name, !current.isEmpty { return current }
+    return store.network?.report?.targetRouteName ?? ""
   }
 
   private func observe() {
@@ -77,14 +99,27 @@ import PaxUI
       "\(connection?.connectionGeneration ?? 0)|\(connection?.currentRoute?.id ?? "")|\(connection?.routesStore?.physicalEgress?.network ?? "")|\(connection?.routesStore?.selectedRouteID ?? "")|\(route?.configRevision ?? 0)|\(connection?.connection == .connected)"
     if let old = observedBoundary, old != boundary { network?.invalidate() }
     observedBoundary = boundary
+    let activeBusy = environment?.busy == true || network?.busy == true
+    let hasRecord = environment?.report != nil || network?.report != nil
+    let running = connection?.status == .protected || connection?.status == .degraded
+    let currentSessionKey = DashboardShieldProjection.sessionKey(
+      connectionGeneration: connection?.connectionGeneration ?? 0,
+      routeID: connection?.currentRoute?.id,
+      configRevision: connection?.currentRoute?.configRevision,
+      physicalNetwork: connection?.routesStore?.physicalEgress?.network,
+      running: running)
+    if wasBusy && !activeBusy && hasRecord {
+      network?.verifiedSessionKey = currentSessionKey
+    }
+    wasBusy = activeBusy
     refreshButton?.title =
-      network?.busy == true || environment?.busy == true
+      activeBusy
       ? self.interfaceCopy.text("interface_detail.605fca0de8")
-      : environment?.report == nil && network?.report == nil
+      : !hasRecord
         ? self.interfaceCopy.text("action.diagnostic.start")
         : self.interfaceCopy.text("interface_detail.a13550662f")
     refreshButton?.isEnabled = network != nil
-    refreshButton?.isLoading = network?.busy == true || environment?.busy == true
+    refreshButton?.isLoading = activeBusy
     let messages = [
       network?.message(context: interfaceCopy.context),
       environment?.message(context: interfaceCopy.context),
@@ -97,6 +132,8 @@ import PaxUI
         ? interfaceCopy.text("interface_detail.f4d97d29fd")
         : messages.joined(separator: interfaceCopy.context.language == .chinese ? "；" : "; "))
     pane.status.isHidden = false
+    workbench?.fallbackProxyMode = connection?.connection == .connected ? "rule" : "direct"
+    workbench?.activeRouteName = targetRouteName()
     workbench?.apply()
   }
   @objc private func recheck() {

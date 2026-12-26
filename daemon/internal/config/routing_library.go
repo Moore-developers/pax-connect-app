@@ -40,11 +40,14 @@ type RoutingPackage struct {
 
 // RoutingLibrary is the durable, revisioned local rule configuration.
 type RoutingLibrary struct {
-	WebRTC     bool              `json:"-"`
-	RouteNames map[string]string `json:"-"` // Runtime display names keyed by saved destination (route:<id>).
-	Schema     int
-	Revision   uint64
-	Packages   []RoutingPackage
+	WebRTC         bool              `json:"-"`
+	ProxyIPv4Only  bool              `json:"-"` // Active main proxy route lacks verified IPv6 egress.
+	DNSMode        string            `json:"-"` // Runtime DNS privacy mode ("balanced" | "strict").
+	RouteNames     map[string]string `json:"-"` // Runtime display names keyed by saved destination (route:<id>).
+	IPv4OnlyRoutes map[string]bool   `json:"-"` // Fixed destinations ("route:<id>") whose node lacks IPv6 egress.
+	Schema         int
+	Revision       uint64
+	Packages       []RoutingPackage
 }
 
 // RoutingApplication freezes a confirmed executable identity, including bundle-contained helpers.
@@ -74,6 +77,14 @@ func (l RoutingLibrary) Clone() RoutingLibrary {
 	data, _ := json.Marshal(l)
 	var next RoutingLibrary
 	_ = json.Unmarshal(data, &next)
+	next.ProxyIPv4Only = l.ProxyIPv4Only
+	next.DNSMode = l.DNSMode
+	if len(l.IPv4OnlyRoutes) > 0 {
+		next.IPv4OnlyRoutes = make(map[string]bool, len(l.IPv4OnlyRoutes))
+		for k, v := range l.IPv4OnlyRoutes {
+			next.IPv4OnlyRoutes[k] = v
+		}
+	}
 	return next
 }
 func (l RoutingLibrary) Validate() error {

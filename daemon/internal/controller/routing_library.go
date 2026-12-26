@@ -513,6 +513,8 @@ func (c *Controller) commitRoutingLibrary(ctx context.Context, next config.Routi
 		} else {
 			configured := next
 			configured.RouteNames = c.routingRouteNames()
+			configured.IPv4OnlyRoutes = c.ipv4OnlyRouteDestinations(ctx)
+			configured.ProxyIPv4Only = c.isRouteIPv4Only(ctx, c.routes.catalog.SelectedID)
 			failure = runtime.UpdateRouting(ctx, configured, apps, tags)
 			if failure != nil && failure.Error() == "routing_refresh_required" && c.proxy != nil && c.proxy.running.valid() {
 				o.library = next
@@ -558,6 +560,7 @@ func (c *Controller) commitRoutingLibrary(ctx context.Context, next config.Routi
 	}
 	o.library = next
 	o.apps = apps
+	c.enqueueFixedRouteChecks(ctx, old, next)
 	return nil
 }
 

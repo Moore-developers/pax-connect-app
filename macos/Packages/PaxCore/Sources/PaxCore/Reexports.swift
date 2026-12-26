@@ -149,6 +149,7 @@ public typealias EventSection = PaxClient.EventSection
 public typealias EventField = PaxClient.EventField
 
 public typealias NetworkPrivacy = PaxClient.NetworkPrivacy
+public typealias ExternalTUN = PaxClient.ExternalTUN
 
 public typealias AIServiceSource = PaxClient.AIServiceSource
 public typealias AIClient = PaxClient.AIClient

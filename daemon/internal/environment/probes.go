@@ -82,6 +82,19 @@ var dnsIDPattern = regexp.MustCompile(`^[a-zA-Z0-9]{8,64}$`)
 
 func dnsID(ctx context.Context, client measurement.Client) (string, error) {
 	body, err := readBody(ctx, client, "https://bash.ws/id")
+	if err != nil {
+		code := probeError(err)
+		if (code == "target_connection_reset" || code == "target_connection_closed") && ctx.Err() == nil {
+			timer := time.NewTimer(150 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return "", ctx.Err()
+			case <-timer.C:
+			}
+			body, err = readBody(ctx, client, "https://bash.ws/id")
+		}
+	}
 	id := strings.TrimSpace(string(body))
 	if err != nil {
 		return "", err
@@ -168,7 +181,7 @@ func macSample(ctx context.Context, client measurement.Client, provider Evidence
 		queries.Wait()
 		query.DurationMS = uint64(time.Since(started).Milliseconds())
 		dnsChecks = append(dnsChecks, query)
-		timer := time.NewTimer(time.Second)
+		timer := time.NewTimer(300 * time.Millisecond)
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
@@ -177,7 +190,7 @@ func macSample(ctx context.Context, client measurement.Client, provider Evidence
 		case <-timer.C:
 		}
 		var result Check
-		sample.Resolvers, result = dnsResultCheck(ctx, client, id)
+		sample.Resolvers, result = dnsResultCheckWithRetry(ctx, client, id)
 		sample.DNSError = result.ErrorCode
 		dnsChecks = append(dnsChecks, result)
 		dnsChecks = append(dnsChecks, collectDNSPath(ctx, provider, names, query.At, time.Now())...)

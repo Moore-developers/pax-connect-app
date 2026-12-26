@@ -49,7 +49,7 @@ import Observation
     requestWithPresentation: (
       @Sendable (String, String, BrowserPresentation?) async throws -> EnvironmentDiagnosticReport
     )? = nil,
-    pollInterval: Duration = .seconds(1)
+    pollInterval: Duration = .milliseconds(250)
   ) {
     self.history = history
     self.scanLocation = scanLocation

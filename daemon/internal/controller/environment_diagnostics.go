@@ -27,7 +27,8 @@ func (c *Controller) InspectEnvironment(ctx context.Context, req *pb.Environment
 				return nil, status.Error(codes.InvalidArgument, "browser_presentation_invalid")
 			}
 		}
-		admit := func() (*pb.OperationAck, error) { return c.startEnvironment(presentation) }
+		proxyMode := c.captureEnvironmentProxyMode(ctx)
+		admit := func() (*pb.OperationAck, error) { return c.startEnvironment(presentation, proxyMode) }
 		var ack *pb.OperationAck
 		var err error
 		if req.Context != nil {
@@ -57,12 +58,15 @@ func (c *Controller) InspectEnvironment(ctx context.Context, req *pb.Environment
 			c.environmentMu.Unlock()
 			return nil, err
 		}
+		proxyMode := c.environmentProxyMode
 		c.environmentSources = "app"
 		c.environmentMu.Unlock()
 		defer func() { c.environmentMu.Lock(); c.environmentSources = ""; c.environmentMu.Unlock() }()
 		bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		return environmentReportProto(session.RetrySources(bounded)), nil
+		report := environmentReportProto(session.RetrySources(bounded))
+		report.ProxyMode = proxyMode
+		return report, nil
 	}
 	defer c.environmentMu.Unlock()
 	switch req.Action {
@@ -80,9 +84,48 @@ func (c *Controller) environmentReportLocked() *pb.EnvironmentDiagnosticReport {
 	result := environmentReportProto(value)
 	result.OperationId = c.environmentOperation
 	result.ExpiresAt = timestamppb.New(value.At.Add(45 * time.Second))
+	result.ProxyMode = c.environmentProxyMode
 	return result
 }
-func (c *Controller) startEnvironment(presentation *environment.Presentation) (*pb.OperationAck, error) {
+
+func (c *Controller) captureEnvironmentProxyMode(ctx context.Context) string {
+	c.mu.Lock()
+	protected := c.current != nil && c.current.Status != pb.ProtectionStatus_PROTECTION_STATUS_OFF
+	c.mu.Unlock()
+	if !protected {
+		return "direct"
+	}
+	mode := "rule"
+	if c.routing == nil || c.proxy == nil {
+		return mode
+	}
+	_ = c.query(ctx, func(context.Context) {
+		if c.routing.loadError != nil {
+			return
+		}
+		hasDomesticDirect := false
+		for _, pkg := range c.routing.library.Packages {
+			if pkg.Kind != "geo" && pkg.ID != "geo" {
+				continue
+			}
+			if !pkg.Enabled {
+				break
+			}
+			for _, rule := range pkg.Rules {
+				if (rule.ID == "geosite-cn" || rule.ID == "geoip-cn") && rule.Enabled && rule.Destination == "direct" {
+					hasDomesticDirect = true
+					break
+				}
+			}
+		}
+		if !hasDomesticDirect {
+			mode = "global"
+		}
+	})
+	return mode
+}
+
+func (c *Controller) startEnvironment(presentation *environment.Presentation, proxyMode string) (*pb.OperationAck, error) {
 	c.environmentMu.Lock()
 	defer c.environmentMu.Unlock()
 	if c.tests == nil {
@@ -104,6 +147,7 @@ func (c *Controller) startEnvironment(presentation *environment.Presentation) (*
 		report.BrowserUrl = ""
 		report.OperationId = id
 		report.ExpiresAt = timestamppb.New(value.At.Add(45 * time.Second))
+		report.ProxyMode = proxyMode
 		var err error
 		if value.Cancelled {
 			err = status.Error(codes.Canceled, "operation_cancelled")
@@ -114,7 +158,7 @@ func (c *Controller) startEnvironment(presentation *environment.Presentation) (*
 		session.Close()
 		return nil, err
 	}
-	c.environmentSession, c.environmentOperation = session, ack.OperationId
+	c.environmentSession, c.environmentOperation, c.environmentProxyMode = session, ack.OperationId, proxyMode
 	return ack, nil
 }
 func environmentReportProto(value environment.Snapshot) *pb.EnvironmentDiagnosticReport {

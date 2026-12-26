@@ -319,3 +319,30 @@ func TestDirectSQLiteAllowedWithAppBundle(t *testing.T) {
 		t.Fatal("explicit --socket without data dir must not read host SQLite")
 	}
 }
+
+func TestExtractMCPDiagPurity(t *testing.T) {
+	got := extractMCPDiagPurity(map[string]any{
+		"networkDiagnostic": map[string]any{
+			"score":        float64(72),
+			"scoreModel":   "pax.purity.v1",
+			"scoreCeiling": float64(78),
+			"facts": []any{
+				map[string]any{"group": "score_bill", "label": "datacenter_range|机房段", "value": "-15", "source": "ipquery", "state": "hit"},
+				map[string]any{"group": "risk", "label": "VPN", "value": "匿名", "source": "ipquery", "state": "clear"},
+			},
+		},
+	})
+	if got["score"] != 72 || got["tier"] != "中性" {
+		t.Fatalf("unexpected purity summary: %+v", got)
+	}
+	bill, _ := got["bill"].([]map[string]any)
+	if len(bill) != 1 || bill[0]["value"] != "-15" {
+		t.Fatalf("unexpected bill items: %+v", bill)
+	}
+	unscored := extractMCPDiagPurity(map[string]any{
+		"networkDiagnostic": map[string]any{"scoreModel": "pax.purity.v1"},
+	})
+	if unscored["score"] != nil || unscored["tier"] != "资料不足" {
+		t.Fatalf("expected unscored tier, got %+v", unscored)
+	}
+}

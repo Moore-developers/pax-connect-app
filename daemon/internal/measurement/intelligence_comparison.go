@@ -18,7 +18,7 @@ func comparisonTarget(provider exitProvider, ip string) string {
 	switch provider.id {
 	case "ip2location.io":
 		return provider.endpoint + "?ip=" + url.QueryEscape(ip)
-	case "ripestat":
+	case "ripestat", "ripestat-rir":
 		return provider.endpoint + "?resource=" + url.QueryEscape(ip)
 	case "ipapi.is":
 		return providerTarget(provider, ip)
@@ -37,6 +37,9 @@ func parseRouteComparison(id string, body []byte, expected netip.Addr) NetworkDi
 	report := NetworkDiagnosticReport{}
 	if id == "ripestat" {
 		return parseRIPEstat(object, source, expected)
+	}
+	if id == "ripestat-rir" {
+		return parseRIPEstatRIR(object, expected)
 	}
 	ip := textField(object, "ip")
 	source.Country = countryCode(textField(object, "country_code"))
@@ -62,9 +65,30 @@ func parseRouteComparison(id string, body []byte, expected netip.Addr) NetworkDi
 		}
 		if asn := comparisonObject(object, "asn"); asn != nil {
 			source.ASN = comparisonASN(asn["asn"])
+			if regCC := countryCode(textField(asn, "country")); regCC != "" {
+				report.Facts = append(report.Facts, NetworkDiagnosticFact{
+					Group: "registration", Label: "登记国家", Value: regCC,
+					Source: source.Name, State: "information", ProviderID: source.ProviderID,
+				})
+			}
 		}
 		if company := comparisonObject(object, "company"); company != nil {
 			source.Org = textField(company, "name")
+		}
+		addComparisonRisk(&report, source, "代理", object["is_proxy"])
+		addComparisonRisk(&report, source, "VPN", object["is_vpn"])
+		addComparisonRisk(&report, source, "Tor", object["is_tor"])
+		addComparisonRisk(&report, source, "机房 IP", object["is_datacenter"])
+		addComparisonRisk(&report, source, "移动网络", object["is_mobile"])
+		addComparisonRisk(&report, source, "滥用标记", object["is_abuser"])
+		if mob, _ := object["is_mobile"].(bool); mob {
+			report.IPType = "mobile"
+		} else if dc, ok := object["is_datacenter"].(bool); ok {
+			if dc {
+				report.IPType = "hosting"
+			} else {
+				report.IPType = "isp"
+			}
 		}
 	case "proxycheck.io":
 		if textField(object, "status") != "ok" && textField(object, "status") != "warning" {
@@ -139,6 +163,34 @@ func parseRIPEstat(object map[string]any, source NetworkDiagnosticSource, expect
 			Source: source.Name, State: "information", ProviderID: source.ProviderID,
 		}},
 	}
+}
+
+func parseRIPEstatRIR(object map[string]any, expected netip.Addr) NetworkDiagnosticReport {
+	invalid := NetworkDiagnosticReport{ProviderError: "provider_response_invalid"}
+	if textField(object, "status") != "ok" {
+		return invalid
+	}
+	data := comparisonObject(object, "data")
+	items, _ := data["located_resources"].([]any)
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		cc := countryCode(textField(item, "location"))
+		if cc == "" {
+			continue
+		}
+		if res := textField(item, "resource"); res != "" {
+			if prefix, err := netip.ParsePrefix(res); err == nil && !prefix.Contains(expected) {
+				continue
+			}
+		}
+		return NetworkDiagnosticReport{
+			Facts: []NetworkDiagnosticFact{{
+				Group: "registration", Label: "登记国家", Value: cc,
+				Source: "RIPEstat", State: "information", ProviderID: "ripestat-rir",
+			}},
+		}
+	}
+	return invalid
 }
 
 func comparisonObject(object map[string]any, key string) map[string]any {

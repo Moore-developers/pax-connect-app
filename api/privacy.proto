@@ -22,7 +22,7 @@ message UpdateSettingsRequest {
 }
 
 // Saved intent; changes apply on next explicit proxy activation.
-message NetworkPrivacy { uint64 revision=1; string dns_mode=2; bool webrtc=3; OperationContext context=4; }
+message NetworkPrivacy { uint64 revision=1; string dns_mode=2; bool webrtc=3; OperationContext context=4; bool bypass_guard=5; }
 
 // Bytes use decimal units. Only one of hour/two_hours is selected by medium_seconds.
 message TrafficAlertRule { bool enabled=1; uint64 upload=2; uint64 download=3; }

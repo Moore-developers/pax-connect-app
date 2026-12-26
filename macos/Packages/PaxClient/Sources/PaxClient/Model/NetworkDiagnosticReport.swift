@@ -24,7 +24,7 @@ public struct NetworkDiagnosticReport: Sendable, Equatable, Codable {
   }
   public struct Probe: Sendable, Equatable, Codable {
     public let target: String
-    public let state, stage, redirectHost: String?
+    public let state, stage, redirectHost, edgeCode: String?
     public let attempt, httpStatus: UInt32
     public let durationMS: UInt64
     public let errorCode: String
@@ -114,6 +114,7 @@ public struct NetworkDiagnosticReport: Sendable, Equatable, Codable {
     probes = p.probes.map {
       Probe(
         target: $0.target, state: $0.state, stage: $0.stage, redirectHost: $0.redirectHost,
+        edgeCode: $0.edgeCode.isEmpty ? nil : $0.edgeCode,
         attempt: $0.attempt, httpStatus: $0.httpStatus,
         durationMS: $0.durationMs, errorCode: $0.errorCode,
         expectedResponse: $0.expectedResponse, at: $0.hasAt ? $0.at.date : nil)

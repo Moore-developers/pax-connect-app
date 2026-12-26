@@ -34,6 +34,7 @@ const (
 	FrameMsgVerifyCurrentPath uint16 = 10
 	FrameMsgIdentifyTUNOwner  uint16 = 11
 	FrameMsgSubscribeLive     uint16 = 12  // Client sets live push subscription bitmask (1B: bit0=LiveTick 1Hz, bit1=LiveObservations 250ms)
+	FrameMsgSetBypassGuard    uint16 = 13
 	FrameMsgCoreEvent         uint16 = 100 // Server-initiated push (ReqID == 0): serialized HelloResponse status update
 	FrameMsgLiveTick          uint16 = 101 // Server-initiated push (ReqID == 0): 1Hz JSON LiveTickFrame
 	FrameMsgLiveObservations  uint16 = 102 // Server-initiated push (ReqID == 0): 250ms coalesced JSON LiveObservationBatchFrame
@@ -170,6 +171,11 @@ func NewFrameHandler(srv pb.PaxCoreServer) ipc.FrameHandler {
 			var req pb.SetPausedRequest
 			if err = proto.Unmarshal(payload, &req); err == nil {
 				resp, err = srv.SetPaused(ctx, &req)
+			}
+		case FrameMsgSetBypassGuard:
+			var req pb.SetBypassGuardRequest
+			if err = proto.Unmarshal(payload, &req); err == nil {
+				resp, err = srv.SetBypassGuard(ctx, &req)
 			}
 		case FrameMsgShutdown:
 			resp, err = srv.Shutdown(ctx, &emptypb.Empty{})

@@ -30,14 +30,14 @@ func TestRouteComparisonUsesSixExactIPRequests(t *testing.T) {
 	})
 	q := NewExitLookup()
 	base := q.DiagnoseIP(context.Background(), client, ip, "environment/one")
-	if len(base.Providers) != 3 {
+	if len(base.Providers) != 4 {
 		t.Fatal("current environment unexpectedly queried new providers", base.Providers)
 	}
 	report := q.DiagnoseRouteIP(context.Background(), client, ip, "route/epoch")
-	if len(report.Providers) != 9 || len(report.Sources) != 8 || report.ProviderError != "" {
+	if len(report.Providers) != 10 || len(report.Sources) != 8 || report.ProviderError != "" {
 		t.Fatal(report.Providers, report.Sources)
 	}
-	for _, p := range report.Providers[3:] {
+	for _, p := range report.Providers[4:] {
 		if p.State != "observed" || p.QueryIP != ip || p.HTTPStatus != 200 {
 			t.Fatal(p)
 		}

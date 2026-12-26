@@ -57,7 +57,10 @@ func (c *Controller) applyCore(ctx context.Context, p config.RouteConfig) error 
 		}
 		l := c.routing.library.Clone()
 		l.WebRTC = p.NetworkPrivacy.WebRTC
+		l.DNSMode = p.NetworkPrivacy.DNSMode
 		l.RouteNames = c.routingRouteNames()
+		l.IPv4OnlyRoutes = c.ipv4OnlyRouteDestinations(ctx)
+		l.ProxyIPv4Only = c.isRouteIPv4Only(ctx, p.ID)
 		p.Routing = &l
 		p.RoutingApplications = c.routing.apps
 		if len(p.RoutingApplications) == 0 && libraryHasEnabledApplicationRule(l) {
@@ -65,13 +68,21 @@ func (c *Controller) applyCore(ctx context.Context, p config.RouteConfig) error 
 			c.routing.apps = p.RoutingApplications
 		}
 	}
+	var applyErr error
 	if core, ok := c.coreSession.(catalogCore); ok {
 		profiles := c.coreProfiles(ctx)
 		c.rememberHistoryRoute(p)
-		return core.ApplyCatalog(ctx, profiles, p)
+		applyErr = core.ApplyCatalog(ctx, profiles, p)
+	} else {
+		c.rememberHistoryRoute(p)
+		applyErr = c.coreSession.Apply(ctx, p)
 	}
-	c.rememberHistoryRoute(p)
-	return c.coreSession.Apply(ctx, p)
+	if applyErr == nil && c.privacy != nil && c.privacy.failure == nil {
+		c.mu.Lock()
+		c.current.ActivePrivacy = privacyProto(p.NetworkPrivacy)
+		c.mu.Unlock()
+	}
+	return applyErr
 }
 
 func hasPublishedRouteLocked(routes []*pb.NodeProfile, id string) bool {
@@ -201,6 +212,9 @@ func (c *Controller) selectCoreRouteWithID(ctx context.Context, operation string
 	c.markOperationCommitted(operation)
 	c.routes.catalog = next
 	c.bindCurrentPath(p)
+	if !reloaded && c.isRouteIPv4Only(ctx, old.SelectedID) != c.isRouteIPv4Only(ctx, p.ID) {
+		c.refreshActiveFixedRouteDNS(ctx)
+	}
 	reason := "protection_unverified"
 	if err != nil {
 		reason = "route_connections_pending"

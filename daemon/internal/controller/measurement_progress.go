@@ -15,16 +15,19 @@ func (c *Controller) exitPoolProto() *paxv1.ExitPoolState {
 	s := c.exits.Snapshot()
 	return &paxv1.ExitPoolState{ConfiguredLimit: uint32(s.ConfiguredLimit), InFlight: uint32(s.InFlight), Queued: uint32(s.Queued), Retrying: uint32(s.Retrying), AvailableProviders: uint32(s.AvailableProviders), TotalProviders: uint32(s.TotalProviders), At: timestamppb.New(s.At)}
 }
-func (c *Controller) reportRouteLatency(owner *testOwner, routeID, operation string, revision uint64, network string, value config.RouteMeasurement) {
+func (c *Controller) reportRouteLatency(owner *testOwner, routeID, operation string, revision uint64, network string, value config.RouteMeasurement, nextPhase paxv1.RouteMeasurementPhase) {
 	if owner.lifetime.Err() != nil {
 		return
+	}
+	if nextPhase == paxv1.RouteMeasurementPhase_ROUTE_MEASUREMENT_PHASE_UNSPECIFIED {
+		nextPhase = paxv1.RouteMeasurementPhase_ROUTE_MEASUREMENT_PHASE_LATENCY
 	}
 	owner.mu.Lock()
 	if owner.active[routeID] != operation {
 		owner.mu.Unlock()
 		return
 	}
-	owner.progress[routeID] = &paxv1.RouteMeasurementProgress{RouteId: routeID, OperationId: operation, TestedConfigRevision: revision, Network: network, Phase: paxv1.RouteMeasurementPhase_ROUTE_MEASUREMENT_PHASE_LATENCY, UpdatedAt: timestamppb.Now(), LatencyResult: &paxv1.RouteTestSummary{At: timestamppb.Now(), Success: true, DurationMs: uint32(value.Duration.Milliseconds()), TestedConfigRevision: revision, ColdMs: uint32(value.Cold.Milliseconds()), StableMs: uint32(value.Stable.Milliseconds()), StableSamples: value.StableSamples, StableError: value.StableError, Method: value.Method, TestTarget: value.TestTarget}}
+	owner.progress[routeID] = &paxv1.RouteMeasurementProgress{RouteId: routeID, OperationId: operation, TestedConfigRevision: revision, Network: network, Phase: nextPhase, UpdatedAt: timestamppb.Now(), LatencyResult: &paxv1.RouteTestSummary{At: timestamppb.Now(), Success: true, DurationMs: uint32(value.Duration.Milliseconds()), TestedConfigRevision: revision, ColdMs: uint32(value.Cold.Milliseconds()), StableMs: uint32(value.Stable.Milliseconds()), StableSamples: value.StableSamples, StableError: value.StableError, Method: value.Method, TestTarget: value.TestTarget}}
 	owner.mu.Unlock()
 	c.scheduleMeasurementPublish()
 }

@@ -6,8 +6,21 @@ private struct DashboardRouteInput: Equatable {
   var route: NodeProfile?
   var source: String
   var running: Bool
+  var status: ProtectionStatus
   var connected: Bool
   var session: UInt64
+  var connectionGeneration: UInt64
+  var savedPrivacy: NetworkPrivacy?
+  var activePrivacy: NetworkPrivacy?
+  var externalTUN: ExternalTUN?
+  var activeTLS: ActiveTLS?
+  var degradedReasonCode: String
+  var degradedCodes: [String]
+  var pathCheckState: String
+  var physicalNetwork: String
+  var diagnosticSessionKey: String
+  var diagnosticReportAt: Date?
+  var envReportAt: Date?
 }
 private struct DashboardTodayInput: Equatable {
   var snapshot: TrafficSnapshot?
@@ -89,10 +102,24 @@ extension WorkbenchDashboardViewController {
     observeRegion("route") { [weak self] in
       let running = connection.status == .protected || connection.status == .degraded
       let route = self?.overviewRoute(routes: routes, connection: connection, running: running)
+      let diag = connection.trafficPathStore?.network
       return DashboardRouteInput(
         route: route, source: route.map { routes.sourceName($0.sourceID) } ?? "",
-        running: running, connected: connection.connection == .connected,
-        session: telemetry.sessionGeneration)
+        running: running, status: connection.status,
+        connected: connection.connection == .connected,
+        session: telemetry.sessionGeneration,
+        connectionGeneration: connection.connectionGeneration,
+        savedPrivacy: connection.savedPrivacy,
+        activePrivacy: connection.activePrivacy,
+        externalTUN: connection.externalTUN,
+        activeTLS: connection.activeTLS,
+        degradedReasonCode: connection.degradedReason?.code ?? "",
+        degradedCodes: connection.degradedReasons.map(\.code),
+        pathCheckState: connection.currentPathCheck.state,
+        physicalNetwork: routes.physicalEgress?.network ?? "",
+        diagnosticSessionKey: diag?.verifiedSessionKey ?? "",
+        diagnosticReportAt: diag?.report?.at,
+        envReportAt: diag?.currentEnvironment?.report?.at)
     } apply: { [weak self] old, next in
       guard let self else { return }
       if old?.session != next.session {

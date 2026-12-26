@@ -136,6 +136,7 @@ type ApplyProfileRequest struct {
 	ProfileJson    string                 `protobuf:"bytes,1,opt,name=profile_json,json=profileJson,proto3" json:"profile_json,omitempty"`
 	Revision       uint64                 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	RoutingSources []string               `protobuf:"bytes,3,rep,name=routing_sources,json=routingSources,proto3" json:"routing_sources,omitempty"`
+	BypassGuard    bool                   `protobuf:"varint,4,opt,name=bypass_guard,json=bypassGuard,proto3" json:"bypass_guard,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -189,6 +190,13 @@ func (x *ApplyProfileRequest) GetRoutingSources() []string {
 		return x.RoutingSources
 	}
 	return nil
+}
+
+func (x *ApplyProfileRequest) GetBypassGuard() bool {
+	if x != nil {
+		return x.BypassGuard
+	}
+	return false
 }
 
 type ApplyProfileResponse struct {
@@ -511,6 +519,50 @@ func (x *SetPausedRequest) GetSequence() uint64 {
 	return 0
 }
 
+type SetBypassGuardRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetBypassGuardRequest) Reset() {
+	*x = SetBypassGuardRequest{}
+	mi := &file_pax_core_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetBypassGuardRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetBypassGuardRequest) ProtoMessage() {}
+
+func (x *SetBypassGuardRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pax_core_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetBypassGuardRequest.ProtoReflect.Descriptor instead.
+func (*SetBypassGuardRequest) Descriptor() ([]byte, []int) {
+	return file_pax_core_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SetBypassGuardRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
 type UsageCounter struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Tag           string                 `protobuf:"bytes,1,opt,name=tag,proto3" json:"tag,omitempty"`
@@ -523,7 +575,7 @@ type UsageCounter struct {
 
 func (x *UsageCounter) Reset() {
 	*x = UsageCounter{}
-	mi := &file_pax_core_proto_msgTypes[8]
+	mi := &file_pax_core_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -535,7 +587,7 @@ func (x *UsageCounter) String() string {
 func (*UsageCounter) ProtoMessage() {}
 
 func (x *UsageCounter) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_core_proto_msgTypes[8]
+	mi := &file_pax_core_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -548,7 +600,7 @@ func (x *UsageCounter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageCounter.ProtoReflect.Descriptor instead.
 func (*UsageCounter) Descriptor() ([]byte, []int) {
-	return file_pax_core_proto_rawDescGZIP(), []int{8}
+	return file_pax_core_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UsageCounter) GetTag() string {
@@ -593,7 +645,7 @@ type UsageSnapshot struct {
 
 func (x *UsageSnapshot) Reset() {
 	*x = UsageSnapshot{}
-	mi := &file_pax_core_proto_msgTypes[9]
+	mi := &file_pax_core_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -605,7 +657,7 @@ func (x *UsageSnapshot) String() string {
 func (*UsageSnapshot) ProtoMessage() {}
 
 func (x *UsageSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_core_proto_msgTypes[9]
+	mi := &file_pax_core_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -618,7 +670,7 @@ func (x *UsageSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageSnapshot.ProtoReflect.Descriptor instead.
 func (*UsageSnapshot) Descriptor() ([]byte, []int) {
-	return file_pax_core_proto_rawDescGZIP(), []int{9}
+	return file_pax_core_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *UsageSnapshot) GetSession() string {
@@ -678,7 +730,7 @@ type DNSFactProto struct {
 
 func (x *DNSFactProto) Reset() {
 	*x = DNSFactProto{}
-	mi := &file_pax_core_proto_msgTypes[10]
+	mi := &file_pax_core_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -690,7 +742,7 @@ func (x *DNSFactProto) String() string {
 func (*DNSFactProto) ProtoMessage() {}
 
 func (x *DNSFactProto) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_core_proto_msgTypes[10]
+	mi := &file_pax_core_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -703,7 +755,7 @@ func (x *DNSFactProto) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DNSFactProto.ProtoReflect.Descriptor instead.
 func (*DNSFactProto) Descriptor() ([]byte, []int) {
-	return file_pax_core_proto_rawDescGZIP(), []int{10}
+	return file_pax_core_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DNSFactProto) GetUpstream() string {
@@ -794,7 +846,7 @@ type FlowFactProto struct {
 
 func (x *FlowFactProto) Reset() {
 	*x = FlowFactProto{}
-	mi := &file_pax_core_proto_msgTypes[11]
+	mi := &file_pax_core_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -806,7 +858,7 @@ func (x *FlowFactProto) String() string {
 func (*FlowFactProto) ProtoMessage() {}
 
 func (x *FlowFactProto) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_core_proto_msgTypes[11]
+	mi := &file_pax_core_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -819,7 +871,7 @@ func (x *FlowFactProto) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FlowFactProto.ProtoReflect.Descriptor instead.
 func (*FlowFactProto) Descriptor() ([]byte, []int) {
-	return file_pax_core_proto_rawDescGZIP(), []int{11}
+	return file_pax_core_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *FlowFactProto) GetRoutingMatchedAtUnixNano() int64 {
@@ -1057,7 +1109,7 @@ type ObservationProto struct {
 
 func (x *ObservationProto) Reset() {
 	*x = ObservationProto{}
-	mi := &file_pax_core_proto_msgTypes[12]
+	mi := &file_pax_core_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1069,7 +1121,7 @@ func (x *ObservationProto) String() string {
 func (*ObservationProto) ProtoMessage() {}
 
 func (x *ObservationProto) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_core_proto_msgTypes[12]
+	mi := &file_pax_core_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1082,7 +1134,7 @@ func (x *ObservationProto) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservationProto.ProtoReflect.Descriptor instead.
 func (*ObservationProto) Descriptor() ([]byte, []int) {
-	return file_pax_core_proto_rawDescGZIP(), []int{12}
+	return file_pax_core_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ObservationProto) GetSession() string {
@@ -1169,7 +1221,7 @@ type ObservationRequest struct {
 
 func (x *ObservationRequest) Reset() {
 	*x = ObservationRequest{}
-	mi := &file_pax_core_proto_msgTypes[13]
+	mi := &file_pax_core_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1181,7 +1233,7 @@ func (x *ObservationRequest) String() string {
 func (*ObservationRequest) ProtoMessage() {}
 
 func (x *ObservationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_core_proto_msgTypes[13]
+	mi := &file_pax_core_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1194,7 +1246,7 @@ func (x *ObservationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservationRequest.ProtoReflect.Descriptor instead.
 func (*ObservationRequest) Descriptor() ([]byte, []int) {
-	return file_pax_core_proto_rawDescGZIP(), []int{13}
+	return file_pax_core_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ObservationRequest) GetSession() string {
@@ -1253,7 +1305,7 @@ type ObservationBatch struct {
 
 func (x *ObservationBatch) Reset() {
 	*x = ObservationBatch{}
-	mi := &file_pax_core_proto_msgTypes[14]
+	mi := &file_pax_core_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1265,7 +1317,7 @@ func (x *ObservationBatch) String() string {
 func (*ObservationBatch) ProtoMessage() {}
 
 func (x *ObservationBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_core_proto_msgTypes[14]
+	mi := &file_pax_core_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1278,7 +1330,7 @@ func (x *ObservationBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservationBatch.ProtoReflect.Descriptor instead.
 func (*ObservationBatch) Descriptor() ([]byte, []int) {
-	return file_pax_core_proto_rawDescGZIP(), []int{14}
+	return file_pax_core_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ObservationBatch) GetSession() string {
@@ -1385,7 +1437,7 @@ type CurrentPathRequest struct {
 
 func (x *CurrentPathRequest) Reset() {
 	*x = CurrentPathRequest{}
-	mi := &file_pax_core_proto_msgTypes[15]
+	mi := &file_pax_core_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1397,7 +1449,7 @@ func (x *CurrentPathRequest) String() string {
 func (*CurrentPathRequest) ProtoMessage() {}
 
 func (x *CurrentPathRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_core_proto_msgTypes[15]
+	mi := &file_pax_core_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1410,7 +1462,7 @@ func (x *CurrentPathRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CurrentPathRequest.ProtoReflect.Descriptor instead.
 func (*CurrentPathRequest) Descriptor() ([]byte, []int) {
-	return file_pax_core_proto_rawDescGZIP(), []int{15}
+	return file_pax_core_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CurrentPathRequest) GetCheckId() string {
@@ -1464,7 +1516,7 @@ type CurrentPathResult struct {
 
 func (x *CurrentPathResult) Reset() {
 	*x = CurrentPathResult{}
-	mi := &file_pax_core_proto_msgTypes[16]
+	mi := &file_pax_core_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1476,7 +1528,7 @@ func (x *CurrentPathResult) String() string {
 func (*CurrentPathResult) ProtoMessage() {}
 
 func (x *CurrentPathResult) ProtoReflect() protoreflect.Message {
-	mi := &file_pax_core_proto_msgTypes[16]
+	mi := &file_pax_core_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1489,7 +1541,7 @@ func (x *CurrentPathResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CurrentPathResult.ProtoReflect.Descriptor instead.
 func (*CurrentPathResult) Descriptor() ([]byte, []int) {
-	return file_pax_core_proto_rawDescGZIP(), []int{16}
+	return file_pax_core_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CurrentPathResult) GetCheckId() string {
@@ -1562,11 +1614,12 @@ const file_pax_core_proto_rawDesc = "" +
 	"\tinterface\x18\x06 \x01(\tR\tinterface\x12!\n" +
 	"\fselected_tag\x18\a \x01(\tR\vselectedTag\x12'\n" +
 	"\x0fruntime_session\x18\b \x01(\tR\x0eruntimeSession\x12'\n" +
-	"\x0fruntime_version\x18\t \x01(\x04R\x0eruntimeVersion\"}\n" +
+	"\x0fruntime_version\x18\t \x01(\x04R\x0eruntimeVersion\"\xa0\x01\n" +
 	"\x13ApplyProfileRequest\x12!\n" +
 	"\fprofile_json\x18\x01 \x01(\tR\vprofileJson\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12'\n" +
-	"\x0frouting_sources\x18\x03 \x03(\tR\x0eroutingSources\"2\n" +
+	"\x0frouting_sources\x18\x03 \x03(\tR\x0eroutingSources\x12!\n" +
+	"\fbypass_guard\x18\x04 \x01(\bR\vbypassGuard\"2\n" +
 	"\x14ApplyProfileResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\"7\n" +
 	"\x17IdentifyTUNOwnerRequest\x12\x1c\n" +
@@ -1585,7 +1638,9 @@ const file_pax_core_proto_rawDesc = "" +
 	"\x16old_connections_closed\x18\x02 \x01(\bR\x14oldConnectionsClosed\"F\n" +
 	"\x10SetPausedRequest\x12\x16\n" +
 	"\x06paused\x18\x01 \x01(\bR\x06paused\x12\x1a\n" +
-	"\bsequence\x18\x02 \x01(\x04R\bsequence\"v\n" +
+	"\bsequence\x18\x02 \x01(\x04R\bsequence\"1\n" +
+	"\x15SetBypassGuardRequest\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\"v\n" +
 	"\fUsageCounter\x12\x10\n" +
 	"\x03tag\x18\x01 \x01(\tR\x03tag\x12\x16\n" +
 	"\x06upload\x18\x02 \x01(\x04R\x06upload\x12\x1a\n" +
@@ -1699,7 +1754,7 @@ const file_pax_core_proto_rawDesc = "" +
 	"\fcore_session\x18\x05 \x01(\tR\vcoreSession\x12'\n" +
 	"\x0fruntime_version\x18\x06 \x01(\x04R\x0eruntimeVersion\x12,\n" +
 	"\x12started_unix_milli\x18\a \x01(\x03R\x10startedUnixMilli\x120\n" +
-	"\x14completed_unix_milli\x18\b \x01(\x03R\x12completedUnixMilli2\xa7\a\n" +
+	"\x14completed_unix_milli\x18\b \x01(\x03R\x12completedUnixMilli2\xf5\a\n" +
 	"\aPaxCore\x12T\n" +
 	"\x11VerifyCurrentPath\x12\x1f.pax.core.v1.CurrentPathRequest\x1a\x1e.pax.core.v1.CurrentPathResult\x12R\n" +
 	"\x10ReadObservations\x12\x1f.pax.core.v1.ObservationRequest\x1a\x1d.pax.core.v1.ObservationBatch\x12V\n" +
@@ -1711,7 +1766,8 @@ const file_pax_core_proto_rawDesc = "" +
 	"\fClearProfile\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.Empty\x12_\n" +
 	"\x10IdentifyTUNOwner\x12$.pax.core.v1.IdentifyTUNOwnerRequest\x1a%.pax.core.v1.IdentifyTUNOwnerResponse\x12P\n" +
 	"\vSelectRoute\x12\x1f.pax.core.v1.SelectRouteRequest\x1a .pax.core.v1.SelectRouteResponse\x12B\n" +
-	"\tSetPaused\x12\x1d.pax.core.v1.SetPausedRequest\x1a\x16.google.protobuf.Empty\x12:\n" +
+	"\tSetPaused\x12\x1d.pax.core.v1.SetPausedRequest\x1a\x16.google.protobuf.Empty\x12L\n" +
+	"\x0eSetBypassGuard\x12\".pax.core.v1.SetBypassGuardRequest\x1a\x16.google.protobuf.Empty\x12:\n" +
 	"\bShutdown\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.EmptyB%Z#pax-connect/daemon/gen/proto/corev1b\x06proto3"
 
 var (
@@ -1726,7 +1782,7 @@ func file_pax_core_proto_rawDescGZIP() []byte {
 	return file_pax_core_proto_rawDescData
 }
 
-var file_pax_core_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_pax_core_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_pax_core_proto_goTypes = []any{
 	(*HelloResponse)(nil),            // 0: pax.core.v1.HelloResponse
 	(*ApplyProfileRequest)(nil),      // 1: pax.core.v1.ApplyProfileRequest
@@ -1736,49 +1792,52 @@ var file_pax_core_proto_goTypes = []any{
 	(*SelectRouteRequest)(nil),       // 5: pax.core.v1.SelectRouteRequest
 	(*SelectRouteResponse)(nil),      // 6: pax.core.v1.SelectRouteResponse
 	(*SetPausedRequest)(nil),         // 7: pax.core.v1.SetPausedRequest
-	(*UsageCounter)(nil),             // 8: pax.core.v1.UsageCounter
-	(*UsageSnapshot)(nil),            // 9: pax.core.v1.UsageSnapshot
-	(*DNSFactProto)(nil),             // 10: pax.core.v1.DNSFactProto
-	(*FlowFactProto)(nil),            // 11: pax.core.v1.FlowFactProto
-	(*ObservationProto)(nil),         // 12: pax.core.v1.ObservationProto
-	(*ObservationRequest)(nil),       // 13: pax.core.v1.ObservationRequest
-	(*ObservationBatch)(nil),         // 14: pax.core.v1.ObservationBatch
-	(*CurrentPathRequest)(nil),       // 15: pax.core.v1.CurrentPathRequest
-	(*CurrentPathResult)(nil),        // 16: pax.core.v1.CurrentPathResult
-	(*emptypb.Empty)(nil),            // 17: google.protobuf.Empty
+	(*SetBypassGuardRequest)(nil),    // 8: pax.core.v1.SetBypassGuardRequest
+	(*UsageCounter)(nil),             // 9: pax.core.v1.UsageCounter
+	(*UsageSnapshot)(nil),            // 10: pax.core.v1.UsageSnapshot
+	(*DNSFactProto)(nil),             // 11: pax.core.v1.DNSFactProto
+	(*FlowFactProto)(nil),            // 12: pax.core.v1.FlowFactProto
+	(*ObservationProto)(nil),         // 13: pax.core.v1.ObservationProto
+	(*ObservationRequest)(nil),       // 14: pax.core.v1.ObservationRequest
+	(*ObservationBatch)(nil),         // 15: pax.core.v1.ObservationBatch
+	(*CurrentPathRequest)(nil),       // 16: pax.core.v1.CurrentPathRequest
+	(*CurrentPathResult)(nil),        // 17: pax.core.v1.CurrentPathResult
+	(*emptypb.Empty)(nil),            // 18: google.protobuf.Empty
 }
 var file_pax_core_proto_depIdxs = []int32{
-	8,  // 0: pax.core.v1.UsageSnapshot.counters:type_name -> pax.core.v1.UsageCounter
-	10, // 1: pax.core.v1.FlowFactProto.dns:type_name -> pax.core.v1.DNSFactProto
-	11, // 2: pax.core.v1.ObservationProto.flow:type_name -> pax.core.v1.FlowFactProto
-	12, // 3: pax.core.v1.ObservationBatch.proto_records:type_name -> pax.core.v1.ObservationProto
-	11, // 4: pax.core.v1.ObservationBatch.proto_baseline:type_name -> pax.core.v1.FlowFactProto
-	15, // 5: pax.core.v1.PaxCore.VerifyCurrentPath:input_type -> pax.core.v1.CurrentPathRequest
-	13, // 6: pax.core.v1.PaxCore.ReadObservations:input_type -> pax.core.v1.ObservationRequest
-	13, // 7: pax.core.v1.PaxCore.StreamObservations:input_type -> pax.core.v1.ObservationRequest
-	17, // 8: pax.core.v1.PaxCore.ReadUsage:input_type -> google.protobuf.Empty
-	17, // 9: pax.core.v1.PaxCore.Hello:input_type -> google.protobuf.Empty
+	9,  // 0: pax.core.v1.UsageSnapshot.counters:type_name -> pax.core.v1.UsageCounter
+	11, // 1: pax.core.v1.FlowFactProto.dns:type_name -> pax.core.v1.DNSFactProto
+	12, // 2: pax.core.v1.ObservationProto.flow:type_name -> pax.core.v1.FlowFactProto
+	13, // 3: pax.core.v1.ObservationBatch.proto_records:type_name -> pax.core.v1.ObservationProto
+	12, // 4: pax.core.v1.ObservationBatch.proto_baseline:type_name -> pax.core.v1.FlowFactProto
+	16, // 5: pax.core.v1.PaxCore.VerifyCurrentPath:input_type -> pax.core.v1.CurrentPathRequest
+	14, // 6: pax.core.v1.PaxCore.ReadObservations:input_type -> pax.core.v1.ObservationRequest
+	14, // 7: pax.core.v1.PaxCore.StreamObservations:input_type -> pax.core.v1.ObservationRequest
+	18, // 8: pax.core.v1.PaxCore.ReadUsage:input_type -> google.protobuf.Empty
+	18, // 9: pax.core.v1.PaxCore.Hello:input_type -> google.protobuf.Empty
 	1,  // 10: pax.core.v1.PaxCore.ApplyProfile:input_type -> pax.core.v1.ApplyProfileRequest
 	1,  // 11: pax.core.v1.PaxCore.UpdateRouting:input_type -> pax.core.v1.ApplyProfileRequest
-	17, // 12: pax.core.v1.PaxCore.ClearProfile:input_type -> google.protobuf.Empty
+	18, // 12: pax.core.v1.PaxCore.ClearProfile:input_type -> google.protobuf.Empty
 	3,  // 13: pax.core.v1.PaxCore.IdentifyTUNOwner:input_type -> pax.core.v1.IdentifyTUNOwnerRequest
 	5,  // 14: pax.core.v1.PaxCore.SelectRoute:input_type -> pax.core.v1.SelectRouteRequest
 	7,  // 15: pax.core.v1.PaxCore.SetPaused:input_type -> pax.core.v1.SetPausedRequest
-	17, // 16: pax.core.v1.PaxCore.Shutdown:input_type -> google.protobuf.Empty
-	16, // 17: pax.core.v1.PaxCore.VerifyCurrentPath:output_type -> pax.core.v1.CurrentPathResult
-	14, // 18: pax.core.v1.PaxCore.ReadObservations:output_type -> pax.core.v1.ObservationBatch
-	14, // 19: pax.core.v1.PaxCore.StreamObservations:output_type -> pax.core.v1.ObservationBatch
-	9,  // 20: pax.core.v1.PaxCore.ReadUsage:output_type -> pax.core.v1.UsageSnapshot
-	0,  // 21: pax.core.v1.PaxCore.Hello:output_type -> pax.core.v1.HelloResponse
-	2,  // 22: pax.core.v1.PaxCore.ApplyProfile:output_type -> pax.core.v1.ApplyProfileResponse
-	2,  // 23: pax.core.v1.PaxCore.UpdateRouting:output_type -> pax.core.v1.ApplyProfileResponse
-	17, // 24: pax.core.v1.PaxCore.ClearProfile:output_type -> google.protobuf.Empty
-	4,  // 25: pax.core.v1.PaxCore.IdentifyTUNOwner:output_type -> pax.core.v1.IdentifyTUNOwnerResponse
-	6,  // 26: pax.core.v1.PaxCore.SelectRoute:output_type -> pax.core.v1.SelectRouteResponse
-	17, // 27: pax.core.v1.PaxCore.SetPaused:output_type -> google.protobuf.Empty
-	17, // 28: pax.core.v1.PaxCore.Shutdown:output_type -> google.protobuf.Empty
-	17, // [17:29] is the sub-list for method output_type
-	5,  // [5:17] is the sub-list for method input_type
+	8,  // 16: pax.core.v1.PaxCore.SetBypassGuard:input_type -> pax.core.v1.SetBypassGuardRequest
+	18, // 17: pax.core.v1.PaxCore.Shutdown:input_type -> google.protobuf.Empty
+	17, // 18: pax.core.v1.PaxCore.VerifyCurrentPath:output_type -> pax.core.v1.CurrentPathResult
+	15, // 19: pax.core.v1.PaxCore.ReadObservations:output_type -> pax.core.v1.ObservationBatch
+	15, // 20: pax.core.v1.PaxCore.StreamObservations:output_type -> pax.core.v1.ObservationBatch
+	10, // 21: pax.core.v1.PaxCore.ReadUsage:output_type -> pax.core.v1.UsageSnapshot
+	0,  // 22: pax.core.v1.PaxCore.Hello:output_type -> pax.core.v1.HelloResponse
+	2,  // 23: pax.core.v1.PaxCore.ApplyProfile:output_type -> pax.core.v1.ApplyProfileResponse
+	2,  // 24: pax.core.v1.PaxCore.UpdateRouting:output_type -> pax.core.v1.ApplyProfileResponse
+	18, // 25: pax.core.v1.PaxCore.ClearProfile:output_type -> google.protobuf.Empty
+	4,  // 26: pax.core.v1.PaxCore.IdentifyTUNOwner:output_type -> pax.core.v1.IdentifyTUNOwnerResponse
+	6,  // 27: pax.core.v1.PaxCore.SelectRoute:output_type -> pax.core.v1.SelectRouteResponse
+	18, // 28: pax.core.v1.PaxCore.SetPaused:output_type -> google.protobuf.Empty
+	18, // 29: pax.core.v1.PaxCore.SetBypassGuard:output_type -> google.protobuf.Empty
+	18, // 30: pax.core.v1.PaxCore.Shutdown:output_type -> google.protobuf.Empty
+	18, // [18:31] is the sub-list for method output_type
+	5,  // [5:18] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
 	5,  // [5:5] is the sub-list for extension extendee
 	0,  // [0:5] is the sub-list for field type_name
@@ -1795,7 +1854,7 @@ func file_pax_core_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pax_core_proto_rawDesc), len(file_pax_core_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

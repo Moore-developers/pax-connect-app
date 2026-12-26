@@ -71,6 +71,7 @@ enum DaemonFrameMsg {
   static let getTrafficAlerts: UInt16 = 70
   static let saveTrafficAlertSettings: UInt16 = 71
   static let queryEngineMetrics: UInt16 = 72
+  static let renameSubscription: UInt16 = 73
 
   // Engine Push Events (400..499, ReqID == 0, Stage 3)
   static let storeCommitted: UInt16 = 401

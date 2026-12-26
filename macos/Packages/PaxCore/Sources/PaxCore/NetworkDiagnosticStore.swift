@@ -72,11 +72,25 @@ public struct NetworkDiagnosticEnvironment: Sendable, Equatable, Codable {
     messageValue.text(context: context)
   }
   public var isShowingHistoryMessage: Bool { messageValue.key == "diagnostic_state.d226731dec" }
+  public enum DiagnosticScope: Int, CaseIterable, Sendable {
+    case currentNetwork = 0
+    case singleRoute = 1
+  }
   public private(set) var stale = false
   public private(set) var generation: UInt64 = 0
+  public var scope: DiagnosticScope = .currentNetwork
+  public var detailsExpanded = false
+  public var billExpandedOverride: Bool?
+  public var maskIP = false
+  public var diffExpanded = false
+  public var connectivityMode = 0
+  public var aiEngineTab = 0
+  public private(set) var pinnedBaseline: DiagnosticBaseline?
   public var topic = 0
   public var selectedSource: Int?
   public var expanded: Set<String> = []
+  /// 最近一次完整诊断完成时的连接会话标识，供概览区分「本轮已核验」与「上次记录已过期」。
+  public var verifiedSessionKey: String?
   private let history: NetworkDiagnosticHistory?
   public var historyMessage: String? { history?.message }
   public func historyMessage(context: PresentationContext) -> String? {
@@ -106,6 +120,17 @@ public struct NetworkDiagnosticEnvironment: Sendable, Equatable, Codable {
       stale = report != nil || services != nil
       if stale { messageValue = RetainedProductMessage(key: "diagnostic_state.d226731dec") }
     }
+    pinnedBaseline = history?.pinnedBaseline
+  }
+
+  public func pinBaseline(_ baseline: DiagnosticBaseline) {
+    pinnedBaseline = baseline
+    history?.savePinnedBaseline(baseline)
+  }
+
+  public func clearBaseline() {
+    pinnedBaseline = nil
+    history?.savePinnedBaseline(nil)
   }
   public static func sameBoundary(_ a: NetworkDiagnosticReport, _ b: NetworkDiagnosticReport)
     -> Bool

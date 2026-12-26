@@ -65,6 +65,7 @@ const (
 	PaxService_SelectRoute_FullMethodName                    = "/pax.v1.PaxService/SelectRoute"
 	PaxService_ImportRoutes_FullMethodName                   = "/pax.v1.PaxService/ImportRoutes"
 	PaxService_DeleteSubscription_FullMethodName             = "/pax.v1.PaxService/DeleteSubscription"
+	PaxService_RenameSubscription_FullMethodName             = "/pax.v1.PaxService/RenameSubscription"
 	PaxService_RefreshSubscription_FullMethodName            = "/pax.v1.PaxService/RefreshSubscription"
 	PaxService_RestoreSubscriptionRoute_FullMethodName       = "/pax.v1.PaxService/RestoreSubscriptionRoute"
 	PaxService_CancelOperation_FullMethodName                = "/pax.v1.PaxService/CancelOperation"
@@ -148,6 +149,7 @@ type PaxServiceClient interface {
 	SelectRoute(ctx context.Context, in *SelectRouteRequest, opts ...grpc.CallOption) (*OperationAck, error)
 	ImportRoutes(ctx context.Context, in *ImportRoutesRequest, opts ...grpc.CallOption) (*ImportResult, error)
 	DeleteSubscription(ctx context.Context, in *DeleteSubscriptionRequest, opts ...grpc.CallOption) (*OperationAck, error)
+	RenameSubscription(ctx context.Context, in *RenameSubscriptionRequest, opts ...grpc.CallOption) (*OperationAck, error)
 	RefreshSubscription(ctx context.Context, in *RefreshSubscriptionRequest, opts ...grpc.CallOption) (*OperationAck, error)
 	RestoreSubscriptionRoute(ctx context.Context, in *RestoreSubscriptionRouteRequest, opts ...grpc.CallOption) (*OperationAck, error)
 	CancelOperation(ctx context.Context, in *CancelOperationRequest, opts ...grpc.CallOption) (*OperationAck, error)
@@ -620,6 +622,16 @@ func (c *paxServiceClient) DeleteSubscription(ctx context.Context, in *DeleteSub
 	return out, nil
 }
 
+func (c *paxServiceClient) RenameSubscription(ctx context.Context, in *RenameSubscriptionRequest, opts ...grpc.CallOption) (*OperationAck, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OperationAck)
+	err := c.cc.Invoke(ctx, PaxService_RenameSubscription_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *paxServiceClient) RefreshSubscription(ctx context.Context, in *RefreshSubscriptionRequest, opts ...grpc.CallOption) (*OperationAck, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(OperationAck)
@@ -899,6 +911,7 @@ type PaxServiceServer interface {
 	SelectRoute(context.Context, *SelectRouteRequest) (*OperationAck, error)
 	ImportRoutes(context.Context, *ImportRoutesRequest) (*ImportResult, error)
 	DeleteSubscription(context.Context, *DeleteSubscriptionRequest) (*OperationAck, error)
+	RenameSubscription(context.Context, *RenameSubscriptionRequest) (*OperationAck, error)
 	RefreshSubscription(context.Context, *RefreshSubscriptionRequest) (*OperationAck, error)
 	RestoreSubscriptionRoute(context.Context, *RestoreSubscriptionRouteRequest) (*OperationAck, error)
 	CancelOperation(context.Context, *CancelOperationRequest) (*OperationAck, error)
@@ -1060,6 +1073,9 @@ func (UnimplementedPaxServiceServer) ImportRoutes(context.Context, *ImportRoutes
 }
 func (UnimplementedPaxServiceServer) DeleteSubscription(context.Context, *DeleteSubscriptionRequest) (*OperationAck, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method DeleteSubscription not implemented")
+}
+func (UnimplementedPaxServiceServer) RenameSubscription(context.Context, *RenameSubscriptionRequest) (*OperationAck, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RenameSubscription not implemented")
 }
 func (UnimplementedPaxServiceServer) RefreshSubscription(context.Context, *RefreshSubscriptionRequest) (*OperationAck, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RefreshSubscription not implemented")
@@ -1915,6 +1931,24 @@ func _PaxService_DeleteSubscription_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PaxService_RenameSubscription_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RenameSubscriptionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaxServiceServer).RenameSubscription(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaxService_RenameSubscription_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaxServiceServer).RenameSubscription(ctx, req.(*RenameSubscriptionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _PaxService_RefreshSubscription_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RefreshSubscriptionRequest)
 	if err := dec(in); err != nil {
@@ -2485,6 +2519,10 @@ var PaxService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteSubscription",
 			Handler:    _PaxService_DeleteSubscription_Handler,
+		},
+		{
+			MethodName: "RenameSubscription",
+			Handler:    _PaxService_RenameSubscription_Handler,
 		},
 		{
 			MethodName: "RefreshSubscription",

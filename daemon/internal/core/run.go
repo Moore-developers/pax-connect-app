@@ -33,6 +33,8 @@ type host struct {
 	powerWatch func(context.Context) (<-chan bool, func())
 	netWatch   func(context.Context) (<-chan struct{}, func())
 	physical   func(context.Context) (network.Physical, error)
+	dnsTakeover dnsTakeover
+	pfGuard     func(stateDir string) pfGuard
 }
 
 func nativeHost() host {
@@ -51,6 +53,8 @@ func nativeHost() host {
 		powerWatch: startNativePowerWatch,
 		netWatch:   startNativeNetWatch,
 		physical:   network.PhysicalNetwork,
+		dnsTakeover: newNativeDNSTakeover(),
+		pfGuard:     newNativePFGuard,
 	}
 }
 
@@ -87,6 +91,17 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 	}
 	s.conflict = h.conflict
 	s.physical = h.physical
+	s.dnsTakeover = h.dnsTakeover
+	if h.dnsTakeover != nil {
+		defer func() { _ = h.dnsTakeover.Close() }()
+	}
+	if h.pfGuard != nil {
+		pfg := h.pfGuard(o.State)
+		s.pfGuard = pfg
+		if pfg != nil {
+			defer func() { _ = pfg.Close() }()
+		}
+	}
 	if h.release != nil {
 		s.releaseProxy = func(ctx context.Context) error { return h.release(ctx, o.MixedPort) }
 	}
@@ -119,6 +134,9 @@ func run(ctx context.Context, o Options, r Runtime, parse ProfileValidator, h ho
 	}
 	if err = h.cleanup(ctx, o.MixedPort); err != nil {
 		return err
+	}
+	if s.pfGuard != nil {
+		_ = s.pfGuard.CleanupStale()
 	}
 	g := grpc.NewServer(grpc.MaxRecvMsgSize(maxProfileBytes+(1<<20)+1024), grpc.UnaryInterceptor(unaryAllow), grpc.StreamInterceptor(streamAllow))
 	pb.RegisterPaxCoreServer(g, s)

@@ -143,12 +143,65 @@ func (s *Server) handleDiagnose(ctx context.Context, b *backend, args map[string
 			res := s.waitOperation(ctx, b, ack.OperationId, 8*time.Second)
 			mu.Lock()
 			out["active_check"] = res
+			if purity := extractMCPDiagPurity(res); purity != nil {
+				out["purity"] = purity
+			}
 			mu.Unlock()
 		}()
 	}
 
 	wg.Wait()
 	return out, nil
+}
+
+func extractMCPDiagPurity(res map[string]any) map[string]any {
+	diag, _ := res["networkDiagnostic"].(map[string]any)
+	if diag == nil {
+		return nil
+	}
+	out := map[string]any{
+		"score_model": diag["scoreModel"],
+		"ceiling":     diag["scoreCeiling"],
+	}
+	if score, ok := diag["score"].(float64); ok {
+		s := int(score)
+		out["score"] = s
+		tier := "极高风险"
+		switch {
+		case s >= 90:
+			tier = "极度纯净"
+		case s >= 80:
+			tier = "纯净"
+		case s >= 65:
+			tier = "中性"
+		case s >= 50:
+			tier = "偏杂"
+		case s >= 30:
+			tier = "风险偏高"
+		}
+		out["tier"] = tier
+	} else {
+		out["score"] = nil
+		out["tier"] = "资料不足"
+	}
+	var bill []map[string]any
+	if facts, ok := diag["facts"].([]any); ok {
+		for _, raw := range facts {
+			f, _ := raw.(map[string]any)
+			if f["group"] == "score_bill" {
+				bill = append(bill, map[string]any{
+					"label":  f["label"],
+					"value":  f["value"],
+					"source": f["source"],
+					"state":  f["state"],
+				})
+			}
+		}
+	}
+	if len(bill) > 0 {
+		out["bill"] = bill
+	}
+	return out
 }
 
 func (s *Server) handleRoutes(ctx context.Context, b *backend, args map[string]any) (map[string]any, error) {

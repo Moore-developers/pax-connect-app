@@ -108,9 +108,9 @@ func TestExternalTUNIgnoresPaxOwnInterfaceAndSkipsLocalTick(t *testing.T) {
 		if f.snapshot(t).ExternalTun != nil {
 			t.Fatal("Pax's own utun reported as external")
 		}
-		// startup + one fallback per minute; a 2s tick would be ~150.
-		if got := f.count(); got < 5 || got > 7 {
-			t.Fatal("assessment is not on observer triggers", got)
+		// Event-driven mode (EventOnly): startup assessment only, zero periodic idle ticks.
+		if got := f.count(); got != 1 {
+			t.Fatal("assessment is not strictly event-driven", got)
 		}
 	})
 }

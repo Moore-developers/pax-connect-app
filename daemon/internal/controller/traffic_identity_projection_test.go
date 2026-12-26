@@ -115,10 +115,10 @@ func TestTrafficClassificationWindowsTotalsSearchAndLegacy(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if app.Upload != 27 || app.Download != 49 || app.OtherProcessUpload != 0 || app.OtherProcessDownload != 0 || app.SystemUpload != 20 || app.SystemDownload != 40 {
+		if app.Upload != 37 || app.Download != 69 || app.OtherProcessUpload != 0 || app.OtherProcessDownload != 0 || app.SystemUpload != 10 || app.SystemDownload != 20 {
 			t.Fatalf("%s totals: %v", window, app)
 		}
-		filtered, e := c.QueryTraffic(ctx, &pb.TrafficQuery{Dimension: "system", Window: window, Search: "node"})
+		filtered, e := c.QueryTraffic(ctx, &pb.TrafficQuery{Dimension: "application", Window: window, Search: "node"})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -126,7 +126,7 @@ func TestTrafficClassificationWindowsTotalsSearchAndLegacy(t *testing.T) {
 			t.Fatalf("%s filtered: %v", window, filtered)
 		}
 		system, e := c.QueryTraffic(ctx, &pb.TrafficQuery{Dimension: "system", Window: window})
-		if e != nil || len(system.GetItems()) != 2 {
+		if e != nil || len(system.GetItems()) != 1 {
 			t.Fatalf("%s system: %v %v", window, system, e)
 		}
 		domain, e := c.QueryTraffic(ctx, &pb.TrafficQuery{Dimension: "domain", Window: window})

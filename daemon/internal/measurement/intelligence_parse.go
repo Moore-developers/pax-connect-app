@@ -11,7 +11,7 @@ import (
 
 // parseIntelligence retains only bounded, standard evidence from fixed sources.
 func parseIntelligence(id string, body []byte, expected netip.Addr) NetworkDiagnosticReport {
-	if isRouteComparison(id) {
+	if isRouteComparison(id) || id == "ripestat-rir" {
 		return parseRouteComparison(id, body, expected)
 	}
 	invalid := NetworkDiagnosticReport{ProviderError: "provider_response_invalid"}
@@ -68,11 +68,12 @@ func parseIntelligence(id string, body []byte, expected netip.Addr) NetworkDiagn
 		}
 		report.Facts = append(report.Facts, NetworkDiagnosticFact{Group: "risk", Label: flag.label, Value: riskCategory(flag.label), Source: "IPQuery", State: state, ProviderID: id})
 	}
-	if raw.Risk.IsDatacenter != nil && *raw.Risk.IsDatacenter {
-		report.IPType = "hosting"
-	}
 	if raw.Risk.IsMobile != nil && *raw.Risk.IsMobile {
 		report.IPType = "mobile"
+	} else if raw.Risk.IsDatacenter != nil && *raw.Risk.IsDatacenter {
+		report.IPType = "hosting"
+	} else if raw.Risk.IsDatacenter != nil && !*raw.Risk.IsDatacenter {
+		report.IPType = "isp"
 	}
 	if v := raw.Risk.Score; v != nil && *v >= 0 && *v <= 100 {
 		report.Facts = append(report.Facts, NetworkDiagnosticFact{Group: "raw_risk", Label: "IPQuery 风险", Value: strconv.FormatFloat(*v, 'f', -1, 64), Source: "IPQuery", State: "information", ProviderID: id})

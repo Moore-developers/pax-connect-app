@@ -101,23 +101,14 @@ func TestRetentionCASAndCleanupInvalidateSavedReads(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	c, _ := newLogsTestController(t, newLogsTestDir(t))
-	// The new default log retention is 24 hours; an 18-hour old fixture must be admitted
-	// under 24-hour retention before it is written (data preparation, not an assertion).
-	snap0, err := c.GetSnapshot(ctx, &pb.GetSnapshotRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: 24}, ExpectedRevision: snap0.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "pre-retention", RequestedAt: timestamppb.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if err = c.RecordEvent(ctx, config.HistoryEvent{ID: "old", At: time.Now().Add(-18 * time.Hour), Kind: "operation", Title: "旧操作", Level: "info"}); err != nil {
+	if err := c.RecordEvent(ctx, config.HistoryEvent{ID: "old", At: time.Now().Add(-time.Hour), Kind: "operation", Title: "旧操作", Level: "info"}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, e := c.GetSnapshot(ctx, &pb.GetSnapshotRequest{})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: 24}, ExpectedRevision: snapshot.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "initial-retention", RequestedAt: timestamppb.Now()}); e != nil {
+	if _, e = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: logsRetentionHours}, ExpectedRevision: snapshot.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "initial-retention", RequestedAt: timestamppb.Now()}); e != nil {
 		t.Fatal(e)
 	}
 	q := &pb.LogQuery{From: timestamppb.New(time.Now().Add(-7 * 24 * time.Hour))}
@@ -129,12 +120,19 @@ func TestRetentionCASAndCleanupInvalidateSavedReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: 12}, ExpectedRevision: snap.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "retention", RequestedAt: timestamppb.Now()}
+	request := &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: logsRetentionHours}, ExpectedRevision: snap.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "retention", RequestedAt: timestamppb.Now()}
 	if _, err = c.UpdateSettings(ctx, request); err != nil {
 		t.Fatal(err)
 	}
+	request.OperationId = "stale-settings"
+	if _, err = c.UpdateSettings(ctx, request); err == nil || !strings.Contains(err.Error(), "settings_conflict") {
+		t.Fatalf("CAS not preserved: %v", err)
+	}
+	if _, err = c.ClearLogs(ctx, &pb.ClearLogsRequest{OperationId: "clear-invalidates", RequestedAt: timestamppb.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = c.GetLogDetail(ctx, &pb.LogDetailRequest{EventId: "old"}); err == nil {
-		t.Fatal("old event survived shorter retention")
+		t.Fatal("cleared event survived cleanup")
 	}
 	q.ReadToken = page.ReadToken
 	if _, err = c.QueryLogs(ctx, q); err == nil {
@@ -142,11 +140,7 @@ func TestRetentionCASAndCleanupInvalidateSavedReads(t *testing.T) {
 	}
 	fresh, e := c.QueryLogs(ctx, &pb.LogQuery{})
 	if e != nil || fresh.History.LogDeletionGeneration <= page.History.LogDeletionGeneration || fresh.History.TrafficDeletionGeneration != page.History.TrafficDeletionGeneration {
-		t.Fatalf("retention crossed deletion domains: %v %v", fresh, e)
-	}
-	request.OperationId = "stale-settings"
-	if _, err = c.UpdateSettings(ctx, request); err == nil || !strings.Contains(err.Error(), "settings_conflict") {
-		t.Fatalf("CAS not preserved: %v", err)
+		t.Fatalf("cleanup crossed deletion domains: %v %v", fresh, e)
 	}
 }
 
@@ -154,41 +148,40 @@ func TestDiagnosticRetentionSurvivesFlowMetadataExpiry(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
-	// Prepare an 18-hour diagnostic under supported 24-hour retention.
-	snap0, err := c.GetSnapshot(ctx, &pb.GetSnapshotRequest{})
+	now := time.Now()
+	closed := now.Add(-2 * time.Hour)
+	f := config.FlowFact{Key: "expiry/1/a", StartedAt: closed.Add(-time.Minute), ClosedAt: &closed, Direction: "direct", RouteID: "direct"}
+	p.feed(config.ObservationBatch{Session: "expiry", Records: []config.Observation{{Session: "expiry", Sequence: 1, At: closed, Kind: "diagnostic", Level: "info", Raw: "connection: old diagnostic", Flow: &f}}})
+	if err := c.RecordEvent(ctx, config.HistoryEvent{ID: "recent-event", At: now, Title: "当前可见事件", Level: "info", Flow: &f}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := c.GetSnapshot(ctx, &pb.GetSnapshotRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: 24}, ExpectedRevision: snap0.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "pre-diagnostic", RequestedAt: timestamppb.Now()}); err != nil {
+	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: logsRetentionHours}, FieldMask: []string{"log_retention_hours"}, ExpectedRevision: snap.Settings.Revision, OperationId: "keep-diagnostic", RequestedAt: timestamppb.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
-	closed := now.Add(-18 * time.Hour)
-	f := config.FlowFact{Key: "expiry/1/a", StartedAt: closed.Add(-time.Minute), ClosedAt: &closed, Direction: "direct", RouteID: "direct"}
-	p.feed(config.ObservationBatch{Session: "expiry", Records: []config.Observation{{Session: "expiry", Sequence: 1, At: closed, Kind: "diagnostic", Level: "info", Raw: "connection: old diagnostic", Flow: &f}}})
-	if err = c.RecordEvent(ctx, config.HistoryEvent{ID: "recent-event", At: now, Title: "当前可见事件", Level: "info", Flow: &f}); err != nil {
-		t.Fatal(err)
-	}
-	save := func(hours uint32, id string) {
-		t.Helper()
-		snap, e := c.GetSnapshot(ctx, &pb.GetSnapshotRequest{})
-		if e != nil {
-			t.Fatal(e)
-		}
-		_, e = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: hours}, FieldMask: []string{"log_retention_hours"}, ExpectedRevision: snap.Settings.Revision, OperationId: id, RequestedAt: timestamppb.Now()})
-		if e != nil {
-			t.Fatal(e)
-		}
-	}
-	save(24, "keep-diagnostic")
 	before, err := c.GetLogDetail(ctx, &pb.LogDetailRequest{EventId: "recent-event"})
 	if err != nil || len(before.Raw) != 1 {
-		t.Fatalf("expected diagnostic retained within 24h: %v %v", before, err)
+		t.Fatalf("expected diagnostic retained within 3h: %v %v", before, err)
 	}
-	save(1, "prune-raw")
-	after, err := c.GetLogDetail(ctx, &pb.LogDetailRequest{EventId: "recent-event"})
+	expired := now.Add(-4 * time.Hour)
+	fOld := config.FlowFact{Key: "expiry/1/b", StartedAt: expired.Add(-time.Minute), ClosedAt: &expired, Direction: "direct", RouteID: "direct"}
+	p.feed(config.ObservationBatch{Session: "expiry", Records: []config.Observation{{Session: "expiry", Sequence: 2, At: expired, Kind: "diagnostic", Level: "info", Raw: "connection: expired diagnostic", Flow: &fOld}}})
+	if err = c.RecordEvent(ctx, config.HistoryEvent{ID: "recent-event-old-flow", At: now, Title: "旧连接事件", Level: "info", Flow: &fOld}); err != nil {
+		t.Fatal(err)
+	}
+	snap2, err := c.GetSnapshot(ctx, &pb.GetSnapshotRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: logsRetentionHours}, FieldMask: []string{"log_retention_hours"}, ExpectedRevision: snap2.Settings.Revision, OperationId: "prune-expired-diag", RequestedAt: timestamppb.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := c.GetLogDetail(ctx, &pb.LogDetailRequest{EventId: "recent-event-old-flow"})
 	if err != nil || len(after.Raw) != 0 {
-		t.Fatalf("diagnostic outlived retention: %v %v", after, err)
+		t.Fatalf("diagnostic outlived 3h retention: %v %v", after, err)
 	}
 }
 

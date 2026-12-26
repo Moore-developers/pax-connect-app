@@ -76,6 +76,11 @@ extension NetworkDiagnosticStore {
       if probe.httpStatus == 401 && ["api.openai.com", "api.anthropic.com"].contains(host) {
         continue
       }
+      if probe.errorCode == "target_api_auth_required"
+        && host == "generativelanguage.googleapis.com"
+      {
+        continue
+      }
       let reason =
         probe.httpStatus > 0
         ? "HTTP \(probe.httpStatus)"

@@ -23,7 +23,7 @@ func TestDayLogQueryDoesNotBudgetRawDiagnosticsAsListSnapshot(t *testing.T) {
 		for j := range raw {
 			raw[j] = strings.Repeat("diagnostic ", 400)
 		}
-		events = append(events, config.HistoryEvent{ID: fmt.Sprintf("large-%04d", i), At: now.Add(-time.Duration(i+1) * time.Minute), Kind: "diagnostic", Title: "retained event", Level: "info", Source: "fixture", Raw: raw})
+		events = append(events, config.HistoryEvent{ID: fmt.Sprintf("large-%04d", i), At: now.Add(-time.Duration(i+1) * 10 * time.Second), Kind: "diagnostic", Title: "retained event", Level: "info", Source: "fixture", Raw: raw})
 	}
 	p.emit(events...)
 	query := &pb.LogQuery{View: "activity", From: timestamppb.New(now.Add(-24 * time.Hour)), Until: timestamppb.New(now), Limit: 100}

@@ -101,6 +101,10 @@ func (c *inprocCoreClient) SetPaused(ctx context.Context, in *pb.SetPausedReques
 	return c.srv.SetPaused(ctx, in)
 }
 
+func (c *inprocCoreClient) SetBypassGuard(ctx context.Context, in *pb.SetBypassGuardRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+	return c.srv.SetBypassGuard(ctx, in)
+}
+
 func (c *inprocCoreClient) Shutdown(ctx context.Context, in *emptypb.Empty, _ ...grpc.CallOption) (*emptypb.Empty, error) {
 	return c.srv.Shutdown(ctx, in)
 }

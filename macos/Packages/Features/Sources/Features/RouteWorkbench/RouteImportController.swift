@@ -406,8 +406,10 @@ final class RouteImportController: RouteModalController, NSTextViewDelegate {
         self?.updateInputGroupTitle()
       },
       onNewGroup: { [weak self] in
-        guard let self, let window = self.view.window else { return }
-        RouteGroupPicker.promptNewGroupName(from: window) { [weak self] name in
+        guard let self else { return }
+        RouteGroupPicker.presentNewGroupPopover(
+          from: self.inputGroupButton, store: self.store, context: self.interfaceCopy.context
+        ) { [weak self] name in
           self?.targetGroup = .new(name: name)
           self?.updateInputGroupTitle()
         }
@@ -431,8 +433,10 @@ final class RouteImportController: RouteModalController, NSTextViewDelegate {
       from: sender, store: store, selected: nil, includeDefault: false,
       onSelect: assignTarget,
       onNewGroup: { [weak self] in
-        guard let self, let window = self.view.window else { return }
-        RouteGroupPicker.promptNewGroupName(from: window) { name in
+        guard let self else { return }
+        RouteGroupPicker.presentNewGroupPopover(
+          from: sender, store: self.store, context: self.interfaceCopy.context
+        ) { name in
           assignTarget(.new(name: name))
         }
       })

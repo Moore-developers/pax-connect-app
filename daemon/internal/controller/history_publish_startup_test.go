@@ -47,7 +47,7 @@ func TestTrafficFailureDoesNotBlockLogSettingsPublication(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if snapshot.History.LogsRevision != 7 || snapshot.Settings.Revision != 3 || snapshot.Settings.LogRetentionHours != 12 {
+	if snapshot.History.LogsRevision != 7 || snapshot.Settings.Revision != 3 || snapshot.Settings.LogRetentionHours != logsRetentionHours {
 		t.Fatalf("traffic failure blocked independent logs/settings: %v %v", snapshot.History, snapshot.Settings)
 	}
 	if c.history.publishedDay != "" {

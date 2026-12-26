@@ -625,7 +625,7 @@ public final class RoutesStore {
           feedbackOwners[id] = owner
           message = "正在查询 IP 地区"
         }
-      case .test, .diagnose, .download, .testBatch:
+      case .test, .diagnose, .download, .testBatch, .refreshRoutes:
         // 测试只占用一条线路，不阻塞其他操作；状态以快照 testingRouteIDs 为准。
         let id = try await command(intent)
         guard generation == sessionGeneration && connected else { return }
@@ -643,11 +643,12 @@ public final class RoutesStore {
           switch intent {
           case .test(let route), .diagnose(let route), .download(let route):
             pendingTestRoutes[id] = [route.id]
-          case .testBatch(let nodes, _): pendingTestRoutes[id] = Set(nodes.map(\.id))
+          case .testBatch(let nodes, _), .refreshRoutes(let nodes):
+            pendingTestRoutes[id] = Set(nodes.map(\.id))
           default: break
           }
           feedbackOwners[id] = owner
-          message = download ? "正在后台测速，可继续浏览，完成后自动更新" : "正在后台测量，完成后自动更新"
+          message = download ? "正在后台测速，可继续浏览，完成后自动更新" : "正在后台检测线路，完成后自动更新"
         }
       default:
         let id = try await command(intent)
@@ -691,8 +692,14 @@ public final class RoutesStore {
   }
 
   /// One admission transfers the entire frozen scope to the daemon owner.
-  public func performBatch(_ routes: [NodeProfile], download: Bool) async {
+  public func performBatch(_ routes: [NodeProfile], download: Bool, forceRefresh: Bool = false)
+    async
+  {
     guard !routes.isEmpty else { return }
-    await perform(.testBatch(routes, download))
+    if !download && forceRefresh {
+      await perform(.refreshRoutes(routes))
+    } else {
+      await perform(.testBatch(routes, download))
+    }
   }
 }

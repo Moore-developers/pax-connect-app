@@ -11,6 +11,8 @@ final class PaxRouteNameCell: NSView {
   private var newBadge: PaxFeatureTag?
   private var certBadge: PaxFeatureTag?
   private var certBadgeText = ""
+  private var groupBadgeViews: [PaxFeatureTag] = []
+  private var groupBadgeValues: [String] = []
   private var lastEmphasized = false
 
   override var isFlipped: Bool { true }
@@ -97,6 +99,30 @@ final class PaxRouteNameCell: NSView {
       dirty = true
     }
 
+    // Inline custom group badges (up to 2 pills; overflow folds into +N with full tooltip)
+    if groupBadgeValues != item.groupBadges {
+      groupBadgeViews.forEach { $0.removeFromSuperview() }
+      let names = item.groupBadges
+      if names.isEmpty {
+        groupBadgeViews = []
+      } else if names.count <= 2 {
+        groupBadgeViews = names.map { name in
+          let badge = PaxFeatureTag(name, symbol: "folder", tone: .neutral)
+          addSubview(badge)
+          return badge
+        }
+      } else {
+        let first = PaxFeatureTag(names[0], symbol: "folder", tone: .neutral)
+        let more = PaxFeatureTag("+\(names.count - 1)", tone: .neutral)
+        more.toolTip = names.joined(separator: " · ")
+        addSubview(first)
+        addSubview(more)
+        groupBadgeViews = [first, more]
+      }
+      groupBadgeValues = names
+      dirty = true
+    }
+
     if dirty { needsLayout = true }
   }
 
@@ -123,8 +149,30 @@ final class PaxRouteNameCell: NSView {
       let bx = max(x, w - s.width)
       badge.frame = NSRect(x: bx, y: topY + floor((topH - s.height) / 2), width: s.width, height: s.height)
     }
-    let titleW = max(0, w - x - rightReserve)
-    titleLabel.frame = NSRect(x: x, y: topY, width: titleW, height: topH)
+    if groupBadgeViews.isEmpty {
+      let titleW = max(0, w - x - rightReserve)
+      titleLabel.frame = NSRect(x: x, y: topY, width: titleW, height: topH)
+    } else {
+      let avail = max(0, w - x - rightReserve)
+      let tagSizes = groupBadgeViews.map { $0.fittingSize }
+      let tagsTotal = tagSizes.reduce(0) { $0 + $1.width } + gap * CGFloat(tagSizes.count)
+      let minTitle: CGFloat = min(avail, 72)
+      let naturalTitle = ceil(titleLabel.fittingSize.width)
+      let titleW = min(naturalTitle, max(minTitle, avail - tagsTotal))
+      titleLabel.frame = NSRect(x: x, y: topY, width: titleW, height: topH)
+      var tx = x + titleW + gap
+      for (badge, s) in zip(groupBadgeViews, tagSizes) {
+        let remain = max(0, w - rightReserve - tx)
+        if remain < 20 {
+          badge.isHidden = true
+        } else {
+          badge.isHidden = false
+          let bw = min(s.width, remain)
+          badge.frame = NSRect(x: tx, y: topY + floor((topH - s.height) / 2), width: bw, height: s.height)
+          tx += bw + gap
+        }
+      }
+    }
 
     var metaW = w
     if let badge = certBadge, !badge.isHidden {
@@ -143,13 +191,26 @@ final class PaxRouteNameCell: NSView {
   }
 }
 
-/// Zero-constraint reusable CF/Chain feature tag cell for PaxRouteTable column 2.
+public struct PaxRouteFeatureBadge: Equatable {
+  public let title: String
+  public let tone: PaxFeatureTag.Tone
+  public let tooltip: String?
+  public init(title: String, tone: PaxFeatureTag.Tone, tooltip: String? = nil) {
+    self.title = title
+    self.tone = tone
+    self.tooltip = tooltip
+  }
+}
+
+/// Zero-constraint reusable CF/Chain/IPv4/IPv6 feature tag cell for PaxRouteTable column 2.
 @MainActor
 final class PaxRouteFeatureCell: NSView {
   private var cfBadge: PaxFeatureTag?
   private var cfText = ""
   private var chainBadge: PaxFeatureTag?
   private var chainText = ""
+  private var ipBadgeViews: [PaxFeatureTag] = []
+  private var ipBadgeValues: [PaxRouteFeatureBadge] = []
 
   override var isFlipped: Bool { true }
   override var intrinsicContentSize: NSSize {
@@ -159,7 +220,11 @@ final class PaxRouteFeatureCell: NSView {
   init() { super.init(frame: .zero) }
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
-  func apply(cf: String?, chainLabel: String?) {
+  func apply(
+    cf: String?, chainLabel: String?, ipBadges: [PaxRouteFeatureBadge] = [],
+    emptyTooltip: String? = nil
+  ) {
+    toolTip = emptyTooltip
     var dirty = false
     if let cf {
       if cfBadge == nil || cfText != cf {
@@ -197,23 +262,53 @@ final class PaxRouteFeatureCell: NSView {
       dirty = true
     }
 
+    if ipBadgeValues != ipBadges {
+      ipBadgeViews.forEach { $0.removeFromSuperview() }
+      ipBadgeViews = ipBadges.map { item in
+        let badge = PaxFeatureTag(item.title, tone: item.tone)
+        badge.toolTip = item.tooltip
+        addSubview(badge)
+        return badge
+      }
+      ipBadgeValues = ipBadges
+      dirty = true
+    }
+
     if dirty { needsLayout = true }
   }
 
   override func layout() {
     super.layout()
-    let visible: [NSView] = [cfBadge, chainBadge].compactMap { badge in
+    let visible: [NSView] = ([cfBadge, chainBadge].compactMap { badge in
       guard let badge, !badge.isHidden else { return nil }
       return badge
-    }
+    }) + ipBadgeViews
     guard !visible.isEmpty else { return }
     let gap = PaxTheme.Spacing.xs
-    let sizes = visible.map(\.fittingSize)
-    let totalH = sizes.reduce(0) { $0 + $1.height } + gap * CGFloat(max(0, visible.count - 1))
+    let maxW = max(1, bounds.width)
+    var rows: [[(NSView, NSSize)]] = []
+    var rowW: CGFloat = 0
+    for view in visible {
+      let raw = view.fittingSize
+      let size = NSSize(width: min(maxW, raw.width), height: raw.height)
+      if rows.isEmpty || rowW + gap + size.width > maxW {
+        rows.append([(view, size)])
+        rowW = size.width
+      } else {
+        rows[rows.count - 1].append((view, size))
+        rowW += gap + size.width
+      }
+    }
+    let rowHeights = rows.map { $0.map(\.1.height).max() ?? 0 }
+    let totalH = rowHeights.reduce(0, +) + gap * CGFloat(max(0, rows.count - 1))
     var y = max(0, floor((bounds.height - totalH) / 2))
-    for (view, size) in zip(visible, sizes) {
-      view.frame = NSRect(x: 0, y: y, width: min(bounds.width, size.width), height: size.height)
-      y += size.height + gap
+    for (row, rH) in zip(rows, rowHeights) {
+      var x: CGFloat = 0
+      for (view, size) in row {
+        view.frame = NSRect(x: x, y: y + floor((rH - size.height) / 2), width: size.width, height: size.height)
+        x += size.width + gap
+      }
+      y += rH + gap
     }
   }
 }
@@ -228,9 +323,11 @@ final class PaxRouteSectionHeaderRow: NSView {
   private let barFill = NSView()
   private let quotaLabel = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
   private let refreshBtn = PaxRouteButton("刷新", symbol: "arrow.clockwise", style: .quiet)
+  private let menuBtn = PaxRouteButton("", symbol: "ellipsis", style: .quiet)
   private let bottomDivider = NSView()
   private var barFraction: Double = 0
-  private var onRefresh: (() -> Void)?
+  private var onRefresh: ((NSView) -> Void)?
+  private var onMenu: ((NSView) -> Void)?
 
   override var isFlipped: Bool { true }
   override var intrinsicContentSize: NSSize {
@@ -256,8 +353,12 @@ final class PaxRouteSectionHeaderRow: NSView {
     quotaLabel.maximumNumberOfLines = 1
     refreshBtn.target = self
     refreshBtn.action = #selector(refreshClicked)
+    refreshBtn.showsDisclosure = true
+    menuBtn.imagePosition = .imageOnly
+    menuBtn.target = self
+    menuBtn.action = #selector(menuClicked)
 
-    for v: NSView in [iconView, titleLabel, countLabel, barTrack, quotaLabel, refreshBtn, bottomDivider] {
+    for v: NSView in [iconView, titleLabel, countLabel, barTrack, quotaLabel, refreshBtn, menuBtn, bottomDivider] {
       addSubview(v)
     }
     bottomDivider.wantsLayer = true
@@ -277,7 +378,10 @@ final class PaxRouteSectionHeaderRow: NSView {
     }
   }
 
-  func apply(_ header: PaxRouteTable.SectionHeader, onRefresh: (() -> Void)?) {
+  func apply(
+    _ header: PaxRouteTable.SectionHeader, onRefresh: ((NSView) -> Void)?,
+    onMenu: ((NSView) -> Void)? = nil
+  ) {
     iconView.image = PaxRouteIcon.image(header.symbol, size: 13)
     titleLabel.stringValue = header.title
     countLabel.stringValue = header.countText
@@ -290,7 +394,14 @@ final class PaxRouteSectionHeaderRow: NSView {
     }
     refreshBtn.isHidden = !header.showsRefresh
     if header.showsRefresh { refreshBtn.title = header.refreshTitle }
+    menuBtn.isHidden = !header.showsMenu
+    if header.showsMenu {
+      menuBtn.setAccessibilityLabel(header.menuAccessibilityLabel)
+      menuBtn.setAccessibilityIdentifier("section-menu-\(header.id)")
+      menuBtn.toolTip = header.menuAccessibilityLabel
+    }
     self.onRefresh = onRefresh
+    self.onMenu = onMenu
     needsLayout = true
   }
 
@@ -301,8 +412,14 @@ final class PaxRouteSectionHeaderRow: NSView {
     let padX: CGFloat = 10
     let midY = floor(h / 2)
 
-    // Right group (refresh button, quota text, quota bar) laid out right-to-left
+    // Right group (menu button, refresh button, quota text, quota bar) laid out right-to-left
     var rightX = w - padX
+    if !menuBtn.isHidden {
+      let s = menuBtn.fittingSize
+      rightX -= s.width
+      menuBtn.frame = NSRect(x: rightX, y: floor((h - s.height) / 2), width: s.width, height: s.height)
+      rightX -= 4
+    }
     if !refreshBtn.isHidden {
       let s = refreshBtn.fittingSize
       rightX -= s.width
@@ -343,7 +460,8 @@ final class PaxRouteSectionHeaderRow: NSView {
     bottomDivider.frame = NSRect(x: 0, y: h - lineH, width: w, height: lineH)
   }
 
-  @objc private func refreshClicked() { onRefresh?() }
+  @objc private func refreshClicked() { onRefresh?(refreshBtn) }
+  @objc private func menuClicked() { onMenu?(menuBtn) }
 }
 
 /// Zero-constraint reusable value+caption cell for PaxRouteTable columns 0, 3, 4, 5.

@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"pax-connect/daemon/internal/config"
 	"pax-connect/daemon/internal/network"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,6 +55,12 @@ type server struct {
 	powerSequence   uint64
 	conflict        func(context.Context, string) network.ConflictResult
 	physical        func(context.Context) (network.Physical, error)
+	dnsTakeover     dnsTakeover
+	pfGuard         pfGuard
+	physIfaces      func() []string
+	tunActive       bool
+	tunIPv6         bool
+	bypassGuard     bool
 	physicalEpoch   string
 	physicalKnown   bool
 	physicalOffline bool
@@ -158,11 +167,36 @@ func (s *server) ApplyProfile(ctx context.Context, req *pb.ApplyProfileRequest) 
 		return nil, err
 	}
 	if err = s.runtime.Apply(profile); err != nil {
+		if s.dnsTakeover != nil {
+			_ = s.dnsTakeover.Disarm()
+		}
+		if s.pfGuard != nil {
+			_ = s.pfGuard.Disarm()
+		}
+		s.tunActive = false
+		s.tunIPv6 = false
+		s.bypassGuard = false
 		detail := startFailureDetail(err)
 		s.runtime.RecordFailure("core_profile_start_failed: " + detail)
 		s.notifyStateChanged(false)
 		return nil, status.Error(codes.FailedPrecondition, "core_profile_start_failed: "+detail)
 	}
+	hasTUN, hasIPv6 := profileTUNFamily(profile)
+	if s.dnsTakeover != nil {
+		if hasTUN {
+			if takeErr := s.dnsTakeover.Arm(hasIPv6); takeErr != nil {
+				slog.Warn("core_dns_takeover_failed", "operation_id", "apply_profile", "error", takeErr.Error())
+			}
+		} else {
+			if takeErr := s.dnsTakeover.Disarm(); takeErr != nil {
+				slog.Warn("core_dns_takeover_disarm_failed", "operation_id", "apply_profile", "error", takeErr.Error())
+			}
+		}
+	}
+	s.tunActive = hasTUN
+	s.tunIPv6 = hasIPv6
+	s.bypassGuard = req.BypassGuard
+	s.syncPFGuardLocked()
 	s.recordPhysicalBaselineLocked(ctx)
 	s.notifyStateChanged(true)
 	return &pb.ApplyProfileResponse{Revision: req.Revision}, nil
@@ -207,6 +241,19 @@ func (s *server) clearRuntime(ctx context.Context) error {
 	s.physicalEpoch = ""
 	s.physicalKnown = false
 	s.physicalOffline = false
+	s.tunActive = false
+	s.tunIPv6 = false
+	s.bypassGuard = false
+	if s.pfGuard != nil {
+		if err := s.pfGuard.Disarm(); err != nil {
+			slog.Warn("core_pf_guard_disarm_failed", "operation_id", "clear_runtime", "error", err.Error())
+		}
+	}
+	if s.dnsTakeover != nil {
+		if err := s.dnsTakeover.Disarm(); err != nil {
+			slog.Warn("core_dns_takeover_disarm_failed", "operation_id", "clear_runtime", "error", err.Error())
+		}
+	}
 	if err := s.runtime.Clear(); err != nil {
 		return err
 	}
@@ -236,7 +283,7 @@ var errMethodDenied = errors.New("core_method_denied")
 
 func allowMethod(method string) bool {
 	switch method {
-	case pb.PaxCore_UpdateRouting_FullMethodName, pb.PaxCore_VerifyCurrentPath_FullMethodName, pb.PaxCore_ReadObservations_FullMethodName, pb.PaxCore_StreamObservations_FullMethodName, pb.PaxCore_ReadUsage_FullMethodName, pb.PaxCore_SelectRoute_FullMethodName, pb.PaxCore_SetPaused_FullMethodName, pb.PaxCore_Hello_FullMethodName, pb.PaxCore_ApplyProfile_FullMethodName, pb.PaxCore_ClearProfile_FullMethodName, pb.PaxCore_IdentifyTUNOwner_FullMethodName, pb.PaxCore_Shutdown_FullMethodName:
+	case pb.PaxCore_UpdateRouting_FullMethodName, pb.PaxCore_VerifyCurrentPath_FullMethodName, pb.PaxCore_ReadObservations_FullMethodName, pb.PaxCore_StreamObservations_FullMethodName, pb.PaxCore_ReadUsage_FullMethodName, pb.PaxCore_SelectRoute_FullMethodName, pb.PaxCore_SetPaused_FullMethodName, pb.PaxCore_SetBypassGuard_FullMethodName, pb.PaxCore_Hello_FullMethodName, pb.PaxCore_ApplyProfile_FullMethodName, pb.PaxCore_ClearProfile_FullMethodName, pb.PaxCore_IdentifyTUNOwner_FullMethodName, pb.PaxCore_Shutdown_FullMethodName:
 		return true
 	}
 	// Exact service prefix prevents lookalike services from reaching a handler.
@@ -294,6 +341,20 @@ func (s *server) SetPaused(ctx context.Context, req *pb.SetPausedRequest) (*empt
 		}
 	}
 	s.powerSequence = req.Sequence
+	return &emptypb.Empty{}, nil
+}
+
+func (s *server) SetBypassGuard(_ context.Context, req *pb.SetBypassGuardRequest) (*emptypb.Empty, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping {
+		return nil, status.Error(codes.Unavailable, "core_stopping")
+	}
+	if s.runtime.Status() != "STARTED" {
+		return &emptypb.Empty{}, nil
+	}
+	s.bypassGuard = req.GetEnabled()
+	s.syncPFGuardLocked()
 	return &emptypb.Empty{}, nil
 }
 
@@ -395,7 +456,75 @@ func (s *server) handleNetworkChange(ctx context.Context) {
 		s.physicalKnown = true
 		s.physicalOffline = false
 	}
+	if s.tunActive && s.dnsTakeover != nil {
+		if err := s.dnsTakeover.Arm(s.tunIPv6); err != nil {
+			slog.Warn("core_dns_takeover_refresh_failed", "operation_id", "network_change", "error", err.Error())
+		}
+	}
+	s.syncPFGuardLocked()
 	if rt, ok := s.runtime.(interface{ HandleKernelNetworkChange(context.Context) }); ok {
 		rt.HandleKernelNetworkChange(ctx)
 	}
+}
+
+func (s *server) activePhysIfaces() []string {
+	if s.physIfaces != nil {
+		return s.physIfaces()
+	}
+	return activePhysicalInterfaces()
+}
+
+func (s *server) syncPFGuardLocked() {
+	if s.pfGuard == nil {
+		return
+	}
+	if !s.tunActive || !s.bypassGuard {
+		if err := s.pfGuard.Disarm(); err != nil {
+			slog.Warn("core_pf_guard_disarm_failed", "operation_id", "pf_sync", "error", err.Error())
+		}
+		return
+	}
+	var tunIface string
+	if ifaceReader, ok := s.runtime.(interface{ Interface() string }); ok {
+		tunIface = ifaceReader.Interface()
+	}
+	phys := s.activePhysIfaces()
+	if tunIface == "" || len(phys) == 0 {
+		return
+	}
+	if err := s.pfGuard.Arm(tunIface, phys); err != nil {
+		slog.Warn("core_pf_guard_arm_failed", "operation_id", "pf_sync", "error", err.Error())
+	}
+}
+
+func profileTUNFamily(profileJSON string) (hasTUN, hasIPv6 bool) {
+	var doc struct {
+		Inbounds []struct {
+			Type    string          `json:"type"`
+			Address json.RawMessage `json:"address"`
+		} `json:"inbounds"`
+	}
+	if json.Unmarshal([]byte(profileJSON), &doc) != nil {
+		return false, false
+	}
+	for _, in := range doc.Inbounds {
+		if in.Type != "tun" {
+			continue
+		}
+		hasTUN = true
+		var list []string
+		if json.Unmarshal(in.Address, &list) == nil {
+			for _, addr := range list {
+				if strings.Contains(addr, ":") {
+					hasIPv6 = true
+				}
+			}
+			continue
+		}
+		var single string
+		if json.Unmarshal(in.Address, &single) == nil && strings.Contains(single, ":") {
+			hasIPv6 = true
+		}
+	}
+	return hasTUN, hasIPv6
 }

@@ -513,6 +513,7 @@ type NetworkDiagnosticProbe struct {
 	State            string                 `protobuf:"bytes,8,opt,name=state,proto3" json:"state,omitempty"`                                    // responded, failed, not_started, cancelled
 	Stage            string                 `protobuf:"bytes,9,opt,name=stage,proto3" json:"stage,omitempty"`                                    // dns, tls, connection, response, budget
 	RedirectHost     string                 `protobuf:"bytes,10,opt,name=redirect_host,json=redirectHost,proto3" json:"redirect_host,omitempty"` // host only; never credentials or query
+	EdgeCode         string                 `protobuf:"bytes,11,opt,name=edge_code,json=edgeCode,proto3" json:"edge_code,omitempty"`             // edge POP code (e.g. LAX, NRT) when observed
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -613,6 +614,13 @@ func (x *NetworkDiagnosticProbe) GetStage() string {
 func (x *NetworkDiagnosticProbe) GetRedirectHost() string {
 	if x != nil {
 		return x.RedirectHost
+	}
+	return ""
+}
+
+func (x *NetworkDiagnosticProbe) GetEdgeCode() string {
+	if x != nil {
+		return x.EdgeCode
 	}
 	return ""
 }
@@ -1173,6 +1181,7 @@ type EnvironmentDiagnosticReport struct {
 	At            *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=at,proto3" json:"at,omitempty"`
 	OperationId   string                 `protobuf:"bytes,7,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	ProxyMode     string                 `protobuf:"bytes,9,opt,name=proxy_mode,json=proxyMode,proto3" json:"proxy_mode,omitempty"` // rule, global, or direct captured at session start
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1261,6 +1270,13 @@ func (x *EnvironmentDiagnosticReport) GetExpiresAt() *timestamppb.Timestamp {
 		return x.ExpiresAt
 	}
 	return nil
+}
+
+func (x *EnvironmentDiagnosticReport) GetProxyMode() string {
+	if x != nil {
+		return x.ProxyMode
+	}
+	return ""
 }
 
 // Default reads retained attempt evidence; recheck performs bounded read-only probes.
@@ -1730,7 +1746,7 @@ const file_network_diagnostics_proto_rawDesc = "" +
 	"\x02at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12!\n" +
 	"\ffallback_for\x18\n" +
 	" \x03(\tR\vfallbackFor\x12'\n" +
-	"\x0ffallback_reason\x18\v \x01(\tR\x0efallbackReason\"\xd5\x02\n" +
+	"\x0ffallback_reason\x18\v \x01(\tR\x0efallbackReason\"\xf2\x02\n" +
 	"\x16NetworkDiagnosticProbe\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x12\x1f\n" +
@@ -1745,7 +1761,8 @@ const file_network_diagnostics_proto_rawDesc = "" +
 	"\x05state\x18\b \x01(\tR\x05state\x12\x14\n" +
 	"\x05stage\x18\t \x01(\tR\x05stage\x12#\n" +
 	"\rredirect_host\x18\n" +
-	" \x01(\tR\fredirectHost\"\x98\b\n" +
+	" \x01(\tR\fredirectHost\x12\x1b\n" +
+	"\tedge_code\x18\v \x01(\tR\bedgeCode\"\x98\b\n" +
 	"\x17NetworkDiagnosticReport\x12&\n" +
 	"\x0ftarget_route_id\x18\x01 \x01(\tR\rtargetRouteId\x12*\n" +
 	"\x11target_route_name\x18\x02 \x01(\tR\x0ftargetRouteName\x12(\n" +
@@ -1808,7 +1825,7 @@ const file_network_diagnostics_proto_rawDesc = "" +
 	"\trtc_state\x18\v \x01(\tR\brtcState\x12\x19\n" +
 	"\bip_error\x18\f \x01(\tR\aipError\x12C\n" +
 	"\fintelligence\x18\r \x01(\v2\x1f.pax.v1.NetworkDiagnosticReportR\fintelligence\x120\n" +
-	"\x06checks\x18\x0e \x03(\v2\x18.pax.v1.EnvironmentCheckR\x06checks\"\xe5\x02\n" +
+	"\x06checks\x18\x0e \x03(\v2\x18.pax.v1.EnvironmentCheckR\x06checks\"\x84\x03\n" +
 	"\x1bEnvironmentDiagnosticReport\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1f\n" +
@@ -1820,7 +1837,9 @@ const file_network_diagnostics_proto_rawDesc = "" +
 	"\x02at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12!\n" +
 	"\foperation_id\x18\a \x01(\tR\voperationId\x129\n" +
 	"\n" +
-	"expires_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"7\n" +
+	"expires_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1d\n" +
+	"\n" +
+	"proxy_mode\x18\t \x01(\tR\tproxyMode\"7\n" +
 	"\x1bConnectionDiagnosticRequest\x12\x18\n" +
 	"\arecheck\x18\x01 \x01(\bR\arecheck\"\xa5\x01\n" +
 	"\x18ConnectionDiagnosticStep\x12\x12\n" +

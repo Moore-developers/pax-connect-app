@@ -151,7 +151,7 @@ func networkDiagnosticProto(v measurement.NetworkDiagnosticReport) *pb.NetworkDi
 		r.Providers = append(r.Providers, &pb.NetworkDiagnosticProvider{Id: p.ID, QueryIp: p.QueryIP, Family: p.Family, State: p.State, ErrorCode: p.ErrorCode, Capabilities: p.Capabilities, HttpStatus: uint32(p.HTTPStatus), DurationMs: uint64(max(0, p.Duration.Milliseconds())), At: timestamppb.New(p.At), FallbackFor: p.FallbackFor, FallbackReason: p.FallbackReason})
 	}
 	for _, p := range v.Probes {
-		r.Probes = append(r.Probes, &pb.NetworkDiagnosticProbe{Target: p.Target, Attempt: uint32(p.Attempt), HttpStatus: uint32(p.HTTPStatus), DurationMs: uint64(max(0, p.Duration.Milliseconds())), ErrorCode: p.ErrorCode, ExpectedResponse: p.ExpectedResponse, At: timestamppb.New(p.At), State: p.State, Stage: p.Stage, RedirectHost: p.RedirectHost})
+		r.Probes = append(r.Probes, &pb.NetworkDiagnosticProbe{Target: p.Target, Attempt: uint32(p.Attempt), HttpStatus: uint32(p.HTTPStatus), DurationMs: uint64(max(0, p.Duration.Milliseconds())), ErrorCode: p.ErrorCode, ExpectedResponse: p.ExpectedResponse, At: timestamppb.New(p.At), State: p.State, Stage: p.Stage, RedirectHost: p.RedirectHost, EdgeCode: p.EdgeCode})
 	}
 	return r
 }

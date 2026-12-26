@@ -158,14 +158,53 @@ func (p *logsPipeline) feed(batch config.ObservationBatch) {
 	p.barrier()
 }
 
-// observe writes one batch to both stores: log queries read logs.db while traffic queries
-// still read the legacy owner, so cross-domain tests need the same batch on both sides.
+// observe writes one batch once to the shared journal (with gap detection and poll marker),
+// updates the live view, and flushes both logs and traffic consumers without double-writing.
 func (p *logsPipeline) observe(batch config.ObservationBatch) {
 	p.t.Helper()
-	if err := FeedHistoryFixture(p.t, p.c, context.Background(), batch); err != nil {
+	now := time.Now()
+	if batch.Session == "" {
+		batch.Session = "fixture"
+	}
+	gap := detectCoreGap(p.cursor, batch, false)
+	next := p.cursor
+	if batch.Session != p.cursor.Session {
+		next = historystore.Cursor{Session: batch.Session}
+	}
+	var rows []historystore.Observation
+	records := 0
+	for _, o := range batch.Records {
+		if o.Session != batch.Session || o.Sequence <= next.Seq {
+			continue
+		}
+		rows = append(rows, journalRecord(o))
+		next.Seq = o.Sequence
+		records++
+	}
+	if batch.ResetToken != "" && batch.BaselineComplete {
+		next.Seq = max(next.Seq, batch.BaselineHighWater)
+	}
+	if gap != nil {
+		if records > 0 {
+			gap.ThroughSeq = next.Seq
+		}
+		rows = append([]historystore.Observation{gap.observation(now)}, rows...)
+	}
+	rows = append(rows, journalPoll{Session: batch.Session, Collecting: batch.Collecting, AtMs: now.UnixMilli()}.observation())
+	ctx := context.Background()
+	if err := p.journal.Append(ctx, now, rows, next); err != nil {
 		p.t.Fatal(err)
 	}
-	p.feed(batch)
+	p.cursor = next
+	if live := p.c.liveView.Load(); live != nil {
+		live.apply(batch, now)
+	}
+	if job := p.c.trafficJob(); job != nil {
+		if err := job.Flush(ctx); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	p.barrier()
 }
 
 // emit pushes explicit product events through the writer inbox, like enqueueHistoryEvent.

@@ -133,6 +133,17 @@ public nonisolated struct Pax_V1_RouteExitSummary: @unchecked Sendable {
     set {_uniqueStorage()._errorParams = newValue}
   }
 
+  /// "", "supported", or "unsupported" (empty when unmeasured/cancelled/route unreachable).
+  public var ipv4Support: String {
+    get {_storage._ipv4Support}
+    set {_uniqueStorage()._ipv4Support = newValue}
+  }
+
+  public var ipv6Support: String {
+    get {_storage._ipv6Support}
+    set {_uniqueStorage()._ipv6Support = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -245,7 +256,7 @@ nonisolated extension Pax_V1_ExitLocation: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Pax_V1_RouteExitSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RouteExitSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}at\0\u{1}success\0\u{3}tested_config_revision\0\u{3}error_code\0\u{1}ip\0\u{1}location\0\u{3}last_location\0\u{3}error_params\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}at\0\u{1}success\0\u{3}tested_config_revision\0\u{3}error_code\0\u{1}ip\0\u{1}location\0\u{3}last_location\0\u{3}error_params\0\u{3}ipv4_support\0\u{3}ipv6_support\0")
 
   fileprivate class _StorageClass {
     var _at: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
@@ -256,6 +267,8 @@ nonisolated extension Pax_V1_RouteExitSummary: SwiftProtobuf.Message, SwiftProto
     var _location: Pax_V1_ExitLocation? = nil
     var _lastLocation: Pax_V1_ExitLocation? = nil
     var _errorParams: [String] = []
+    var _ipv4Support: String = String()
+    var _ipv6Support: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -274,6 +287,8 @@ nonisolated extension Pax_V1_RouteExitSummary: SwiftProtobuf.Message, SwiftProto
       _location = source._location
       _lastLocation = source._lastLocation
       _errorParams = source._errorParams
+      _ipv4Support = source._ipv4Support
+      _ipv6Support = source._ipv6Support
     }
   }
 
@@ -300,6 +315,8 @@ nonisolated extension Pax_V1_RouteExitSummary: SwiftProtobuf.Message, SwiftProto
         case 6: try { try decoder.decodeSingularMessageField(value: &_storage._location) }()
         case 7: try { try decoder.decodeSingularMessageField(value: &_storage._lastLocation) }()
         case 8: try { try decoder.decodeRepeatedStringField(value: &_storage._errorParams) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._ipv4Support) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._ipv6Support) }()
         default: break
         }
       }
@@ -336,6 +353,12 @@ nonisolated extension Pax_V1_RouteExitSummary: SwiftProtobuf.Message, SwiftProto
       if !_storage._errorParams.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._errorParams, fieldNumber: 8)
       }
+      if !_storage._ipv4Support.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._ipv4Support, fieldNumber: 9)
+      }
+      if !_storage._ipv6Support.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._ipv6Support, fieldNumber: 10)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -353,6 +376,8 @@ nonisolated extension Pax_V1_RouteExitSummary: SwiftProtobuf.Message, SwiftProto
         if _storage._location != rhs_storage._location {return false}
         if _storage._lastLocation != rhs_storage._lastLocation {return false}
         if _storage._errorParams != rhs_storage._errorParams {return false}
+        if _storage._ipv4Support != rhs_storage._ipv4Support {return false}
+        if _storage._ipv6Support != rhs_storage._ipv6Support {return false}
         return true
       }
       if !storagesAreEqual {return false}

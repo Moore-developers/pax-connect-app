@@ -95,11 +95,10 @@ extension RouteImportSessionTests {
     #expect(!session.finished)
     #expect(!session.canConfirm)
     #expect(session.source == "draft")
-    #expect(session.message.contains("核对目录"))
+    #expect(session.message.contains("请核对后重新尝试"))
     let pack = try #require(LanguageCatalog.bundled().packs[.english])
     let english = PresentationContext(language: .english, messages: pack.messages)
-    #expect(
-      session.message(context: english).contains("Check the catalog before previewing again."))
+    #expect(session.message(context: english).contains("please review and try again."))
   }
 }
 

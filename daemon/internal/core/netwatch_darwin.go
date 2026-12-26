@@ -10,7 +10,7 @@ package core
 #include <stdlib.h>
 #include <string.h>
 
-extern void paxNetWatchCallback(uintptr_t handle);
+extern void paxNetWatchCallback(uintptr_t handle, int dnsOnly);
 
 typedef struct {
 	SCDynamicStoreRef store;
@@ -52,28 +52,41 @@ static void pax_sc_net_cb(SCDynamicStoreRef store, CFArrayRef changedKeys, void 
 		CFIndex count = CFArrayGetCount(changedKeys);
 		if (count > 0) {
 			int hasRelevant = 0;
+			int hasDNS = 0;
+			int dnsOnly = 1;
 			char buf[256];
 			for (CFIndex i = 0; i < count; i++) {
 				CFTypeRef item = CFArrayGetValueAtIndex(changedKeys, i);
 				if (!item || CFGetTypeID(item) != CFStringGetTypeID()) {
 					hasRelevant = 1;
+					dnsOnly = 0;
 					break;
 				}
 				if (!CFStringGetCString((CFStringRef)item, buf, sizeof(buf), kCFStringEncodingUTF8)) {
 					hasRelevant = 1;
+					dnsOnly = 0;
 					break;
 				}
-				if (!pax_is_ignored_link_key(buf)) {
+				if (pax_is_ignored_link_key(buf)) {
+					continue;
+				}
+				if (strcmp(buf, "State:/Network/Global/DNS") == 0 ||
+					strcmp(buf, "State:/Network/Service/dev.moore.pax-connect.dns/DNS") == 0) {
+					hasDNS = 1;
 					hasRelevant = 1;
-					break;
+					continue;
 				}
+				hasRelevant = 1;
+				dnsOnly = 0;
 			}
 			if (!hasRelevant) {
 				return;
 			}
+			paxNetWatchCallback(w->handle, (hasDNS && dnsOnly) ? 1 : 0);
+			return;
 		}
 	}
-	paxNetWatchCallback(w->handle);
+	paxNetWatchCallback(w->handle, 0);
 }
 
 static pax_netwatch_ctx_t* pax_netwatch_start(uintptr_t handle) {
@@ -154,11 +167,29 @@ import (
 	"runtime"
 	"runtime/cgo"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 )
 
-const netWatchTrailingCoalesce = 120 * time.Millisecond
+const (
+	netWatchTrailingCoalesce = 120 * time.Millisecond
+	selfDNSMutationWindow    = 500 * time.Millisecond
+)
+
+var lastSelfDNSMutationUnixNano atomic.Int64
+
+func markSelfDNSMutation() {
+	lastSelfDNSMutationUnixNano.Store(time.Now().UnixNano())
+}
+
+func isSelfDNSWindow() bool {
+	ts := lastSelfDNSMutationUnixNano.Load()
+	if ts == 0 {
+		return false
+	}
+	return time.Since(time.Unix(0, ts)) <= selfDNSMutationWindow
+}
 
 func isRelevantNetWatchKey(key string) bool {
 	cstr := C.CString(key)
@@ -166,8 +197,36 @@ func isRelevantNetWatchKey(key string) bool {
 	return C.pax_is_ignored_link_key(cstr) == 0
 }
 
+func shouldSuppressNetWatchKeys(keys []string, withinSelfDNSWindow bool) bool {
+	if len(keys) == 0 {
+		return false
+	}
+	hasRelevant := false
+	hasDNS := false
+	dnsOnly := true
+	for _, key := range keys {
+		if !isRelevantNetWatchKey(key) {
+			continue
+		}
+		if key == "State:/Network/Global/DNS" || key == paxDNSServiceKey {
+			hasDNS = true
+			hasRelevant = true
+			continue
+		}
+		hasRelevant = true
+		dnsOnly = false
+	}
+	if !hasRelevant {
+		return true
+	}
+	return hasDNS && dnsOnly && withinSelfDNSWindow
+}
+
 //export paxNetWatchCallback
-func paxNetWatchCallback(handle C.uintptr_t) {
+func paxNetWatchCallback(handle C.uintptr_t, dnsOnly C.int) {
+	if dnsOnly == 1 && isSelfDNSWindow() {
+		return
+	}
 	h := cgo.Handle(handle)
 	ch, ok := h.Value().(chan struct{})
 	if !ok {

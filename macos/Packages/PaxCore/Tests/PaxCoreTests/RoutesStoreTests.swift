@@ -137,7 +137,7 @@ extension RoutesStoreTests {
     #expect(!store.isRefreshing("sub1"))
     #expect(store.message == "订阅已刷新")
 
-    // 失败结果给出产品文案；取消走明确的取消命令。
+    // 失败文案与取消命令。
     await store.perform(.refresh(summary))
     #expect(store.isRefreshing("sub1"))
     await store.cancelRefresh("sub1")
@@ -150,7 +150,7 @@ extension RoutesStoreTests {
             error: ProductError(code: "fetch_failed")))
       ]))
     #expect(!store.isRefreshing("sub1"))
-    #expect(store.message == "订阅下载失败，请检查网络与来源")
+    #expect(store.message == "订阅获取失败，请检查网络或确认链接有效后重试")
   }
 
   @Test("连通性测试状态随快照推进，过期由 revision 对比判定，断线清空进行中")
@@ -555,7 +555,7 @@ extension RoutesStoreTests {
           id: "source", name: "Fixture", host: "fixture.test", revision: 1, routeCount: 0,
           hiddenCount: 0)))
     #expect(!routes.isRefreshing("source"))
-    #expect(routes.message.contains("403"))
+    #expect(routes.message.contains("拒绝访问"))
   }
 }
 

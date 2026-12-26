@@ -65,6 +65,12 @@ import Testing
     #expect(on?.tone == .difference)
     #expect(on?.detail.contains("配置 IPv6") == true)
     #expect(on?.detail.contains("开启不等于已泄露") == true)
+    let protected = row(
+      report(route: check("ipv6_route", "protected", value: "utun8"), v6Failed: false))
+    #expect(protected?.value == "已由 Pax TUN 接管 · 常规 IPv6 流量进入虚拟网卡")
+    #expect(protected?.tone == .matching)
+    #expect(protected?.detail.contains("utun8") == true)
+    #expect(protected?.detail.contains("绑定物理网卡") == true)
     let off = row(
       report(route: check("ipv6_route", "absent", error: "ipv6_no_default_route"), v6Failed: true))
     #expect(off?.value == "本项不适用 · 未开启，无 IPv6 默认路由")

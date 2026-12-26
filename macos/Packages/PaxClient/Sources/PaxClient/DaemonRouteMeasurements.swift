@@ -4,23 +4,28 @@ import PaxProto
 extension DaemonConnection {
   /// 对一条已保存线路做一次有界实测：无 TUN、不选路、不改选定与当前线路。
   public func testRoute(
-    _ route: NodeProfile, download: Bool = false, diagnostic: Bool = false, exit: Bool = false
+    _ route: NodeProfile, download: Bool = false, diagnostic: Bool = false, exit: Bool = false,
+    forceRefresh: Bool = false
   )
     async throws -> String
   {
     try await submitTests(
-      [route], download: download, batch: false, diagnostic: diagnostic, exit: exit)
+      [route], download: download, batch: false, diagnostic: diagnostic, exit: exit,
+      forceRefresh: forceRefresh)
   }
 
-  public func testRoutes(_ routes: [NodeProfile], download: Bool, exit: Bool = false) async throws
+  public func testRoutes(
+    _ routes: [NodeProfile], download: Bool, exit: Bool = false, forceRefresh: Bool = false
+  ) async throws
     -> String
   {
-    try await submitTests(routes, download: download, batch: true, exit: exit)
+    try await submitTests(
+      routes, download: download, batch: true, exit: exit, forceRefresh: forceRefresh)
   }
 
   private func submitTests(
     _ routes: [NodeProfile], download: Bool, batch: Bool, diagnostic: Bool = false,
-    exit: Bool = false
+    exit: Bool = false, forceRefresh: Bool = false
   ) async throws
     -> String
   {
@@ -45,6 +50,7 @@ extension DaemonConnection {
             $0.clientID = self.clientID
             $0.requestID = UUID().uuidString
             $0.kind = exit ? "exit" : download ? "download" : diagnostic ? "diagnostic" : "latency"
+            $0.forceRefresh = forceRefresh
           }, options: options)
         return ack.operationID
       } catch let error as PaxFrameError {

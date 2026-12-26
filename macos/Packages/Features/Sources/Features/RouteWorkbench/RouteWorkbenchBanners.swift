@@ -1,4 +1,5 @@
 import AppKit
+import PaxCore
 import PaxUI
 
 /// Native PaxCard 38pt single-line contextual selection bar for multi-select.
@@ -65,7 +66,8 @@ final class RouteBatchSelectionBar: NSView {
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
 
   func apply(
-    batchMode: Bool, selectedCount: Int, deletableCount: Int, activeProtected: Bool, canDelete: Bool
+    batchMode: Bool, selectedCount: Int, deletableCount: Int, activeProtected: Bool, canDelete: Bool,
+    context: PresentationContext = .chinese
   ) {
     let visible = batchMode || selectedCount >= 2
     isHidden = !visible
@@ -80,7 +82,12 @@ final class RouteBatchSelectionBar: NSView {
       titleLabel.stringValue = "已选 \(selectedCount) 条线路"
       hintLabel.stringValue = "⌫ 删除 · Esc 退出"
     }
+    groupButton.title = context.text("action.routes.group")
     groupButton.isEnabled = selectedCount > 0 && canDelete
+    testButton.title =
+      selectedCount > 0
+      ? context.text("action.routes.check_selected_count", ["count": "\(selectedCount)"])
+      : context.text("action.routes.check_selected")
     testButton.isEnabled = selectedCount > 0
     deleteButton.title = deletableCount > 0 ? "删除所选 (\(deletableCount))" : "删除所选"
     deleteButton.isEnabled = canDelete && deletableCount > 0

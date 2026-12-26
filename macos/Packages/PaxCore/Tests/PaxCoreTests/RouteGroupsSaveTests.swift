@@ -102,4 +102,48 @@ extension RouteGroupsSaveTests {
     #expect(routes.catalogRevision == 12)
     #expect(routes.groups[0].name == "Other client")
   }
+
+  @Test("重命名订阅派发意图并返回预期目录版本")
+  func subscriptionRenameDispatchesIntent() async throws {
+    let renamed = Mutex<(String, String, UInt64)?>(nil)
+    let routes = RoutesStore(
+      preview: { _, _, _ in RoutesPreview(token: "", revision: 0, items: []) }, cancel: { _ in },
+      cancelOperation: { _ in }, editor: { _ in RouteEdit() },
+      command: { intent in
+        guard case .renameSubscription(let source, let name, let rev) = intent else {
+          return "unused"
+        }
+        renamed.withLock { $0 = (source.id, name, rev) }
+        return "rename-source"
+      })
+    let source = SubscriptionSummary(
+      id: "s", name: "sub.example", host: "sub.example", revision: 2, routeCount: 3, hiddenCount: 0)
+    routes.consume(
+      .ready(
+        DaemonHandshake(
+          daemonVersion: "test", protocolVersion: 4, snapshotSeq: 1,
+          capabilities: ["subscriptions.rename"]),
+        DaemonSnapshot(
+          snapshotVersion: 1, status: .off, routes: [], currentRoute: nil, todayTraffic: .zero,
+          settings: DaemonSettings(autoConnect: false), recentLogs: [], catalogRevision: 10,
+          subscriptions: [source])))
+    let task = Task {
+      try await routes.renameSubscription(source, name: "美国住宅", expectedCatalogRevision: 10)
+    }
+    for _ in 0..<100 {
+      if routes.pendingID == "rename-source" { break }
+      await Task.yield()
+    }
+    #expect(routes.pendingID == "rename-source")
+    let captured = renamed.withLock { $0 }
+    #expect(captured?.0 == "s")
+    #expect(captured?.1 == "美国住宅")
+    #expect(captured?.2 == 10)
+    routes.consume(
+      .events([
+        .operation(OperationResult(operationID: "rename-source", ok: true, error: nil))
+      ]))
+    let committed = try await task.value
+    #expect(committed == 11)
+  }
 }

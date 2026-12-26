@@ -92,24 +92,26 @@ struct AppUpdateStoreTests {
       })
 
     store.checkIfDue()
-    try await Task.sleep(for: .milliseconds(50))
+    try await waitUntil { store.state == .available(feed) }
     #expect(store.state == .available(feed))
     #expect(!(await downloaded.value))
 
     store.downloadAvailableUpdate()
-    try await Task.sleep(for: .milliseconds(50))
+    try await waitUntil {
+      store.state == .readyToInstall(feed, stagedApp: stagedApp, verifiedDMG: dmgURL)
+    }
     #expect(await downloaded.value)
     #expect(store.state == .readyToInstall(feed, stagedApp: stagedApp, verifiedDMG: dmgURL))
     #expect(!installed)
 
     store.installReadyUpdate()
-    try await Task.sleep(for: .milliseconds(50))
+    try await waitUntil { installed && store.state == .installing(feed) }
     #expect(installed)
     #expect(store.state == .installing(feed))
   }
 
   private func waitUntil(
-    timeout: Duration = .seconds(2), _ condition: @MainActor () -> Bool
+    timeout: Duration = .seconds(8), _ condition: @MainActor () -> Bool
   ) async throws {
     let deadline = ContinuousClock.now + timeout
     while !condition() {

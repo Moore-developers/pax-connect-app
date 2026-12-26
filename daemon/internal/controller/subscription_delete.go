@@ -100,3 +100,29 @@ func (c *Controller) DeleteSubscription(ctx context.Context, req *paxv1.DeleteSu
 		})
 	})
 }
+
+// RenameSubscription updates a saved subscription's display name using CAS
+// checks on both the source revision and catalog revision when provided.
+func (c *Controller) RenameSubscription(ctx context.Context, req *paxv1.RenameSubscriptionRequest) (*paxv1.OperationAck, error) {
+	return c.mutationRequest(ctx, "rename-subscription", req, req.ClientId, req.RequestId, func() (*paxv1.OperationAck, error) {
+		return c.admitNamedRoute(ctx, "route.rename_subscription", "重命名订阅", func(ctx context.Context) error {
+			source, ok := c.routes.catalog.FindSubscription(req.SubscriptionId)
+			if !ok {
+				return errors.New("subscription_not_found")
+			}
+			if (req.ExpectedSourceRevision != 0 && source.Revision != req.ExpectedSourceRevision) ||
+				(req.ExpectedCatalogRevision != 0 && c.routes.catalog.Revision != req.ExpectedCatalogRevision) {
+				return errors.New("subscription_stale")
+			}
+			next := c.routes.catalog.Clone()
+			if err := next.RenameSubscription(source.ID, req.Name); err != nil {
+				return err
+			}
+			if err := c.saveCatalog(ctx, next); err != nil {
+				return err
+			}
+			c.publishCatalog(ctx)
+			return nil
+		})
+	})
+}

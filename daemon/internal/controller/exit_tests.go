@@ -252,6 +252,8 @@ func (c *Controller) runExitQuery(ctx context.Context, owner *testOwner, lookup 
 	}
 	if code == "" {
 		result.Ip = value.ExitIP
+		result.Ipv4Support = value.IPv4Support
+		result.Ipv6Support = value.IPv6Support
 		if value.ExitLocation == nil {
 			value.ExitLocation = &config.ExitLocation{IP: value.ExitIP, At: result.At.AsTime()}
 		}
@@ -283,7 +285,8 @@ func (c *Controller) runExitQuery(ctx context.Context, owner *testOwner, lookup 
 			if e != nil || connectionVersion(resolved, resolved.Config.TLSResolved) != item.revision {
 				code = "route_stale"
 			} else if code != "operation_cancelled" && code != "network_changed" {
-				if previous := c.routes.exitResults[profile.ID]; previous != nil && result.Location == nil {
+				previous := c.routes.exitResults[profile.ID]
+				if previous != nil && result.Location == nil {
 					result.LastLocation = previous.Location
 					if result.LastLocation == nil {
 						result.LastLocation = previous.LastLocation
@@ -293,8 +296,15 @@ func (c *Controller) runExitQuery(ctx context.Context, owner *testOwner, lookup 
 					c.publishCatalog(ctx)
 					return
 				}
+				prevV6 := ""
+				if previous != nil && previous.Success && (previous.TestedConfigRevision == 0 || previous.TestedConfigRevision == item.revision) {
+					prevV6 = previous.Ipv6Support
+				}
 				c.routes.exitResults[profile.ID] = result
 				c.appendHistory(ctx, config.HistorySample{RouteID: profile.ID, Metric: "exit", Network: networkBefore, At: result.At.AsTime(), ConfigRevision: item.revision, Success: result.Success, Error: result.ErrorCode, ExitIP: result.Ip, ExitLocation: value.ExitLocation})
+				if prevV6 != result.Ipv6Support && c.routing != nil && (profile.ID == c.routes.catalog.SelectedID || enabledFixedRouteIDs(c.routing.library)[profile.ID]) {
+					c.refreshActiveFixedRouteDNS(ctx)
+				}
 			}
 		}
 		c.publishCatalog(ctx)

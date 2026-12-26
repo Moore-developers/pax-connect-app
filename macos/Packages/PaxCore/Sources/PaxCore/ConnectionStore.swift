@@ -152,6 +152,9 @@ public final class ConnectionStore {
   }
   /// 快照里的第三方 TUN 观测；nil 表示没有。
   public private(set) var externalTUN: ExternalTUN?
+  /// 已保存的网络保护策略与当前连接冻结生效策略（均由 daemon 快照推送）。
+  public private(set) var savedPrivacy: NetworkPrivacy?
+  public private(set) var activePrivacy: NetworkPrivacy?
   public var externalTUNActive: Bool {
     ["external_tun_active", "tun_taken_over"].contains(degradedReason?.code ?? "")
   }
@@ -398,6 +401,8 @@ public final class ConnectionStore {
       setIf(&pendingTargetRouteID, snapshot.pendingTargetRouteID)
       setIf(&degradedReason, snapshot.degradedReason)
       setIf(&externalTUN, snapshot.externalTUN)
+      setIf(&savedPrivacy, snapshot.savedPrivacy)
+      setIf(&activePrivacy, snapshot.activePrivacy)
       setIf(&snapshotVersion, snapshot.snapshotVersion)
       setIf(
         &pendingOperationID,

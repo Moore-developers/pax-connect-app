@@ -73,6 +73,7 @@ service PaxService {
   rpc SelectRoute(SelectRouteRequest) returns (OperationAck);
   rpc ImportRoutes(ImportRoutesRequest) returns (ImportResult);
   rpc DeleteSubscription(DeleteSubscriptionRequest) returns (OperationAck);
+  rpc RenameSubscription(RenameSubscriptionRequest) returns (OperationAck);
   rpc RefreshSubscription(RefreshSubscriptionRequest) returns (OperationAck);
   rpc RestoreSubscriptionRoute(RestoreSubscriptionRouteRequest) returns (OperationAck);
   rpc CancelOperation(CancelOperationRequest) returns (OperationAck);
@@ -169,6 +170,8 @@ message Snapshot {
   TrafficAlertState traffic_alerts = 34;
   DashboardDigest dashboard_digest = 35;
   LogsDigest logs_digest = 36;
+  NetworkPrivacy saved_privacy = 37;
+  NetworkPrivacy active_privacy = 38;
 }
 
 message ViewVisibility {
@@ -428,6 +431,15 @@ message DeleteSubscriptionRequest {
  string request_id = 5;
  OperationContext context = 6;
 }
+message RenameSubscriptionRequest {
+ string subscription_id = 1;
+ string name = 2;
+ uint64 expected_source_revision = 3;
+ uint64 expected_catalog_revision = 4;
+ string client_id = 5;
+ string request_id = 6;
+ OperationContext context = 7;
+}
 message RestoreSubscriptionRouteRequest { string route_id = 1; uint64 expected_revision = 2;  OperationContext context = 3;
 }
 
@@ -438,13 +450,14 @@ message CancelOperationRequest { string operation_id = 1; OperationContext conte
 message TestRouteRequest {
   string route_id = 1;
   uint64 expected_route_revision = 2;
-  // Independent kinds: latency (20s), exit (IP/region), download.
+  // Empty/"latency" runs the unified Stage 1->2->3 check pipeline; "exit" and "download" remain supported.
   string kind = 3;
   // Frozen visible scope; empty preserves the single-route contract.
   repeated RouteTestTarget targets = 4;
  string client_id = 5;
  string request_id = 6;
  OperationContext context = 7;
+ bool force_refresh = 8;
 }
 
 message RouteTestTarget {

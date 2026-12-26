@@ -128,7 +128,7 @@ func (c *Controller) testBatch(ctx context.Context, req *paxv1.TestRouteRequest)
 		if download {
 			parallel = downloadParallel
 		}
-		go c.runTestBatch(task, cancel, owner, items, id, download, parallel)
+		go c.runTestBatch(task, cancel, owner, items, id, download, parallel, req.GetForceRefresh())
 	})
 	if err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func (c *Controller) testBatch(ctx context.Context, req *paxv1.TestRouteRequest)
 	return &paxv1.OperationAck{OperationId: id}, nil
 }
 
-func (c *Controller) runTestBatch(ctx context.Context, cancel context.CancelFunc, owner *testOwner, items []frozenRouteTest, id string, download bool, parallel int) {
+func (c *Controller) runTestBatch(ctx context.Context, cancel context.CancelFunc, owner *testOwner, items []frozenRouteTest, id string, download bool, parallel int, forceRefresh bool) {
 	defer owner.probes.Done()
 	defer cancel()
 	defer func() {
@@ -158,7 +158,7 @@ func (c *Controller) runTestBatch(ctx context.Context, cancel context.CancelFunc
 	}
 	for start := 0; start < len(items); start += chunkSize {
 		chunk := items[start:min(start+chunkSize, len(items))]
-		failures += c.runTestChunk(ctx, owner, chunk, download, parallel)
+		failures += c.runTestChunk(ctx, owner, chunk, download, parallel, forceRefresh)
 		// Per-route results were enqueued before this owner barrier. Persist each
 		// completed chunk before any work in the next chunk starts.
 		if err := c.query(owner.lifetime, func(queryCtx context.Context) {
@@ -192,7 +192,7 @@ func (c *Controller) runTestBatch(ctx context.Context, cancel context.CancelFunc
 	}
 }
 
-func (c *Controller) runTestChunk(ctx context.Context, owner *testOwner, items []frozenRouteTest, download bool, parallel int) int32 {
+func (c *Controller) runTestChunk(ctx context.Context, owner *testOwner, items []frozenRouteTest, download bool, parallel int, forceRefresh bool) int32 {
 	jobs := make(chan frozenRouteTest, len(items))
 	for _, item := range items {
 		jobs <- item
@@ -216,7 +216,7 @@ func (c *Controller) runTestChunk(ctx context.Context, owner *testOwner, items [
 					profile.TLSResolved = item.view
 					code = c.runDownload(task, stop, owner, c.tester.(RouteDownloader), profile, connectionVersion(item.record, item.view), item.id)
 				} else {
-					code = c.runRouteTest(task, stop, item.record, item.view, item.id, owner, c.tester)
+					code = c.runRouteTest(task, stop, item.record, item.view, item.id, owner, c.tester, forceRefresh)
 				}
 				if code != "" {
 					failures.Add(1)

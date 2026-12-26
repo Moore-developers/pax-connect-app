@@ -88,6 +88,11 @@ extension RouteWorkbenchViewController {
       speed: p.speed.display(.speed, context: context),
       latencyColor: latencyColor)
     row.newlyImported = currentRecentIDs.contains(n.id)
+    row.ipBadges = RouteDetailController.ipSupportBadges(
+      for: n, isEN: context.language == .english)
+    row.featureTooltip = RouteDetailController.legacyDualStackHint(
+      for: n, isEN: context.language == .english)
+    row.groupBadges = store.groups.filter { $0.members.contains(n.id) }.map(\.name)
     if let summary = monitor?.liveSummary(
       for: n.id, proxyRunning: store.isRunning, isPrimary: store.isCurrent(n.id))
     {
@@ -112,49 +117,61 @@ extension RouteWorkbenchViewController {
   ) -> [PaxRouteTable.VirtualGroupedSection] {
     let context = interfaceCopy.context
     let isEN = context.language == .english
-    var assigned = Set<String>()
+    var usedRowIDs = Set<String>()
+    var groupedLocalIDs = Set<String>()
     var sections: [PaxRouteTable.VirtualGroupedSection] = []
 
-    // 1. 订阅来源分组
+    // 1. 自定义分组（多对多；节点若已出现在其他分组则使用 scoped ID 避免重复冲突）
+    for group in displayGroups where group.kind != .subscription {
+      let members = ordered.filter { group.members.contains($0.id) }
+      guard !members.isEmpty else { continue }
+      let rowIDs = members.map { node -> String in
+        if node.sourceID.isEmpty { groupedLocalIDs.insert(node.id) }
+        return usedRowIDs.insert(node.id).inserted
+          ? node.id : PaxRouteTable.scopedRowID(section: "grp:\(group.id)", routeID: node.id)
+      }
+      let countText = isEN ? "\(rowIDs.count)" : "\(rowIDs.count) 条"
+      sections.append(
+        .init(
+          header: .init(
+            id: "grp:\(group.id)", title: group.name, symbol: "folder", countText: countText),
+          rowIDs: rowIDs))
+    }
+
+    // 2. 订阅来源分组（完整保留配额条与刷新/管理入口）
     for group in displayGroups where group.kind == .subscription {
-      let memberIDs = ordered.filter { group.members.contains($0.id) }.map(\.id)
-      guard !memberIDs.isEmpty else { continue }
-      for id in memberIDs { assigned.insert(id) }
-      let countText = isEN ? "\(memberIDs.count)" : "\(memberIDs.count) 条"
+      let members = ordered.filter { group.members.contains($0.id) }
+      guard !members.isEmpty else { continue }
+      let rowIDs = members.map { node -> String in
+        usedRowIDs.insert(node.id).inserted
+          ? node.id : PaxRouteTable.scopedRowID(section: group.id, routeID: node.id)
+      }
+      let countText = isEN ? "\(rowIDs.count)" : "\(rowIDs.count) 条"
       let header: PaxRouteTable.SectionHeader
       if let sub = store.subscription(group.id) {
         let q = RouteSubscriptionQuotaBar.quotaSummary(for: sub, context: context)
         header = .init(
           id: group.id, title: group.name, symbol: "link", countText: countText,
           quotaText: q.text, showsBar: q.showsBar, barFraction: q.fraction, barTone: q.tone,
-          showsRefresh: true, refreshTitle: isEN ? "Refresh" : "刷新")
+          showsRefresh: true, refreshTitle: isEN ? "Refresh" : "刷新",
+          showsMenu: true,
+          menuAccessibilityLabel: interfaceCopy.text("action.routes.subscription_more"))
       } else {
         header = .init(id: group.id, title: group.name, symbol: "link", countText: countText)
       }
-      sections.append(.init(header: header, rowIDs: memberIDs))
+      sections.append(.init(header: header, rowIDs: rowIDs))
     }
 
-    // 2. 自定义分组
-    for group in displayGroups where group.kind != .subscription {
-      let memberIDs = ordered.filter { group.members.contains($0.id) }.map(\.id)
-      guard !memberIDs.isEmpty else { continue }
-      for id in memberIDs { assigned.insert(id) }
-      let countText = isEN ? "\(memberIDs.count)" : "\(memberIDs.count) 条"
-      sections.append(
-        .init(
-          header: .init(
-            id: "grp:\(group.id)", title: group.name, symbol: "folder", countText: countText),
-          rowIDs: memberIDs))
-    }
-
-    // 3. 默认（本地手动 / 链式线路）分组
-    let remainingIDs = ordered.filter { !assigned.contains($0.id) }.map(\.id)
+    // 3. 本地线路分组（仅展示未加入自定义分组的剩余本地线路）
+    let remainingIDs = ordered.filter {
+      $0.sourceID.isEmpty && !groupedLocalIDs.contains($0.id)
+    }.map(\.id)
     if !remainingIDs.isEmpty {
       let countText = isEN ? "\(remainingIDs.count)" : "\(remainingIDs.count) 条"
       sections.append(
         .init(
           header: .init(
-            id: "default", title: isEN ? "Local Routes" : "默认线路",
+            id: "default", title: interfaceCopy.text("action.routes.local_routes"),
             symbol: "point.3.connected.trianglepath.dotted", countText: countText),
           rowIDs: remainingIDs))
     }

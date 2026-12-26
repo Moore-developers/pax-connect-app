@@ -88,6 +88,9 @@ struct PaxFrameService: Sendable {
   func deleteSubscription(_ req: Pax_V1_DeleteSubscriptionRequest, options: FrameCallOptions = .defaults) async throws -> Pax_V1_OperationAck {
     try await client.callProto(msgType: DaemonFrameMsg.deleteSubscription, request: req, timeout: options.timeout)
   }
+  func renameSubscription(_ req: Pax_V1_RenameSubscriptionRequest, options: FrameCallOptions = .defaults) async throws -> Pax_V1_OperationAck {
+    try await client.callProto(msgType: DaemonFrameMsg.renameSubscription, request: req, timeout: options.timeout)
+  }
   func refreshSubscription(_ req: Pax_V1_RefreshSubscriptionRequest, options: FrameCallOptions = .defaults) async throws -> Pax_V1_OperationAck {
     try await client.callProto(msgType: DaemonFrameMsg.refreshSubscription, request: req, timeout: options.timeout)
   }

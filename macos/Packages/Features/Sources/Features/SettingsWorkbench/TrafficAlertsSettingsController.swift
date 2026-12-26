@@ -17,6 +17,7 @@ final class TrafficAlertsSettingsController: NSViewController, InterfaceLanguage
   private var group: PaxPreferenceGroup?
   private var draft: TrafficAlertSettings?
   private var dirty = false
+  private var saving = false
   private var feedback = ""
   private lazy var save = PaxRouteButton(
     "", style: .primary, target: self, action: #selector(commit))
@@ -32,7 +33,7 @@ final class TrafficAlertsSettingsController: NSViewController, InterfaceLanguage
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError("代码构建") }
   override func loadView() {
     master.target = self
-    master.action = #selector(changed)
+    master.action = #selector(toggleChanged)
     master.setAccessibilityIdentifier("traffic-alerts-enabled")
     interfaceCopy.bind(master, key: "alerts.enabled") { $0.apply(label: $1) }
     interfaceCopy.picker(duration, keys: ["alerts.hour", "alerts.two_hours"])
@@ -42,7 +43,8 @@ final class TrafficAlertsSettingsController: NSViewController, InterfaceLanguage
     duration.setAccessibilityIdentifier("traffic-alerts-window")
     interfaceCopy.bind(duration, key: "alerts.medium") { $0.setAccessibilityLabel($1) }
     for (controls, key) in [(short, "short"), (medium, "medium"), (day, "day")] {
-      controls.onChange = { [weak self] in self?.changed() }
+      controls.onToggle = { [weak self] in self?.toggleChanged() }
+      controls.onEdit = { [weak self] in self?.thresholdChanged() }
       controls.configure(key: key, copy: interfaceCopy, delegate: self)
     }
     interfaceCopy.button(save, key: "alerts.save")
@@ -82,14 +84,26 @@ final class TrafficAlertsSettingsController: NSViewController, InterfaceLanguage
     }
   }
   private func update() {
-    if let value = store.state?.settings, !dirty, draft != value { render(value) }
+    if draft == nil, let current = store.state?.settings {
+      if let pending = store.unsavedDraft, pending.revision == current.revision {
+        dirty = true
+        feedback = "settings.unsaved"
+        render(pending)
+      } else {
+        if store.unsavedDraft != nil { store.clearUnsavedDraft() }
+        render(current)
+      }
+    } else if let value = store.state?.settings, !dirty, !saving, draft != value {
+      render(value)
+    }
     renderStatus()
-    let available = store.connected && store.supported && store.state != nil && !store.busy
+    let busy = saving || store.busy
+    let available = store.connected && store.supported && store.state != nil && !busy
     master.isEnabled = available
     duration.isEnabled = available
     for controls in [short, medium, day] { controls.setEnabled(available) }
     save.isEnabled = available && dirty
-    retry.isEnabled = store.connected && store.supported && !store.busy
+    retry.isEnabled = store.connected && store.supported && !busy
     retry.isHidden = store.error == nil && store.state?.monitorState != "failed"
     systemSettings.isHidden = !store.notificationDenied
   }
@@ -107,7 +121,7 @@ final class TrafficAlertsSettingsController: NSViewController, InterfaceLanguage
     var parts: [String] = []
     if !store.connected || !store.supported {
       parts.append(c.text("settings.backend_unavailable"))
-    } else if store.busy {
+    } else if saving || store.busy {
       parts.append(c.text("settings.saving"))
     } else if let state = store.state {
       parts.append(c.text("alerts.state." + state.monitorState))
@@ -128,58 +142,134 @@ final class TrafficAlertsSettingsController: NSViewController, InterfaceLanguage
     parts.append(c.text("alerts.note"))
     group?.apply(summary: parts.joined(separator: " · "))
   }
-  @objc private func changed() {
-    dirty = true
-    feedback = "settings.unsaved"
+  private func assembledValue() -> TrafficAlertSettings? {
+    guard var value = draft, let shortValue = short.value, let mediumValue = medium.value,
+      let dayValue = day.value
+    else { return nil }
+    value.enabled = master.isChecked
+    value.short = shortValue
+    value.medium = mediumValue
+    value.day = dayValue
+    return value
+  }
+  private func thresholdChanged() {
+    if let candidate = assembledValue(), let saved = store.state?.settings, candidate == saved {
+      dirty = false
+      feedback = ""
+      store.clearUnsavedDraft()
+    } else {
+      dirty = true
+      feedback = "settings.unsaved"
+      if let candidate = assembledValue() {
+        draft = candidate
+        store.setUnsavedDraft(candidate)
+      }
+    }
     update()
   }
-  func controlTextDidChange(_ notification: Notification) { changed() }
+  func controlTextDidChange(_ notification: Notification) { thresholdChanged() }
+  @objc private func toggleChanged() {
+    guard store.connected, store.supported, !saving, !store.busy, var value = draft else {
+      if let current = store.state?.settings { restoreToggles(from: current) }
+      return
+    }
+    if let full = assembledValue() {
+      submit(full, autoSave: true, fullForm: true)
+      return
+    }
+    value.enabled = master.isChecked
+    value.short.enabled = short.isRuleEnabled
+    value.medium.enabled = medium.isRuleEnabled
+    value.day.enabled = day.isRuleEnabled
+    submit(value, autoSave: true, fullForm: false)
+  }
   @objc private func windowChanged() {
-    guard var value = draft, let rule = medium.value else {
+    guard store.connected, store.supported, !saving, !store.busy, let previous = draft else {
       duration.selectItem(at: draft?.mediumSeconds == 7_200 ? 1 : 0)
+      return
+    }
+    guard let rule = medium.value else {
+      duration.selectItem(at: previous.mediumSeconds == 7_200 ? 1 : 0)
       feedback = "alerts.invalid"
       renderStatus()
       return
     }
+    var value = previous
     value.medium = rule
     value.mediumSeconds = duration.indexOfSelectedItem == 1 ? 7_200 : 3_600
     draft = value
     medium.apply(value.medium)
-    changed()
+    if let full = assembledValue() {
+      submit(full, autoSave: true, fullForm: true, revertDraft: previous)
+    } else {
+      submit(value, autoSave: true, fullForm: false, revertDraft: previous)
+    }
   }
   @objc private func reload() {
+    let store = self.store
     Task { [weak self] in
-      guard let self else { return }
       await store.refresh()
+      guard let self else { return }
       if store.error == nil, let settings = store.state?.settings {
         dirty = false
         feedback = ""
+        store.clearUnsavedDraft()
         render(settings)
       }
       update()
     }
   }
   @objc private func commit() {
-    guard var value = draft, let shortValue = short.value, let mediumValue = medium.value,
-      let dayValue = day.value
-    else {
+    guard let value = assembledValue() else {
       feedback = "alerts.invalid"
       renderStatus()
       return
     }
-    value.enabled = master.isChecked
-    value.short = shortValue
-    value.medium = mediumValue
-    value.day = dayValue
+    submit(value, autoSave: false, fullForm: true)
+  }
+  private func submit(
+    _ value: TrafficAlertSettings, autoSave: Bool, fullForm: Bool,
+    revertDraft: TrafficAlertSettings? = nil
+  ) {
+    guard store.connected, store.supported, !saving, !store.busy else { return }
+    saving = true
+    feedback = ""
+    update()
+    let store = self.store
     Task { [weak self] in
+      let ok = await store.save(value, clearDraft: fullForm)
       guard let self else { return }
-      if await store.save(value), let saved = store.state?.settings {
-        dirty = false
-        feedback = "alerts.saved"
-        render(saved)
+      saving = false
+      if ok, let saved = store.state?.settings {
+        if fullForm {
+          dirty = false
+          feedback = "alerts.saved"
+          render(saved)
+        } else {
+          draft = saved
+          restoreToggles(from: saved)
+          feedback = "alerts.invalid"
+        }
+      } else if autoSave, let current = store.state?.settings {
+        if !dirty {
+          render(current)
+        } else {
+          if let revertDraft {
+            draft = revertDraft
+            medium.apply(revertDraft.medium)
+          }
+          restoreToggles(from: current)
+        }
       }
       update()
     }
+  }
+  private func restoreToggles(from settings: TrafficAlertSettings) {
+    master.isChecked = settings.enabled
+    short.applyEnabled(settings.short.enabled)
+    medium.applyEnabled(settings.medium.enabled)
+    day.applyEnabled(settings.day.enabled)
+    duration.selectItem(at: settings.mediumSeconds == 7_200 ? 1 : 0)
   }
   @objc private func openNotifications() {
     if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")
@@ -190,12 +280,14 @@ final class TrafficAlertsSettingsController: NSViewController, InterfaceLanguage
 }
 
 @MainActor private final class TrafficAlertRuleControls: NSStackView {
-  var onChange: (() -> Void)?
+  var onToggle: (() -> Void)?
+  var onEdit: (() -> Void)?
   private let enabled = PaxToggle(label: "", showsLabel: false)
   private let upload = PaxRouteField("")
   private let download = PaxRouteField("")
   private let uploadUnit = PaxRoutePicker(style: .toolbar)
   private let downloadUnit = PaxRoutePicker(style: .toolbar)
+  var isRuleEnabled: Bool { enabled.isChecked }
   init() {
     super.init(frame: .zero)
     spacing = PaxTheme.Spacing.tight
@@ -203,14 +295,14 @@ final class TrafficAlertsSettingsController: NSViewController, InterfaceLanguage
     for unit in [uploadUnit, downloadUnit] {
       unit.addItems(withTitles: ["MB", "GB"])
       unit.target = self
-      unit.action = #selector(changed)
+      unit.action = #selector(unitChanged)
       unit.widthAnchor.constraint(equalToConstant: PaxTheme.Settings.numberWidth).isActive = true
     }
     for field in [upload, download] {
       field.widthAnchor.constraint(equalToConstant: PaxTheme.Settings.numberWidth).isActive = true
     }
     enabled.target = self
-    enabled.action = #selector(changed)
+    enabled.action = #selector(ruleToggled)
     let arrows = [PaxText.label("↑"), PaxText.label("↓")]
     for view in [enabled, arrows[0], upload, uploadUnit, arrows[1], download, downloadUnit] {
       addArrangedSubview(view)
@@ -260,10 +352,14 @@ final class TrafficAlertsSettingsController: NSViewController, InterfaceLanguage
     }
     return .init(enabled: enabled.isChecked, upload: up, download: down)
   }
+  func applyEnabled(_ value: Bool) {
+    enabled.isChecked = value
+  }
   func setEnabled(_ value: Bool) {
     enabled.isEnabled = value
     for control in [upload, download] { control.isEnabled = value }
     for control in [uploadUnit, downloadUnit] { control.isEnabled = value }
   }
-  @objc private func changed() { onChange?() }
+  @objc private func ruleToggled() { onToggle?() }
+  @objc private func unitChanged() { onEdit?() }
 }

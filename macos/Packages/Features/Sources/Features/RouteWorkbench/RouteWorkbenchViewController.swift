@@ -42,7 +42,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
   private let empty = PaxEmptyState(
     symbol: "tray", title: "暂无线路", caption: "新增代理线路，或导入分享链接与订阅", identifier: "routes-empty")
   let refreshButton = PaxRouteButton("刷新订阅", symbol: "arrow.clockwise", style: .quiet)
-  let testButton = PaxRouteButton("测试线路", symbol: "waveform.path.ecg")
+  let testButton = PaxRouteSplitButton(title: "检测线路", symbol: "waveform.path.ecg")
   private let pathButton = PaxRouteButton("线路诊断", symbol: "network", style: .quiet)
   private let reconnectButton = PaxRouteButton(
     "重新连接", symbol: "arrow.clockwise.circle", style: .quiet)
@@ -162,8 +162,11 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     table.onDeleteSelection = { [weak self] in self?.confirmDeleteSelectedRoutes() }
     table.onEscapeSelection = { [weak self] in self?.exitBatchSelectionMode() }
     table.rowProvider = { [weak self] id in self?.makeRouteTableRow(id: id) }
-    table.onRefreshSection = { [weak self] subID in
-      self?.store.refreshSubscription(subID, viaRoute: false)
+    table.onRefreshSection = { [weak self] subID, anchor in
+      self?.presentSubscriptionRefreshMenu(subID, from: anchor)
+    }
+    table.onSectionMenu = { [weak self] subID, anchor in
+      self?.presentSubscriptionManagementMenu(subID, from: anchor)
     }
     bindWorkbenchBanners()
     refreshButton.target = self
@@ -172,9 +175,8 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     resetSort.target = self
     resetSort.action = #selector(resetSorting)
     resetSort.setAccessibilityIdentifier("routes-sort-reset")
-    testButton.target = self
-    testButton.action = #selector(testVisible)
-    testButton.showsDisclosure = true
+    testButton.onPrimaryAction = { [weak self] in self?.handlePrimaryCheckAction() }
+    testButton.onMenuAction = { [weak self] anchor in self?.presentCheckMenu(from: anchor) }
     pathButton.target = self
     pathButton.action = #selector(diagnoseTrafficPath)
     pathButton.setAccessibilityIdentifier("traffic-path-diagnostics")
@@ -303,33 +305,36 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
     table.setSortIndicator(column: store.sortColumn, ascending: store.sortAscending)
     resetSort.isEnabled = store.sort != .source
     let displayGroups = store.displayGroups
-    let assignedIDs = Set(displayGroups.flatMap(\.members))
     var visibleNodeCount = 0
     var defaultMemberCount = 0
     for node in store.nodes where !node.hidden {
       visibleNodeCount += 1
-      if node.sourceID.isEmpty && !assignedIDs.contains(node.id) {
+      if node.sourceID.isEmpty {
         defaultMemberCount += 1
       }
     }
+    let customTabs = displayGroups.filter { $0.kind != .subscription }
+    let subTabs = displayGroups.filter { $0.kind == .subscription }
     tabs.apply(
       [
         .init(
           id: "all", title: interfaceCopy.text("common.all"),
-          count: visibleNodeCount),
-        .init(
-          id: "default", title: interfaceCopy.text("common.default"),
-          accessibilityLabel: interfaceCopy.text("routes.default_group_ax"),
-          count: defaultMemberCount),
+          count: visibleNodeCount)
       ]
-        + displayGroups.map {
+        + (customTabs + subTabs).map {
           .init(
             id: $0.id, title: $0.name,
-            symbol: $0.kind == .subscription ? "link" : nil,
+            symbol: $0.kind == .subscription ? "link" : "folder",
             accessibilityLabel: interfaceCopy.text(
               $0.kind == .subscription ? "routes.subscription_group_ax" : "routes.custom_group_ax",
               ["name": $0.name, "count": $0.members.count.formatted()]), count: $0.members.count)
-        },
+        }
+        + [
+          .init(
+            id: "default", title: interfaceCopy.text("action.routes.local_routes"),
+            accessibilityLabel: interfaceCopy.text("routes.default_group_ax"),
+            count: defaultMemberCount)
+        ],
       selected: store.selectedGroup)
     mode.selectedIndex = store.isRunning || store.isStarting ? 0 : 1
     mode.isEnabled = store.canToggleProxy
@@ -389,22 +394,7 @@ final class RouteWorkbenchViewController: NSViewController, InterfaceLanguageCon
       store.currentSubscription == nil
       ? interfaceCopy.text("routes.refresh_group_hint")
       : store.subscriptionStatus(store.selectedGroup, context: self.interfaceCopy.context)
-    let running = nodes.reduce(0) { count, n in
-      if store.isMeasuring(n.id) { return count + 1 }
-      if !store.isLive {
-        let p = store.rowInfo(n.id, context: interfaceCopy.context)
-        if p.latency.running || p.speed.running { return count + 1 }
-      }
-      return count
-    }
-    testButton.title =
-      running > 0
-      ? interfaceCopy.text("routes.testing", count: running) : interfaceCopy.text("routes.test")
-    testButton.isEnabled =
-      store.hasDownload
-      || (!nodes.isEmpty
-        && (store.canManage
-          || nodes.contains { store.canTest($0.id) || store.canDownload($0.id) }))
+    updateCheckSplitButton(nodes: nodes)
     tunNotice.stringValue =
       RouteExternalTUNNotice.text(
         store.connectionStore?.externalTUN, context: interfaceCopy.context) ?? ""

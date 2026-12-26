@@ -49,6 +49,19 @@ func CompileDNSRouting(library RoutingLibrary, apps []RoutingApplication, routes
 		case outbound == "direct" || outbound == "proxy":
 			match["server"] = "dns-remote"
 		case outbound != "":
+			if library.IPv4OnlyRoutes[item.destination] {
+				base := make(map[string]any, len(match))
+				for k, v := range match {
+					base[k] = v
+				}
+				result = append(result, map[string]any{
+					"type":   "logical",
+					"mode":   "and",
+					"rules":  []any{base, map[string]any{"query_type": []string{"AAAA"}}},
+					"action": "predefined",
+					"rcode":  "NOERROR",
+				})
+			}
 			match["server"] = outbound
 		default:
 			continue
@@ -138,13 +151,25 @@ func DNSRoutingRules(l RoutingLibrary, apps []RoutingApplication, tags map[strin
 // appends a final A/AAAA FakeIP fallback while keeping intranet, domestic/direct,
 // reject, fixed-route, process-scoped, and non-A/AAAA queries on real resolvers.
 func ApplyFakeIPDNSRules(rules []map[string]any, mode string) []map[string]any {
+	return ApplyFakeIPDNSRulesForProxy(rules, mode, false)
+}
+
+// ApplyFakeIPDNSRulesForProxy behaves like ApplyFakeIPDNSRules, and when
+// proxyIPv4Only is true it suppresses AAAA (returning predefined NOERROR) for
+// proxy-bound rules and fallbacks while keeping domestic/direct and dual-stack
+// fixed-route AAAA resolution intact.
+func ApplyFakeIPDNSRulesForProxy(rules []map[string]any, mode string, proxyIPv4Only bool) []map[string]any {
 	if mode == "" {
 		mode = "balanced"
 	}
-	out := make([]map[string]any, 0, len(rules)+5)
+	out := make([]map[string]any, 0, len(rules)+8)
 	sawCatchAll := false
 	httpsRule := map[string]any{"query_type": []string{"HTTPS", "SVCB"}, "action": "predefined", "rcode": "NOERROR"}
 	httpsInserted := false
+	fakeQTypes := []string{"A", "AAAA"}
+	if proxyIPv4Only {
+		fakeQTypes = []string{"A"}
+	}
 	for _, rule := range rules {
 		if !httpsInserted && rule["server"] != "dns-intranet" {
 			out = append(out, httpsRule)
@@ -152,9 +177,19 @@ func ApplyFakeIPDNSRules(rules []map[string]any, mode string) []map[string]any {
 		}
 		if rule["server"] == "dns-remote" && len(rule) == 1 {
 			sawCatchAll = true
+			if proxyIPv4Only {
+				out = append(out, map[string]any{"query_type": []string{"AAAA"}, "action": "predefined", "rcode": "NOERROR"})
+			}
+			out = append(out, rule)
+			continue
 		}
-		if fake := fakeIPRuleVariant(rule, mode); fake != nil {
+		if fake := fakeIPRuleVariant(rule, mode, fakeQTypes); fake != nil {
+			if proxyIPv4Only {
+				out = append(out, aaaaSuppressVariant(rule))
+			}
 			out = append(out, fake)
+		} else if proxyIPv4Only && rule["server"] == "dns-remote" && len(rule) > 1 {
+			out = append(out, aaaaSuppressVariant(rule))
 		}
 		out = append(out, rule)
 	}
@@ -162,17 +197,50 @@ func ApplyFakeIPDNSRules(rules []map[string]any, mode string) []map[string]any {
 		out = append(out, httpsRule)
 	}
 	if !sawCatchAll {
-		out = append(out, map[string]any{"query_type": []string{"A", "AAAA"}, "server": "dns-fakeip"})
+		if proxyIPv4Only {
+			out = append(out, map[string]any{"query_type": []string{"AAAA"}, "action": "predefined", "rcode": "NOERROR"})
+		}
+		out = append(out, map[string]any{"query_type": fakeQTypes, "server": "dns-fakeip"})
 	}
 	return out
 }
 
-func fakeIPRuleVariant(rule map[string]any, mode string) map[string]any {
+func aaaaSuppressVariant(rule map[string]any) map[string]any {
+	if rule["type"] == "logical" {
+		base := make(map[string]any, len(rule))
+		for k, v := range rule {
+			if k == "server" {
+				continue
+			}
+			base[k] = v
+		}
+		return map[string]any{
+			"type":   "logical",
+			"mode":   "and",
+			"rules":  []any{map[string]any{"query_type": []string{"AAAA"}}, base},
+			"action": "predefined",
+			"rcode":  "NOERROR",
+		}
+	}
+	suppress := make(map[string]any, len(rule)+2)
+	for k, v := range rule {
+		if k == "server" {
+			continue
+		}
+		suppress[k] = v
+	}
+	suppress["query_type"] = []string{"AAAA"}
+	suppress["action"] = "predefined"
+	suppress["rcode"] = "NOERROR"
+	return suppress
+}
+
+func fakeIPRuleVariant(rule map[string]any, mode string, qtypes []string) map[string]any {
 	if rule["server"] != "dns-remote" || len(rule) <= 1 {
 		return nil
 	}
 	if isSharedDNSFallback(rule) {
-		return logicalFakeIPVariant(rule)
+		return logicalFakeIPVariant(rule, qtypes)
 	}
 	if ruleHasProcessPredicate(rule) {
 		return nil
@@ -181,18 +249,18 @@ func fakeIPRuleVariant(rule map[string]any, mode string) map[string]any {
 		return nil
 	}
 	if rule["type"] == "logical" {
-		return logicalFakeIPVariant(rule)
+		return logicalFakeIPVariant(rule, qtypes)
 	}
 	fake := make(map[string]any, len(rule)+1)
 	for k, v := range rule {
 		fake[k] = v
 	}
-	fake["query_type"] = []string{"A", "AAAA"}
+	fake["query_type"] = qtypes
 	fake["server"] = "dns-fakeip"
 	return fake
 }
 
-func logicalFakeIPVariant(rule map[string]any) map[string]any {
+func logicalFakeIPVariant(rule map[string]any, qtypes []string) map[string]any {
 	base := make(map[string]any, len(rule))
 	for k, v := range rule {
 		if k == "server" {
@@ -204,7 +272,7 @@ func logicalFakeIPVariant(rule map[string]any) map[string]any {
 		"type":   "logical",
 		"mode":   "and",
 		"server": "dns-fakeip",
-		"rules":  []any{map[string]any{"query_type": []string{"A", "AAAA"}}, base},
+		"rules":  []any{map[string]any{"query_type": qtypes}, base},
 	}
 }
 

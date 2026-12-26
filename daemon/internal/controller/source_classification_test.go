@@ -110,14 +110,11 @@ func TestTrafficSourcesAreExclusiveAndKeepUnknownBytes(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if snapshot.GetTodayTraffic().GetActiveConnectionsKnown() {
-			if snapshot.TodayTraffic.ActiveConnections != 1 {
-				t.Fatalf("DNS query counted as active connection: %d", snapshot.TodayTraffic.ActiveConnections)
-			}
+		if snapshot.GetTodayTraffic().GetActiveConnectionsKnown() && snapshot.TodayTraffic.ActiveConnections == 1 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("network summary not published")
+			t.Fatalf("DNS query counted as active connection or summary stale: known=%v active=%d", snapshot.GetTodayTraffic().GetActiveConnectionsKnown(), snapshot.GetTodayTraffic().GetActiveConnections())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

@@ -222,6 +222,9 @@ public nonisolated struct Pax_V1_NetworkDiagnosticProbe: Sendable {
   /// host only; never credentials or query
   public var redirectHost: String = String()
 
+  /// edge POP code (e.g. LAX, NRT) when observed
+  public var edgeCode: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -543,6 +546,12 @@ public nonisolated struct Pax_V1_EnvironmentDiagnosticReport: @unchecked Sendabl
   public var hasExpiresAt: Bool {_storage._expiresAt != nil}
   /// Clears the value of `expiresAt`. Subsequent reads from it will return its default value.
   public mutating func clearExpiresAt() {_uniqueStorage()._expiresAt = nil}
+
+  /// rule, global, or direct captured at session start
+  public var proxyMode: String {
+    get {_storage._proxyMode}
+    set {_uniqueStorage()._proxyMode = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1081,7 +1090,7 @@ nonisolated extension Pax_V1_NetworkDiagnosticProvider: SwiftProtobuf.Message, S
 
 nonisolated extension Pax_V1_NetworkDiagnosticProbe: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NetworkDiagnosticProbe"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}target\0\u{1}attempt\0\u{3}http_status\0\u{3}duration_ms\0\u{3}error_code\0\u{3}expected_response\0\u{1}at\0\u{1}state\0\u{1}stage\0\u{3}redirect_host\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}target\0\u{1}attempt\0\u{3}http_status\0\u{3}duration_ms\0\u{3}error_code\0\u{3}expected_response\0\u{1}at\0\u{1}state\0\u{1}stage\0\u{3}redirect_host\0\u{3}edge_code\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1099,6 +1108,7 @@ nonisolated extension Pax_V1_NetworkDiagnosticProbe: SwiftProtobuf.Message, Swif
       case 8: try { try decoder.decodeSingularStringField(value: &self.state) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.stage) }()
       case 10: try { try decoder.decodeSingularStringField(value: &self.redirectHost) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.edgeCode) }()
       default: break
       }
     }
@@ -1139,6 +1149,9 @@ nonisolated extension Pax_V1_NetworkDiagnosticProbe: SwiftProtobuf.Message, Swif
     if !self.redirectHost.isEmpty {
       try visitor.visitSingularStringField(value: self.redirectHost, fieldNumber: 10)
     }
+    if !self.edgeCode.isEmpty {
+      try visitor.visitSingularStringField(value: self.edgeCode, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1153,6 +1166,7 @@ nonisolated extension Pax_V1_NetworkDiagnosticProbe: SwiftProtobuf.Message, Swif
     if lhs.state != rhs.state {return false}
     if lhs.stage != rhs.stage {return false}
     if lhs.redirectHost != rhs.redirectHost {return false}
+    if lhs.edgeCode != rhs.edgeCode {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1606,7 +1620,7 @@ nonisolated extension Pax_V1_EnvironmentSample: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Pax_V1_EnvironmentDiagnosticReport: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EnvironmentDiagnosticReport"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{3}browser_url\0\u{1}mac\0\u{1}browser\0\u{1}complete\0\u{1}at\0\u{3}operation_id\0\u{3}expires_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{3}browser_url\0\u{1}mac\0\u{1}browser\0\u{1}complete\0\u{1}at\0\u{3}operation_id\0\u{3}expires_at\0\u{3}proxy_mode\0")
 
   fileprivate class _StorageClass {
     var _sessionID: String = String()
@@ -1617,6 +1631,7 @@ nonisolated extension Pax_V1_EnvironmentDiagnosticReport: SwiftProtobuf.Message,
     var _at: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
     var _operationID: String = String()
     var _expiresAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _proxyMode: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1635,6 +1650,7 @@ nonisolated extension Pax_V1_EnvironmentDiagnosticReport: SwiftProtobuf.Message,
       _at = source._at
       _operationID = source._operationID
       _expiresAt = source._expiresAt
+      _proxyMode = source._proxyMode
     }
   }
 
@@ -1661,6 +1677,7 @@ nonisolated extension Pax_V1_EnvironmentDiagnosticReport: SwiftProtobuf.Message,
         case 6: try { try decoder.decodeSingularMessageField(value: &_storage._at) }()
         case 7: try { try decoder.decodeSingularStringField(value: &_storage._operationID) }()
         case 8: try { try decoder.decodeSingularMessageField(value: &_storage._expiresAt) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._proxyMode) }()
         default: break
         }
       }
@@ -1697,6 +1714,9 @@ nonisolated extension Pax_V1_EnvironmentDiagnosticReport: SwiftProtobuf.Message,
       try { if let v = _storage._expiresAt {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
       } }()
+      if !_storage._proxyMode.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._proxyMode, fieldNumber: 9)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1714,6 +1734,7 @@ nonisolated extension Pax_V1_EnvironmentDiagnosticReport: SwiftProtobuf.Message,
         if _storage._at != rhs_storage._at {return false}
         if _storage._operationID != rhs_storage._operationID {return false}
         if _storage._expiresAt != rhs_storage._expiresAt {return false}
+        if _storage._proxyMode != rhs_storage._proxyMode {return false}
         return true
       }
       if !storagesAreEqual {return false}

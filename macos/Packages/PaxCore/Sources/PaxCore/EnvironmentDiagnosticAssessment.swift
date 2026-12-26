@@ -128,8 +128,180 @@ extension EnvironmentDiagnosticPresentation {
     }
   }
 
+  public struct SplitExitColumn: Sendable, Equatable {
+    public let kind: String
+    public let title: String
+    public let ip: String
+    public let location: String
+    public let note: String
+    public let tone: Tone
+  }
+
+  public struct SplitExitVerdict: Sendable, Equatable {
+    public let mode: String
+    public let modeLabel: String
+    public let badge: String
+    public let tone: Tone
+    public let notice: String
+    public let columns: [SplitExitColumn]
+  }
+
+  /// Three-way expectation-aware split-tunnel comparison: overseas browser, domestic browser, Mac terminal.
+  public static func splitExitVerdict(
+    _ report: EnvironmentDiagnosticReport?, fallbackProxyMode: String = "",
+    context: PresentationContext = .chinese
+  ) -> SplitExitVerdict {
+    let rawMode = report?.proxyMode.isEmpty == false ? report!.proxyMode : fallbackProxyMode
+    let mode = ["rule", "global", "direct"].contains(rawMode) ? rawMode : "rule"
+    let modeLabel: String =
+      switch mode {
+      case "global": context.text("diagnostic.split.mode.global")
+      case "direct": context.text("diagnostic.split.mode.direct")
+      default: context.text("diagnostic.split.mode.rule")
+      }
+    let checks = report?.browser.checks ?? []
+    let ipinfo = checks.first { $0.kind == "echo_ipinfo" && $0.state == "observed" }
+    let cf = checks.first { $0.kind == "echo_cf" && $0.state == "observed" }
+    let ipip = checks.first { $0.kind == "echo_ipip" && $0.state == "observed" }
+    let overseasCheck = ipinfo ?? cf
+    let overseasParsed = overseasCheck.map { exitParts($0.value) }
+    let overseasIP =
+      overseasParsed?.ip.isEmpty == false
+      ? overseasParsed!.ip
+      : (report?.browser.ipv4.isEmpty == false ? report!.browser.ipv4 : report?.browser.ipv6 ?? "")
+    let overseasLoc =
+      overseasParsed?.location.map { formattedLocation($0, kind: overseasCheck?.kind ?? "", context: context) }
+      ?? (report.map { location($0.browser, context: context) } ?? "")
+
+    let domesticParsed = ipip.map { exitParts($0.value) }
+    let domesticIP = domesticParsed?.ip ?? ""
+    let domesticLoc = domesticParsed?.location ?? ""
+
+    let macIP =
+      report?.mac.ipv4.isEmpty == false ? report!.mac.ipv4 : (report?.mac.ipv6 ?? "")
+    let macLoc = report.map { location($0.mac, context: context) } ?? ""
+
+    let hasOverseas = !overseasIP.isEmpty
+    let hasDomestic = !domesticIP.isEmpty
+    let hasMac = !macIP.isEmpty
+    let sameFamilyDom = hasOverseas && hasDomestic && (overseasIP.contains(":") == domesticIP.contains(":"))
+    let sameFamilyMac = hasOverseas && hasMac && (overseasIP.contains(":") == macIP.contains(":"))
+    let terminalMatchesOverseas = sameFamilyMac && macIP == overseasIP
+    let domesticDiffersOverseas = sameFamilyDom && domesticIP != overseasIP
+    let domesticEqualsOverseas = sameFamilyDom && domesticIP == overseasIP
+
+    let badge: String
+    let tone: Tone
+    let notice: String
+    var domesticTone: Tone = hasDomestic ? .information : .pending
+    var terminalTone: Tone = hasMac ? .information : .pending
+
+    if !hasOverseas && !hasDomestic && !hasMac {
+      badge = context.text("diagnostic.split.verdict.pending")
+      tone = .pending
+      notice = ""
+    } else if sameFamilyMac && !terminalMatchesOverseas {
+      badge = context.text("diagnostic.split.verdict.terminal_split")
+      tone = .failure
+      terminalTone = .failure
+      notice = context.text("diagnostic.split.notice.terminal_split")
+    } else if mode == "rule" {
+      if domesticDiffersOverseas {
+        badge = context.text("diagnostic.split.verdict.rule_ok")
+        tone = .matching
+        domesticTone = .matching
+        terminalTone = terminalMatchesOverseas ? .matching : terminalTone
+        notice = ""
+      } else if domesticEqualsOverseas {
+        badge = context.text("diagnostic.split.verdict.all_same")
+        tone = .information
+        domesticTone = .information
+        terminalTone = terminalMatchesOverseas ? .matching : terminalTone
+        notice = context.text("diagnostic.split.notice.rule_same")
+      } else {
+        badge = context.text("diagnostic.split.verdict.partial")
+        tone = .pending
+        notice = ""
+      }
+    } else if mode == "global" {
+      if domesticEqualsOverseas {
+        badge = context.text("diagnostic.split.verdict.global_ok")
+        tone = .matching
+        domesticTone = .matching
+        terminalTone = terminalMatchesOverseas ? .matching : terminalTone
+        notice = ""
+      } else if domesticDiffersOverseas {
+        badge = context.text("diagnostic.split.verdict.global_drift")
+        tone = .difference
+        domesticTone = .difference
+        notice = context.text("diagnostic.split.notice.global_drift")
+      } else {
+        badge = context.text("diagnostic.split.verdict.partial")
+        tone = .pending
+        notice = ""
+      }
+    } else {
+      if domesticEqualsOverseas {
+        badge = context.text("diagnostic.split.verdict.direct_ok")
+        tone = .matching
+        domesticTone = .matching
+        terminalTone = terminalMatchesOverseas ? .matching : terminalTone
+        notice = ""
+      } else if domesticDiffersOverseas {
+        badge = context.text("diagnostic.split.verdict.direct_split")
+        tone = .difference
+        domesticTone = .difference
+        notice = context.text("diagnostic.split.notice.direct_split")
+      } else {
+        badge = context.text("diagnostic.split.verdict.partial")
+        tone = .pending
+        notice = ""
+      }
+    }
+
+    let missingText = context.text("diagnostic.split.missing")
+    let overseasNote =
+      !hasOverseas
+      ? missingText
+      : mode == "direct"
+        ? context.text("diagnostic.split.note.direct")
+        : context.text("diagnostic.split.note.proxy")
+    let domesticNote =
+      !hasDomestic
+      ? missingText
+      : domesticDiffersOverseas
+        ? context.text("diagnostic.split.note.domestic_direct")
+        : context.text("diagnostic.split.note.same_as_overseas")
+    let terminalNote =
+      !hasMac
+      ? missingText
+      : sameFamilyMac
+        ? (terminalMatchesOverseas
+          ? context.text("diagnostic.split.note.terminal_match")
+          : context.text("diagnostic.split.note.terminal_mismatch"))
+        : context.text("diagnostic.split.note.terminal_observed")
+
+    let columns: [SplitExitColumn] = [
+      SplitExitColumn(
+        kind: "overseas", title: context.text("diagnostic.split.col.overseas"),
+        ip: hasOverseas ? overseasIP : "—", location: overseasLoc,
+        note: overseasNote, tone: hasOverseas ? .matching : .pending),
+      SplitExitColumn(
+        kind: "domestic", title: context.text("diagnostic.split.col.domestic"),
+        ip: hasDomestic ? domesticIP : "—", location: domesticLoc,
+        note: domesticNote, tone: domesticTone),
+      SplitExitColumn(
+        kind: "terminal", title: context.text("diagnostic.split.col.terminal"),
+        ip: hasMac ? macIP : "—", location: macLoc,
+        note: terminalNote, tone: terminalTone),
+    ]
+    return SplitExitVerdict(
+      mode: mode, modeLabel: modeLabel, badge: badge, tone: tone, notice: notice, columns: columns)
+  }
+
   public static func exitAssessment(
-    _ checks: [EnvironmentDiagnosticReport.Check], context: PresentationContext = .chinese
+    _ checks: [EnvironmentDiagnosticReport.Check], proxyMode: String = "",
+    context: PresentationContext = .chinese
   )
     -> NetworkDiagnosticPresentation.Assessment
   {
@@ -146,7 +318,21 @@ extension EnvironmentDiagnosticPresentation {
     if a == b {
       return .init(text: context.text("environment_evidence.ca00570dd3"), tone: .information)
     }
+    if proxyMode == "rule" {
+      return .init(text: context.text("diagnostic.split.verdict.rule_ok"), tone: .matching)
+    }
     return .init(text: context.text("browser.check_exit_mismatch"), tone: .difference)
+  }
+
+  private static func formattedLocation(
+    _ raw: String, kind: String, context: PresentationContext
+  ) -> String {
+    guard kind == "echo_ipinfo" else { return raw }
+    let fields = raw.components(separatedBy: ", ")
+    let country = fields.first ?? ""
+    let name =
+      country.isEmpty ? "" : NetworkDiagnosticPresentation.countryName(country, context: context)
+    return ([name] + fields.dropFirst()).filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
   public static func exitReading(

@@ -1,37 +1,243 @@
 import AppKit
+import PaxCore
 import PaxUI
 
-// Explicit group editing and subscription actions share the existing draft owner.
+/// Instant-save mutations, filtering, and sidebar actions for RouteGroupsController.
 extension RouteGroupsController {
+  func filteredMemberIDs() -> [String] {
+    let ctx = interfaceCopy.context
+    let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let nodes: [NodeProfile]
+    switch selection {
+    case .custom(let id):
+      guard let group = working.first(where: { $0.id == id }) else { return [] }
+      nodes = store.nodes.filter { node in
+        guard !node.hidden else { return false }
+        switch memberFilter {
+        case .all: break
+        case .included: guard group.members.contains(node.id) else { return false }
+        case .excluded: guard !group.members.contains(node.id) else { return false }
+        }
+        if let chipSourceID, "subscription:" + node.sourceID != chipSourceID { return false }
+        return true
+      }
+    case .subscription(let subID):
+      nodes = store.nodes.filter { !$0.hidden && "subscription:" + $0.sourceID == subID }
+    case nil:
+      return []
+    }
+    return nodes.filter { node in
+      let info = store.info(node.id, context: ctx)
+      if chipOnlyReachable {
+        let hasAuto =
+          store.routes?.usageMonitor.latestAutoLatency(
+            for: node.id, configRevision: node.configRevision, network: store.physicalNetwork)
+          != nil
+        if node.testSummary?.success != true && !hasAuto { return false }
+      }
+      if chipOnlyIPv6 && node.exitSummary?.ipv6Support != "supported" { return false }
+      guard !query.isEmpty else { return true }
+      let region = info.exitLocation.map { ExitLocationPresentation.region($0, context: ctx) } ?? ""
+      let sourceName =
+        node.sourceID.isEmpty
+        ? interfaceCopy.text("action.routes.local_routes")
+        : (store.subscription("subscription:" + node.sourceID)?.name ?? "")
+      let ipv4 = node.exitSummary?.ipv4Support == "supported" ? "ipv4" : ""
+      let ipv6 =
+        node.exitSummary?.ipv6Support == "supported"
+        ? "ipv6"
+        : (node.exitSummary?.ipv6Support == "unsupported" ? "无 ipv6" : "")
+      let cf = info.cfIP != nil ? "cf" : ""
+      let chain = info.chain != nil ? "链式 chain" : ""
+      let haystack = [
+        node.name, node.protocolName, node.server, sourceName, region,
+        node.exitSummary?.location?.countryCode ?? "", ipv4, ipv6, cf, chain,
+      ].joined(separator: " ").lowercased()
+      return haystack.contains(query)
+    }.map(\.id)
+  }
+
+  func toggle(_ id: String) {
+    guard case .custom(let groupID) = selection,
+      let index = working.firstIndex(where: { $0.id == groupID })
+    else { return }
+    if working[index].members.contains(id) {
+      working[index].members.remove(id)
+    } else {
+      working[index].members.insert(id)
+    }
+    renderMembers()
+    renderSidebar()
+    commitWorkingGroups()
+  }
+
+  @objc func toggleCheck(_ sender: NSButton) {
+    if let id = sender.identifier?.rawValue { toggle(id) }
+  }
+
+  @objc func toggleAllFiltered() {
+    guard case .custom(let groupID) = selection, !visibleIDs.isEmpty,
+      let index = working.firstIndex(where: { $0.id == groupID })
+    else { return }
+    let targetSet = Set(visibleIDs)
+    let allChecked = targetSet.isSubset(of: working[index].members)
+    if allChecked {
+      working[index].members.subtract(targetSet)
+    } else {
+      working[index].members.formUnion(targetSet)
+    }
+    renderMembers()
+    renderSidebar()
+    commitWorkingGroups()
+  }
+
+  @objc func searchChanged() { renderMembers() }
+
+  @objc func filterSegmentChanged(_ sender: NSSegmentedControl) {
+    memberFilter = MemberFilter(rawValue: sender.selectedSegment) ?? .all
+    renderMembers()
+  }
+
+  @objc func toggleReachableChip() {
+    chipOnlyReachable.toggle()
+    render()
+  }
+
+  @objc func toggleIPv6Chip() {
+    chipOnlyIPv6.toggle()
+    render()
+  }
+
+  @objc func toggleSourceChip(_ sender: RouteGroupFilterChip) {
+    let tapped = sender.identifier?.rawValue
+    chipSourceID = (chipSourceID == tapped) ? nil : tapped
+    render()
+  }
+
+  @objc func newGroup() { showNameEditor(groupID: nil) }
+
+  func showNameEditor(groupID: String?, anchor: NSView? = nil) {
+    guard newButton.window != nil else { return }
+    namePopover?.performClose(nil)
+    let current = groupID.flatMap { id in working.first { $0.id == id } }
+    guard groupID == nil || current != nil else { return }
+    let popover = NSPopover()
+    let editor = RouteGroupNameController(
+      mode: current.map { .rename($0.name) } ?? .create, context: interfaceCopy.context
+    ) { [weak self] value in
+      guard let self else { return }
+      let name = try RouteWorkbenchStore.validatedGroupName(
+        value, existing: Set(self.working.filter { $0.id != groupID }.map(\.name)))
+      if let groupID {
+        guard let index = self.working.firstIndex(where: { $0.id == groupID }) else {
+          throw RouteWorkbenchStore.EditError(
+            self.interfaceCopy.text("interface_detail.46c3b7cfa9"))
+        }
+        self.working[index].name = name
+      } else {
+        let id = UUID().uuidString.lowercased()
+        self.working.append(.init(id: id, name: name, members: []))
+        self.selection = .custom(id)
+      }
+      self.render()
+      self.commitWorkingGroups()
+    } dismiss: { [weak popover] in
+      popover?.performClose(nil)
+    }
+    popover.contentViewController = editor
+    popover.behavior = .transient
+    popover.applyMotionPreference()
+    popover.delegate = self
+    namePopover = popover
+    if let anchor, anchor.window != nil {
+      popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+    } else if let groupID, let rect = groupsTable.revealRow(groupID) {
+      popover.show(relativeTo: rect, of: groupsTable, preferredEdge: .maxX)
+    } else {
+      popover.show(relativeTo: newButton.bounds, of: newButton, preferredEdge: .maxX)
+    }
+  }
+
+  func showSubscriptionRenameEditor(subID: String, anchor: NSView) {
+    guard anchor.window != nil, store.canRenameSubscriptions,
+      let source = store.subscription(subID)
+    else { return }
+    namePopover?.performClose(nil)
+    let popover = NSPopover()
+    let editor = RouteGroupNameController(
+      mode: .rename(source.name), context: interfaceCopy.context,
+      titleOverride: interfaceCopy.text("action.routes.groups_rename_sub_title"),
+      placeholderOverride: source.name,
+      hintOverride: interfaceCopy.text("action.routes.groups_rename_sub_hint")
+    ) { [weak self] value in
+      guard let self else { return }
+      let others = Set(self.store.subscriptionGroups.filter { $0.id != subID }.map(\.name))
+      let validated = try RouteWorkbenchStore.validatedSubscriptionName(value, existing: others)
+      self.pane.status.stringValue = self.interfaceCopy.text("action.routes.groups_saving")
+      self.pane.status.textColor = PaxTheme.Routes.muted
+      self.pane.status.isHidden = false
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        do {
+          _ = try await self.store.renameSubscriptionGroup(
+            subID, name: validated, expectedRevision: self.store.catalogRevision)
+          self.pane.status.stringValue = self.interfaceCopy.text("action.routes.groups_saved")
+          self.pane.status.textColor = PaxTheme.Routes.muted
+          self.pane.status.isHidden = false
+          self.rebuildSubscriptionsList()
+          self.renderSubscriptionBar()
+        } catch {
+          self.showError(error)
+        }
+      }
+    } dismiss: { [weak popover] in
+      popover?.performClose(nil)
+    }
+    popover.contentViewController = editor
+    popover.behavior = .transient
+    popover.applyMotionPreference()
+    popover.delegate = self
+    namePopover = popover
+    let edge: NSRectEdge = anchor === subscriptionBar.renameButton ? .maxY : .maxX
+    popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: edge)
+  }
+
   func move(_ id: String, to index: Int) {
-    guard !saving else { return }
     guard let old = working.firstIndex(where: { $0.id == id }), working.indices.contains(index)
     else { return }
     let group = working.remove(at: old)
     working.insert(group, at: index)
     renderSidebar()
+    commitWorkingGroups()
   }
+
+  func deleteGroup(id: String) {
+    guard let index = working.firstIndex(where: { $0.id == id }) else { return }
+    removed = (working[index], index)
+    working.remove(at: index)
+    if selection == .custom(id) {
+      selection =
+        working.first.map { .custom($0.id) }
+        ?? store.subscriptionGroups.first.map { .subscription($0.id) }
+    }
+    render()
+    commitWorkingGroups()
+  }
+
+  @objc func restoreGroup() {
+    guard let (group, index) = removed else { return }
+    working.insert(group, at: min(index, working.count))
+    selection = .custom(group.id)
+    removed = nil
+    render()
+    commitWorkingGroups()
+  }
+
   func groupMenu(_ id: String) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
     menu.delegate = destructiveTitles
-    guard let index = working.firstIndex(where: { $0.id == id }) else {
-      let remove = NSMenuItem(
-        title: self.interfaceCopy.text("action.routes.delete_subscription"),
-        action: #selector(deleteSubscription(_:)), keyEquivalent: "")
-      remove.target = self
-      remove.representedObject = id
-      remove.image = PaxIcon.image("trash")
-      remove.isEnabled = !saving && store.canDeleteSubscriptions
-      destructiveTitles.mark(remove)
-      menu.addItem(remove)
-      let automatic = NSMenuItem(
-        title: self.interfaceCopy.text("action.routes.subscription_group_note"), action: nil,
-        keyEquivalent: "")
-      automatic.isEnabled = false
-      menu.addItem(automatic)
-      return menu
-    }
+    guard let index = working.firstIndex(where: { $0.id == id }) else { return menu }
     for (title, command, symbol) in [
       (self.interfaceCopy.text("interface_detail.523be37de2"), "rename", "pencil"),
       (self.interfaceCopy.text("interface_detail.f853a70b12"), "up", "arrow.up"),
@@ -51,79 +257,68 @@ extension RouteGroupsController {
     }
     return menu
   }
-  @objc func deleteSelectedSubscription() {
-    guard let id = selectedID else { return }
-    let item = NSMenuItem()
-    item.representedObject = id
-    deleteSubscription(item)
-  }
-  @objc func deleteSubscription(_ item: NSMenuItem) {
-    guard !saving, store.canDeleteSubscriptions, let id = item.representedObject as? String,
-      let group = displayedGroups.first(where: { $0.id == id && $0.kind == .subscription }),
-      let window = view.window
-    else { return }
-    let memberCount = store.nodes.filter { "subscription:" + $0.sourceID == id }.count
-    let alert = NSAlert()
-    alert.messageText = self.interfaceCopy.text(
-      "interface_detail.298ee9dec4",
-      ["arg0": String(describing: group.name), "arg1": String(describing: memberCount)])
-    alert.informativeText =
-      self.interfaceCopy.text("interface_detail.06b0ddc8ad")
-    alert.addButton(withTitle: self.interfaceCopy.text("common.cancel"))
-    alert.addButton(withTitle: self.interfaceCopy.text("interface_detail.fa1382e05a"))
-    alert.beginSheetModal(for: window) { [weak self] response in
-      Task { @MainActor [weak self] in
-        guard let self, response == .alertSecondButtonReturn, !self.saving else { return }
-        self.saving = true
-        self.new.isEnabled = false
-        self.pane.status.stringValue = self.interfaceCopy.text("interface_detail.61f93110be")
-        self.pane.status.isHidden = false
-        do {
-          let committedRevision = try await self.store.deleteSubscriptionGroup(
-            id, expectedRevision: self.expectedRevision)
-          let existing = Set(self.store.nodes.map(\.id))
-          for index in self.working.indices {
-            self.working[index].members.formIntersection(existing)
-          }
-          self.expectedRevision = committedRevision
-          self.selectedID = self.working.first?.id ?? self.store.subscriptionGroups.first?.id
-          self.saving = false
-          self.new.isEnabled = true
-          self.removed = nil
-          self.pane.status.stringValue = self.interfaceCopy.text("interface_detail.57bb2a1117")
-          self.render()
-        } catch {
-          self.saving = false
-          self.new.isEnabled = true
-          self.showError(error)
-        }
-      }
-    }
-  }
+
   @objc func groupAction(_ item: NSMenuItem) {
-    guard !saving else { return }
     guard let args = item.representedObject as? [String], args.count == 2,
       let index = working.firstIndex(where: { $0.id == args[0] })
     else { return }
     if args[1] == "rename" {
       showNameEditor(groupID: args[0])
     } else if args[1] == "delete" {
-      removed = (working[index], index)
-      working.remove(at: index)
-      if selectedID == args[0] {
-        selectedID = working.first?.id ?? store.subscriptionGroups.first?.id
-      }
-      render()
+      deleteGroup(id: args[0])
     } else {
       move(args[0], to: index + (args[1] == "up" ? -1 : 1))
     }
   }
-  @objc func restoreGroup() {
-    guard !saving else { return }
-    guard let (group, index) = removed else { return }
-    working.insert(group, at: min(index, working.count))
-    selectedID = group.id
-    removed = nil
-    render()
+
+  /// Coalesced instant-save: serializes saves in a single loop so rapid ticks never race.
+  func commitWorkingGroups() {
+    if !store.isLive {
+      do {
+        try store.replaceGroups(working)
+        pane.status.stringValue = interfaceCopy.text("action.routes.groups_saved")
+        pane.status.textColor = PaxTheme.Routes.muted
+        pane.status.isHidden = false
+      } catch {
+        showError(error)
+      }
+      return
+    }
+    if saving {
+      pendingResave = true
+      return
+    }
+    saving = true
+    pendingResave = false
+    pane.status.stringValue = interfaceCopy.text("action.routes.groups_saving")
+    pane.status.textColor = PaxTheme.Routes.muted
+    pane.status.isHidden = false
+    saveTask = Task { @MainActor [weak self] in
+      guard let self else { return }
+      while true {
+        let snapshot = self.working
+        do {
+          try await self.store.saveGroups(snapshot, expectedRevision: self.store.catalogRevision)
+        } catch {
+          do {
+            try await self.store.saveGroups(snapshot, expectedRevision: self.store.catalogRevision)
+          } catch {
+            self.saving = false
+            self.pendingResave = false
+            self.showError(error)
+            return
+          }
+        }
+        if self.pendingResave {
+          self.pendingResave = false
+          continue
+        }
+        self.saving = false
+        self.pane.status.stringValue = self.interfaceCopy.text("action.routes.groups_saved")
+        self.pane.status.textColor = PaxTheme.Routes.muted
+        self.pane.status.isHidden = false
+        return
+      }
+    }
   }
 }

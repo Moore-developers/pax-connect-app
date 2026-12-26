@@ -74,7 +74,7 @@ AI日志可选`min_official_cost_micro`/`max_official_cost_micro`及能力`ai.us
 - 能力门控：`Hello.capabilities` 只通告已装配的能力，缺失即 App 禁用对应动作；旧后台不伪称支持新能力。
 - 命令只返回 `OperationAck`，终态走 `Watch` 的 `OperationResult`；会改目录 / 偏好 / 来源的请求带 `expected_*revision` 做 CAS，`client_id` + `request_id` 保证重试幂等（有界保留终态），冲突返回 `catalog_stale` 等稳定产品码并附当前 revision。
 - 长读取走 `Query*` 分页并绑定读令牌，不进 `Watch` 全量推送；产品错误一律 `ProductError{code, message_params}`，不透传内核原文、凭据或完整 URL。
-- 跨端模型（proto/Go `config`/Swift `PaxClient`）同提交更新；`DeleteRoutes`（`routes.delete.batch`）单次原子批删并跳过使用中/被引用线路。
+- 跨端模型（proto/Go `config`/Swift `PaxClient`）同提交更新；`DeleteRoutes`（`routes.delete.batch`）单次原子批删并跳过使用中/被引用线路；`RenameSubscription`（帧 `73`，能力 `subscriptions.rename`）按 `expected_source_revision` / `expected_catalog_revision` CAS 重命名订阅来源。
 - `QueryEngineMetrics`（帧 `72`）按需自采 `pax-engine` 真实 `phys_footprint`、CPU 纳秒（Darwin `proc_pid_rusage`）与无 STW Go 堆（`runtime/metrics`），仅关于页可见时由 App 1 Hz 拉取，引擎侧零后台定时器。
 
 RPC族、流量查询与能力见[服务索引](rpc-services.md)。
@@ -107,17 +107,13 @@ RPC族、流量查询与能力见[服务索引](rpc-services.md)。
 
 `HistoryState.sqlite_storage` 每 5 秒读一次磁盘占用，随快照和历史推送更新（缺省未知，不推进日志版本），口径见 [设置](../changes/pax-connect-network-control-plane/ui/specs/P05-settings.md#日志)。
 
-`ai.usage.buckets.timezone.v1`支持QueryAIUsageBuckets可选IANA timezone，日桶在原owner按该时区分组；缺省保留本机口径。AI日志在同一reader事务读取revision/generation与计数/合计/行。`ai.usage.logs.snapshot.v1`支持可选成对expected_revision/expected_generation，续页或缓存余项回源核验不符返回`query_changed`；不带水位保留App独立页合同。读取后跨generation仍返回`ai_usage_busy`，响应state保留该页事务的水位，不冒用稍后追加版本。
+`ai.usage.buckets.timezone.v1`支持QueryAIUsageBuckets可选IANA timezone；`ai.usage.logs.snapshot.v1`支持成对expected_revision/expected_generation，不符返回`query_changed`、跨generation返回`ai_usage_busy`。AI用量RPC限用户socket、5秒（重算30秒）、≤367天，不传正文/密钥；`known_revision`未变回`not_modified`。
 
-AI用量RPC限用户socket、5秒（重算30秒）、范围≤367天；不传正文/密钥。known_revision未变只回state/not_modified；可见性由SetViewVisibility上报。日志10条分页，结果计数排除自身筛选；可选值用presence。last_used不受时段限制；全时段汇总读永久小时桶。
+协议46：AI追加`service_source`、渠道金额覆盖及`sources.v1`能力（[来源](../changes/pax-connect-network-control-plane/ai-service-sources.md)）；`AIProfileSummary.model_multipliers`（0–100、≤3位小数）与`RepriceAIUsage`见`api/ai_usage.proto`及AI采集§4。
 
-协议46：AI追加service_source、渠道金额覆盖状态及对应sources.v1能力；字段见api/ai_usage.proto与ai_profiles.proto，语义见[来源](../changes/pax-connect-network-control-plane/ai-service-sources.md)。
-
-`AIProfileSummary.model_multipliers`按请求模型覆盖默认倍率，保存时整表替换，客户端须原样带回；值范围0–100、至多3位小数，否则`ai_profile_invalid`。`RepriceAIUsage`支持模型、含两端的本地日期或全部范围、试算；字段见`api/ai_usage.proto`。仅剩小时桶时按桶重估，试算override_id为0。倍率取daemon该Profile当前值；错误：范围/参数`ai_usage_range_invalid`（InvalidArgument）、Profile不存在`ai_profile_not_found`（NotFound）、采集超时`ai_usage_busy`（Unavailable）。语义与覆盖优先级见AI采集§4。
-
-追加字段：`RouteExitSummary.error_params=8`（repeated string，与 ProductError.params 同义，ws 握手失败时放 HTTP 状态码等参数）；`Snapshot.external_tun=33`（`ExternalTUN{interface=1, target=2, at=3}`，定义在 `privacy.proto`；仅当非 Pax 的 utun 承接公网默认路由时非空，如 utun6 / 128.0/1）。
+追加字段：`RouteExitSummary.error_params=8`、`ipv4_support=9`/`ipv6_support=10`（`""|"supported"|"unsupported"`）；`Snapshot.external_tun=33`、`saved_privacy=37`、`active_privacy=38`（`privacy.proto`，分别投影已保存与当前连接冻结的网络保护策略，供概览准确展示防漏与待重连状态）；`TestRouteRequest.force_refresh=8`；`NetworkPrivacy.bypass_guard=5`、`ApplyProfileRequest.bypass_guard=4`、`PaxCore.SetBypassGuard`；`EnvironmentDiagnosticReport.proxy_mode=9`（`rule|global|direct`，冻结采样时刻代理与国内分流模式）；`NetworkDiagnosticProbe.edge_code=11`（边缘节点码，如 `LAX`/`NRT`）。
 
 `RoutingPackage.kind` 新值 `adblock`见[广告包合同](../changes/pax-connect-network-control-plane/adblock.md)。
 
-环境检测：`InspectEnvironment(start/read/cancel/sources)`为45s短会话，Mac/浏览器独立采样，不绑线路；取消/关窗关loopback。字段/RPC见`api/network_diagnostics.proto`，行为见[网络诊断](../changes/pax-connect-network-control-plane/network-diagnostics.md)，DNS路径见[DNS路径](../changes/pax-connect-network-control-plane/network-diagnostics-dns-path.md)。
+环境与单线诊断：`InspectEnvironment(start/read/cancel/sources)`为45s短会话，Mac/浏览器独立采样，不绑线路，附`proxy_mode`供预期感知分流判定；`DiagnoseNetwork`支持无TUN独立单线检测与白盒评分账单（复用`score`/`score_model`/`score_ceiling`及`facts`的`score_bill`组）。字段见`api/network_diagnostics.proto`，行为与评分合同见[网络诊断](../specs/network-diagnostics.md)与[白盒评分](../specs/network-diagnostics-scoring.md)。
 `TrafficDetailRequest.fallback_query`(15)：无/过期`read_token`时重建快照。

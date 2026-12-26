@@ -93,6 +93,11 @@ func (c *frameCoreClient) SetPaused(ctx context.Context, in *pb.SetPausedRequest
 	return out, c.invoke(ctx, core.FrameMsgSetPaused, in, out)
 }
 
+func (c *frameCoreClient) SetBypassGuard(ctx context.Context, in *pb.SetBypassGuardRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+	out := &emptypb.Empty{}
+	return out, c.invoke(ctx, core.FrameMsgSetBypassGuard, in, out)
+}
+
 func (c *frameCoreClient) Shutdown(ctx context.Context, in *emptypb.Empty, _ ...grpc.CallOption) (*emptypb.Empty, error) {
 	out := &emptypb.Empty{}
 	return out, c.invoke(ctx, core.FrameMsgShutdown, nil, out)

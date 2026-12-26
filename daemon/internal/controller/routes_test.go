@@ -109,7 +109,7 @@ func TestHelloAdvertisesOnlyAvailableRouteActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hello.Capabilities) != 13 || !slices.Contains(hello.Capabilities, "routes.select.off") || !slices.Contains(hello.Capabilities, "routes.proxy.create") || !slices.Contains(hello.Capabilities, "proxy.power") || !slices.Contains(hello.Capabilities, "routing.rules.read.v1") {
+	if len(hello.Capabilities) != 15 || !slices.Contains(hello.Capabilities, "routes.select.off") || !slices.Contains(hello.Capabilities, "routes.proxy.create") || !slices.Contains(hello.Capabilities, "proxy.power") || !slices.Contains(hello.Capabilities, "routing.rules.read.v1") || !slices.Contains(hello.Capabilities, "subscriptions.rename") {
 		t.Fatalf("unexpected configured capabilities: %v", hello.Capabilities)
 	}
 	if _, err = c.Hello(ctx, &paxv1.HelloRequest{ProtocolVersion: 3}); err == nil {

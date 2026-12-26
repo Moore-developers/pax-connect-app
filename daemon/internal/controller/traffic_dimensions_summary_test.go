@@ -38,12 +38,12 @@ func TestTrafficAllDimensionsSplitExitsAndKeepSourcesExclusive(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantRows, wantCount := 3, uint64(3)
+			wantRows, wantCount := 6, uint64(6)
 			if dimension == "system" {
-				wantRows, wantCount = 6, 6
+				wantRows, wantCount = 3, 3
 			}
 			if dimension == "domain" {
-				wantCount = 9
+				wantRows, wantCount = 3, 9
 			} else {
 				sourceCount += page.Connections
 			}

@@ -34,23 +34,39 @@ func (q *ExitLookup) diagnoseIP(ctx context.Context, client Client, ip, scope st
 	}
 	addr = addr.Unmap()
 	ip = addr.String()
-	bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
+	bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	primary, done := context.WithTimeout(bounded, 8*time.Second)
-	results := make([]intelligenceResult, 3)
-	var workers sync.WaitGroup
-	for i, id := range []string{"ipquery", "ipwho.is", "internetdb"} {
-		workers.Add(1)
+	primary, done := context.WithTimeout(bounded, 6*time.Second)
+	defer done()
+	primaryIDs := []string{"ipquery", "ipwho.is", "internetdb", "ripestat-rir"}
+	results := make([]intelligenceResult, len(primaryIDs))
+	var primaryWG sync.WaitGroup
+	for i, id := range primaryIDs {
+		primaryWG.Add(1)
 		go func(i int, id string) {
-			defer workers.Done()
+			defer primaryWG.Done()
 			if id == "internetdb" && addr.Is6() {
 				results[i].attempt = NetworkDiagnosticProvider{ID: id, QueryIP: ip, Family: "ipv6", State: "unsupported", ErrorCode: "provider_family_unsupported", At: time.Now()}
 				return
 			}
-			results[i] = q.fetchIntelligence(primary, client, id, ip, scope)
+			results[i] = q.fetchIntelligenceCached(primary, client, id, ip, scope)
 		}(i, id)
 	}
-	workers.Wait()
+	// Fire comparison sources in parallel with the primary wave (single-wave fan-out)
+	// so route intelligence completes in ~1.5s instead of two serial 8s + 15s waves.
+	var additional []intelligenceResult
+	var comparisonWG sync.WaitGroup
+	if comparison {
+		additional = make([]intelligenceResult, len(routeComparisonIDs))
+		for i, id := range routeComparisonIDs {
+			comparisonWG.Add(1)
+			go func(i int, id string) {
+				defer comparisonWG.Done()
+				additional[i] = q.fetchIntelligenceCached(bounded, client, id, ip, scope)
+			}(i, id)
+		}
+	}
+	primaryWG.Wait()
 	report := NetworkDiagnosticReport{}
 	for _, result := range results {
 		appendIntelligence(&report, result)
@@ -61,25 +77,17 @@ func (q *ExitLookup) diagnoseIP(ctx context.Context, client Client, ip, scope st
 		if primary.Err() != nil || (report.Country != "" && hasASN(report)) {
 			break
 		}
-		appendIntelligence(&report, q.fetchIntelligence(primary, client, id, ip, scope))
+		appendIntelligence(&report, q.fetchIntelligenceCached(primary, client, id, ip, scope))
 	}
-	done()
-	var additional []intelligenceResult
-	if comparison {
-		additional = make([]intelligenceResult, len(routeComparisonIDs))
-		for i, id := range routeComparisonIDs {
-			workers.Go(func() {
-				additional[i] = q.fetchIntelligence(bounded, client, id, ip, scope)
-			})
-		}
-	}
-	workers.Wait()
+	comparisonWG.Wait()
 	for _, result := range additional {
 		report.Providers = append(report.Providers, result.attempt)
 		report.Sources = append(report.Sources, result.report.Sources...)
 		report.Facts = append(report.Facts, result.report.Facts...)
+		mergeIPType(&report, result.report.IPType)
 	}
 	addUnmeasuredRisks(&report)
+	EvaluatePurity(&report)
 	usable := len(report.Sources) > 0
 	for _, f := range report.Facts {
 		usable = usable || (f.Group == "risk" && f.State != "unknown")
@@ -93,6 +101,15 @@ func (q *ExitLookup) diagnoseIP(ctx context.Context, client Client, ip, scope st
 	return report
 }
 
+func mergeIPType(report *NetworkDiagnosticReport, candidate string) {
+	if candidate == "" {
+		return
+	}
+	if report.IPType == "" || (report.IPType == "isp" && (candidate == "hosting" || candidate == "mobile")) {
+		report.IPType = candidate
+	}
+}
+
 func appendIntelligence(report *NetworkDiagnosticReport, result intelligenceResult) {
 	attempt := result.attempt
 	if attempt.State == "observed" {
@@ -103,6 +120,9 @@ func appendIntelligence(report *NetworkDiagnosticReport, result intelligenceResu
 		}
 		if attempt.ID == "internetdb" {
 			expected = 3
+		}
+		if attempt.ID == "ripestat-rir" {
+			expected = 0
 		}
 		if len(attempt.Capabilities) < expected {
 			attempt.State = "partial"
@@ -118,9 +138,7 @@ func appendIntelligence(report *NetworkDiagnosticReport, result intelligenceResu
 	if report.Timezone == "" {
 		report.Timezone = result.report.Timezone
 	}
-	if report.IPType == "" {
-		report.IPType = result.report.IPType
-	}
+	mergeIPType(report, result.report.IPType)
 }
 func intelligenceCapabilities(report NetworkDiagnosticReport) []string {
 	var caps []string

@@ -67,6 +67,8 @@ func dispatchPaxService(ctx context.Context, srv pb.PaxServiceServer, msgType ui
 		return callUnary(ctx, payload, srv.SaveRouteGroups)
 	case ipc.DaemonMsgDeleteSubscription:
 		return callUnary(ctx, payload, srv.DeleteSubscription)
+	case ipc.DaemonMsgRenameSubscription:
+		return callUnary(ctx, payload, srv.RenameSubscription)
 	case ipc.DaemonMsgRefreshSubscription:
 		return callUnary(ctx, payload, srv.RefreshSubscription)
 	case ipc.DaemonMsgRestoreSubscriptionRoute:

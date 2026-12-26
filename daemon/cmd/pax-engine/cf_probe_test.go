@@ -24,7 +24,7 @@ type cfSampleBody struct {
 }
 
 func (b *cfSampleBody) Read(buffer []byte) (int, error) {
-	b.once.Do(func() { time.Sleep(1100 * time.Millisecond) })
+	b.once.Do(func() { time.Sleep(40 * time.Millisecond) })
 	if b.remaining == 0 {
 		return 0, io.EOF
 	}
@@ -38,12 +38,12 @@ func TestCFDownloadUsesSharedSingleHTTPBudget(t *testing.T) {
 	body := &cfSampleBody{remaining: measurement.DownloadBudget}
 	client := cfFixtureClient(func(req *http.Request) (*http.Response, error) {
 		calls++
-		if req.URL.String() != "https://speed.cloudflare.com/__down?bytes=8388608" {
+		if req.URL.String() != "https://speed.cloudflare.com/__down?bytes=67108864" {
 			t.Error("changed shared target or budget")
 		}
 		deadline, ok := req.Context().Deadline()
-		if !ok || time.Until(deadline) > measurement.DownloadTimeout || time.Until(deadline) < 29*time.Second {
-			t.Error("CF is not using the shared 30-second deadline")
+		if !ok || time.Until(deadline) > measurement.DownloadTimeout || time.Until(deadline) < measurement.DownloadTimeout-time.Second {
+			t.Error("CF is not using the shared download deadline")
 		}
 		if req.Header.Get("Connection") != "" {
 			t.Error("forced connection close")

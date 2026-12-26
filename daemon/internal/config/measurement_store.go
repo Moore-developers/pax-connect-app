@@ -39,6 +39,8 @@ type SavedMeasurement struct {
 	Params                         []string  `json:"params,omitempty"`
 	ExitIP                         string    `json:"exit_ip,omitempty"`
 	ExitError                      string    `json:"exit_error,omitempty"`
+	IPv4Support                    string    `json:"ipv4_support,omitempty"`
+	IPv6Support                    string    `json:"ipv6_support,omitempty"`
 	Bytes                          uint64    `json:"bytes,omitempty"`
 	BytesPerSecond                 float64   `json:"bytes_per_second,omitempty"`
 }
@@ -122,6 +124,11 @@ func (d MeasurementDocument) validate() error {
 			}
 			if sample.ExitIP != "" {
 				if _, err := netip.ParseAddr(sample.ExitIP); err != nil {
+					return ErrMeasurementStore
+				}
+			}
+			for _, v := range []string{sample.IPv4Support, sample.IPv6Support} {
+				if v != "" && v != "supported" && v != "unsupported" {
 					return ErrMeasurementStore
 				}
 			}

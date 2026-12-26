@@ -89,7 +89,7 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 		}
 
 		type groupKey struct {
-			objectID         int64
+			object           string
 			route, direction string
 		}
 		type basisKey struct {
@@ -144,14 +144,14 @@ func (s *ColumnSnapshot) TrafficPeriodGroups(ctx context.Context, f ColumnTraffi
 				_ = rows.Close()
 				return err
 			}
-			gk := groupKey{objectID: objID}
+			om := objMeta[objID]
+			gk := groupKey{object: om.object}
 			if !byObject {
 				gk.route = routeID
 				gk.direction = dir
 			}
 			acc := accMap[gk]
 			if acc == nil {
-				om := objMeta[objID]
 				acc = &groupAcc{
 					g: ColumnTrafficPeriodGroup{
 						Object:    om.object,

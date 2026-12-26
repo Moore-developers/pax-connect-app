@@ -40,13 +40,16 @@ func TestAggregateRenamesStoredVersionDirectoryExecutable(t *testing.T) {
 	if err = FeedHistoryFixture(t, c, ctx, config.ObservationBatch{Session: "fixture", Collecting: true, Records: []config.Observation{{Session: "fixture", Sequence: 1, At: at, Kind: "started", Flow: &f}}}); err != nil {
 		t.Fatal(err)
 	}
-	// Emulate buckets written by a build that named the tool after its path basename.
+	// Emulate legacy buckets written by a build that stored process:<path> with basename "2.1.301".
 	rows := readTrafficTable(t, c.trafficJob().store.(*historystore.Traffic), "traffic_5m")
 	err = c.trafficJob().store.Update(ctx, func(tx *historystore.TrafficTx) error {
 		for _, r := range rows {
-			r.Name = "2.1.301"
-			if e := tx.PutTraffic5m(ctx, r); e != nil {
-				return e
+			if r.Dimension == "application" {
+				r.Object = "process:" + path
+				r.Name = "2.1.301"
+				if e := tx.PutTraffic5m(ctx, r); e != nil {
+					return e
+				}
 			}
 		}
 		return nil
@@ -59,7 +62,7 @@ func TestAggregateRenamesStoredVersionDirectoryExecutable(t *testing.T) {
 		t.Fatalf("application rows: %v %v", page.GetItems(), err)
 	}
 	row := page.Items[0]
-	if row.Name != "Claude Code" || row.SourceLabel != "CLI" || row.ObjectId != "process:"+path {
+	if row.Name != "Claude Code" || row.ObjectId != "tool:claude" {
 		t.Fatalf("name=%q label=%q object=%q", row.Name, row.SourceLabel, row.ObjectId)
 	}
 }

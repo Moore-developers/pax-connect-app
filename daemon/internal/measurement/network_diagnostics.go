@@ -36,6 +36,7 @@ type NetworkDiagnosticProbe struct {
 	ExpectedResponse           bool
 	At                         time.Time
 	State, Stage, RedirectHost string
+	EdgeCode                   string
 }
 
 // NetworkDiagnosticReport contains no credentials, headers or upstream JSON.
@@ -52,22 +53,31 @@ type NetworkDiagnosticReport struct {
 }
 
 type diagnosticTarget struct {
-	url   string
-	count int
+	url    string
+	count  int
+	method string
 }
 
 func diagnosticTargets(mode string) []diagnosticTarget {
 	services := []diagnosticTarget{
-		{"https://api.openai.com/v1/models", 1},
-		{"https://api.anthropic.com/v1/models", 1},
+		{url: "https://api.openai.com/v1/models", count: 1},
+		{url: "https://api.anthropic.com/v1/models", count: 1},
+		{url: "https://generativelanguage.googleapis.com/v1beta/models", count: 1},
 	}
 	if mode == "services" {
 		return services
 	}
-	targets := []diagnosticTarget{{"https://www.google.com/generate_204", 5}, {"https://www.cloudflare.com/cdn-cgi/trace", 5}}
 	if mode == "full" {
-		return append(targets, services...)
+		return append([]diagnosticTarget{
+			{url: "https://www.google.com/generate_204", count: 5},
+			{url: "https://github.com/robots.txt", count: 5},
+			{url: "https://www.cloudflare.com/cdn-cgi/trace", count: 5},
+			{url: "https://claude.ai/cdn-cgi/trace", count: 5},
+			{url: "https://chatgpt.com/cdn-cgi/trace", count: 5},
+			{url: "https://gemini.google.com/", count: 5, method: http.MethodHead},
+		}, services...)
 	}
+	targets := []diagnosticTarget{{url: "https://www.google.com/generate_204", count: 5}, {url: "https://www.cloudflare.com/cdn-cgi/trace", count: 5}}
 	return append(targets, services[1])
 }
 
@@ -83,7 +93,8 @@ func DiagnoseNetwork(ctx context.Context, client Client, mode string) NetworkDia
 	ObserveDiagnostic(ctx, DiagnosticProgress{ProbesTotal: total})
 	results := make([][]NetworkDiagnosticProbe, len(targets))
 	var workers sync.WaitGroup
-	slots := make(chan struct{}, 2)
+	// Each target owns a distinct host; run all targets concurrently in one wave.
+	slots := make(chan struct{}, max(3, len(targets)))
 	for i, target := range targets {
 		workers.Add(1)
 		go func(i int, target diagnosticTarget) {
@@ -108,7 +119,7 @@ func DiagnoseNetwork(ctx context.Context, client Client, mode string) NetworkDia
 					ObserveDiagnostic(ctx, DiagnosticProgress{ProbesCompleted: int(completed.Add(1)), ProbesTotal: total})
 					continue
 				}
-				results[i] = append(results[i], diagnosticRequest(ctx, client, target.url, attempt))
+				results[i] = append(results[i], diagnosticRequest(ctx, client, target, attempt))
 				ObserveDiagnostic(ctx, DiagnosticProgress{ProbesCompleted: int(completed.Add(1)), ProbesTotal: total})
 			}
 		}(i, target)
@@ -121,11 +132,15 @@ func DiagnoseNetwork(ctx context.Context, client Client, mode string) NetworkDia
 	return report
 }
 
-func diagnosticRequest(ctx context.Context, client Client, target string, attempt int) NetworkDiagnosticProbe {
+func diagnosticRequest(ctx context.Context, client Client, target diagnosticTarget, attempt int) NetworkDiagnosticProbe {
 	bounded, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	sample := NetworkDiagnosticProbe{Target: target, Attempt: attempt, At: time.Now(), State: "failed", Stage: "connection"}
-	request, err := http.NewRequestWithContext(bounded, http.MethodGet, target, nil)
+	method := target.method
+	if method == "" {
+		method = http.MethodGet
+	}
+	sample := NetworkDiagnosticProbe{Target: target.url, Attempt: attempt, At: time.Now(), State: "failed", Stage: "connection"}
+	request, err := http.NewRequestWithContext(bounded, method, target.url, nil)
 	if err != nil {
 		sample.ErrorCode = "test_target_invalid"
 		return sample
@@ -152,16 +167,52 @@ func diagnosticRequest(ctx context.Context, client Client, target string, attemp
 	sample.HTTPStatus = response.StatusCode
 	sample.State = "responded"
 	sample.Stage = "response"
+	redirectLocation := ""
 	if response.StatusCode >= 300 && response.StatusCode < 400 {
-		if location, err := url.Parse(response.Header.Get("Location")); err == nil {
+		redirectLocation = response.Header.Get("Location")
+		if location, err := url.Parse(redirectLocation); err == nil {
 			sample.RedirectHost = diagnosticText(location.Hostname())
 		}
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	var body []byte
+	if method != http.MethodHead {
+		body, _ = io.ReadAll(io.LimitReader(response.Body, 4096))
+		// Drain up to 64 KiB so small/medium HTTP/1.1 bodies still reuse connections.
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64*1024))
+	}
 	_ = response.Body.Close()
+	if strings.HasSuffix(target.url, "/cdn-cgi/trace") {
+		sample.EdgeCode = parseTraceColo(body)
+	}
 	sample.ExpectedResponse = response.StatusCode >= 200 && response.StatusCode < 400
 	if response.StatusCode >= 400 {
 		sample.ErrorCode = "target_http_" + strconv.Itoa(response.StatusCode)
 	}
+	if strings.Contains(target.url, "gemini.google.com") && response.StatusCode >= 300 && response.StatusCode < 400 {
+		lower := strings.ToLower(redirectLocation)
+		if strings.Contains(lower, "unsupported") || strings.Contains(lower, "unavailable") || strings.Contains(lower, "/faq") {
+			sample.ExpectedResponse = false
+			sample.ErrorCode = "target_region_blocked"
+		}
+	}
+	if strings.Contains(target.url, "generativelanguage.googleapis.com") && response.StatusCode == http.StatusForbidden {
+		lower := strings.ToLower(string(body))
+		if strings.Contains(lower, "location is not supported") || strings.Contains(lower, "failed_precondition") {
+			sample.ErrorCode = "target_region_blocked"
+		} else if strings.Contains(lower, "permission_denied") || strings.Contains(lower, "access_denied") || strings.Contains(lower, "api_key") || strings.Contains(lower, "unregistered") {
+			sample.ErrorCode = "target_api_auth_required"
+		}
+	}
 	return sample
+}
+
+func parseTraceColo(body []byte) string {
+	for _, line := range strings.Split(string(body), "\n") {
+		if after, ok := strings.CutPrefix(strings.TrimSpace(line), "colo="); ok {
+			if len(after) == 3 && after[0] >= 'A' && after[0] <= 'Z' && after[1] >= 'A' && after[1] <= 'Z' && after[2] >= 'A' && after[2] <= 'Z' {
+				return after
+			}
+		}
+	}
+	return ""
 }

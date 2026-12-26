@@ -83,6 +83,7 @@ type Session struct {
 	lastProfile         string
 	lastRoutingSources  []string
 	lastWebRTC          bool
+	lastBypassGuard     bool
 	lastDNSMode         string
 	lastIPv4Only        bool
 	lastRevision        uint64
@@ -191,6 +192,7 @@ func (s *Session) Apply(ctx context.Context, p config.RouteConfig) error {
 		tags["route:"+p.ID] = config.RuntimeTag(p)
 		library := *p.Routing
 		library.WebRTC = p.NetworkPrivacy.WebRTC
+		library.DNSMode = p.NetworkPrivacy.DNSMode
 		compiled, compiledSources, err := config.CompileRoutingEvidence(library, p.RoutingApplications, tags, !p.IPv4Only)
 		if err != nil {
 			return err
@@ -198,13 +200,13 @@ func (s *Session) Apply(ctx context.Context, p config.RouteConfig) error {
 		_, sources = config.ApplyFakeIPDirectResolve(compiled, compiledSources, p.NetworkPrivacy.DNSMode)
 	}
 	digest := sha256.Sum256([]byte(profile))
-	if state == "STARTED" && s.hasApplied && s.applied == digest && slices.Equal(s.lastRoutingSources, sources) {
+	if state == "STARTED" && s.hasApplied && s.applied == digest && slices.Equal(s.lastRoutingSources, sources) && s.lastBypassGuard == p.NetworkPrivacy.BypassGuard {
 		return nil
 	}
 	// A lost acknowledgement can still leave the core running. Retain this
 	// uncertainty until a successful Clear; never turn it into an OFF success.
 	s.hasApplied = true
-	ack, err := c.ApplyProfile(ctx, &pb.ApplyProfileRequest{ProfileJson: profile, Revision: p.ResolvedConfigRevision, RoutingSources: sources})
+	ack, err := c.ApplyProfile(ctx, &pb.ApplyProfileRequest{ProfileJson: profile, Revision: p.ResolvedConfigRevision, RoutingSources: sources, BypassGuard: p.NetworkPrivacy.BypassGuard})
 	if err != nil {
 		return scrubbedStartFailure(err)
 	}
@@ -220,6 +222,7 @@ func (s *Session) Apply(ctx context.Context, p config.RouteConfig) error {
 	s.lastProfile = profile
 	s.lastRoutingSources = sources
 	s.lastWebRTC = p.NetworkPrivacy.WebRTC
+	s.lastBypassGuard = p.NetworkPrivacy.BypassGuard
 	s.lastDNSMode = p.NetworkPrivacy.DNSMode
 	s.lastIPv4Only = p.IPv4Only
 	s.rulesRuntimeSession = hello.RuntimeSession
@@ -318,7 +321,7 @@ func (s *Session) ApplyCatalog(ctx context.Context, routes []config.RouteConfig,
 	if _, clearErr := client.ClearProfile(recovery, &emptypb.Empty{}); clearErr != nil {
 		return errors.New("core_selection_unknown")
 	}
-	if _, restoreErr := client.ApplyProfile(recovery, &pb.ApplyProfileRequest{ProfileJson: previous, Revision: revision, RoutingSources: previousSources}); restoreErr != nil {
+	if _, restoreErr := client.ApplyProfile(recovery, &pb.ApplyProfileRequest{ProfileJson: previous, Revision: revision, RoutingSources: previousSources, BypassGuard: s.lastBypassGuard}); restoreErr != nil {
 		return errors.New("core_selection_unknown")
 	}
 	hello, readErr := client.Hello(recovery, &emptypb.Empty{})
@@ -401,6 +404,27 @@ func (s *Session) Power(ctx context.Context, sleeping bool, sequence uint64) err
 		s.invalidateClient(gen)
 		return errors.New("core_power_failed")
 	}
+	return nil
+}
+
+// SetBypassGuard hot-toggles the physical-NIC pf anchor on an active core
+// without restarting sing-box or dropping existing connections.
+func (s *Session) SetBypassGuard(ctx context.Context, enabled bool) error {
+	c, gen, hello, err := s.openHello(ctx)
+	if errors.Is(err, ErrRequired) || errors.Is(err, ErrUnavailable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if hello.ServiceStatus != "STARTED" {
+		return nil
+	}
+	if _, err = c.SetBypassGuard(ctx, &pb.SetBypassGuardRequest{Enabled: enabled}); err != nil {
+		s.invalidateClient(gen)
+		return errors.New("core_bypass_guard_failed")
+	}
+	s.lastBypassGuard = enabled
 	return nil
 }
 

@@ -67,20 +67,23 @@ func ipCheck(ctx context.Context, client measurement.Client, v6 bool) (string, C
 }
 
 func ipv6RouteCheck(ctx context.Context) Check {
-	check := Check{Kind: "ipv6_route", Target: "macOS default route", At: time.Now(), State: "unknown"}
+	check := Check{Kind: "ipv6_route", Target: "2606:4700:4700::1111", At: time.Now(), State: "unknown"}
 	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	started := time.Now()
-	body, err := network.NewPathInspector().Command(bounded, "/sbin/route", "-n", "get", "-inet6", "default")
+	iface, err := network.RouteInterface(bounded, "2606:4700:4700::1111")
 	check.DurationMS = uint64(time.Since(started).Milliseconds())
 	if errors.Is(err, network.ErrNoRoute) {
 		check.State = "absent"
 		check.ErrorCode = "ipv6_no_default_route"
-	} else if err != nil {
+	} else if err != nil || iface == "" {
 		check.ErrorCode = "ipv6_route_unavailable"
-	} else if network.ParseRouteInterface(string(body)) != "" {
+	} else if paxTUN, _ := network.PaxTUNInterface(); paxTUN != "" && iface == paxTUN {
+		check.State = "protected"
+		check.Value = iface
+	} else {
 		check.State = "observed"
-		check.Value = network.ParseRouteInterface(string(body))
+		check.Value = iface
 	}
 	return check
 }
@@ -99,14 +102,38 @@ func dnsResultCheck(ctx context.Context, client measurement.Client, id string) (
 	return resolvers, check
 }
 
+func dnsResultCheckWithRetry(ctx context.Context, client measurement.Client, id string) ([]Resolver, Check) {
+	resolvers, check := dnsResultCheck(ctx, client, id)
+	for _, wait := range []time.Duration{350 * time.Millisecond, 600 * time.Millisecond} {
+		if check.State == "observed" || check.ErrorCode != "dns_no_results" || ctx.Err() != nil {
+			break
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return resolvers, check
+		case <-timer.C:
+		}
+		resolvers, check = dnsResultCheck(ctx, client, id)
+	}
+	return resolvers, check
+}
+
 var browserTargets = map[string]string{
 	"ipv4": "ipv4.icanhazip.com", "ipv6": "ipv6.icanhazip.com",
 	"dns_session": "bash.ws", "dns_query": "bash.ws",
 	"rtc_cf": "stun.cloudflare.com:3478", "rtc_google": "stun.l.google.com:19302",
 	"echo_cf": "www.cloudflare.com", "echo_ipinfo": "ipinfo.io", "echo_ipip": "myip.ipip.net",
 	"echo_claude": "claude.ai", "claude_status": "status.claude.com",
-	"echo_claude_api":   "api.anthropic.com",
-	"claude_api_status": "status.claude.com", "claude_edge": "claude.ai", "claude_protocol": "claude.ai",
+	"echo_claude_api":      "api.anthropic.com",
+	"echo_claude_platform": "platform.claude.com",
+	"echo_claude_console":  "console.anthropic.com",
+	"echo_chatgpt":         "chatgpt.com",
+	"chatgpt_edge":         "chatgpt.com",
+	"chatgpt_protocol":     "chatgpt.com",
+	"chatgpt_status":       "status.openai.com",
+	"claude_api_status":    "status.claude.com", "claude_edge": "claude.ai", "claude_protocol": "claude.ai",
 }
 
 var claudeEdgePattern = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -161,7 +188,7 @@ func validateChecks(checks []Check) error {
 				}
 			}
 		}
-		if strings.HasPrefix(check.Kind, "claude_") || strings.HasPrefix(check.Kind, "echo_claude") {
+		if strings.HasPrefix(check.Kind, "claude_") || strings.HasPrefix(check.Kind, "echo_claude") || strings.HasPrefix(check.Kind, "chatgpt_") {
 			if check.State == "observed" {
 				if !validClaudeValue(check) {
 					return errors.New("sample_check_claude_value_invalid")
@@ -183,7 +210,7 @@ func validEchoLocation(kind, value string) bool {
 		return len(value) <= 180 && echoLocationPattern.MatchString(value) && locationLetter.MatchString(value)
 	case "echo_cf":
 		return len(value) == 3 && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == ""
-	case "echo_claude", "echo_claude_api":
+	case "echo_claude", "echo_claude_api", "echo_claude_platform", "echo_claude_console", "echo_chatgpt":
 		return len(value) == 2 && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == ""
 	default:
 		return false
@@ -193,16 +220,16 @@ func validEchoLocation(kind, value string) bool {
 // The page returns only bounded observations from the fixed Claude endpoints.
 func validClaudeValue(check Check) bool {
 	switch check.Kind {
-	case "echo_claude", "echo_claude_api":
+	case "echo_claude", "echo_claude_api", "echo_claude_platform", "echo_claude_console":
 		return true // Address and optional country are checked above.
-	case "claude_status", "claude_api_status":
+	case "claude_status", "claude_api_status", "chatgpt_status":
 		switch check.Value {
 		case "operational", "degraded_performance", "partial_outage", "major_outage", "under_maintenance":
 			return true
 		}
-	case "claude_edge":
+	case "claude_edge", "chatgpt_edge":
 		return claudeEdgePattern.MatchString(check.Value)
-	case "claude_protocol":
+	case "claude_protocol", "chatgpt_protocol":
 		return claudeProtocolPattern.MatchString(check.Value)
 	}
 	return false

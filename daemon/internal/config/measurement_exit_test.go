@@ -70,4 +70,22 @@ func TestIndependentMeasurementsRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(migrated, again) {
 		t.Fatal("independent roundtrip changed facts")
 	}
+	migrated.Records["r"] = MeasurementRecord{
+		Latency: migrated.Records["r"].Latency,
+		Exit:    &SavedMeasurement{At: at, ConfigRevision: 7, Success: true, ExitIP: "203.0.113.9", IPv4Support: "supported", IPv6Support: "unsupported"},
+	}
+	if err = store.Save(context.Background(), migrated); err != nil {
+		t.Fatal(err)
+	}
+	withFamily, err := store.Load()
+	if err != nil || withFamily.Records["r"].Exit.IPv4Support != "supported" || withFamily.Records["r"].Exit.IPv6Support != "unsupported" {
+		t.Fatalf("ip family support lost on roundtrip: %+v err=%v", withFamily.Records["r"].Exit, err)
+	}
+	bad := migrated
+	bad.Records["r"] = MeasurementRecord{
+		Exit: &SavedMeasurement{At: at, ConfigRevision: 7, Success: true, ExitIP: "203.0.113.9", IPv6Support: "maybe"},
+	}
+	if err = bad.validate(); err == nil {
+		t.Fatal("invalid ipv6_support value accepted")
+	}
 }

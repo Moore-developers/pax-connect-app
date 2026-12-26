@@ -23,6 +23,10 @@ public struct DaemonSnapshot: Sendable, Equatable {
   public var aiUsage: AIUsageCollectionState?
   /// 非 Pax 的 utun 承接公网默认路由时非空。
   public var externalTUN: ExternalTUN?
+  /// 已保存的网络保护设置（设置页意向）。
+  public var savedPrivacy: NetworkPrivacy?
+  /// 当前连接冻结生效的网络保护策略；代理关闭时为 nil。
+  public var activePrivacy: NetworkPrivacy?
   public var dashboardDigest: DashboardDigest?
   public var logsDigest: LogsDigest?
   public let downloadQueue: DownloadQueueState?

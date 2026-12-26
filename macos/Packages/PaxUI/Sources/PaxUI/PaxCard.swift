@@ -15,8 +15,17 @@ public class PaxCard: NSView {
   private let style: Style
   private var lastShadowBounds = NSRect.zero
   private let highlight = PaxInnerHighlight()
+  private let topAccentLayer = CALayer()
   private let insets: NSEdgeInsets
   private var contentConstraints: [NSLayoutConstraint] = []
+  /// Optional 3pt top semantic color bar (Style C inspection passport card).
+  public var accentTopEdge: NSColor? {
+    didSet {
+      if accentTopEdge != nil { clipsContent = true }
+      refreshSurface()
+      needsLayout = true
+    }
+  }
   public var contentView: NSView? {
     didSet {
       NSLayoutConstraint.deactivate(contentConstraints)
@@ -56,6 +65,9 @@ public class PaxCard: NSView {
     clipsToBounds = style == .routesList
     layer?.masksToBounds = style == .routesList
     addSubview(highlight)
+    topAccentLayer.isHidden = true
+    topAccentLayer.zPosition = 200
+    layer?.addSublayer(topAccentLayer)
     refreshSurface()
   }
   @available(*, unavailable)
@@ -94,6 +106,12 @@ public class PaxCard: NSView {
       layer?.shadowOpacity = style == .inset ? 0 : Float(PaxTheme.Shadow.cardOpacity)
       layer?.shadowRadius = PaxTheme.Shadow.cardRadius
       layer?.shadowOffset = PaxTheme.Shadow.cardOffset
+      if let accent = accentTopEdge {
+        topAccentLayer.isHidden = false
+        topAccentLayer.backgroundColor = accent.cgColor
+      } else {
+        topAccentLayer.isHidden = true
+      }
     }
   }
   public override func viewDidChangeEffectiveAppearance() {
@@ -110,6 +128,14 @@ public class PaxCard: NSView {
         roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
     if highlight.frame != bounds { highlight.frame = bounds }
+    if accentTopEdge != nil {
+      let h = PaxTheme.NetworkDiagnostics.passportAccentHeight
+      let y = isFlipped ? 0 : bounds.height - h
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      topAccentLayer.frame = NSRect(x: 0, y: y, width: bounds.width, height: h)
+      CATransaction.commit()
+    }
   }
   public override func updateLayer() { refreshSurface() }
 }

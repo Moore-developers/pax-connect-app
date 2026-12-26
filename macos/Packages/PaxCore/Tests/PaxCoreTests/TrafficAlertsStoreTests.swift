@@ -179,4 +179,44 @@ extension TrafficAlertsStoreTests {
     #expect(calls == ["one", "two"])
     #expect(ledger == ["one", "two"])
   }
+  @Test("未保存阈值草稿随完整保存清理，仅开关保存时同步版本与开关状态")
+  func unsavedDraftLifecycleAcrossSaves() async throws {
+    var initial = state("initial")
+    initial.settings.revision = 7
+    initial.settings.enabled = false
+    initial.notices = []
+    initial.activeNoticeIDs = []
+    let baseline = initial
+    let store = TrafficAlertsStore(
+      read: { baseline },
+      write: { draft in
+        var next = draft
+        next.revision += 1
+        return TrafficAlertState(
+          settings: next, monitorState: next.enabled ? "collecting" : "disabled")
+      })
+    store.consume(ready(initial))
+    var edited = initial.settings
+    edited.short.upload = 200_000_000
+    store.setUnsavedDraft(edited)
+    #expect(store.unsavedDraft?.short.upload == 200_000_000)
+
+    var toggleOnly = initial.settings
+    toggleOnly.enabled = true
+    let partialOK = await store.save(toggleOnly, clearDraft: false)
+    #expect(partialOK)
+    #expect(store.state?.settings.enabled == true)
+    #expect(store.state?.settings.revision == 8)
+    #expect(store.unsavedDraft?.revision == 8)
+    #expect(store.unsavedDraft?.enabled == true)
+    #expect(store.unsavedDraft?.short.upload == 200_000_000)
+
+    var full = try #require(store.unsavedDraft)
+    full.short.upload = 300_000_000
+    let fullOK = await store.save(full, clearDraft: true)
+    #expect(fullOK)
+    #expect(store.state?.settings.revision == 9)
+    #expect(store.state?.settings.short.upload == 300_000_000)
+    #expect(store.unsavedDraft == nil)
+  }
 }

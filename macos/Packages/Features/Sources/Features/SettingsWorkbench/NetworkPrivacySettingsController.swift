@@ -11,6 +11,8 @@ final class NetworkPrivacySettingsController: NSViewController, InterfaceLanguag
   private let mode = PaxRoutePicker(style: .toolbar)
   private lazy var webRTC = PaxToggle(
     label: "WebRTC 公网出口限制", showsLabel: false, target: self, action: #selector(changed))
+  private lazy var bypassGuard = PaxToggle(
+    label: "物理网卡防绕过", showsLabel: false, target: self, action: #selector(changed))
   private var group: PaxPreferenceGroup?
   private var saved: NetworkPrivacy?
   private var task: Task<Void, Never>?
@@ -29,9 +31,11 @@ final class NetworkPrivacySettingsController: NSViewController, InterfaceLanguag
     mode.setAccessibilityIdentifier("privacy-dns-mode")
     interfaceCopy.bind(mode, key: "settings.privacy.dns") { $0.setAccessibilityLabel($1) }
     interfaceCopy.bind(webRTC, key: "settings.privacy.webrtc") { $0.apply(label: $1) }
+    interfaceCopy.bind(bypassGuard, key: "settings.privacy.bypass_guard") { $0.apply(label: $1) }
     interfaceCopy.button(retry, key: "settings.reload")
     interfaceCopy.onChange = { [weak self] in self?.renderStatus() }
     webRTC.setAccessibilityIdentifier("privacy-webrtc")
+    bypassGuard.setAccessibilityIdentifier("privacy-bypass-guard")
     retry.setAccessibilityIdentifier("privacy-retry")
     mode.target = self
     mode.action = #selector(changed)
@@ -43,6 +47,9 @@ final class NetworkPrivacySettingsController: NSViewController, InterfaceLanguag
         interfaceCopy.preference(
           title: "settings.privacy.webrtc", detail: "settings.privacy.webrtc_detail",
           control: webRTC),
+        interfaceCopy.preference(
+          title: "settings.privacy.bypass_guard", detail: "settings.privacy.bypass_guard_detail",
+          control: bypassGuard),
       ], style: .compact, headingAccessory: retry)
     self.group = group
     view = interfaceCopy.group(group, key: "settings.privacy.title")
@@ -64,6 +71,7 @@ final class NetworkPrivacySettingsController: NSViewController, InterfaceLanguag
     saved = nil
     mode.isEnabled = false
     webRTC.isEnabled = false
+    bypassGuard.isEnabled = false
     retry.isHidden = true
     showStatus("settings.loading")
     task = Task { [weak self] in
@@ -77,6 +85,7 @@ final class NetworkPrivacySettingsController: NSViewController, InterfaceLanguag
         render(value)
         mode.isEnabled = true
         webRTC.isEnabled = true
+        bypassGuard.isEnabled = true
         showStatus("")
       } catch {
         showStatus(
@@ -92,16 +101,19 @@ final class NetworkPrivacySettingsController: NSViewController, InterfaceLanguag
   private func render(_ value: NetworkPrivacy) {
     mode.selectItem(at: value.dnsMode == "strict" ? 1 : 0)
     webRTC.isChecked = value.webRTC
+    bypassGuard.isChecked = value.bypassGuard
   }
 
   @objc private func changed() {
     guard task == nil, var draft = saved else { return }
     draft.dnsMode = mode.indexOfSelectedItem == 1 ? "strict" : "balanced"
     draft.webRTC = webRTC.isChecked
+    draft.bypassGuard = bypassGuard.isChecked
     guard draft != saved else { return }
     retry.isHidden = true
     mode.isEnabled = false
     webRTC.isEnabled = false
+    bypassGuard.isEnabled = false
     showStatus("settings.saving")
     task = Task { [weak self] in
       guard let self else { return }
@@ -109,6 +121,7 @@ final class NetworkPrivacySettingsController: NSViewController, InterfaceLanguag
         task = nil
         mode.isEnabled = saved != nil
         webRTC.isEnabled = saved != nil
+        bypassGuard.isEnabled = saved != nil
       }
       do {
         guard

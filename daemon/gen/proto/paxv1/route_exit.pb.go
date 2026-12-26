@@ -180,7 +180,10 @@ type RouteExitSummary struct {
 	Location             *ExitLocation          `protobuf:"bytes,6,opt,name=location,proto3" json:"location,omitempty"`
 	LastLocation         *ExitLocation          `protobuf:"bytes,7,opt,name=last_location,json=lastLocation,proto3" json:"last_location,omitempty"`
 	// 与 ProductError.params 同义；ws 握手失败时放 HTTP 状态码等参数。
-	ErrorParams   []string `protobuf:"bytes,8,rep,name=error_params,json=errorParams,proto3" json:"error_params,omitempty"`
+	ErrorParams []string `protobuf:"bytes,8,rep,name=error_params,json=errorParams,proto3" json:"error_params,omitempty"`
+	// "", "supported", or "unsupported" (empty when unmeasured/cancelled/route unreachable).
+	Ipv4Support   string `protobuf:"bytes,9,opt,name=ipv4_support,json=ipv4Support,proto3" json:"ipv4_support,omitempty"`
+	Ipv6Support   string `protobuf:"bytes,10,opt,name=ipv6_support,json=ipv6Support,proto3" json:"ipv6_support,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -271,6 +274,20 @@ func (x *RouteExitSummary) GetErrorParams() []string {
 	return nil
 }
 
+func (x *RouteExitSummary) GetIpv4Support() string {
+	if x != nil {
+		return x.Ipv4Support
+	}
+	return ""
+}
+
+func (x *RouteExitSummary) GetIpv6Support() string {
+	if x != nil {
+		return x.Ipv6Support
+	}
+	return ""
+}
+
 var File_route_exit_proto protoreflect.FileDescriptor
 
 const file_route_exit_proto_rawDesc = "" +
@@ -292,7 +309,7 @@ const file_route_exit_proto_rawDesc = "" +
 	"\x06geo_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x05geoAt\x12\x1b\n" +
 	"\tgeo_error\x18\f \x01(\tR\bgeoError\x12\x18\n" +
 	"\anetwork\x18\r \x01(\tR\anetwork\x12'\n" +
-	"\x0fconfig_revision\x18\x0e \x01(\x04R\x0econfigRevision\"\xcd\x02\n" +
+	"\x0fconfig_revision\x18\x0e \x01(\x04R\x0econfigRevision\"\x93\x03\n" +
 	"\x10RouteExitSummary\x12*\n" +
 	"\x02at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x18\n" +
 	"\asuccess\x18\x02 \x01(\bR\asuccess\x124\n" +
@@ -302,7 +319,10 @@ const file_route_exit_proto_rawDesc = "" +
 	"\x02ip\x18\x05 \x01(\tR\x02ip\x120\n" +
 	"\blocation\x18\x06 \x01(\v2\x14.pax.v1.ExitLocationR\blocation\x129\n" +
 	"\rlast_location\x18\a \x01(\v2\x14.pax.v1.ExitLocationR\flastLocation\x12!\n" +
-	"\ferror_params\x18\b \x03(\tR\verrorParamsB$Z\"pax-connect/daemon/gen/proto/paxv1b\x06proto3"
+	"\ferror_params\x18\b \x03(\tR\verrorParams\x12!\n" +
+	"\fipv4_support\x18\t \x01(\tR\vipv4Support\x12!\n" +
+	"\fipv6_support\x18\n" +
+	" \x01(\tR\vipv6SupportB$Z\"pax-connect/daemon/gen/proto/paxv1b\x06proto3"
 
 var (
 	file_route_exit_proto_rawDescOnce sync.Once

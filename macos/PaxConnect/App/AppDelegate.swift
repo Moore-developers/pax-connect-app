@@ -76,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           try await c.refreshSubscription(source, via: route)
         case .deleteSubscription(let source, let revision):
           try await c.deleteSubscription(source, catalogRevision: revision)
+        case .renameSubscription(let source, let name, let revision):
+          try await c.renameSubscription(source, name: name, catalogRevision: revision)
         case .test(let route): try await c.testRoute(route)
         case .diagnose(let route): try await c.testRoute(route, diagnostic: true)
         case .queryExit(let route): try await c.testRoute(route, exit: true)
@@ -84,6 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .download(let route): try await c.testRoute(route, download: true)
         case .testBatch(let routes, let download):
           try await c.testRoutes(routes, download: download)
+        case .refreshRoutes(let routes):
+          try await c.testRoutes(routes, download: false, forceRefresh: true)
         }
       }, history: { try await c.routeHistory($0, cursor: $1) },
       periodUsage: { try await c.routeUsage($0, window: $1) },

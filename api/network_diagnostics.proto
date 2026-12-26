@@ -47,6 +47,7 @@ message NetworkDiagnosticProbe {
   string state = 8; // responded, failed, not_started, cancelled
   string stage = 9; // dns, tls, connection, response, budget
   string redirect_host = 10; // host only; never credentials or query
+  string edge_code = 11; // edge POP code (e.g. LAX, NRT) when observed
 }
 message NetworkDiagnosticReport {
   string target_route_id = 1; string target_route_name = 2;
@@ -95,6 +96,7 @@ message EnvironmentDiagnosticReport {
   EnvironmentSample mac = 3; EnvironmentSample browser = 4;
   bool complete = 5; google.protobuf.Timestamp at = 6;
   string operation_id = 7; google.protobuf.Timestamp expires_at = 8;
+  string proxy_mode = 9; // rule, global, or direct captured at session start
 }
 
 // Default reads retained attempt evidence; recheck performs bounded read-only probes.

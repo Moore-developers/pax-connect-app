@@ -78,7 +78,7 @@ func TestLogsRetentionMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := logObservation(1, "started", testLogFlow("s/1/old"), 0, 0, "", "")
-	old.At = logsEpoch.Add(-2 * time.Hour)
+	old.At = logsEpoch.Add(-4 * time.Hour)
 	h.appendRows([]config.Observation{old})
 	h.settle()
 	for _, table := range []string{"col_connections", "col_events", "diagnostics"} {

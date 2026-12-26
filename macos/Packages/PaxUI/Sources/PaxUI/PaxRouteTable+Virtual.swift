@@ -1,6 +1,17 @@
 import AppKit
 
 extension PaxRouteTable {
+  public static let scopedPrefix = "__grp_item__:"
+  public static func scopedRowID(section: String, routeID: String) -> String {
+    scopedPrefix + section + "::" + routeID
+  }
+  public static func canonicalRouteID(_ rowID: String) -> String {
+    guard rowID.hasPrefix(scopedPrefix),
+      let range = rowID.range(of: "::")
+    else { return rowID }
+    return String(rowID[range.upperBound...])
+  }
+
   public struct VirtualGroupedSection: Equatable {
     public let header: SectionHeader
     public let rowIDs: [String]
@@ -107,7 +118,7 @@ extension PaxRouteTable {
     var changed = Set<String>()
     var usageChanges: [String: IndexSet] = [:]
     for id in visibleIDs {
-      guard let fresh = rowProvider?(id) else { continue }
+      guard let fresh = rowProvider?(Self.canonicalRouteID(id)) else { continue }
       let prev = visibleRowCache[id]
       visibleRowCache[id] = fresh
       guard let old = prev, prevOrdinals[id] == nextOrdinals[id] else {

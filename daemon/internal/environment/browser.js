@@ -11,9 +11,10 @@
     }
     return 'en';
   };
-  let locale = resolve([document.documentElement.dataset.paxLocale, ...(navigator.languages || [])]), words, customUnavailable = false;
+  let locale = resolve([document.documentElement.dataset.paxLocale, ...(navigator.languages || [])]), words, customUnavailable = false, noV6Hint = false;
   try {
     const response = await fetch(new URL('presentation', sessionRoot), { credentials: 'omit', cache: 'no-store' });
+    noV6Hint = ['absent', 'protected'].includes(response.headers.get('X-Pax-IPv6-Route'));
     if (!response.ok) throw Error();
     const presentation = await response.json();
     if (presentation && catalog[presentation.locale]) {
@@ -120,10 +121,10 @@
     c.errorCode = e.name === 'TimeoutError' || e.name === 'AbortError' ? 'probe_timeout' : 'browser_request_failed';
     c.state = c.errorCode === 'probe_timeout' ? 'timeout' : 'failed';
   }
-  async function request(c, url, parse) {
+  async function request(c, url, parse, ms = 5000) {
     const start = performance.now();
     try {
-      const response = await timed(url);
+      const response = await timed(url, {}, ms);
       c.httpStatus = response.status;
       if (!response.ok) { c.errorCode = 'probe_http_' + response.status; return; }
       const reader = response.body.getReader();
@@ -157,7 +158,7 @@
   const v6 = text => /^[0-9a-f:]+$/i.test(text.trim()) && text.includes(':') ? text.trim() : '';
   async function ip(isV6) {
     const c = check(isV6 ? 'ipv6' : 'ipv4', (isV6 ? 'ipv6' : 'ipv4') + '.icanhazip.com');
-    await request(c, 'https://' + c.target, isV6 ? v6 : v4);
+    await request(c, 'https://' + c.target, isV6 ? v6 : v4, isV6 && noV6Hint ? 1500 : 4500);
     if (c.state === 'observed') {
       result[isV6 ? 'ipv6' : 'ipv4'] = c.value;
       progress('ip', 'check_observed', 'observed');
@@ -190,12 +191,12 @@
     progress('dns', 'check_dns_sending');
     const q = check('dns_query', 'bash.ws'), begin = performance.now();
     const triggers = await Promise.allSettled(names.map(name =>
-      timed('https://' + name + '/css/z.css', { mode: 'no-cors' }, 3000)));
+      timed('https://' + name + '/css/z.css', { mode: 'no-cors' }, 1800)));
     const completed = triggers.filter(trigger => trigger.status === 'fulfilled').length;
     q.state = 'attempted'; q.value = '12 triggers; ' + completed + ' fetches completed';
     q.durationMS = Math.round(performance.now() - begin); result.checks.push(q);
     progress('dns', 'check_dns_sent');
-    await new Promise(resolve => setTimeout(resolve, 1200));
+    await new Promise(resolve => setTimeout(resolve, 250));
   }
   function isPublic(a) {
     if (!a || a.endsWith('.local')) return false;
@@ -213,7 +214,7 @@
       pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:' + target }] });
       pc.createDataChannel('pax-environment');
       await new Promise(resolve => {
-        const timer = setTimeout(() => { c.state = 'timeout'; resolve(); }, 6500);
+        const timer = setTimeout(() => { c.state = 'timeout'; resolve(); }, 2800);
         const done = () => { clearTimeout(timer); clearTimeout(grace); if (c.state !== 'timeout') c.state = addresses.size ? 'observed' : 'empty'; resolve(); };
         pc.onicecandidate = e => {
           if (!e.candidate) { done(); return; }
@@ -225,7 +226,15 @@
             addresses.add(a);
             candidates.push([e.candidate.type, e.candidate.protocol, a, e.candidate.port].filter(Boolean).join(' '));
           }
-          if (e.candidate.type === 'srflx' && isPublic(a) && !srflx) { srflx = true; grace = setTimeout(done, 1500); }
+          const ra = e.candidate.relatedAddress || (e.candidate.candidate.match(/\braddr\s+(\S+)/)?.[1] || '');
+          if (ra && ra !== '0.0.0.0' && ra !== '::') {
+            addresses.add(ra);
+            if (candidates.length < 16 && !seenCandidates.has('raddr ' + ra)) {
+              seenCandidates.add('raddr ' + ra);
+              candidates.push('raddr ' + ra);
+            }
+          }
+          if (e.candidate.type === 'srflx' && isPublic(a) && !srflx) { srflx = true; grace = setTimeout(done, 400); }
         };
         pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') done(); };
         pc.onicecandidateerror = e => {

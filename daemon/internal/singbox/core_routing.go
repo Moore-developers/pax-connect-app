@@ -76,7 +76,7 @@ func isUserRoutingEvidence(e config.RoutingMatchEvidence) bool {
 		return false
 	}
 	switch e.Package {
-	case "Pax 内置规则", "Geo 基础包", "WebRTC出口限制", "geosite-google", "geosite-cn", "geoip-cn":
+	case "Pax 内置规则", "Geo 基础包", "WebRTC出口限制", "DNS 隐私保护", "geosite-google", "geosite-cn", "geoip-cn":
 		return false
 	}
 	return true

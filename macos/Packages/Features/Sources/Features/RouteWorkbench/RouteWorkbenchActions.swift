@@ -22,21 +22,16 @@ extension RouteWorkbenchViewController {
       (self.interfaceCopy.text("interface_detail.a748cc074f"), "info.circle", "details"),
       (self.interfaceCopy.text("routes.usage_view"), "arrow.up.arrow.down", "usage"),
       (
-        store.isTestingLatency(id)
-          ? self.interfaceCopy.text("interface_detail.e61a02b556")
-          : self.interfaceCopy.text("action.routes.test_latency"), "waveform.path.ecg", "test"
-      ),
-      (
-        store.isQueryingExit(id)
-          ? self.interfaceCopy.text("interface_detail.9a3898b764")
-          : self.interfaceCopy.text("action.routes.lookup_exit"), "globe", "exit"
+        store.isChecking(id)
+          ? self.interfaceCopy.text("action.routes.stop_check")
+          : self.interfaceCopy.text("action.routes.check_route"), "waveform.path.ecg", "test"
       ),
       (
         store.isDownloading(id)
           ? (store.isDownloadQueued(id)
             ? self.interfaceCopy.text("interface_detail.16c1f9b337")
             : self.interfaceCopy.text("interface_detail.4a372f90da"))
-          : self.interfaceCopy.text("action.routes.test_download"),
+          : self.interfaceCopy.text("action.routes.speed_test"),
         "arrow.down", "speed"
       ),
       (self.interfaceCopy.text("interface_detail.9397f2ba6f"), "qrcode", "share"),
@@ -59,12 +54,16 @@ extension RouteWorkbenchViewController {
       if command == "edit" || command == "remove" {
         item.isEnabled = item.isEnabled && store.canEdit
       }
-      if command == "speed" { item.isEnabled = store.isDownloading(id) || store.canDownload(id) }
-      if command == "test" { item.isEnabled = store.isTestingLatency(id) || store.canTest(id) }
-      if command == "exit" { item.isEnabled = store.isQueryingExit(id) || store.canQueryExit(id) }
+      if command == "speed" {
+        item.isEnabled = store.isDownloading(id) || store.canDownload(id)
+        if !store.isDownloading(id) {
+          item.toolTip = self.interfaceCopy.text("action.routes.speed_test_hint")
+        }
+      }
+      if command == "test" { item.isEnabled = store.isChecking(id) || store.canTest(id) }
       if !store.canManage && command != "test" && command != "use" && command != "details"
         && command != "edit"
-        && command != "remove" && command != "speed" && command != "exit" && command != "share"
+        && command != "remove" && command != "speed" && command != "share"
         && command != "usage"
       {
         item.isEnabled = false
@@ -72,6 +71,16 @@ extension RouteWorkbenchViewController {
       }
       if command == "remove" { destructiveTitles.mark(item) }
       menu.addItem(item)
+      if command == "usage" {
+        let groupItem = NSMenuItem(
+          title: self.interfaceCopy.text("action.routes.group"), action: nil, keyEquivalent: "")
+        groupItem.image = PaxRouteIcon.image("folder")
+        groupItem.preferVisibleImage()
+        groupItem.isEnabled = store.canManageGroups
+        groupItem.submenu = RouteGroupPicker.makeRowGroupSubmenu(
+          routeID: id, anchor: table, store: store, context: interfaceCopy.context)
+        menu.addItem(groupItem)
+      }
     }
     return menu
   }
@@ -82,16 +91,10 @@ extension RouteWorkbenchViewController {
     case "usage": table.showUsageReadout(id)
     case "use": store.perform(.use(id))
     case "test":
-      if store.isTestingLatency(id) {
-        store.stopTests(id)
+      if store.isChecking(id) {
+        store.stopCheck(id)
       } else {
         store.perform(.test(id, .latency))
-      }
-    case "exit":
-      if store.isQueryingExit(id) {
-        store.stopExitQueries(id)
-      } else {
-        store.perform(.test(id, .exit))
       }
     case "speed":
       if store.isDownloading(id) {
@@ -136,22 +139,24 @@ extension RouteWorkbenchViewController {
   private func presentBatchGroupMenu(from anchor: NSView) {
     let ids = Array(selectedTableIDs)
     guard !ids.isEmpty, store.canManageGroups else { return }
-    let assignTarget: (RouteGroupTarget) -> Void = { [weak self] target in
-      guard let self else { return }
-      Task { @MainActor in
-        _ = try? await RouteGroupPicker.assign(routeIDs: ids, target: target, store: self.store)
-        self.exitBatchSelectionMode()
-      }
+    let activeGroupID =
+      store.groups.contains(where: { $0.id == store.selectedGroup }) ? store.selectedGroup : nil
+    RouteGroupPicker.presentBatchMenu(
+      from: anchor, routeIDs: ids, activeGroupID: activeGroupID, store: store,
+      context: interfaceCopy.context
+    ) { [weak self] in
+      self?.exitBatchSelectionMode()
     }
-    RouteGroupPicker.presentMenu(
-      from: anchor, store: store, selected: nil, includeDefault: false,
-      onSelect: assignTarget,
-      onNewGroup: { [weak self] in
-        guard let self, let window = self.view.window else { return }
-        RouteGroupPicker.promptNewGroupName(from: window) { name in
-          assignTarget(.new(name: name))
-        }
-      })
+  }
+  func presentSubscriptionRefreshMenu(_ groupID: String, from anchor: NSView) {
+    SubscriptionRefreshMenu.present(
+      store: store, groupID: groupID, from: anchor, scope: .refreshChannels,
+      context: interfaceCopy.context)
+  }
+  func presentSubscriptionManagementMenu(_ groupID: String, from anchor: NSView) {
+    SubscriptionRefreshMenu.present(
+      store: store, groupID: groupID, from: anchor, scope: .management(includeRename: true),
+      context: interfaceCopy.context)
   }
   @objc func toggleBatchSelectionMode() {
     batchSelectionMode.toggle()
@@ -177,14 +182,17 @@ extension RouteWorkbenchViewController {
       batchSelectionMode ? (isEN ? "Done" : "退出多选") : (isEN ? "Select" : "多选")
     batchBar.apply(
       batchMode: batchSelectionMode, selectedCount: selectedTableIDs.count,
-      deletableCount: deletable.count, activeProtected: activeProtected, canDelete: store.canEdit)
+      deletableCount: deletable.count, activeProtected: activeProtected, canDelete: store.canEdit,
+      context: interfaceCopy.context)
   }
   private func multiSelectionMenu(_ ids: [String]) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
     menu.delegate = destructiveTitles
     let testItem = NSMenuItem(
-      title: "批量测速（\(ids.count) 条）", action: #selector(batchTestMenuAction), keyEquivalent: "")
+      title: interfaceCopy.text(
+        "action.routes.check_selected_count", ["count": "\(ids.count)"]),
+      action: #selector(batchTestMenuAction), keyEquivalent: "")
     testItem.target = self
     testItem.image = PaxRouteIcon.image("waveform.path.ecg")
     testItem.preferVisibleImage()
@@ -207,7 +215,7 @@ extension RouteWorkbenchViewController {
   private func testSelectedRoutes() {
     let targets = store.visible.filter { selectedTableIDs.contains($0.id) }
     guard !targets.isEmpty else { return }
-    Task { await store.routes?.perform(.testBatch(targets, false)) }
+    store.performTest(targets, kind: .latency, forceRefresh: false)
   }
   func confirmDeleteSelectedRoutes() {
     let ids = Array(selectedTableIDs)
@@ -274,16 +282,12 @@ extension RouteWorkbenchViewController {
   private func autoProbeNewRoute(_ id: String) {
     guard let routes = store.routes else {
       store.perform(.test(id, .latency))
-      store.perform(.test(id, .exit))
       return
     }
     Task { @MainActor [weak self] in
       guard let self else { return }
       if self.store.canTest(id), let route = self.store.node(id) {
         await routes.perform(.test(route))
-      }
-      if self.store.canQueryExit(id), let latest = self.store.node(id) {
-        await routes.perform(.queryExit(latest))
       }
     }
   }
@@ -302,65 +306,72 @@ extension RouteWorkbenchViewController {
   @objc func resetSorting() { store.perform(.sort(.source)) }
   @objc func refresh() {
     SubscriptionRefreshMenu.present(
-      store: store, groupID: store.selectedGroup, from: refreshButton,
+      store: store, groupID: store.selectedGroup, from: refreshButton, scope: .all,
       context: self.interfaceCopy.context)
   }
-  @objc func testVisible() {
+  func updateCheckSplitButton(nodes: [NodeProfile]) {
+    let hasLocalRunning =
+      !store.isLive
+      && nodes.contains { n in
+        let p = store.rowInfo(n.id, context: interfaceCopy.context)
+        return p.latency.running || p.speed.running
+      }
+    let isRunning = store.hasActiveChecks || hasLocalRunning
+    testButton.isRunning = isRunning
+    testButton.primaryTitle =
+      isRunning
+      ? interfaceCopy.text("action.routes.stop_check")
+      : interfaceCopy.text("action.routes.check_routes")
+    testButton.primarySymbol = isRunning ? "stop.fill" : "waveform.path.ecg"
+    testButton.isPrimaryEnabled =
+      isRunning
+      || (!nodes.isEmpty
+        && (store.canBatchTest || nodes.contains { store.canTest($0.id) }))
+    testButton.isMenuEnabled = !nodes.isEmpty || store.hasDownload
+    testButton.menuAccessibilityLabel = interfaceCopy.text("action.routes.more_check_actions")
+  }
+  func handlePrimaryCheckAction() {
+    if testButton.isRunning {
+      store.stopAllChecks()
+    } else {
+      store.performTest(store.visible, kind: .latency, forceRefresh: false)
+    }
+  }
+  func presentCheckMenu(from anchor: NSView) {
     let menu = NSMenu()
     menu.autoenablesItems = false
-    let scope = NSMenuItem(
-      title: self.interfaceCopy.text(
-        "interface_detail.d38b2d02d3", ["arg0": String(describing: store.visible.count)]),
-      action: nil, keyEquivalent: "")
-    scope.isEnabled = false
-    menu.addItem(scope)
-    menu.addItem(.separator())
-    for (title, kind, symbol) in [
-      (self.interfaceCopy.text("action.routes.lookup_exit"), "exit", "globe"),
-      (self.interfaceCopy.text("action.routes.test_latency"), "latency", "timer"),
-      (self.interfaceCopy.text("action.routes.test_download"), "speed", "arrow.down"),
-    ] {
-      let item = NSMenuItem(title: title, action: #selector(testScope(_:)), keyEquivalent: "")
-      item.target = self
-      item.representedObject = RouteTestScope(
-        kind: kind == "exit" ? .exit : kind == "speed" ? .speed : .latency, routes: store.visible)
-      item.isEnabled =
-        !store.visible.isEmpty
-        && (kind == "exit"
-          ? store.canBatchExit : kind == "speed" ? store.canBatchDownload : store.canBatchTest)
-      item.image = PaxRouteIcon.image(symbol)
-      item.preferVisibleImage()
-      menu.addItem(item)
-    }
-    if store.hasLatencyTests {
-      menu.addItem(.separator())
-      let stop = NSMenuItem(
-        title: self.interfaceCopy.text("action.routes.stop_latency"), action: #selector(stopTests),
-        keyEquivalent: "")
-      stop.target = self
-      menu.addItem(stop)
-    }
-    if store.hasExitQueries {
-      let stop = NSMenuItem(
-        title: self.interfaceCopy.text("action.routes.stop_exit"),
-        action: #selector(stopExitQueries), keyEquivalent: "")
-      stop.target = self
-      menu.addItem(stop)
-    }
-    if store.hasDownload {
-      menu.addItem(.separator())
-      let stop = NSMenuItem(
-        title: self.interfaceCopy.text("action.routes.stop_download"),
-        action: #selector(stopDownloads), keyEquivalent: "")
-      stop.target = self
-      menu.addItem(stop)
-    }
-    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: testButton.bounds.maxY), in: testButton)
+    let refreshItem = NSMenuItem(
+      title: interfaceCopy.text("action.routes.refresh_routes"),
+      action: #selector(refreshRoutesAction), keyEquivalent: "")
+    refreshItem.target = self
+    refreshItem.image = PaxRouteIcon.image("arrow.clockwise")
+    refreshItem.preferVisibleImage()
+    refreshItem.toolTip = interfaceCopy.text("action.routes.refresh_routes_hint")
+    refreshItem.isEnabled =
+      !store.visible.isEmpty && store.canBatchTest && !store.hasLatencyTests
+    menu.addItem(refreshItem)
+
+    let speedItem = NSMenuItem(
+      title: store.hasDownload
+        ? interfaceCopy.text("action.routes.stop_download")
+        : interfaceCopy.text("action.routes.speed_test"),
+      action: store.hasDownload ? #selector(stopDownloads) : #selector(speedTestVisibleAction),
+      keyEquivalent: "")
+    speedItem.target = self
+    speedItem.image = PaxRouteIcon.image("arrow.down")
+    speedItem.preferVisibleImage()
+    speedItem.toolTip = interfaceCopy.text("action.routes.speed_test_hint")
+    speedItem.isEnabled = store.hasDownload || (!store.visible.isEmpty && store.canBatchDownload)
+    menu.addItem(speedItem)
+
+    let y = anchor.isFlipped ? anchor.bounds.maxY + 2 : -2
+    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: anchor)
   }
-  @objc func testScope(_ item: NSMenuItem) {
-    guard let scope = item.representedObject as? RouteTestScope else { return }
-    let frozen = scope.routes
-    store.performTest(frozen, kind: scope.kind)
+  @objc private func refreshRoutesAction() {
+    store.performTest(store.visible, kind: .latency, forceRefresh: true)
+  }
+  @objc private func speedTestVisibleAction() {
+    store.performTest(store.visible, kind: .speed, forceRefresh: false)
   }
 
   @objc func stopExitQueries() { store.stopExitQueries() }
@@ -382,9 +393,4 @@ extension RouteWorkbenchViewController {
     guard store.canManageGroups else { return }
     presentRouteModal(RouteGroupsController(store: store))
   }
-}
-
-private struct RouteTestScope {
-  let kind: RouteWorkbenchStore.Test
-  let routes: [NodeProfile]
 }

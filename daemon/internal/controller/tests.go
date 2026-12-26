@@ -56,6 +56,8 @@ type routeTestResult struct {
 	revision       uint64
 	configRevision uint64
 	network        string
+	forceRefresh   bool
+	stage2         *stage2ExitResult
 }
 
 // testOwner bounds manual route tests the same way subscription refreshes are bounded.
@@ -79,6 +81,9 @@ type testOwner struct {
 	progress             map[string]*paxv1.RouteMeasurementProgress
 	slots                chan struct{}
 	automatic            chan automaticRouteTest
+	geoQueue             chan string
+	pendingGeo           map[string]*geoEnrichJob
+	recentGeo            map[string]time.Time
 	autoLatencyWake      chan struct{}
 	lastAutoLatencyWake  time.Time
 	lastAutoLatencyRoute string
@@ -90,6 +95,7 @@ type testOwner struct {
 }
 
 func (o *testOwner) deleteOpLocked(id string) {
+	o.cancelGeoWaitersLocked(id)
 	delete(o.ops, id)
 	if ch, ok := o.opDone[id]; ok {
 		delete(o.opDone, id)
@@ -140,7 +146,7 @@ func (c *Controller) ConfigureRouteTester(tester RouteTester, parallel int) {
 	lifetime, cancel := context.WithCancel(lifetime)
 	owner := &testOwner{cancel: cancel, done: make(chan struct{}), latencyParallel: parallel,
 		lifetime: lifetime, parents: map[string]string{}, progress: map[string]*paxv1.RouteMeasurementProgress{}, networkChanged: map[string]bool{}, active: map[string]string{}, ops: map[string]context.CancelFunc{},
-		slots: make(chan struct{}, 100), automatic: make(chan automaticRouteTest, 1000), autoLatencyWake: make(chan struct{}, 1),
+		slots: make(chan struct{}, 100), automatic: make(chan automaticRouteTest, 1000), geoQueue: make(chan string, 256), pendingGeo: map[string]*geoEnrichJob{}, recentGeo: map[string]time.Time{}, autoLatencyWake: make(chan struct{}, 1),
 	}
 	for index := 0; index < 100; index++ {
 		owner.slots <- struct{}{}
@@ -152,6 +158,14 @@ func (c *Controller) ConfigureRouteTester(tester RouteTester, parallel int) {
 	for i := 0; i < measurement.HardParallel; i++ {
 		owner.workers.Add(1)
 		go c.automaticTestLoop(owner)
+	}
+	if enricher, ok := tester.(RouteGeoEnricher); ok {
+		_, exitParallel, _ := c.measurementParallel()
+		geoWorkers := min(maxGeoEnrichWorkers, max(1, exitParallel))
+		for i := 0; i < geoWorkers; i++ {
+			owner.workers.Add(1)
+			go c.geoEnrichWorker(owner, enricher)
+		}
 	}
 	owner.workers.Add(1)
 	go c.autoLatencyLoop(owner, c.autoLatencyTicks, tester)
@@ -271,7 +285,7 @@ func (c *Controller) submitRouteTest(ctx context.Context, req *paxv1.TestRouteRe
 		pending = id
 		c.beginMeasurementOutcome(id, []*paxv1.RouteMeasurementResult{{RouteId: current.Config.ID, ConfigRevision: connectionVersion(current, view)}})
 		c.publishCatalog(ctx)
-		go c.runRouteTest(testCtx, cancel, record, view, id, c.tests, c.tester)
+		go c.runRouteTest(testCtx, cancel, record, view, id, c.tests, c.tester, req.GetForceRefresh())
 	}); err != nil {
 		return nil, err
 	}
@@ -285,7 +299,7 @@ func (c *Controller) submitRouteTest(ctx context.Context, req *paxv1.TestRouteRe
 	return &paxv1.OperationAck{OperationId: pending}, nil
 }
 
-func (c *Controller) runRouteTest(testCtx context.Context, cancel context.CancelFunc, record config.RouteRecord, view config.TLSPolicyView, opID string, owner *testOwner, tester RouteTester) string {
+func (c *Controller) runRouteTest(testCtx context.Context, cancel context.CancelFunc, record config.RouteRecord, view config.TLSPolicyView, opID string, owner *testOwner, tester RouteTester, forceRefresh bool) string {
 	owner.mu.Lock()
 	owner.active[record.Config.ID] = opID
 	owner.ops[opID] = cancel
@@ -309,8 +323,16 @@ func (c *Controller) runRouteTest(testCtx context.Context, cancel context.Cancel
 	}
 	defer func() { owner.slots <- struct{}{} }()
 	eligible := false
-	if err := c.query(testCtx, func(context.Context) { eligible = c.routes.testing[record.Config.ID] == opID }); err != nil || !eligible {
-		c.finishRouteTest(opID, record.Config.ID, routeTestResult{code: "operation_cancelled", revision: record.Revision, configRevision: connectionVersion(record, view)})
+	needStage2 := false
+	checker, hasChecker := tester.(RouteChecker)
+	configRev := connectionVersion(record, view)
+	if err := c.query(testCtx, func(context.Context) {
+		eligible = c.routes.testing[record.Config.ID] == opID
+		if eligible && hasChecker {
+			needStage2 = forceRefresh || !c.hasFreshDualStack(record.Config.ID, configRev)
+		}
+	}); err != nil || !eligible {
+		c.finishRouteTest(opID, record.Config.ID, routeTestResult{code: "operation_cancelled", revision: record.Revision, configRevision: configRev})
 		return "operation_cancelled"
 	}
 	latencyLimit, _, _ := c.measurementParallel()
@@ -318,14 +340,18 @@ func (c *Controller) runRouteTest(testCtx context.Context, cancel context.Cancel
 		latencyLimit = record.Config.MeasurementLatency
 	}
 	if err := c.acquireLatency(testCtx, owner, latencyLimit); err != nil {
-		c.finishRouteTest(opID, record.Config.ID, routeTestResult{code: "operation_cancelled", revision: record.Revision, configRevision: connectionVersion(record, view)})
+		c.finishRouteTest(opID, record.Config.ID, routeTestResult{code: "operation_cancelled", revision: record.Revision, configRevision: configRev})
 		return "operation_cancelled"
 	}
 	var released sync.Once
 	releaseLatency := func() { released.Do(func() { c.releaseLatency(owner) }) }
 	defer releaseLatency()
 	// Waiting for shared admission is not network execution time.
-	testCtx, stopExecution := context.WithTimeout(testCtx, testTimeout)
+	execTimeout := testTimeout
+	if needStage2 {
+		execTimeout = measurement.LatencyTimeout + 4500*time.Millisecond
+	}
+	testCtx, stopExecution := context.WithTimeout(testCtx, execTimeout)
 	defer stopExecution()
 
 	profile := record.Config
@@ -339,16 +365,26 @@ func (c *Controller) runRouteTest(testCtx context.Context, cancel context.Cancel
 			profile = bindRouteNetwork(profile, native)
 		}
 	}
-	c.beginRouteProgress(owner, record.Config.ID, opID, connectionVersion(record, view), networkBefore)
+	c.beginRouteProgress(owner, record.Config.ID, opID, configRev, networkBefore)
+	nextPhase := paxv1.RouteMeasurementPhase_ROUTE_MEASUREMENT_PHASE_LATENCY
+	if needStage2 {
+		nextPhase = paxv1.RouteMeasurementPhase_ROUTE_MEASUREMENT_PHASE_EXIT_RUNNING
+	}
 	reportLatency := func(value config.RouteMeasurement) {
 		releaseLatency()
-		c.reportRouteLatency(owner, record.Config.ID, opID, connectionVersion(record, view), networkBefore, value)
+		c.reportRouteLatency(owner, record.Config.ID, opID, configRev, networkBefore, value, nextPhase)
 	}
 	var duration time.Duration
 	var err error
 	measured := config.RouteMeasurement{Method: "https204-dual-v2"}
 	if testCtx.Err() != nil {
 		err = testCtx.Err()
+	} else if hasChecker {
+		measured, err = checker.CheckRoute(testCtx, profile, needStage2, reportLatency)
+		if measured.Method == "" {
+			measured.Method = "https204-dual-v2"
+		}
+		duration = measured.Duration
 	} else if measurer, ok := tester.(RouteMeasurer); ok {
 		measured, err = measurer.MeasureRoute(testCtx, profile, reportLatency)
 		if measured.Method == "" {
@@ -363,6 +399,16 @@ func (c *Controller) runRouteTest(testCtx context.Context, cancel context.Cancel
 		duration = 0
 		measured.Duration = 0
 	}
+	var stage2 *stage2ExitResult
+	if err == nil && needStage2 && (measured.ExitIP != "" || measured.IPv4Support != "" || measured.IPv6Support != "") {
+		stage2 = &stage2ExitResult{
+			ip:          measured.ExitIP,
+			ipv4Support: measured.IPv4Support,
+			ipv6Support: measured.IPv6Support,
+			location:    measured.ExitLocation,
+			profile:     profile,
+		}
+	}
 	measured.ExitIP = ""
 	measured.ExitError = ""
 	measured.ExitLocation = nil
@@ -374,7 +420,7 @@ func (c *Controller) runRouteTest(testCtx context.Context, cancel context.Cancel
 		latencyAt = p.LatencyResult.At.AsTime()
 	}
 	owner.mu.Unlock()
-	result := routeTestResult{routeName: record.Config.Name, exitAt: time.Now(), network: networkBefore, exitIP: measured.ExitIP, exitError: measured.ExitError, at: latencyAt, success: err == nil, duration: duration, revision: record.Revision, configRevision: connectionVersion(record, view)}
+	result := routeTestResult{routeName: record.Config.Name, exitAt: time.Now(), network: networkBefore, at: latencyAt, success: err == nil, duration: duration, revision: record.Revision, configRevision: configRev, forceRefresh: forceRefresh, stage2: stage2}
 	if err != nil {
 		failure := testErrorCode(err, testCtx)
 		result.code = failure.Error()
@@ -393,6 +439,7 @@ func (c *Controller) runRouteTest(testCtx context.Context, cancel context.Cancel
 		result.duration = 0
 		result.exitIP = ""
 		result.exitError = "network_changed"
+		result.stage2 = nil
 		measured.ExitLocation = nil
 	}
 	result.measurement = measured
@@ -404,6 +451,7 @@ func (c *Controller) runRouteTest(testCtx context.Context, cancel context.Cancel
 			result.duration = 0
 			result.exitIP = ""
 			result.exitError = "network_changed"
+			result.stage2 = nil
 			result.measurement.ExitLocation = nil
 		}
 	}
@@ -451,6 +499,9 @@ func (c *Controller) finishRouteTest(opID, routeID string, result routeTestResul
 				c.appendHistory(ctx, *cold)
 			}
 			c.appendHistory(ctx, latency)
+			if result.success && result.stage2 != nil {
+				c.commitStage2Exit(ctx, c.tests, opID, routeID, result, result.forceRefresh)
+			}
 
 		}
 		c.persistMeasurements(ctx)

@@ -37,6 +37,8 @@ func intelligenceDefault(r *http.Request) (int, string) {
 		return 200, independentGeo
 	case "internetdb.shodan.io":
 		return 200, independentDB
+	case "stat.ripe.net":
+		return 200, `{"status":"ok","data":{"located_resources":[{"resource":"203.0.113.0/24","location":"US"}]}}`
 
 	default:
 		return 503, `{}`
@@ -129,7 +131,7 @@ func TestIndependentSourcesCancellationJoinsWithoutFallback(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var mu sync.Mutex
 	calls, active := 0, 0
-	started := make(chan struct{}, 3)
+	started := make(chan struct{}, 4)
 	client := diagnosticTestClient(func(r *http.Request) (*http.Response, error) {
 		mu.Lock()
 		calls++
@@ -144,7 +146,7 @@ func TestIndependentSourcesCancellationJoinsWithoutFallback(t *testing.T) {
 	})
 	done := make(chan NetworkDiagnosticReport, 1)
 	go func() { done <- NewExitLookup().DiagnoseIP(ctx, client, independentIP, "route") }()
-	for range 3 {
+	for range 4 {
 		select {
 		case <-started:
 		case <-time.After(time.Second):
@@ -159,7 +161,7 @@ func TestIndependentSourcesCancellationJoinsWithoutFallback(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if calls != 3 || active != 0 {
+	if calls != 4 || active != 0 {
 		t.Fatal(calls, active)
 	}
 }
@@ -201,9 +203,21 @@ func TestIndependentSourcesKeepDirectEvidenceAndLeaveUncoveredUnknown(t *testing
 	t.Parallel()
 	client := fixtureIntelligence(nil)
 	report := NewExitLookup().DiagnoseIP(context.Background(), client, independentIP, "environment")
-	if len(report.Providers) != 3 || len(report.Sources) != 2 || len(client.calls) != 3 ||
-		report.ProviderError != "" || report.Score != nil {
-		t.Fatal(report.Providers, report.Sources, client.calls)
+	if len(report.Providers) != 4 || len(report.Sources) != 2 || len(client.calls) != 4 ||
+		report.ProviderError != "" || report.Score == nil || report.ScoreModel != PurityScoreModel {
+		t.Fatal(report.Providers, report.Sources, client.calls, report.Score, report.ScoreModel)
+	}
+	if report.IPType != "isp" {
+		t.Fatalf("clean non-datacenter non-mobile IP must classify as isp, got %q", report.IPType)
+	}
+	originFound := false
+	for _, f := range report.Facts {
+		if f.Group == "registration" && f.Label == "原生/广播" && f.Value == "native|US" {
+			originFound = true
+		}
+	}
+	if !originFound {
+		t.Fatalf("expected native|US registration fact in DiagnoseIP, facts=%+v", report.Facts)
 	}
 	if report.Sources[0].City == report.Sources[1].City {
 		t.Fatal("direct disagreement was lost", report.Sources)
@@ -213,5 +227,19 @@ func TestIndependentSourcesKeepDirectEvidenceAndLeaveUncoveredUnknown(t *testing
 	}
 	if got := intelligenceFact(report, "邮件 DNSBL"); got != (NetworkDiagnosticFact{}) {
 		t.Fatal(got)
+	}
+}
+
+func TestIntelligenceSingleflightAndTTLCacheDeduplicateAcrossEnvAndRoute(t *testing.T) {
+	t.Parallel()
+	lookup := NewExitLookup()
+	client := fixtureIntelligence(nil)
+	first := lookup.DiagnoseIP(context.Background(), client, independentIP, "environment/1")
+	second := lookup.DiagnoseIP(context.Background(), client, independentIP, "environment/2")
+	if first.IPType != "isp" || second.IPType != "isp" {
+		t.Fatal(first.IPType, second.IPType)
+	}
+	if client.calls["api.ipquery.io"] != 1 || client.calls["ipwho.is"] != 1 || client.calls["internetdb.shodan.io"] != 1 || client.calls["stat.ripe.net"] != 1 {
+		t.Fatalf("expected 5-min cache hit with 1 call per primary provider, got %+v", client.calls)
 	}
 }

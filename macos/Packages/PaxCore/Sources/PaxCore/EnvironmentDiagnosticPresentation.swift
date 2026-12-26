@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import PaxClient
 
@@ -215,20 +216,75 @@ public enum EnvironmentDiagnosticPresentation {
     format.setLocalizedDateFormatFromTemplate("MMMdd HHmm")
     return context.text("environment_evidence.639b333de7") + format.string(from: at)
   }
-  public static func isPublicAddress(_ address: String) -> Bool {
-    let lower = address.lowercased()
-    if lower.hasSuffix(".local") || lower == "::1" || lower == "::" || lower.hasPrefix("fe80:")
-      || lower.hasPrefix("fc") || lower.hasPrefix("fd")
-    {
-      return false
+  /// Canonical string form for IPv4/IPv6 comparisons; unwraps IPv4-mapped IPv6.
+  public static func canonicalIP(_ address: String) -> String {
+    var s = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if s.hasPrefix("[") && s.hasSuffix("]") { s = String(s.dropFirst().dropLast()) }
+    if let zone = s.firstIndex(of: "%") { s = String(s[..<zone]) }
+    guard !s.isEmpty else { return "" }
+    var v4 = in_addr()
+    if inet_pton(AF_INET, s, &v4) == 1 {
+      var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+      if inet_ntop(AF_INET, &v4, &buf, socklen_t(buf.count)) != nil {
+        let len = buf.firstIndex(of: 0) ?? buf.count
+        return String(decoding: buf.prefix(len).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+      }
+      return s
     }
-    if lower.contains(":") { return true }
-    let parts = lower.split(separator: ".").compactMap { Int($0) }
-    guard parts.count == 4 else { return false }
-    return
-      !(parts[0] == 0 || parts[0] == 10 || parts[0] == 127 || parts[0] >= 224
-      || (parts[0] == 169 && parts[1] == 254) || (parts[0] == 172 && (16...31).contains(parts[1]))
-      || (parts[0] == 192 && parts[1] == 168) || (parts[0] == 100 && (64...127).contains(parts[1])))
+    var v6 = in6_addr()
+    if inet_pton(AF_INET6, s, &v6) == 1 {
+      let bytes = withUnsafeBytes(of: &v6) { Array($0) }
+      if bytes.count == 16, bytes[0..<10].allSatisfy({ $0 == 0 }), bytes[10] == 0xff, bytes[11] == 0xff {
+        return "\(bytes[12]).\(bytes[13]).\(bytes[14]).\(bytes[15])"
+      }
+      var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+      if inet_ntop(AF_INET6, &v6, &buf, socklen_t(buf.count)) != nil {
+        let len = buf.firstIndex(of: 0) ?? buf.count
+        return String(decoding: buf.prefix(len).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+      }
+      return s
+    }
+    return s
+  }
+  private static func isPublicIPv4Bytes(_ b: [UInt8]) -> Bool {
+    guard b.count == 4 else { return false }
+    let (a, c, d) = (b[0], b[1], b[2])
+    if a == 0 || a == 10 || a == 127 || a >= 224 { return false }
+    if a == 100 && (64...127).contains(c) { return false }
+    if a == 169 && c == 254 { return false }
+    if a == 172 && (16...31).contains(c) { return false }
+    if a == 192 && c == 168 { return false }
+    if a == 192 && c == 0 && (d == 0 || d == 2) { return false }
+    if a == 198 && (c == 18 || c == 19) { return false }
+    if a == 198 && c == 51 && d == 100 { return false }
+    if a == 203 && c == 0 && d == 113 { return false }
+    return true
+  }
+  public static func isPublicAddress(_ address: String) -> Bool {
+    var s = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if s.hasPrefix("[") && s.hasSuffix("]") { s = String(s.dropFirst().dropLast()) }
+    if let zone = s.firstIndex(of: "%") { s = String(s[..<zone]) }
+    guard !s.isEmpty, !s.hasSuffix(".local") else { return false }
+    var v4 = in_addr()
+    if inet_pton(AF_INET, s, &v4) == 1 {
+      return isPublicIPv4Bytes(withUnsafeBytes(of: &v4) { Array($0) })
+    }
+    var v6 = in6_addr()
+    if inet_pton(AF_INET6, s, &v6) == 1 {
+      let b = withUnsafeBytes(of: &v6) { Array($0) }
+      guard b.count == 16 else { return false }
+      if b[0..<10].allSatisfy({ $0 == 0 }), b[10] == 0xff, b[11] == 0xff {
+        return isPublicIPv4Bytes(Array(b[12..<16]))
+      }
+      if b.allSatisfy({ $0 == 0 }) { return false }
+      if b[0..<15].allSatisfy({ $0 == 0 }) && b[15] == 1 { return false }
+      if b[0] == 0xfe && (b[1] & 0xc0) == 0x80 { return false } // fe80::/10
+      if (b[0] & 0xfe) == 0xfc { return false } // fc00::/7
+      if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8 { return false } // 2001:db8::/32
+      if b[0] == 0xff { return false } // ff00::/8
+      return true
+    }
+    return false
   }
   public static func differences(
     _ report: EnvironmentDiagnosticReport?, local: NetworkDiagnosticEnvironment?

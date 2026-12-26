@@ -108,6 +108,8 @@ public nonisolated struct Pax_V1_NetworkPrivacy: Sendable {
   /// Clears the value of `context`. Subsequent reads from it will return its default value.
   public mutating func clearContext() {self._context = nil}
 
+  public var bypassGuard: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -460,7 +462,7 @@ nonisolated extension Pax_V1_UpdateSettingsRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Pax_V1_NetworkPrivacy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NetworkPrivacy"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{3}dns_mode\0\u{1}webrtc\0\u{1}context\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}revision\0\u{3}dns_mode\0\u{1}webrtc\0\u{1}context\0\u{3}bypass_guard\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -472,6 +474,7 @@ nonisolated extension Pax_V1_NetworkPrivacy: SwiftProtobuf.Message, SwiftProtobu
       case 2: try { try decoder.decodeSingularStringField(value: &self.dnsMode) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.webrtc) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._context) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.bypassGuard) }()
       default: break
       }
     }
@@ -494,6 +497,9 @@ nonisolated extension Pax_V1_NetworkPrivacy: SwiftProtobuf.Message, SwiftProtobu
     try { if let v = self._context {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     } }()
+    if self.bypassGuard != false {
+      try visitor.visitSingularBoolField(value: self.bypassGuard, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -502,6 +508,7 @@ nonisolated extension Pax_V1_NetworkPrivacy: SwiftProtobuf.Message, SwiftProtobu
     if lhs.dnsMode != rhs.dnsMode {return false}
     if lhs.webrtc != rhs.webrtc {return false}
     if lhs._context != rhs._context {return false}
+    if lhs.bypassGuard != rhs.bypassGuard {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

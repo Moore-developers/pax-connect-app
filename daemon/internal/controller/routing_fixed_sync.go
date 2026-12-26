@@ -93,8 +93,97 @@ func (c *Controller) precheckNewFixedRoutingDestinations(ctx context.Context, ol
 // restoreRoutingRuntime restores the previous routing table. If an intervening
 // applyCore removed a DNS server unique to old, fall back to a full reload of
 // old so rollback does not strand the daemon in routing_recovery_required.
+func (c *Controller) ipv4OnlyRouteDestinations(ctx context.Context) map[string]bool {
+	if c.routes == nil {
+		return nil
+	}
+	var out map[string]bool
+	for _, rec := range c.routes.catalog.Routes {
+		if rec.Hidden {
+			continue
+		}
+		res := c.routes.exitResults[rec.Config.ID]
+		if res == nil || !res.Success || res.Ipv6Support != "unsupported" {
+			continue
+		}
+		if res.TestedConfigRevision != 0 {
+			if resolved, err := c.resolvedRecord(ctx, rec); err == nil {
+				if current := connectionVersion(resolved, resolved.Config.TLSResolved); current != 0 && res.TestedConfigRevision != current {
+					continue
+				}
+			}
+		}
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out["route:"+rec.Config.ID] = true
+	}
+	return out
+}
+
+func (c *Controller) isRouteIPv4Only(ctx context.Context, routeID string) bool {
+	if c.routes == nil || routeID == "" {
+		return false
+	}
+	rec, ok := c.routes.catalog.Find(routeID)
+	if !ok || rec.Hidden {
+		return false
+	}
+	res := c.routes.exitResults[routeID]
+	if res == nil || !res.Success || res.Ipv6Support != "unsupported" {
+		return false
+	}
+	if res.TestedConfigRevision != 0 {
+		if resolved, err := c.resolvedRecord(ctx, rec); err == nil {
+			if current := connectionVersion(resolved, resolved.Config.TLSResolved); current != 0 && res.TestedConfigRevision != current {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (c *Controller) refreshActiveFixedRouteDNS(ctx context.Context) {
+	if c.routing == nil || c.routes == nil || c.proxy == nil || !c.proxy.running.valid() {
+		return
+	}
+	c.mu.Lock()
+	active := c.current.Status != pb.ProtectionStatus_PROTECTION_STATUS_OFF
+	c.mu.Unlock()
+	if !active {
+		return
+	}
+	runtime, ok := c.coreSession.(routingUpdater)
+	if !ok {
+		return
+	}
+	configured := c.routing.library.Clone()
+	configured.RouteNames = c.routingRouteNames()
+	configured.IPv4OnlyRoutes = c.ipv4OnlyRouteDestinations(ctx)
+	configured.ProxyIPv4Only = c.isRouteIPv4Only(ctx, c.routes.catalog.SelectedID)
+	tags := map[string]string{}
+	for _, rec := range c.routes.catalog.Routes {
+		if rec.Hidden {
+			continue
+		}
+		if resolved, err := c.resolvedRecord(ctx, rec); err == nil {
+			tags["route:"+rec.Config.ID] = config.RuntimeTag(resolved.Config)
+		}
+	}
+	err := runtime.UpdateRouting(ctx, configured, c.routing.apps, tags)
+	if err == nil {
+		telemetry.RecordDiagnostic(telemetry.Diagnostic{Stage: "fixed_route_dns_refresh", Code: "ok", Success: true})
+		return
+	}
+	telemetry.RecordDiagnostic(telemetry.Diagnostic{Stage: "fixed_route_dns_refresh", Code: catalogErrorCode(err), Success: false})
+}
+
 func (c *Controller) restoreRoutingRuntime(ctx context.Context, runtime routingUpdater, old config.RoutingLibrary, apps []config.RoutingApplication, tags map[string]string) error {
 	old.RouteNames = c.routingRouteNames()
+	old.IPv4OnlyRoutes = c.ipv4OnlyRouteDestinations(ctx)
+	if c.routes != nil {
+		old.ProxyIPv4Only = c.isRouteIPv4Only(ctx, c.routes.catalog.SelectedID)
+	}
 	err := runtime.UpdateRouting(ctx, old, apps, tags)
 	if err != nil && err.Error() == "routing_refresh_required" && c.proxy != nil && c.proxy.running.valid() {
 		runningProfile, resolveErr := c.resolveRunningProfileForReload(ctx)
@@ -167,6 +256,36 @@ func (c *Controller) syncActiveFixedRoutes(ctx context.Context) {
 		return
 	}
 	telemetry.RecordDiagnostic(telemetry.Diagnostic{Stage: "fixed_route_sync", Code: catalogErrorCode(err), Success: false})
+}
+
+func (c *Controller) enqueueFixedRouteChecks(ctx context.Context, old, next config.RoutingLibrary) {
+	if c.routes == nil || c.tests == nil {
+		return
+	}
+	destinations := newEnabledFixedDestinations(old, next)
+	if len(destinations) == 0 {
+		return
+	}
+	var items []automaticRouteTest
+	for _, dest := range destinations {
+		routeID := strings.TrimPrefix(dest, "route:")
+		rec, ok := c.routes.catalog.Find(routeID)
+		if !ok || rec.Hidden || c.routes.testing[routeID] != "" {
+			continue
+		}
+		resolved, err := c.resolvedRecord(ctx, rec)
+		if err != nil || resolved.Config.TLSResolved.NeedsConfirmation {
+			continue
+		}
+		rev := connectionVersion(resolved, resolved.Config.TLSResolved)
+		if c.hasFreshDualStack(routeID, rev) {
+			continue
+		}
+		items = append(items, automaticRouteTest{id: routeID, revision: rec.Revision})
+	}
+	if len(items) > 0 {
+		c.enqueueAutomaticTests(items)
+	}
 }
 
 func enabledFixedRouteIDs(l config.RoutingLibrary) map[string]bool {

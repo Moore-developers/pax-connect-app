@@ -17,12 +17,14 @@ extension RoutesStore {
     case refreshSaved(SubscriptionSummary)
     case replaceSource(SubscriptionSummary, String, String)
     case deleteSubscription(SubscriptionSummary, UInt64)
+    case renameSubscription(SubscriptionSummary, String, UInt64)
     case test(NodeProfile)
     case diagnose(NodeProfile)
     case queryExit(NodeProfile)
     case queryExitBatch([NodeProfile])
     case download(NodeProfile)
     case testBatch([NodeProfile], Bool)
+    case refreshRoutes([NodeProfile])
   }
   /// 来源过滤：全部 / 本地 / 每个订阅 / 已隐藏（恢复入口）。
   public enum SourceFilter: Equatable, Sendable {
@@ -40,7 +42,8 @@ extension RoutesStore.Intent {
     case .refresh(let source), .refreshVia(let source, _), .refreshSaved(let source),
       .replaceSource(let source, _, _):
       "subscription:" + source.id
-    case .test, .download, .diagnose, .testBatch, .queryExit, .queryExitBatch: "measurement"
+    case .test, .download, .diagnose, .testBatch, .refreshRoutes, .queryExit, .queryExitBatch:
+      "measurement"
     default: "route-action"
     }
   }

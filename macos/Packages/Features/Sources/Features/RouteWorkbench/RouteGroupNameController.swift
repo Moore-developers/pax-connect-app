@@ -11,17 +11,26 @@ final class RouteGroupNameController: NSViewController {
   }
   private let context: PresentationContext
   private let mode: Mode
+  private let titleOverride: String?
+  private let placeholderOverride: String?
+  private let hintOverride: String?
   private let applyName: (String) throws -> Void
   private let dismiss: () -> Void
   private let input = PaxRouteField("")
   private lazy var message = PaxText.label(
-    context.text("routing_copy.c8b21c62bd"), font: PaxTheme.Typography.caption(), secondary: true)
+    hintOverride ?? context.text("routing_copy.c8b21c62bd"), font: PaxTheme.Typography.caption(),
+    secondary: true)
   init(
     mode: Mode = .create, context: PresentationContext = .chinese,
+    titleOverride: String? = nil, placeholderOverride: String? = nil,
+    hintOverride: String? = nil,
     confirm: @escaping (String) throws -> Void, dismiss: @escaping () -> Void
   ) {
     self.context = context
     self.mode = mode
+    self.titleOverride = titleOverride
+    self.placeholderOverride = placeholderOverride
+    self.hintOverride = hintOverride
     self.applyName = confirm
     self.dismiss = dismiss
     super.init(nibName: nil, bundle: nil)
@@ -33,17 +42,17 @@ final class RouteGroupNameController: NSViewController {
     let actionText: String
     switch mode {
     case .create:
-      titleText = context.text("routing_copy.3d49d9fcb6")
+      titleText = titleOverride ?? context.text("routing_copy.3d49d9fcb6")
       actionText = context.text("routing_copy.cde2cd071d")
     case .rename(let name):
-      titleText = context.text("routing_copy.d4d65e113b")
+      titleText = titleOverride ?? context.text("routing_copy.d4d65e113b")
       actionText = context.text("routing_copy.a3030bf8f1")
       input.stringValue = name
     }
     let title = PaxText.label(
       titleText,
       font: PaxTheme.Typography.label(size: PaxTheme.Routes.auxiliaryTitleFont, weight: .semibold))
-    input.placeholderString = context.text("routing_copy.6621657b14")
+    input.placeholderString = placeholderOverride ?? context.text("routing_copy.6621657b14")
     input.setAccessibilityLabel(context.text("routing_copy.d7e266bdc8"))
     input.setAccessibilityIdentifier("group-name-editor")
     input.identifier = .init("group-name-editor")

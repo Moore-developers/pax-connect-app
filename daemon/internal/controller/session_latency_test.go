@@ -30,8 +30,6 @@ func TestSessionLatencyRPCPersistsFirstStableWithoutExit(t *testing.T) {
 	t.Parallel()
 	for _, full := range []bool{true, false} {
 		t.Run(map[bool]string{true: "full", false: "partial"}[full], func(t *testing.T) {
-			c := newTestController(t, &sessionMeasurementFixture{stable: full})
-			node := seedLocalRoute(t, c)
 			directory, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -39,6 +37,8 @@ func TestSessionLatencyRPCPersistsFirstStableWithoutExit(t *testing.T) {
 			if err = os.Chmod(directory, 0700); err != nil {
 				t.Fatal(err)
 			}
+			c := newTestController(t, &sessionMeasurementFixture{stable: full})
+			node := seedLocalRoute(t, c)
 			c.ConfigureRouteData(directory, uint32(os.Getuid()))
 			repository := config.NewMeasurementStore(directory+"/latest.json", uint32(os.Getuid()))
 			c.ConfigureMeasurements(repository)

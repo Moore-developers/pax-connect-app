@@ -451,13 +451,12 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
           color: p.cfLatency.latencyColor, context: c))
     }
     let tests = NSStackView(views: [
-      button(self.interfaceCopy.text("action.routes.lookup_exit"), #selector(queryExit)),
-      button(self.interfaceCopy.text("action.routes.test_latency"), #selector(testLatency)),
-      button(self.interfaceCopy.text("action.routes.test_download"), #selector(testSpeed)),
+      button(self.interfaceCopy.text("action.routes.check_route"), #selector(checkRoute)),
+      button(self.interfaceCopy.text("action.routes.speed_test"), #selector(testSpeed)),
     ])
-    if store.isLive {
+    if store.isLive && store.isRunning {
       tests.addArrangedSubview(
-        button(self.interfaceCopy.text("action.routes.diagnose"), #selector(diagnoseRoute)))
+        button(self.interfaceCopy.text("action.routes.diagnose_route"), #selector(diagnoseRoute)))
     }
     if let chain = p.chain {
       if store.supportsCF(chain.front) {
@@ -472,26 +471,21 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
     tests.spacing = PaxTheme.Spacing.tight
     if p.cfIP != nil && p.chain == nil {
       tests.addArrangedSubview(
-        button(self.interfaceCopy.text("action.cf.test_entry"), #selector(testCF)))
+        button(self.interfaceCopy.text("action.routes.check_cf"), #selector(testCF)))
     }
     for view in tests.arrangedSubviews {
       guard let button = view as? NSButton else { continue }
       let available =
-        button.action == #selector(queryExit)
-        ? (store.canQueryExit(id) || store.isQueryingExit(id))
-        : button.action == #selector(testLatency)
-          ? store.canTest(id)
-          : button.action == #selector(testSpeed)
-            ? (store.canDownload(id) || store.isDownloading(id))
-            : button.action == #selector(diagnoseRoute)
-              ? store.canDiagnose(id)
-              : button.action == #selector(testCF) && store.isLive
-                ? store.canTestCF(id) : store.canManage
-      if button.action == #selector(testLatency), store.isTestingLatency(id) {
-        button.title = self.interfaceCopy.text("interface_detail.d3a18faf18")
-      }
-      if button.action == #selector(queryExit), store.isQueryingExit(id) {
-        button.title = self.interfaceCopy.text("interface_detail.d4d18a6e9e")
+        button.action == #selector(checkRoute)
+        ? store.canTest(id)
+        : button.action == #selector(testSpeed)
+          ? (store.canDownload(id) || store.isDownloading(id))
+          : button.action == #selector(diagnoseRoute)
+            ? store.canDiagnose(id)
+            : button.action == #selector(testCF) && store.isLive
+              ? store.canTestCF(id) : store.canManage
+      if button.action == #selector(checkRoute), store.isChecking(id) {
+        button.title = self.interfaceCopy.text("action.routes.stop_check")
       }
       if button.action == #selector(testCF), store.isTestingCF(id) {
         button.title = self.interfaceCopy.text("interface_detail.105a9082c3")
@@ -503,10 +497,10 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
           : self.interfaceCopy.text("interface_detail.4a372f90da")
       }
       if button.action == #selector(testSpeed), !store.isDownloading(id) {
-        button.toolTip = self.interfaceCopy.text("interface_detail.332b2cac5f")
+        button.toolTip = self.interfaceCopy.text("action.routes.speed_test_hint")
       }
       button.isEnabled =
-        (button.action == #selector(testLatency) && store.isTestingLatency(id))
+        (button.action == #selector(checkRoute) && store.isChecking(id))
         || (button.action == #selector(testSpeed) && store.isDownloading(id))
         || (available && store.sameDraft(draft, original))
       if !available { button.toolTip = self.interfaceCopy.text("interface_detail.cee462daef") }
@@ -807,16 +801,9 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
       draftStatus.isHidden = store.sameDraft(draft, original)
     } catch { showError(error) }
   }
-  @objc private func queryExit() {
-    if store.isQueryingExit(id) {
-      store.stopExitQueries(id)
-    } else {
-      store.perform(.test(id, .exit))
-    }
-  }
-  @objc private func testLatency() {
-    if store.isTestingLatency(id) {
-      store.stopTests(id)
+  @objc private func checkRoute() {
+    if store.isChecking(id) {
+      store.stopCheck(id)
     } else {
       store.perform(.test(id, .latency))
     }

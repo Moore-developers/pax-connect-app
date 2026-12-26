@@ -11,6 +11,7 @@ type RouteMeasurement struct {
 	StableError, TestTarget         string
 	ExitIP                          string
 	ExitError                       string
+	IPv4Support, IPv6Support        string
 	Cold, Second                    time.Duration
 	Reused                          bool
 	Method, FirstError, SecondError string

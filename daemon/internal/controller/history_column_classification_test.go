@@ -21,12 +21,16 @@ func TestColumnLogClassificationAcrossIdentityPages(t *testing.T) {
 	var apps []config.RoutingApplication
 	for i := 0; i < 130; i++ {
 		id := fmt.Sprintf("test.app.%03d", i)
-		flow := config.FlowFact{Key: fmt.Sprintf("flow/%03d", i), ApplicationID: id, Application: id, Process: "/Applications/" + id, Domain: "example.test", StartedAt: at, Direction: "direct"}
+		proc := "/usr/libexec/" + id
+		if i == 1 || i == 129 {
+			proc = "/Applications/" + id + ".app/Contents/MacOS/" + id
+		}
+		flow := config.FlowFact{Key: fmt.Sprintf("flow/%03d", i), ApplicationID: id, Application: id, Process: proc, Domain: "example.test", StartedAt: at, Direction: "direct"}
 		event := config.HistoryEvent{Sequence: uint64(i + 1), ID: fmt.Sprintf("event/%03d", i), At: at, Kind: "started", Level: "info", Source: "sing-box", Flow: &flow}
 		batch.Events = append(batch.Events, event)
 		batch.Connections = append(batch.Connections, config.LogConnectionSummary{Fact: flow, LastEventID: event.ID, LastLogAt: at, LastSequence: event.Sequence})
 		if i == 1 || i == 129 {
-			apps = append(apps, config.RoutingApplication{ID: id, Name: id, Path: flow.Process, Bundle: true})
+			apps = append(apps, config.RoutingApplication{ID: id, Name: id, Path: "/Applications/" + id + ".app", Bundle: true})
 		}
 	}
 	if err := c.Update(ctx, func(tx *historystore.ColumnsTx) error {

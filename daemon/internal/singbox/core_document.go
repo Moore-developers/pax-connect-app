@@ -102,6 +102,7 @@ func CoreCatalogProfile(ctx context.Context, profiles []config.RouteConfig, p co
 		library = *p.Routing
 	}
 	library.WebRTC = p.NetworkPrivacy.WebRTC
+	library.DNSMode = p.NetworkPrivacy.DNSMode
 	compiled, err := config.CompileRouting(library, p.RoutingApplications, tagsByID, !p.IPv4Only)
 	if err != nil {
 		return "", err

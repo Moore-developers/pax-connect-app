@@ -113,3 +113,27 @@ func TestEncryptedDNSPoolEnvironmentAndSanitizedFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateCoreOptionsAcceptsEncryptedDNSGuards(t *testing.T) {
+	for _, mode := range []string{"balanced", "strict"} {
+		p := testProfile()
+		p.NetworkPrivacy = config.DefaultNetworkPrivacy()
+		p.NetworkPrivacy.DNSMode = mode
+		lib := config.NewRoutingLibrary()
+		lib.ProxyIPv4Only = true
+		p.Routing = &lib
+		raw, err := CoreCatalogProfile(context.Background(), nil, p, testRules(t), "127.0.0.1:17890")
+		if err != nil {
+			t.Fatalf("%s CoreCatalogProfile failed: %v", mode, err)
+		}
+		if _, err := ValidateCoreOptions(context.Background(), []byte(raw), t.TempDir(), 17890); err != nil {
+			t.Fatalf("%s ValidateCoreOptions failed: %v", mode, err)
+		}
+		if !strings.Contains(raw, `"port":853`) {
+			t.Fatalf("%s profile missing port 853 guard", mode)
+		}
+		if mode == "strict" && !strings.Contains(raw, `"dns.alidns.com"`) {
+			t.Fatalf("strict profile missing domestic DoH guard")
+		}
+	}
+}

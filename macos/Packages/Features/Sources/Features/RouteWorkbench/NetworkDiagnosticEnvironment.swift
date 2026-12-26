@@ -7,6 +7,10 @@ extension NetworkDiagnosticView {
 
   func showEnvironmentBlock() {
     append(environmentSummary())
+    append(splitExitCard())
+    if let conn = connectivityGridCard(forSingleRoute: false) {
+      append(conn)
+    }
     let environment = store.currentEnvironment
     let title = text(context.text("diagnostic.overview.environment"))
     title.font = PaxTheme.Typography.label(size: PaxTheme.Dashboard.bodyTitle, weight: .semibold)
@@ -23,6 +27,17 @@ extension NetworkDiagnosticView {
     append(mergedEnvironmentCard())
   }
 
+  func currentEnvironmentPassportModel() -> PurityPassportModel {
+    let environment = store.currentEnvironment
+    let overview = E.overview(environment?.report, context: context)
+    let hasIPv6 = environment?.report.map {
+      !$0.browser.ipv6.isEmpty || !$0.mac.ipv6.isEmpty
+    }
+    return NetworkDiagnosticPurityPresentation.model(
+      ip: overview.address, report: overview.intelligence, hasIPv6: hasIPv6,
+      at: environment?.report?.at, context: context)
+  }
+
   var browserName: String {
     let name = store.currentEnvironment?.report?.browser.browser ?? ""
     return name.isEmpty ? context.text("diagnostic.overview.default_browser") : name
@@ -30,105 +45,15 @@ extension NetworkDiagnosticView {
 
   private func environmentSummary() -> NSView {
     let environment = store.currentEnvironment
-    let overview = E.overview(environment?.report, context: context)
-    let intel = overview.intelligence?.excludingProviderEvidence("ipx.al")
-    let address =
-      overview.address.isEmpty ? context.text("native_diagnostic.f97f6a88ec") : overview.address
-    let ip = text(address)
-    ip.font = PaxTheme.Typography.label(
-      size: PaxTheme.NetworkDiagnostics.environmentIPFont, weight: .medium)
-    ip.isSelectable = true
-    ip.maximumNumberOfLines = 1
-    ip.lineBreakMode = .byTruncatingTail
-    ip.toolTip = address
-    let source =
-      intel?.sources.first {
-        !$0.org.isEmpty && (intel?.country.isEmpty == true || $0.country == intel?.country)
-      }
-      ?? intel?.sources.first { !$0.org.isEmpty }
-    let city = source?.country == intel?.country ? source?.city ?? "" : ""
-    let location =
-      intel?.country.isEmpty == false
-      ? [P.countryName(intel?.country ?? "", context: context), city].filter { !$0.isEmpty }.joined(
-        separator: " · ")
-      : (overview.address.isEmpty
-        ? context.text("native_diagnostic.97840fdd43")
-        : context.text("native_diagnostic.98bf0fd777"))
-    let asn = source?.asn ?? ""
-    let detail = [
-      location, asn.isEmpty ? "" : (asn.uppercased().hasPrefix("AS") ? asn : "AS" + asn),
-      source?.org ?? "",
-    ].filter { !$0.isEmpty }.joined(separator: " · ")
-    let counts = P.riskCounts(intel)
-    let type =
-      intel?.ipType.isEmpty == false
-      ? P.typeName(intel?.ipType ?? "", context: context)
-      : context.text("native_diagnostic.ae33a0af26")
-    let shortType: String
-    switch intel?.ipType {
-    case "hosting": shortType = context.text("native_diagnostic.3c8bfb2399")
-    case "isp": shortType = context.text("native_diagnostic.572b0172bf")
-    case "mobile": shortType = context.text("native_diagnostic.fc6bb436b8")
-    case "business": shortType = context.text("native_diagnostic.409d071901")
-    case "edu": shortType = context.text("native_diagnostic.c883995ff5")
-    case nil, "": shortType = context.text("native_diagnostic.e7954a2f3a")
-    default: shortType = type
-    }
+    let model = currentEnvironmentPassportModel()
     let browser = environment?.report?.browser
     let hasBrowserIP = [browser?.ipv4, browser?.ipv6].contains { $0?.isEmpty == false }
     let tagText =
-      overview.address.isEmpty ? context.text("common.unknown") : hasBrowserIP ? browserName : "Mac"
-    let tag = PaxTag(tagText, style: .currentRoute)
-    tag.setAccessibilityLabel(tagText)
-    tag.setContentHuggingPriority(.required, for: .horizontal)
-    let title = cardHeading("diagnostic.overview.exit", symbol: "globe")
-    let risk =
-      intel?.facts.contains(where: { $0.group == "risk" }) == true
-      ? context.text(
-        "native_diagnostic.e77ea3c4c6",
-        ["arg0": String(counts.hits), "arg1": String(counts.unknown)])
-      : context.text("common.unknown")
-    let providers =
-      intel?.providers?.filter { ["observed", "partial", "not_indexed"].contains($0.state) }
-      .map(\.id) ?? []
-    let names = providers.isEmpty ? (intel?.sources.map(\.name) ?? []) : providers
-    let sources =
-      names.isEmpty ? context.text("native_diagnostic.e7954a2f3a") : names.joined(separator: " · ")
-    func metric(_ key: String, _ value: String) -> NSView {
-      let caption = text(context.text(key), secondary: true)
-      let field = text(value)
-      field.maximumNumberOfLines = 1
-      field.lineBreakMode = .byTruncatingTail
-      field.alignment = .right
-      field.toolTip = value
-      caption.setContentHuggingPriority(.required, for: .horizontal)
-      return horizontal([caption, field])
-    }
-    ip.textColor = PaxTheme.CurrentRoute.ink
-    let region = text(location)
-    region.textColor = PaxTheme.CurrentRoute.ink
-    let addressGroup = vertical([ip, region], spacing: PaxTheme.Spacing.tight)
-    let metrics = vertical([
-      metric("native_diagnostic.14ace9bd02", risk),
-      metric("diagnostic.overview.exit_type", shortType),
-      metric("diagnostic.overview.providers", sources),
-    ])
-    let rule = NSBox()
-    rule.boxType = .separator
-    rule.widthAnchor.constraint(equalToConstant: PaxTheme.Layout.cardBorder).isActive = true
-    let reading = horizontal([addressGroup, rule, metrics], spacing: PaxTheme.Spacing.page)
-    rule.heightAnchor.constraint(equalTo: metrics.heightAnchor).isActive = true
-    addressGroup.widthAnchor.constraint(
-      equalTo: metrics.widthAnchor, multiplier: PaxTheme.NetworkDiagnostics.heroExitRatio
-    ).isActive = true
-    let result = card(
-      vertical([horizontal([title, tag]), divider(), reading], spacing: PaxTheme.Spacing.medium),
-      style: .currentRoute)
-    result.setAccessibilityIdentifier("diagnostic-environment-overview")
-    result.toolTip = [
-      detail, overview.source, overview.comparison, P.acquisitionSummary(intel, context: context),
-    ].joined(separator: "\n")
-    return result
+      model.ip.isEmpty ? context.text("common.unknown") : hasBrowserIP ? browserName : "Mac"
+    let stamp = MeasurementTimestamp.text(environment?.report?.at)
+    return passportHeroCard(
+      model: model, scopeBadge: tagText, timestampText: stamp,
+      accessibilityID: "diagnostic-environment-overview")
   }
 
   private func mergedEnvironmentCard() -> NSView {

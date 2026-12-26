@@ -39,7 +39,7 @@ func TestRoutingCandidatesRankTrafficInBothViews(t *testing.T) {
 		dns      bool
 		up, down uint64
 	}{
-		{main, 2 * time.Hour, false, 1000, 0},
+		{main, 4 * time.Hour, false, 1000, 0},
 		{cli, 40 * time.Minute, false, 0, 100},
 		{helper, 30 * time.Minute, false, 50, 0},
 		{other, 25 * time.Minute, false, 0, 60},
@@ -84,8 +84,9 @@ func TestRoutingCandidatesRankTrafficInBothViews(t *testing.T) {
 	if len(processes) != 4 || processes[0].Bytes != 100 || processes[1].Bytes != 80 || processes[3].Bytes != 50 {
 		t.Fatalf("wrong per-path traffic: %v", processes)
 	}
-	if len(apps) != 2 || apps[0].Id != "example.app" || apps[0].Bytes != 130 ||
-		apps[1].Id != "other.app" || apps[1].Bytes != 60 {
+	if len(apps) != 3 || apps[0].Id != "example.app" || apps[0].Bytes != 130 ||
+		apps[1].Id != "tool:worker" || apps[1].Bytes != 100 ||
+		apps[2].Id != "other.app" || apps[2].Bytes != 60 {
 		t.Fatalf("wrong installed application traffic: %v", apps)
 	}
 }

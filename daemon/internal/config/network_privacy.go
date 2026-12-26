@@ -9,13 +9,14 @@ import (
 
 // NetworkPrivacy is saved intent. A running core keeps its frozen copy until reconnect.
 type NetworkPrivacy struct {
-	Revision uint64 `json:"revision"`
-	DNSMode  string `json:"dns_mode"`
-	WebRTC   bool   `json:"webrtc"`
+	Revision    uint64 `json:"revision"`
+	DNSMode     string `json:"dns_mode"`
+	WebRTC      bool   `json:"webrtc"`
+	BypassGuard bool   `json:"bypass_guard"`
 }
 
 func DefaultNetworkPrivacy() NetworkPrivacy {
-	return NetworkPrivacy{Revision: 1, DNSMode: "balanced", WebRTC: true}
+	return NetworkPrivacy{Revision: 1, DNSMode: "balanced", WebRTC: true, BypassGuard: true}
 }
 func (p NetworkPrivacy) Validate() error {
 	if p.Revision == 0 || p.DNSMode != "balanced" && p.DNSMode != "strict" {
@@ -34,7 +35,7 @@ func (s *NetworkPrivacyStore) Load() (NetworkPrivacy, bool, error) {
 	if e != nil || !ok {
 		return DefaultNetworkPrivacy(), ok, e
 	}
-	var p NetworkPrivacy
+	p := NetworkPrivacy{BypassGuard: true}
 	if json.Unmarshal(b, &p) != nil || p.Validate() != nil {
 		return p, true, errors.New("network_privacy_invalid")
 	}

@@ -120,6 +120,7 @@ const (
 	DaemonMsgGetTrafficAlerts            uint16 = 70
 	DaemonMsgSaveTrafficAlertSettings    uint16 = 71
 	DaemonMsgQueryEngineMetrics          uint16 = 72
+	DaemonMsgRenameSubscription          uint16 = 73
 
 	// Engine Push Events (400..499, ReqID == 0, Stage 3)
 	DaemonMsgStoreCommitted  uint16 = 401 // 16-byte payload: [4B DomainMask][4B Reserved][8B Revision]

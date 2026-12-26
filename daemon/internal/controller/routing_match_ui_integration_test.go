@@ -42,7 +42,7 @@ func newRoutingMatchUIData(t testing.TB, ctx context.Context, dir string) *routi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: 24}, ExpectedRevision: snap.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "fixture-retention", RequestedAt: timestamppb.Now()}); err != nil {
+	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: logsRetentionHours}, ExpectedRevision: snap.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "fixture-retention", RequestedAt: timestamppb.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	c.history.applicationInventory = &historyApplicationInventory{At: time.Now(), Apps: []config.RoutingApplication{

@@ -17,6 +17,7 @@ import Foundation
     var version = 1
     var environment: EnvironmentSnapshot?
     var route: RouteSnapshot?
+    var pinnedBaseline: DiagnosticBaseline?
   }
   private static let maximumBytes = 2 * 1024 * 1024
   private let url: URL
@@ -32,6 +33,7 @@ import Foundation
   }
   var environment: EnvironmentSnapshot? { archive.environment }
   var route: RouteSnapshot? { archive.route }
+  var pinnedBaseline: DiagnosticBaseline? { archive.pinnedBaseline }
 
   public init(url: URL) {
     self.url = url
@@ -67,6 +69,11 @@ import Foundation
       report: report?.excludingProviderEvidence("ip2location.io"),
       services: services, previous: previous?.excludingProviderEvidence("ip2location.io"),
       environment: environment)
+    save()
+  }
+
+  func savePinnedBaseline(_ baseline: DiagnosticBaseline?) {
+    archive.pinnedBaseline = baseline
     save()
   }
 

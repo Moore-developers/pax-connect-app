@@ -14,7 +14,9 @@ public final class PaxCurrentRouteCard: PaxCard {
 
   public var onSwitch: (() -> Void)?
   public var onShieldTap: (() -> Void)?
+  public var onStartDiagnostics: (() -> Void)?
   public var onEnableProxy: (() -> Void)?
+  public var onReconnectProxy: (() -> Void)?
   public var onOpenSettings: (() -> Void)?
 
   private var copy = Copy()
@@ -89,8 +91,13 @@ public final class PaxCurrentRouteCard: PaxCard {
     maxAxisLabel.textColor = PaxTheme.Color.textSecondary.withAlphaComponent(0.75)
     minAxisLabel.textColor = PaxTheme.Color.textSecondary.withAlphaComponent(0.75)
 
-    shieldBadge.onPrimaryAction = { [weak self] tone in
-      if tone == .inactive { self?.onEnableProxy?() } else { self?.onShieldTap?() }
+    shieldBadge.onPrimaryAction = { [weak self] action in
+      switch action {
+      case .enableProxy: self?.onEnableProxy?()
+      case .reconnectProxy: self?.onReconnectProxy?()
+      case .startDiagnostics: (self?.onStartDiagnostics ?? self?.onShieldTap)?()
+      case .openDiagnostics: self?.onShieldTap?()
+      }
     }
     shieldBadge.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
 

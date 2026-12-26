@@ -181,15 +181,14 @@ func TestLogSummaryOldCutoffAndRetentionDoNotInventBytes(t *testing.T) {
 	ctx := context.Background()
 	c, p := newLogsTestController(t, newLogsTestDir(t))
 	var err error
-	// The default log retention is 24 hours; use it to admit an 18-hour fixture.
 	snapshot, err := c.GetSnapshot(ctx, &pb.GetSnapshotRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: 24}, ExpectedRevision: snapshot.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "pre-retain-24", RequestedAt: timestamppb.Now()}); err != nil {
+	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: logsRetentionHours}, ExpectedRevision: snapshot.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "pre-retain", RequestedAt: timestamppb.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now().Add(-18 * time.Hour)
+	start := time.Now().Add(-2 * time.Hour)
 	closed := start.Add(time.Minute)
 	f := config.FlowFact{Key: "old/1/c", StartedAt: start, Domain: "old.test", ClosedAt: nil, EstablishmentState: "ready"}
 	records := []config.Observation{{Session: "old", Sequence: 1, At: start, Kind: "started", Flow: &f}, {Session: "old", Sequence: 2, At: start.Add(time.Second), Kind: "sample", Flow: &f, Download: 500}}
@@ -200,7 +199,7 @@ func TestLogSummaryOldCutoffAndRetentionDoNotInventBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: 24}, ExpectedRevision: snapshot.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "retain-24", RequestedAt: timestamppb.Now()}); err != nil {
+	if _, err = c.UpdateSettings(ctx, &pb.UpdateSettingsRequest{Settings: &pb.Settings{LogRetentionHours: logsRetentionHours}, ExpectedRevision: snapshot.Settings.Revision, FieldMask: []string{"log_retention_hours"}, OperationId: "retain-again", RequestedAt: timestamppb.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	q := &pb.LogQuery{View: "activity", From: timestamppb.New(start.Add(-time.Second))}
@@ -215,7 +214,7 @@ func TestLogSummaryOldCutoffAndRetentionDoNotInventBytes(t *testing.T) {
 		}
 	}
 	if connection == nil || connection.Metrics.Download != 500 || connection.Metrics.BytesState != "complete" || connection.Metrics.DurationMs != 60000 {
-		t.Fatal("24h eviction erased cumulative log metrics", page)
+		t.Fatal("retention maintenance erased cumulative log metrics", page)
 	}
 	old, err := c.QueryLogs(ctx, &pb.LogQuery{View: "activity", From: q.From, Until: timestamppb.New(start.Add(500 * time.Millisecond))})
 	if err != nil {

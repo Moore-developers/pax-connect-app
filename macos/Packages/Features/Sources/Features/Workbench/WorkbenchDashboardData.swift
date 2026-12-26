@@ -54,7 +54,10 @@ extension WorkbenchDemoStore {
     return DashboardRouteProjection.card(
       route: route, badge: badge, exitIP: isRunning ? "203.0.113.8" : nil,
       exitRegion: isRunning ? (isEnglish ? "Los Angeles" : "洛杉矶") : nil,
-      running: isRunning, history: history,
+      running: isRunning,
+      status: isRunning ? .protected : .off,
+      backendConnected: scenario != .disconnected,
+      history: history,
       activeConnections: isRunning ? 18 : 0, activeConnectionsKnown: isRunning,
       context: presentationContext)
   }

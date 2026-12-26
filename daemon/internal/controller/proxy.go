@@ -436,6 +436,7 @@ func (c *Controller) proxyState(state paxv1.ProtectionStatus, reason string, rou
 	if state == paxv1.ProtectionStatus_PROTECTION_STATUS_OFF {
 		c.current.CurrentRoute = nil
 		c.current.ActiveTls = nil
+		c.current.ActivePrivacy = nil
 		c.current.PendingTargetRouteId = ""
 	}
 	c.commitLocked()

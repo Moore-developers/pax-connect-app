@@ -744,7 +744,9 @@ func (c *Controller) confirmImportRoutes(ctx context.Context, req *paxv1.Confirm
 				automatic = append(automatic, automaticRouteTest{id: record.Config.ID, revision: record.Revision})
 			}
 		}
-		c.enqueueAutomaticTests(automatic)
+		if len(automatic) <= 5 {
+			c.enqueueAutomaticTests(automatic)
+		}
 		delete(c.routes.previews, req.Token)
 		return nil
 	})

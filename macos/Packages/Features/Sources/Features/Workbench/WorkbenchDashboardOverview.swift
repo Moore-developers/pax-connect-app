@@ -65,7 +65,15 @@ extension WorkbenchDashboardViewController {
       guard let self, let connection = self.liveConnection,
         let diagnostics = connection.trafficPathStore
       else { return }
-      self.presentWorkbenchModal(TrafficPathController(store: diagnostics, connection: connection))
+      self.presentWorkbenchModal(
+        TrafficPathController(store: diagnostics, connection: connection, autoStart: false))
+    }
+    routeCard.onStartDiagnostics = { [weak self] in
+      guard let self, let connection = self.liveConnection,
+        let diagnostics = connection.trafficPathStore
+      else { return }
+      self.presentWorkbenchModal(
+        TrafficPathController(store: diagnostics, connection: connection, autoStart: true))
     }
     routeCard.onEnableProxy = { [weak self] in
       guard let self else { return }
@@ -74,6 +82,10 @@ extension WorkbenchDashboardViewController {
       } else if let store = self.store, !store.isRunning {
         store.perform(.toggleProxy)
       }
+    }
+    routeCard.onReconnectProxy = { [weak self] in
+      guard let self, let connection = self.liveConnection else { return }
+      Task { await connection.reconnectProxy() }
     }
     routeCard.onOpenSettings = { [weak self] in self?.onShowSettings?() }
     totalTrafficCard.onRangeChange = { [weak self] range in
@@ -236,17 +248,37 @@ extension WorkbenchDashboardViewController {
       liveConnCount = connection.todayTraffic.activeConnections
       liveConnKnown = connection.todayTraffic.activeConnectionsKnown
     }
+    let sessionKey = DashboardShieldProjection.sessionKey(
+      connectionGeneration: connection.connectionGeneration,
+      routeID: route?.id,
+      configRevision: route?.configRevision,
+      physicalNetwork: routes.physicalEgress?.network,
+      running: running)
+    let diagSnap = DashboardShieldProjection.diagnosticSnapshot(
+      from: connection.trafficPathStore?.network,
+      sessionKey: sessionKey,
+      fallbackProxyMode: running ? "rule" : "direct",
+      context: interfaceCopy.context)
     var routeModel = DashboardRouteProjection.card(
       route: route, badge: badge,
       exitIP: exitInfo?.ip,
       exitRegion: exitInfo?.region,
-      exitRegionTooltip: exitInfo?.fullRegion, running: running, history: history,
+      exitRegionTooltip: exitInfo?.fullRegion,
+      running: running,
+      status: connection.status,
+      backendConnected: connection.connection == .connected,
+      savedPrivacy: connection.savedPrivacy,
+      activePrivacy: connection.activePrivacy,
+      externalTUN: connection.externalTUN,
+      activeTLS: connection.activeTLS,
+      history: history,
       activeConnections: liveConnCount,
       activeConnectionsKnown: liveConnKnown,
       degradedCodes: Set(
         connection.degradedReasons.map(\.code) + [connection.degradedReason?.code].compactMap { $0 }
       ),
-      pathCheckFailed: connection.currentPathCheck.state == "failed",
+      pathCheckState: connection.currentPathCheck.state,
+      diagnostic: diagSnap,
       context: interfaceCopy.context)
     if live.trendFailed, route != nil, routeModel.series.points.isEmpty {
       routeModel.trendEmpty = interfaceCopy.text("dashboard.latency_trend_failed")

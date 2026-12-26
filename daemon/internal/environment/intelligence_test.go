@@ -25,6 +25,9 @@ func TestEnvironmentSameIPIntelligenceSharedWithinRound(t *testing.T) {
 		if r.URL.Host == "internetdb.shodan.io" {
 			body = `{"ip":"8.8.8.8","ports":[],"tags":[],"vulns":[]}`
 		}
+		if r.URL.Host == "stat.ripe.net" {
+			body = `{"status":"ok","data":{"located_resources":[{"resource":"8.8.8.0/24","location":"US"}]}}`
+		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	s := &Session{client: client, lookup: measurement.NewExitLookup(), state: Snapshot{ID: "round"}}
@@ -34,7 +37,7 @@ func TestEnvironmentSameIPIntelligenceSharedWithinRound(t *testing.T) {
 	go func() { defer workers.Done(); s.enrich(context.Background(), &a) }()
 	go func() { defer workers.Done(); s.enrich(context.Background(), &b) }()
 	workers.Wait()
-	if len(a.Intelligence.Providers) != 3 || len(b.Intelligence.Providers) != 3 || calls["api.ipquery.io"] != 1 || calls["ipwho.is"] != 1 || calls["internetdb.shodan.io"] != 1 || len(calls) != 3 {
+	if len(a.Intelligence.Providers) != 4 || len(b.Intelligence.Providers) != 4 || calls["api.ipquery.io"] != 1 || calls["ipwho.is"] != 1 || calls["internetdb.shodan.io"] != 1 || calls["stat.ripe.net"] != 1 || len(calls) != 4 {
 		t.Fatal(calls, a.Intelligence, b.Intelligence)
 	}
 }

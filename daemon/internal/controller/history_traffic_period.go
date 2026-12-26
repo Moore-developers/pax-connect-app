@@ -242,10 +242,7 @@ func (c *Controller) periodTrafficRead(ctx context.Context, q *pb.TrafficQuery) 
 				row.LatestMatch = latestRoutingMatch(v.Bases, from, at)
 			}
 		}
-		if q.Dimension == "application" && row.SourceKind == "tool" {
-			r.otherProcessUpload += row.Upload
-			r.otherProcessDownload += row.Download
-		} else if row.Kind != "unknown" && row.Kind != "dns" {
+		if row.Kind != "unknown" && row.Kind != "dns" {
 			r.upload += row.Upload
 			r.download += row.Download
 		}
@@ -255,18 +252,11 @@ func (c *Controller) periodTrafficRead(ctx context.Context, q *pb.TrafficQuery) 
 	// bucket, so counting detail members here would mix two populations.
 	r.connections, r.otherProcessConnections = 0, 0
 	for _, row := range r.rows {
-		if q.Dimension == "application" && row.SourceKind == "tool" {
-			r.otherProcessConnections += row.Connections
-		} else {
-			r.connections += row.Connections
-		}
+		r.connections += row.Connections
 	}
 	// Build the chart using exactly the visible rows, so filtering never changes its scope.
 	allowed := map[key]bool{}
 	for _, row := range r.rows {
-		if q.Dimension == "application" && row.SourceKind == "tool" {
-			continue
-		}
 		allowed[keyFor(row.ObjectId, row.RouteId, row.Direction)] = true
 	}
 	for _, v := range buckets {

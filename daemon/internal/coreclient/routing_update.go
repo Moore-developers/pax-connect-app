@@ -30,6 +30,7 @@ func (s *Session) UpdateRouting(ctx context.Context, l config.RoutingLibrary, ap
 		loaded[id] = tag
 	}
 	l.WebRTC = s.lastWebRTC
+	l.DNSMode = s.lastDNSMode
 	compiled, sources, err := config.CompileRoutingEvidence(l, apps, loaded, !s.lastIPv4Only)
 	if err != nil {
 		return err
@@ -65,7 +66,7 @@ func (s *Session) UpdateRouting(ctx context.Context, l config.RoutingLibrary, ap
 		return err
 	}
 	if hasFakeIPServer(dns) {
-		dnsRules = config.ApplyFakeIPDNSRules(dnsRules, s.lastDNSMode)
+		dnsRules = config.ApplyFakeIPDNSRulesForProxy(dnsRules, s.lastDNSMode, l.ProxyIPv4Only)
 	}
 	if s.lastIPv4Only {
 		dnsRules = append([]map[string]any{{"query_type": []string{"AAAA"}, "action": "predefined", "rcode": "NOERROR"}}, dnsRules...)

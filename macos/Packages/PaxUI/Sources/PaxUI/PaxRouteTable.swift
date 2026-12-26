@@ -23,6 +23,9 @@ public struct PaxRouteTableRow: Equatable {
   public var usageWarning: String? = nil
   public var usageWarningCritical: Bool = false
   public var newlyImported: Bool = false
+  public var ipBadges: [PaxRouteFeatureBadge] = []
+  public var featureTooltip: String?
+  public var groupBadges: [String] = []
   public let speed: String
   public let latencyColor: NSColor
   public init(
@@ -65,11 +68,13 @@ public final class PaxRouteTable: NSView {
     public let barTone: NSColor
     public let showsRefresh: Bool
     public let refreshTitle: String
+    public let showsMenu: Bool
+    public let menuAccessibilityLabel: String
     public init(
       id: String, title: String, symbol: String, countText: String,
       quotaText: String = "", showsBar: Bool = false, barFraction: Double = 0,
       barTone: NSColor = PaxTheme.Color.healthy, showsRefresh: Bool = false,
-      refreshTitle: String = ""
+      refreshTitle: String = "", showsMenu: Bool = false, menuAccessibilityLabel: String = ""
     ) {
       self.id = id
       self.title = title
@@ -81,6 +86,8 @@ public final class PaxRouteTable: NSView {
       self.barTone = barTone
       self.showsRefresh = showsRefresh
       self.refreshTitle = refreshTitle
+      self.showsMenu = showsMenu
+      self.menuAccessibilityLabel = menuAccessibilityLabel
     }
   }
   public struct GroupedSection: Equatable {
@@ -94,7 +101,8 @@ public final class PaxRouteTable: NSView {
 
   static let sectionPrefix = "__pax_sec__:"
   public var rowProvider: ((String) -> PaxRouteTableRow?)?
-  public var onRefreshSection: ((String) -> Void)?
+  public var onRefreshSection: ((String, NSView) -> Void)?
+  public var onSectionMenu: ((String, NSView) -> Void)?
   public var menuForRow: ((String) -> NSMenu)?
   public var onSort: ((Int, Bool) -> Void)?
   public var onActivate: ((String) -> Void)?
@@ -120,7 +128,7 @@ public final class PaxRouteTable: NSView {
   func row(for id: String) -> PaxRouteTableRow? {
     if virtualMode {
       if let cached = visibleRowCache[id] { return cached }
-      if let provided = rowProvider?(id) {
+      if let provided = rowProvider?(Self.canonicalRouteID(id)) {
         visibleRowCache[id] = provided
         return provided
       }
@@ -130,8 +138,9 @@ public final class PaxRouteTable: NSView {
     return rows[ordinal]
   }
   private func usageView(_ id: String) -> NSView? {
-    guard canShowUsage(id) else { return nil }
-    return usageContent?(id)
+    let rid = Self.canonicalRouteID(id)
+    guard canShowUsage(rid) else { return nil }
+    return usageContent?(rid)
   }
   public func showUsageReadout(_ id: String) {
     guard let content = usageView(id) else { return }
@@ -180,11 +189,11 @@ public final class PaxRouteTable: NSView {
     data.onScrollPosition = { [weak self] in self?.onScrollPosition?($0) }
     data.onActivate = { [weak self] id in
       guard !id.hasPrefix(Self.sectionPrefix) else { return }
-      self?.onActivate?(id)
+      self?.onActivate?(Self.canonicalRouteID(id))
     }
     data.onSelection = { [weak self] ids in
       let filtered = ids.filter { !$0.hasPrefix(Self.sectionPrefix) }
-      self?.onSelectionChange?(filtered)
+      self?.onSelectionChange?(Set(filtered.map(Self.canonicalRouteID)))
     }
     data.onDeleteSelection = { [weak self] in self?.onDeleteSelection?() }
     data.onEscapeSelection = { [weak self] in self?.onEscapeSelection?() }
@@ -200,7 +209,9 @@ public final class PaxRouteTable: NSView {
       row.apply(
         header,
         onRefresh: header.showsRefresh
-          ? { [weak self] in self?.onRefreshSection?(secID) } : nil)
+          ? { [weak self] anchor in self?.onRefreshSection?(secID, anchor) } : nil,
+        onMenu: header.showsMenu
+          ? { [weak self] anchor in self?.onSectionMenu?(secID, anchor) } : nil)
       return row
     }
     data.cellProvider = { [weak self] id, column in self?.cell(id: id, index: column) }
@@ -212,7 +223,9 @@ public final class PaxRouteTable: NSView {
         return true
       }
       if column == 2, let featureCell = existing as? PaxRouteFeatureCell {
-        featureCell.apply(cf: item.cf, chainLabel: item.chainLabel)
+        featureCell.apply(
+          cf: item.cf, chainLabel: item.chainLabel, ipBadges: item.ipBadges,
+          emptyTooltip: item.featureTooltip)
         return true
       }
       if column == 6 {
@@ -240,7 +253,7 @@ public final class PaxRouteTable: NSView {
     }
     data.menuForRow = { [weak self] id in
       guard !id.hasPrefix(Self.sectionPrefix) else { return nil }
-      return self?.menuForRow?(id)
+      return self?.menuForRow?(Self.canonicalRouteID(id))
     }
     data.onSort = { [weak self] column, ascending in self?.onSort?(column, ascending) }
     data.translatesAutoresizingMaskIntoConstraints = false
@@ -402,11 +415,12 @@ public final class PaxRouteTable: NSView {
     if index == 6 {
       let cell = PaxRouteUsageCell()
       cell.apply(item)
-      guard canShowUsage(id) else { return cell }
+      let rid = Self.canonicalRouteID(id)
+      guard canShowUsage(rid) else { return cell }
       let host = PaxHoverReadoutHost(cell, readout: usageReadout) { [weak self] in
-        self?.usageView(id)
+        self?.usageView(rid)
       }
-      host.setAccessibilityIdentifier("route-usage-" + id)
+      host.setAccessibilityIdentifier("route-usage-" + rid)
       host.setAccessibilityElement(true)
       host.setAccessibilityRole(.button)
       host.setAccessibilityLabel(usageLabel(item))
@@ -417,7 +431,9 @@ public final class PaxRouteTable: NSView {
       content = cell
     } else if index == 2 {
       let cell = PaxRouteFeatureCell()
-      cell.apply(cf: item.cf, chainLabel: item.chainLabel)
+      cell.apply(
+        cf: item.cf, chainLabel: item.chainLabel, ipBadges: item.ipBadges,
+        emptyTooltip: item.featureTooltip)
       content = cell
     } else {
       let cell = PaxRouteValueCell()

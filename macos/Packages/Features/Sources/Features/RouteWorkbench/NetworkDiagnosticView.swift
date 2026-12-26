@@ -6,10 +6,12 @@ import PaxUI
   typealias P = NetworkDiagnosticPresentation
   let context: PresentationContext
   let store: NetworkDiagnosticStore
+  var fallbackProxyMode = "rule"
+  var activeRouteName = ""
   var onResize: (() -> Void)?
-  private var callbacks: [() -> Void] = []
-  private var panelCallbackStart = 0
-  private lazy var topicPanel = vertical([], spacing: 0)
+  var callbacks: [() -> Void] = []
+  var panelCallbackStart = 0
+  lazy var topicPanel = vertical([], spacing: 0)
   private lazy var tabs: PaxTabs = {
     let control = PaxTabs(DiagnosticTopic.allCases.map { context.text($0.titleKey) })
     control.setAccessibilityIdentifier("diagnostic-topic-tabs")
@@ -48,8 +50,9 @@ import PaxUI
 
   func apply() {
     let environment = store.currentEnvironment
+    let billStamp = store.billExpandedOverride.map { $0 ? "1" : "0" } ?? "a"
     let viewStamp =
-      "\(environment?.revision ?? 0)|\(environment?.busy == true)|\(environment?.checkingClaudeKeychain == true)|\(environment?.stale == true)|\(store.generation)|\(store.busy)|\(store.stale)|\(store.expanded.sorted())|\(report?.at.timeIntervalSince1970 ?? 0)|\(store.intelligenceReport?.at.timeIntervalSince1970 ?? 0)"
+      "\(store.detailsExpanded)|\(billStamp)|\(store.maskIP)|\(store.aiEngineTab)|\(fallbackProxyMode)|\(activeRouteName)|\(environment?.revision ?? 0)|\(environment?.busy == true)|\(environment?.checkingClaudeKeychain == true)|\(environment?.stale == true)|\(store.generation)|\(store.busy)|\(store.stale)|\(store.expanded.sorted())|\(report?.at.timeIntervalSince1970 ?? 0)|\(store.intelligenceReport?.at.timeIntervalSince1970 ?? 0)"
     guard signature != viewStamp else { return }
     signature = viewStamp
     callbacks = []
@@ -58,14 +61,37 @@ import PaxUI
       view.removeFromSuperview()
     }
     showEnvironmentBlock()
-    append(card(claudeContent()))
-    panelCallbackStart = callbacks.count
-    tabs.selectedIndex = store.topic
-    append(
-      card(vertical([horizontal([tabs, NSView()]), topicPanel], spacing: PaxTheme.Spacing.medium)))
-    refreshTopic()
+    append(aiReadinessCard())
+    append(collapsibleDetailsCard())
     onResize?()
   }
+
+  private func collapsibleDetailsCard() -> NSView {
+    let toggleTitle = context.text(
+      store.detailsExpanded ? "diagnostic.details.collapse" : "diagnostic.details.expand")
+    let toggle = action(toggleTitle, quiet: true) { [weak self] in
+      guard let self else { return }
+      store.detailsExpanded.toggle()
+      apply()
+    }
+    toggle.setAccessibilityIdentifier("diagnostic-details-toggle")
+    let header = horizontal([
+      cardHeading("diagnostic.details.title", symbol: "doc.text.magnifyingglass"),
+      NSView(),
+      toggle,
+    ])
+    guard store.detailsExpanded else {
+      return card(header)
+    }
+    panelCallbackStart = callbacks.count
+    tabs.selectedIndex = store.topic
+    refreshTopic()
+    return card(
+      vertical(
+        [header, divider(), horizontal([tabs, NSView()]), topicPanel],
+        spacing: PaxTheme.Spacing.medium))
+  }
+
   private func refreshTopic() {
     callbacks.removeSubrange(panelCallbackStart...)
     for view in topicPanel.arrangedSubviews {
@@ -143,6 +169,8 @@ import PaxUI
       trailing: count.map { context.text("diagnostic.overview.items", ["count": String($0)]) } ?? ""
     )
     heading.heightAnchor.constraint(equalToConstant: PaxTheme.Dashboard.icon).isActive = true
+    heading.setContentHuggingPriority(.required, for: .horizontal)
+    heading.setContentCompressionResistancePriority(.required, for: .horizontal)
     return heading
   }
   func append(_ view: NSView) {

@@ -13,7 +13,10 @@ import (
 
 func TestYesterdayAndRetainedDetailCountHaveIndependentRanges(t *testing.T) {
 	t.Parallel()
-	f := newRecencyFixture(t).pinCalendar()
+	f := newRecencyFixture(t)
+	// Pin clock to 01:00 local so midnight-5m..midnight+24m stays within fixed 3h log retention
+	// while still spanning yesterday (5) and today (25).
+	f.now = controller.SetHistoryFixtureClockAt(f.c, time.Date(2026, 1, 15, 1, 0, 0, 0, time.Local))
 	local := f.now.In(time.Local)
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())
 	var records []config.Observation
