@@ -34,11 +34,11 @@ Guides &amp; free tools: <a href="https://paxproxy.org/en/guides/antigravity-pro
 
 <br>
 
-https://github.com/user-attachments/assets/604c9e5a-a065-4cc3-be1a-495ebdac8889
+https://github.com/user-attachments/assets/7e57c0f0-fcdd-4c08-b214-0a2ef3b2cc89
 
 <div align="center">
 
-<sub>▶ 24s product demo (muted) · Per-app routing, leak guard, 2-hop chains &amp; egress diagnostics · <a href="https://paxproxy.org/en/?utm_source=github&utm_medium=readme&utm_campaign=repo_demo">paxproxy.org/en/</a><br>
+<sub>▶ 25s product demo (muted) · Fail-closed per-app pin, 2-hop chains, pf guard, hot updates &amp; MCP · <a href="https://paxproxy.org/en/?utm_source=github&utm_medium=readme&utm_campaign=repo_demo">paxproxy.org/en/</a><br>
 100% local · Zero telemetry · Pax Connect ships no servers or proxy nodes — bring your own subscriptions and routes.</sub>
 
 </div>

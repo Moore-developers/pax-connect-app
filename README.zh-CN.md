@@ -34,11 +34,11 @@ brew install --cask moore-developers/tap/pax-connect
 
 <br>
 
-https://github.com/user-attachments/assets/de4ecf27-e2c1-4d6a-9c64-4a7ae0b5bcb1
+https://github.com/user-attachments/assets/bca73bf1-0455-43c0-a327-46b39294a306
 
 <div align="center">
 
-<sub>▶ 24 秒产品演示（无声）· 按进程分流、防绕过保护、两跳链式代理与出口体检 · <a href="https://paxproxy.org/?utm_source=github&utm_medium=readme&utm_campaign=repo_demo">paxproxy.org</a><br>
+<sub>▶ 25 秒产品演示（无声）· 按进程锁线防回退、两跳链、pf 防绕过护照、免密热更新与 MCP · <a href="https://paxproxy.org/?utm_source=github&utm_medium=readme&utm_campaign=repo_demo">paxproxy.org</a><br>
 100% 本地运行 · 零遥测 · Pax Connect 不提供任何代理节点或 API 额度，请自备线路。</sub>
 
 </div>
