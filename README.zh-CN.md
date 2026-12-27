@@ -14,7 +14,7 @@
 [![许可证: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Glama MCP](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app/badges/score.svg)](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app)
 
-<!-- pax:release-download:start -->[**直接下载 DMG（v2.3.0 · 23.2 MB）**](https://github.com/Moore-developers/pax-connect-app/releases/download/v2.3.0/PaxConnect-2.3.0-arm64.dmg)<!-- pax:release-download:end --> ·
+<!-- pax:release-download:start -->[**直接下载 DMG（v2.4.0 · 23.4 MB）**](https://github.com/Moore-developers/pax-connect-app/releases/download/v2.4.0/PaxConnect-2.4.0-arm64.dmg)<!-- pax:release-download:end --> ·
 [Homebrew](#安装) ·
 [竞品对比](#与常见-mac-代理客户端对比) ·
 [原生性能](#为-apple-silicon-打磨的原生性能) ·
@@ -68,7 +68,7 @@ Apple M1（`darwin/arm64`）实测基线，完整复测口径见 [`docs/perf/bas
 
 | 核心指标 | Pax Connect 实测 | 底层工程实现 |
 |---|---|---|
-| **安装包 / `.app` 体积** | <!-- pax:release-size-cell:start -->**23.2 MB DMG · 79.5 MB `.app`**<!-- pax:release-size-cell:end --> | 单一 Go 引擎（`pax-engine`）+ Swift WMO/ThinLTO + Apple `NIOTS`（去 BoringSSL）+ ULMO LZMA |
+| **安装包 / `.app` 体积** | <!-- pax:release-size-cell:start -->**23.4 MB DMG · 80.0 MB `.app`**<!-- pax:release-size-cell:end --> | 单一 Go 引擎（`pax-engine`）+ Swift WMO/ThinLTO + Apple `NIOTS`（去 BoringSSL）+ ULMO LZMA |
 | **静默 CPU 与后台内存** | **App 0.0% · 引擎 0.1% CPU · ~115 MB** | macOS 原生 `/usr/lib/libsqlite3.dylib` + 纯 C UDF + 关窗销毁回收堆页 |
 | **开关代理与路由查询** | **0.22 ms**（提速 **1,600×**） | 零子进程 `SCPreferences` / `SCDynamicStore` / `PF_ROUTE` + 纯 Socket Activation |
 | **百万日志与 120Hz UI** | **< 15 ms 切页 · < 1 ms AI 会话** | `4 KB live.shm` + 只读 SQLite WAL mmap（物化会话缓存）+ 120Hz GPU 图表 |
@@ -159,7 +159,7 @@ brew install --cask moore-developers/tap/pax-connect
 ```
 <sub>维护于 [Moore-developers/homebrew-tap](https://github.com/Moore-developers/homebrew-tap)。后续可通过 `brew upgrade --cask moore-developers/tap/pax-connect` 或应用内一键更新升级。</sub>
 
-### 方式二：下载最新 DMG <!-- pax:release-dmg-heading:start -->*（23.2 MB）*<!-- pax:release-dmg-heading:end -->
+### 方式二：下载最新 DMG <!-- pax:release-dmg-heading:start -->*（23.4 MB）*<!-- pax:release-dmg-heading:end -->
 1. 从 [最新发布页](https://github.com/Moore-developers/pax-connect-app/releases/latest) 下载 `PaxConnect-*-arm64.dmg`。
 2. 将 `PaxConnect.app` 拖入「应用程序」，推出 DMG 后启动。
 3. **首次打开（临时签名未公证）：** 打开 **系统设置 → 隐私与安全性**，找到 Pax Connect 点击 **仍要打开** 确认。*（请勿关闭 Gatekeeper。）*

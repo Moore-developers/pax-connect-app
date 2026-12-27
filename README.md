@@ -14,7 +14,7 @@ Pure AppKit (Swift 6) + embedded `sing-box 1.14.10` (`GPL-3.0`). Zero YAML, macO
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Glama MCP](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app/badges/score.svg)](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app)
 
-<!-- pax:release-download:start -->[**Download DMG (v2.3.0 · 23.2 MB)**](https://github.com/Moore-developers/pax-connect-app/releases/download/v2.3.0/PaxConnect-2.3.0-arm64.dmg)<!-- pax:release-download:end --> ·
+<!-- pax:release-download:start -->[**Download DMG (v2.4.0 · 23.4 MB)**](https://github.com/Moore-developers/pax-connect-app/releases/download/v2.4.0/PaxConnect-2.4.0-arm64.dmg)<!-- pax:release-download:end --> ·
 [Homebrew](#install) ·
 [Compare](#how-pax-compares) ·
 [Performance](#native-performance-built-for-apple-silicon) ·
@@ -68,7 +68,7 @@ Measured on Apple M1 (`darwin/arm64`; full methodology and budgets in [`docs/per
 
 | Metric | Pax Connect | Engineering behind it |
 |---|---|---|
-| **Installer / `.app` size** | <!-- pax:release-size-cell:start -->**23.2 MB DMG · 79.5 MB `.app`**<!-- pax:release-size-cell:end --> | Single Go engine (`pax-engine`) + Swift WMO/ThinLTO + Apple `NIOTS` (zero BoringSSL) + ULMO LZMA |
+| **Installer / `.app` size** | <!-- pax:release-size-cell:start -->**23.4 MB DMG · 80.0 MB `.app`**<!-- pax:release-size-cell:end --> | Single Go engine (`pax-engine`) + Swift WMO/ThinLTO + Apple `NIOTS` (zero BoringSSL) + ULMO LZMA |
 | **Idle CPU & daemon RAM** | **App 0.0% · Engine 0.1% CPU · ~115 MB** | Native `/usr/lib/libsqlite3.dylib` + pure C UDFs + window-destroy heap reclamation |
 | **Proxy toggle & routing** | **0.22 ms** (**1,600×** faster) | Zero-subprocess `SCPreferences` / `SCDynamicStore` / `PF_ROUTE` + pure Socket Activation |
 | **1M-row logs & 120Hz UI** | **< 15 ms tab switch · < 1 ms AI sessions** | `4 KB live.shm` + read-only SQLite WAL mmap (materialized session caches) + 120Hz GPU charts |
@@ -159,7 +159,7 @@ brew install --cask moore-developers/tap/pax-connect
 ```
 <sub>Maintained at [Moore-developers/homebrew-tap](https://github.com/Moore-developers/homebrew-tap). Upgrade with `brew upgrade --cask moore-developers/tap/pax-connect` or Pax's built-in updater.</sub>
 
-### Option 2: Download Latest DMG <!-- pax:release-dmg-heading:start -->*(23.2 MB)*<!-- pax:release-dmg-heading:end -->
+### Option 2: Download Latest DMG <!-- pax:release-dmg-heading:start -->*(23.4 MB)*<!-- pax:release-dmg-heading:end -->
 1. Download `PaxConnect-*-arm64.dmg` from the [latest release](https://github.com/Moore-developers/pax-connect-app/releases/latest).
 2. Drag `PaxConnect.app` into **Applications**, eject the DMG, and launch it.
 3. **First launch (unnotarized ad-hoc build):** Open **System Settings → Privacy & Security**, click **Open Anyway** next to Pax Connect, and confirm. *(Do not disable Gatekeeper.)*
