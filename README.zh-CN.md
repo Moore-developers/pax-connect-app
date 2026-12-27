@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/bca73bf1-0455-43c0-a327-46b39294a306
 
 - **macOS `pf` 物理网卡防绕过**：热开关拦截绕过 TUN 偷跑物理网卡的公网流量与 DNS，叠加 IPv6 AAAA 拦截、DoT 853 接管与 WebRTC 防漏。
 - **三阶浅色磨砂热更新，免密不断代理**：`pax-engine` 具备独立指纹，界面/AI/MCP 更新经 10 秒全屏退让胶囊与编辑级浮层静默完成，**免密且不断当前连接**。
-- **关窗即释放内存**：关闭主窗立即销毁 AppKit 视图树、关闭只读 SQLite 句柄并隐藏 Dock，仅留常驻菜单栏与单一 `pax-engine`。
+- **关窗静默换班省内存**：关闭主窗立即销毁 AppKit 视图树、隐藏 Dock 并静默换班为 `--menubar-only` 轻量进程，App 物理内存直降至 **~18 MB**（含 `pax-engine` 总计 **~48–76 MB**）。
 - **零 YAML 上手**：直导 Clash/Mihomo YAML、`sing-box` JSON、Base64 订阅及 VLESS/REALITY/Hysteria2/VMess/Trojan/AnyTLS/Shadowsocks 链接。
 
 ## 为 Apple Silicon 打磨的原生性能
@@ -69,7 +69,7 @@ Apple M1（`darwin/arm64`）实测基线，完整复测口径见 [`docs/perf/bas
 | 核心指标 | Pax Connect 实测 | 底层工程实现 |
 |---|---|---|
 | **安装包 / `.app` 体积** | <!-- pax:release-size-cell:start -->**23.4 MB DMG · 80.0 MB `.app`**<!-- pax:release-size-cell:end --> | 单一 Go 引擎（`pax-engine`）+ Swift WMO/ThinLTO + Apple `NIOTS`（去 BoringSSL）+ ULMO LZMA |
-| **静默 CPU 与后台内存** | **App 0.0% · 引擎 0.1% CPU · ~115 MB** | macOS 原生 `/usr/lib/libsqlite3.dylib` + 纯 C UDF + 关窗销毁回收堆页 |
+| **静默 CPU 与运行内存** | **App 0.0% · 引擎 0.1% CPU · 后台 48–76 MB / 开窗 110–155 MB** | `--menubar-only` 关窗静默换班（App **~18 MB**）、零 `IOSurface` 表格、`mmap` 语言包与系统 `libsqlite3` |
 | **开关代理与路由查询** | **0.22 ms**（提速 **1,600×**） | 零子进程 `SCPreferences` / `SCDynamicStore` / `PF_ROUTE` + 纯 Socket Activation |
 | **百万日志与 120Hz UI** | **< 15 ms 切页 · < 1 ms AI 会话** | `4 KB live.shm` + 只读 SQLite WAL mmap（物化会话缓存）+ 120Hz GPU 图表 |
 | **本地 MCP 热路径** | **0.12 ms · 10 核心工具** | 持久化 Unix Socket HTTP/2 长连接池、零子进程、零 `sing-box`/`grpc-go` 依赖 |
@@ -115,8 +115,8 @@ Apple M1（`darwin/arm64`）实测基线，完整复测口径见 [`docs/perf/bas
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/zh/connections.webp" alt="重设计的线路分组工作台，含自定义分组分区、三阶段测速与渐变双段今日流量条"><br><b>分组工作台、三阶段流式体检与两跳链</b><br><sub>自定义分组分区与行内快捷分组、三阶段流式体检（延迟 / IPv4+IPv6 双栈出口 / 速度）、统一渐变双段今日流量条，以及右键 1 秒串联中转+静态/住宅落地。</sub></td>
-    <td width="50%"><img src="docs/images/zh/traffic.webp" alt="120Hz 按应用与进程实时流量监控，展示真实出口线路与命中规则"><br><b>120Hz 实时流量与百万日志秒查</b><br><sub>按应用、进程或域名看真实出口、命中规则、延迟与阻断；新增/修改分流规则即时断开存量旧连接；按应用超额告警开关即拨即存。</sub></td>
+    <td width="50%"><img src="docs/images/zh/connections-chain-modal.webp" alt="重设计的可视化两跳链式代理弹窗：可搜索跳点选择、三跳拓扑卡与协议栈预检"><br><b>分组工作台与可视化两跳链式代理</b><br><sub>自定义分组分区、三阶段流式体检与全新链式代理弹窗——可搜索前置/落地跳点、三跳拓扑卡、一键预检与防手写 <code>detour</code>。</sub></td>
+    <td width="50%"><img src="docs/images/zh/traffic.webp" alt="重设计的 120fps 四栏日间流量监控列表：应用、域名、系统与 DNS、异常分栏"><br><b>120fps 四栏流量监控与百万日志秒查</b><br><sub>白色日间 4 栏遥测列表覆盖应用、域名、系统与 DNS、异常，接入真实 SQLite 归因、路由决策胶囊与延迟；修改规则即时断开存量旧连接。</sub></td>
   </tr>
 </table>
 

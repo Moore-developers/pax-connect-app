@@ -59,7 +59,7 @@ Most desktop proxies wrap Electron or WebViews, sit at 300–600+ MB idle RAM, a
 
 - **macOS `pf` physical-NIC bypass guard:** Hot-toggleable firewall anchor blocks public traffic and DNS slipping around TUN, paired with IPv6 AAAA blocking, DoT-853 takeover, and WebRTC STUN protection.
 - **Three-tier frosted-light updates, zero proxy drop:** `pax-engine` carries an independent fingerprint so UI, AI, and MCP updates swap silently via a 10s glass pill & editorial popover — **no password prompt, no dropped connections**.
-- **Window-close memory reclamation:** Closing the window tears down the AppKit view tree, closes read-only SQLite handles, and hides the Dock icon — leaving only the menu bar and `pax-engine`.
+- **Window-close memory reclamation:** Closing the window tears down the AppKit view tree, hides the Dock icon, and quietly hands off to a `--menubar-only` process — dropping App footprint to **~18 MB** (**~48–76 MB** total with `pax-engine`).
 - **Zero-YAML workflow:** Direct import for Clash/Mihomo YAML, `sing-box` JSON, Base64 subscriptions, and VLESS/REALITY/Hysteria2/VMess/Trojan/AnyTLS/Shadowsocks links.
 
 ## Native performance, built for Apple Silicon
@@ -69,7 +69,7 @@ Measured on Apple M1 (`darwin/arm64`; full methodology and budgets in [`docs/per
 | Metric | Pax Connect | Engineering behind it |
 |---|---|---|
 | **Installer / `.app` size** | <!-- pax:release-size-cell:start -->**23.4 MB DMG · 80.0 MB `.app`**<!-- pax:release-size-cell:end --> | Single Go engine (`pax-engine`) + Swift WMO/ThinLTO + Apple `NIOTS` (zero BoringSSL) + ULMO LZMA |
-| **Idle CPU & daemon RAM** | **App 0.0% · Engine 0.1% CPU · ~115 MB** | Native `/usr/lib/libsqlite3.dylib` + pure C UDFs + window-destroy heap reclamation |
+| **Idle CPU & RAM** | **App 0.0% · Engine 0.1% CPU · 48–76 MB bg / 110–155 MB open** | `--menubar-only` quiet handoff (App **~18 MB**), zero-`IOSurface` `CALayer` tables, `mmap` i18n, native `libsqlite3` |
 | **Proxy toggle & routing** | **0.22 ms** (**1,600×** faster) | Zero-subprocess `SCPreferences` / `SCDynamicStore` / `PF_ROUTE` + pure Socket Activation |
 | **1M-row logs & 120Hz UI** | **< 15 ms tab switch · < 1 ms AI sessions** | `4 KB live.shm` + read-only SQLite WAL mmap (materialized session caches) + 120Hz GPU charts |
 | **Local MCP hot path** | **0.12 ms · 10 core tools** | Persistent Unix socket HTTP/2 pool, zero subprocesses, zero `sing-box`/`grpc-go` deps |
@@ -115,8 +115,8 @@ Measured on Apple M1 (`darwin/arm64`; full methodology and budgets in [`docs/per
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/en/connections.webp" alt="Redesigned grouped routes table with streaming tests and gradient dual-segment today-traffic bars"><br><b>Grouped routes, 3-stage tests &amp; 2-hop chains</b><br><sub>Custom group sections, inline assignment, 3-stage streaming checks (latency / dual-stack exit / speed), gradient dual-segment today-traffic bars, and 1-click relay → residential chaining.</sub></td>
-    <td width="50%"><img src="docs/images/en/traffic.webp" alt="120Hz per-app traffic monitor with active exit route, matched rule, and latency"><br><b>120Hz per-app traffic &amp; 1M-row logs</b><br><sub>Inspect real exit route, matched rule, latency, and blocks per app/process/domain. Editing any rule immediately closes stale sockets; auto-saving traffic alerts notify on per-app spikes.</sub></td>
+    <td width="50%"><img src="docs/images/en/connections-chain-modal.webp" alt="Redesigned 2-hop chained proxy sheet with searchable hop pickers, 3-hop topology cards, and preflight diagnostics over grouped routes"><br><b>Grouped routes &amp; visual 2-hop proxy chains</b><br><sub>Custom group sections, 3-stage streaming checks, and a redesigned Create/Edit chain sheet with searchable hop pickers, 3-hop topology cards, and live preflight diagnostics — zero hand-written <code>detour</code>.</sub></td>
+    <td width="50%"><img src="docs/images/en/traffic.webp" alt="Redesigned 4-column daylight 120fps traffic monitor across App, Domain, System &amp; DNS, and Anomalies"><br><b>120fps 4-column traffic &amp; 1M-row logs</b><br><sub>Daylight 4-column telemetry across App, Domain, System &amp; DNS, and Anomalies with real SQLite attribution, route badges, latency, and instant stale-socket teardown on rule edits.</sub></td>
   </tr>
 </table>
 
