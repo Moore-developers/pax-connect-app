@@ -4,7 +4,7 @@ import PaxUI
 
 extension RoutingWorkbenchStore {
   convenience init(telemetry: TelemetryStore) {
-    self.init(session: WorkbenchDemoStore(), backendAvailable: false, initialPeriod: .day)
+    self.init(session: nil, backendAvailable: false, initialPeriod: .day)
     self.telemetry = telemetry
     seedFromDiskWarmSnapshot()
   }
@@ -39,7 +39,7 @@ extension RoutingWorkbenchStore {
       return telemetry.trafficAvailable ? nil : context.text("traffic_details.37d4c165ac")
     }
     if !backendAvailable { return context.text("traffic_details.9ca94ce061") }
-    switch session.scenario {
+    switch session?.scenario {
     case .loading: return context.text("traffic_details.b4b50b0fcd")
     case .trafficMissing: return context.text("traffic_details.8007bd0ca0")
     case .trafficFailed: return context.text("traffic_details.9372284a20")
@@ -55,12 +55,12 @@ extension RoutingWorkbenchStore {
     }
     if !backendAvailable { return context.text("traffic_details.9fe5b39e0d") }
     var messages: [String] = []
-    if session.scenario == .disconnected {
+    if session?.scenario == .disconnected {
       messages.append(context.text("traffic_details.c001e7639f") + TrafficFormatting.time(now))
     }
     if scene == .incomplete { messages.append(context.text("traffic_details.f73b1108b2")) }
     if !messages.isEmpty { return messages.joined(separator: "\n") }
-    if session.scenario == .degraded { return context.text("traffic_details.09907f14c1") }
+    if session?.scenario == .degraded { return context.text("traffic_details.09907f14c1") }
     return ""
   }
   func loadMoreLive() {
@@ -104,8 +104,8 @@ extension RoutingWorkbenchStore {
     }
     var filter = TrafficFilter()
     filter.limit = UInt32(livePageLimit)
-    filter.dimension = ["application", "domain", "system"][dimension.rawValue]
-    filter.direction = ["all", "proxy", "direct"][direction.rawValue]
+    filter.dimension = dimension.wireName
+    filter.direction = ["all", "proxy", "direct"][min(2, direction.rawValue)]
     filter.window = period.window
     filter.search = search
     filter.groupApplications = dimension == .application

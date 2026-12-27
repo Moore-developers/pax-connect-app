@@ -43,6 +43,10 @@ final class TrafficTabCacheState {
     guard let telemetry else { return }
     Self.sharedCaches.removeValue(forKey: ObjectIdentifier(telemetry))
   }
+
+  static func clearAllSharedCaches() {
+    sharedCaches.removeAll(keepingCapacity: false)
+  }
 }
 
 extension RoutingWorkbenchStore {
@@ -115,7 +119,7 @@ extension RoutingWorkbenchStore {
     let curDim = dimension
     var filter = TrafficFilter()
     filter.window = "today"
-    filter.dimension = ["application", "domain", "system"][curDim.rawValue]
+    filter.dimension = curDim.wireName
     filter.direction = ["all", "proxy", "direct"][direction.rawValue]
     filter.limit = UInt32(max(livePageLimit, 15))
     if let page = PaxTrafficReadStore.shared.queryTrafficPageSync(
@@ -264,7 +268,7 @@ extension RoutingWorkbenchStore {
         else { return }
         var filter = TrafficFilter()
         filter.limit = limit
-        filter.dimension = ["application", "domain", "system"][dim.rawValue]
+        filter.dimension = dim.wireName
         filter.direction = ["all", "proxy", "direct"][dir.rawValue]
         filter.window = per.window
         filter.search = ""

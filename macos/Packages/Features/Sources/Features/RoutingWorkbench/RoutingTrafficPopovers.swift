@@ -118,8 +118,8 @@ enum RoutingTrafficPopovers {
       }
       let dotColor =
         item.direction == "proxy"
-        ? PaxTheme.DashboardColor.greenLabel
-        : PaxTheme.Color.warning
+        ? PaxTheme.Telemetry.proxyBarStart
+        : PaxTheme.Telemetry.directBarStart
       breakdownRows.append(
         PaxPopoverCard.breakdownRow(
           dotColor: dotColor, title: name, value: value, share: share, highlighted: index == 0))
@@ -163,7 +163,7 @@ enum RoutingTrafficPopovers {
     ]
     let rows = summary.tooltipLines.prefix(6).enumerated().map { index, name in
       let dotColor =
-        name == directLabel ? PaxTheme.Color.warning : PaxTheme.DashboardColor.greenLabel
+        name == directLabel ? PaxTheme.Telemetry.directBarStart : PaxTheme.Telemetry.proxyBarStart
       return PaxPopoverCard.breakdownRow(
         dotColor: dotColor, title: name, value: "", share: "", highlighted: index == 0)
     }
@@ -266,5 +266,57 @@ enum RoutingTrafficPopovers {
 
     return PaxPopoverCard.adaptiveContainer(
       views: views, spacing: 10, minWidth: 230, maxWidth: 380)
+  }
+
+  static func latency(for row: PaxCore.TrafficRow, context: PresentationContext) -> NSView? {
+    let isEN = context.language == .english
+    let p50 = row.p50MS
+    let p95 = row.p95MS
+    let latest =
+      row.latencyKnown && row.latestLatencyMS > 0
+      ? row.latestLatencyMS : (row.recentResponses.last?.milliseconds ?? 0)
+    guard p50 > 0 || p95 > 0 || latest > 0 || row.failedCount > 0 || row.blockedCount > 0 else {
+      return nil
+    }
+    func fmt(_ ms: UInt64) -> String {
+      guard ms > 0 else { return "—" }
+      if ms >= 1000 { return String(format: "%.2f s", Double(ms) / 1000.0) }
+      return "\(ms) ms"
+    }
+    let sampleCount = max(Int(row.validLatencyCount), row.recentResponses.count)
+    let subtitle =
+      sampleCount > 0
+      ? (isEN ? "\(sampleCount) samples" : "近 \(sampleCount) 次有效样本")
+      : (isEN ? "Connection timing" : "连接建立耗时")
+    var views: [NSView] = [
+      PaxPopoverCard.header(
+        title: isEN ? "Latency Distribution" : "连接建立延迟分布",
+        subtitle: subtitle)
+    ]
+    let metrics: [PaxPopoverCard.MetricItem] = [
+      .init(label: isEN ? "Median" : "典型延迟", value: fmt(p50 > 0 ? p50 : latest)),
+      .init(label: isEN ? "High" : "高位延迟", value: fmt(p95)),
+      .init(label: isEN ? "Latest" : "最近一次", value: fmt(latest)),
+    ]
+    views.append(PaxPopoverCard.metricStrip(metrics))
+    if row.failedCount > 0 || row.blockedCount > 0 {
+      let timeouts = row.failedCount > row.blockedCount ? row.failedCount - row.blockedCount : 0
+      var parts: [String] = []
+      if timeouts > 0 {
+        parts.append(isEN ? "\(timeouts) failed" : "\(timeouts) 次失败/超时")
+      }
+      if row.blockedCount > 0 {
+        parts.append(isEN ? "\(row.blockedCount) blocked" : "\(row.blockedCount) 次策略阻断")
+      }
+      views.append(PaxPopoverCard.note(parts.joined(separator: " · ")))
+    } else {
+      views.append(
+        PaxPopoverCard.note(
+          isEN
+            ? "Table displays typical median latency so isolated spikes do not cause false alarms."
+            : "主表默认展示中位延迟，避免单次偶发抖动引起误判。"))
+    }
+    return PaxPopoverCard.adaptiveContainer(
+      views: views, spacing: 10, minWidth: 230, maxWidth: 340)
   }
 }

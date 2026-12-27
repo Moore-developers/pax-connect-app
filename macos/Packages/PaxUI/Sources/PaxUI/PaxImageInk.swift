@@ -13,6 +13,9 @@ import AppKit
   }
   private static let cache = NSMapTable<NSImage, Cached>(
     keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
+  static func trimMemory() {
+    cache.removeAllObjects()
+  }
   static func normalized(_ source: NSImage, pixels: Int = 64) -> NSImage {
     if let saved = cache.object(forKey: source), saved.pixels == pixels { return saved.image }
 

@@ -64,6 +64,8 @@ extension RoutingWorkbenchStore {
     case .system:
       activeRows = digest.topSystems
       activeTotal = digest.totalSystems
+    case .anomaly:
+      return
     }
     var activePage = makeDigestPage(
       dimension: dimension, rows: activeRows, totalCount: activeTotal, digest: digest,

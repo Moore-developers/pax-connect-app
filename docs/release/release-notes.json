@@ -2,6 +2,44 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.4.0",
+      "date": "2026-12-27",
+      "zh": {
+        "headline": "全栈内存深度瘦身与关窗静默菜单栏换班（App 关窗降至 ~14–18 MB），重设计 120fps 四栏流量监控与链式代理弹窗，修复浮层穿透并精简关于页双卡布局",
+        "highlights": [
+          {
+            "title": "全栈内存深度瘦身与关窗静默换班",
+            "detail": "语言包迁至零脏页只读 mmap 二进制表，离屏页按窗口可见性自动卸载 Liquid Glass 并立即收缩 SQLite 读缓存，数据行与表头全面改为零 IOSurface 纯 CALayer 渲染，同步预光栅化 SF Symbol 模板并修复 IOKit 句柄泄漏；新增 --menubar-only 关窗静默自重启换班（独立 root 与免密模式均生效），关窗后 App 物理内存直降至 ~14–18 MB，零动效与功能损失。"
+          },
+          {
+            "title": "120fps 四栏流量监控列表与链式代理弹窗重设计",
+            "detail": "将首页与流量监控重设计为白色日间 4 栏遥测列表（应用 / 域名 / 系统与 DNS / 异常），接入真实 SQLite DNS 与应用归因、丝滑 120fps 滚动数字与行位移微动效；统一新建/编辑链式代理弹窗，新增可搜索跳点选择器、三跳拓扑卡、前置就绪预检与单组独占分组菜单。"
+          },
+          {
+            "title": "浮层穿透彻底修复、关于页 50/50 监控卡与 MCPB 打包",
+            "detail": "新增全局模态浮层隔离守卫，根治模态弹窗展开时底层悬浮卡片与气泡穿透遮挡的问题；关于页移除网络监控卡，将 CPU 与内存调整为 50/50 平铺双卡；新增 MCPB 安装包产物与 Official MCP Registry 自动同步。"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Deep memory overhaul with quiet menubar-only handoff (~14–18 MB closed-window App footprint), redesigned 120fps 4-column telemetry & chained proxy sheets, hover-overlay bleed fix, and 50/50 About health cards",
+        "highlights": [
+          {
+            "title": "Deep Memory Overhaul & Quiet Menubar-Only Handoff",
+            "detail": "Moved bundled localization packs to zero-dirty read-only mmap tables, gated Liquid Glass views on window visibility, shrank SQLite read caches immediately on tab switch, converted table rows and headers to zero-IOSurface pure CALayer rendering, pre-rasterized SF Symbol templates, and fixed IOKit ownership leaks. Added --menubar-only quiet self-relaunch handoff on window close (for both privileged and unprivileged modes), cutting closed-window App physical footprint down to ~14–18 MB with zero visual or feature regressions."
+          },
+          {
+            "title": "120fps 4-Column Telemetry List & Redesigned Chained Proxy Sheets",
+            "detail": "Redesigned the Overview and Traffic Workbench into a crisp 4-column daylight telemetry list (App, Domain, System & DNS, Anomaly) backed by real SQLite attribution and 120fps rolling counters/row motion; unified Create/Edit chained proxy sheets with searchable hop pickers, 3-hop topology cards, preflight diagnostics, and exclusive single-group menus."
+          },
+          {
+            "title": "Modal Hover-Overlay Isolation, 50/50 About Health Cards & MCPB Packaging",
+            "detail": "Added a global modal overlay guard that eliminates hover tooltips and popovers bleeding over active modal sheets; simplified the About telemetry bar by removing the network card and laying out CPU and Memory cards 50/50 side-by-side; added MCPB bundle packaging and Official MCP Registry publishing."
+          }
+        ]
+      }
+    },
+    {
       "version": "2.3.0",
       "date": "2026-12-26",
       "zh": {

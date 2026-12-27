@@ -56,4 +56,18 @@ struct SystemPerformanceSamplerTests {
     #expect(s2.daemonCPUHistory.count == 2)
     #expect(s2.daemonMemoryMBHistory.count == 2)
   }
+
+  @Test("释放温度采样客户端后可再次正常采样")
+  func releaseThermalReaderAndResample() {
+    let sampler = SystemPerformanceSampler()
+    let (rx, tx) = sampler.sampleNetworkThroughput()
+    #expect(rx >= 0 && tx >= 0)
+    for _ in 0..<5 {
+      let snap = sampler.sample()
+      #expect(snap.appMemoryBytes > 0)
+    }
+    sampler.releaseThermalReader()
+    let after = sampler.sample()
+    #expect(after.appMemoryBytes > 0)
+  }
 }

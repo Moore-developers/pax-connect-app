@@ -3,13 +3,24 @@ import PaxCore
 
 extension RoutingWorkbenchStore {
   enum Dimension: Int, CaseIterable {
-    case application, domain, system
+    case application, domain, system, anomaly
     var title: String { title(context: .chinese) }
     func title(context: PresentationContext) -> String {
-      [
-        context.text("traffic_details.63c73c4730"), context.text("traffic_details.2229524311"),
-        context.text("traffic_details.360c4bd731"),
-      ][rawValue]
+      let isEN = context.language == .english
+      switch self {
+      case .application: return isEN ? "App" : "应用"
+      case .domain: return isEN ? "Domain" : "域名"
+      case .system: return isEN ? "System & DNS" : "系统与 DNS"
+      case .anomaly: return isEN ? "Anomalies" : "异常"
+      }
+    }
+    var wireName: String {
+      switch self {
+      case .application: return "application"
+      case .domain: return "domain"
+      case .system: return "system"
+      case .anomaly: return "anomaly"
+      }
     }
   }
   enum Period: Int, CaseIterable {

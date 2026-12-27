@@ -364,6 +364,24 @@ extension RoutingTrafficList {
     }
   }
 
+  /// 悬停快捷切规则入口（域名行一键「直连 / 代理」）。
+  func applyInlineQuickRoute(rowID: String, destination: RoutingWorkbenchStore.Destination) {
+    guard store.telemetry != nil, let fact = factForRow(rowID) else { return }
+    let target = fact.objectID.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !target.isEmpty, fact.kind != "dns", target != "unattributed" else { return }
+    let method = Self.inferredMethod(
+      dimension: store.dimension, fact: fact, target: target, applications: store.applications)
+    let isEN = context.language == .english
+    let destLabel: String =
+      destination == .direct ? (isEN ? "Direct" : "直连") : (isEN ? "Proxy" : "代理")
+    let payload = QuickRouteMenuPayload(
+      rowID: rowID, displayName: fact.name.isEmpty ? target : fact.name,
+      method: method, target: target, action: .setDestination(destination, destLabel))
+    let synthetic = NSMenuItem()
+    synthetic.representedObject = payload
+    applyQuickRouteMenuItem(synthetic)
+  }
+
   private static func inferredMethod(
     dimension: RoutingWorkbenchStore.Dimension,
     fact: TrafficRow,
@@ -376,12 +394,13 @@ extension RoutingTrafficList {
       return .domainSuffix
     case .system:
       return .process
-    case .application:
+    case .application, .anomaly:
+      if fact.sourceKind == "domain" || fact.kind == "domain" || looksLikeWebDomain(target) {
+        return .domainSuffix
+      }
+      if fact.sourceKind == "system" { return .process }
       if applications.contains(where: { $0.id.caseInsensitiveCompare(target) == .orderedSame }) {
         return .application
-      }
-      if fact.kind == "domain" || looksLikeWebDomain(target) {
-        return .domainSuffix
       }
       return .application
     }

@@ -2,10 +2,9 @@ import AppKit
 import PaxCore
 import PaxUI
 
-/// Consolidated 3-card real-time system health grid:
+/// Consolidated 2-card real-time system health grid (50/50 side-by-side):
 /// 1. Pax CPU Usage (App UI + Proxy Engine dual curve, chip temp pill, whole-Mac CPU context)
 /// 2. Physical Memory (App UI + Proxy Engine dual phys_footprint curve, host RAM share, 48s peak)
-/// 3. Live Network (download + upload dual curve, physical NIC, 48s peak)
 @MainActor
 final class AboutPerformanceGridView: NSView {
   private let cpuCard = AboutTelemetryCardView(rowColors: [
@@ -18,11 +17,6 @@ final class AboutPerformanceGridView: NSView {
     (PaxTheme.DashboardColor.green, .circle),
     (.tertiaryLabelColor, .ring),
   ])
-  private let netCard = AboutTelemetryCardView(rowColors: [
-    (PaxTheme.Color.accent, .circle),
-    (PaxTheme.DashboardColor.green, .circle),
-    (.tertiaryLabelColor, .ring),
-  ])
 
   private let grid = NSStackView()
   private var stackedWidthConstraints: [NSLayoutConstraint] = []
@@ -30,7 +24,7 @@ final class AboutPerformanceGridView: NSView {
   private var lastSnapshot: SystemPerformanceSnapshot?
   private var lastContext: PresentationContext = .chinese
 
-  private static let compactBreakpoint: CGFloat = 740
+  private static let compactBreakpoint: CGFloat = 560
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -39,8 +33,8 @@ final class AboutPerformanceGridView: NSView {
     grid.alignment = .top
     grid.spacing = PaxTheme.Spacing.medium
     grid.translatesAutoresizingMaskIntoConstraints = false
-    for card in [cpuCard, memCard, netCard] { grid.addArrangedSubview(card) }
-    stackedWidthConstraints = [cpuCard, memCard, netCard].map {
+    for card in [cpuCard, memCard] { grid.addArrangedSubview(card) }
+    stackedWidthConstraints = [cpuCard, memCard].map {
       $0.widthAnchor.constraint(equalTo: grid.widthAnchor)
     }
     addSubview(grid)
@@ -73,7 +67,7 @@ final class AboutPerformanceGridView: NSView {
   }
 
   private func wireInteractions() {
-    // Hovering CPU / Memory / Network series rows highlights the corresponding curve on the chart.
+    // Hovering CPU / Memory series rows highlights the corresponding curve on the chart.
     cpuCard.rows[0].onHoverChange = { [weak self] h in
       self?.cpuCard.chart.highlightedSeriesIndex = h ? 0 : nil
     }
@@ -85,12 +79,6 @@ final class AboutPerformanceGridView: NSView {
     }
     memCard.rows[1].onHoverChange = { [weak self] h in
       self?.memCard.chart.highlightedSeriesIndex = h ? 1 : nil
-    }
-    netCard.rows[0].onHoverChange = { [weak self] h in
-      self?.netCard.chart.highlightedSeriesIndex = h ? 0 : nil
-    }
-    netCard.rows[1].onHoverChange = { [weak self] h in
-      self?.netCard.chart.highlightedSeriesIndex = h ? 1 : nil
     }
   }
 
@@ -127,36 +115,18 @@ final class AboutPerformanceGridView: NSView {
             valueText: TrafficFormatting.bytes(daemonBytes)),
         ])
     }
-
-    netCard.chart.multiHoverFormatter = { [weak self] idx, count, values in
-      let ctx = self?.lastContext ?? .chinese
-      let rx = max(0, values.indices.contains(0) ? values[0] : 0) * 1024.0
-      let tx = max(0, values.indices.contains(1) ? values[1] : 0) * 1024.0
-      return PaxLiveTrendMultiHoverInfo(
-        title: Self.agoText(idx: idx, count: count, context: ctx),
-        entries: [
-          PaxLiveTrendHoverEntry(
-            color: PaxTheme.Color.accent, label: ctx.text("about.perf.net_down"),
-            valueText: Self.rateText(rx)),
-          PaxLiveTrendHoverEntry(
-            color: PaxTheme.DashboardColor.green, label: ctx.text("about.perf.net_up"),
-            valueText: Self.rateText(tx)),
-        ])
-    }
   }
 
   func apply(_ snap: SystemPerformanceSnapshot, context: PresentationContext) {
     lastContext = context
     setIf(cpuCard.titleLabel, context.text("about.perf.cpu_short"))
     setIf(memCard.titleLabel, context.text("about.perf.memory_short"))
-    setIf(netCard.titleLabel, context.text("about.perf.net_short"))
 
     guard lastSnapshot != snap else { return }
     lastSnapshot = snap
 
     renderCPU(snap, context: context)
     renderMemory(snap, context: context)
-    renderNetwork(snap, context: context)
   }
 
   private func renderCPU(_ snap: SystemPerformanceSnapshot, context ctx: PresentationContext) {
@@ -273,51 +243,6 @@ final class AboutPerformanceGridView: NSView {
     memCard.chart.update(series: series, minScale: 16, baselineZero: false)
   }
 
-  private func renderNetwork(_ snap: SystemPerformanceSnapshot, context: PresentationContext) {
-    let rx = max(0, snap.rxBytesPerSec)
-    let tx = max(0, snap.txBytesPerSec)
-    let total = rx + tx
-    let peakRx = max(rx, (snap.rxKBpsHistory.max() ?? 0) * 1024.0)
-    let peakTx = max(tx, (snap.txKBpsHistory.max() ?? 0) * 1024.0)
-
-    setIf(netCard.primaryMetric, Self.rateText(total))
-    setIf(netCard.secondaryMeta, context.text("about.perf.net_nic"))
-
-    let active = total >= 1024
-    setIf(
-      netCard.eyebrowMeta,
-      context.text(active ? "about.perf.state_active" : "about.perf.state_idle"))
-    netCard.eyebrowMeta.textColor = active ? PaxTheme.DashboardColor.green : .secondaryLabelColor
-
-    netCard.rows[0].configure(
-      color: PaxTheme.Color.accent,
-      shape: .circle,
-      title: context.text("about.perf.net_down"),
-      valueText: Self.rateText(rx))
-    netCard.rows[1].configure(
-      color: PaxTheme.DashboardColor.green,
-      shape: .circle,
-      title: context.text("about.perf.net_up"),
-      valueText: Self.rateText(tx))
-    netCard.rows[2].configure(
-      color: .tertiaryLabelColor,
-      shape: .ring,
-      title: context.text("about.perf.peak_label"),
-      valueText: context.text(
-        "about.perf.net_peak_short",
-        ["down": Self.rateText(peakRx), "up": Self.rateText(peakTx)]),
-      muted: true)
-
-    netCard.chart.update(
-      series: [
-        PaxLiveTrendSeries(
-          values: snap.rxKBpsHistory, color: PaxTheme.Color.accent, fillArea: true),
-        PaxLiveTrendSeries(
-          values: snap.txKBpsHistory, color: PaxTheme.DashboardColor.green, fillArea: false),
-      ],
-      minScale: 32, baselineZero: true)
-  }
-
   private static func engineTooltip(
     _ snap: SystemPerformanceSnapshot, context ctx: PresentationContext
   ) -> String? {
@@ -346,12 +271,6 @@ final class AboutPerformanceGridView: NSView {
     return ago == 0
       ? context.text("about.perf.hover_now")
       : context.text("about.perf.hover_ago", ["seconds": "\(ago)"])
-  }
-
-  private static func rateText(_ bytesPerSec: Double) -> String {
-    let clamped = max(0, bytesPerSec)
-    if clamped < 1024 { return "\(Int(clamped)) B/s" }
-    return TrafficFormatting.bytes(UInt64(clamped)) + "/s"
   }
 
   private func setIf(_ label: NSTextField, _ value: String) {

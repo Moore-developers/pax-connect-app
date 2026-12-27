@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import PaxCore
+import PaxUI
 
 extension WorkbenchShellViewController {
   func releaseHeavyTab(_ idx: Int) {
@@ -14,6 +15,7 @@ extension WorkbenchShellViewController {
     if idx == 4 {
       _onboardingUsage?.contentRefreshers.removeAll(keepingCapacity: false)
       _onboardingUsage = nil
+      onboardingData?.trimOffscreenPayload()
     }
     if idx == 5 { _settings = nil }
   }
@@ -23,13 +25,29 @@ extension WorkbenchShellViewController {
   /// 轻量 Store 数据与快照缓存保持常暖，切回只需原地重建视图。
   func releaseOtherHeavyTabs(except selectedIndex: Int) {
     var releasedAny = false
+    var releasedIndices: [Int] = []
     for idx in [1, 2, 3, 4, 5, 6] where idx != selectedIndex {
       if lazyTabs[idx]?.content != nil {
         releaseHeavyTab(idx)
+        releasedIndices.append(idx)
         releasedAny = true
       }
     }
     if releasedAny {
+      PaxIcon.trimIfNeeded(limit: 96)
+    }
+    let closeTraffic = selectedIndex != 0 && selectedIndex != 2
+    let closeLogs = releasedIndices.contains(3) || (selectedIndex != 3 && selectedIndex != 0)
+    let closeAI = releasedIndices.contains(4) || (selectedIndex != 4 && selectedIndex != 0)
+    if closeTraffic || closeLogs || closeAI {
+      Task.detached(priority: .utility) {
+        if closeTraffic { await PaxTrafficReadStore.shared.close() }
+        if closeLogs { await PaxLogsReadStore.shared.close() }
+        if closeAI { await PaxAIUsageReadStore.shared.close() }
+      }
+    }
+    if releasedAny {
+      CATransaction.flush()
       malloc_zone_pressure_relief(nil, 0)
     }
   }
@@ -58,6 +76,14 @@ extension WorkbenchShellViewController {
       if !windowHidden && idx == activeIndex { continue }
       releaseHeavyTab(idx)
     }
+    if windowHidden {
+      dashboard.analysisList.releaseOffscreenRows()
+      TrafficTabCacheState.clearAllSharedCaches()
+      TelemetryIdentityCell.trimSymbolCache()
+      AIClientMark.trimMemory()
+      AISessionClaudeConfig.trimCache()
+      PaxUICaches.trimMemory()
+    }
     Task.detached(priority: .utility) {
       await PaxAIUsageReadStore.shared.shrinkMemory()
       await PaxTrafficReadStore.shared.shrinkMemory()
@@ -76,6 +102,12 @@ extension WorkbenchShellViewController {
     tooltip.close()
     objectIcons.trimMemory()
     clipboardMonitor.detach()
+    dashboard.analysisList.releaseOffscreenRows()
+    TrafficTabCacheState.clearAllSharedCaches()
+    TelemetryIdentityCell.trimSymbolCache()
+    AIClientMark.trimMemory()
+    AISessionClaudeConfig.trimCache()
+    PaxUICaches.trimMemory()
     dashboard.teardownForWindowClose()
     onPresentationChange = nil
     navigation.onNavigate = nil

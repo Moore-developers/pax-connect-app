@@ -7,7 +7,7 @@ import PaxUI
 @MainActor
 @Observable public final class WorkbenchObjectIcons {
   enum Kind: String, Hashable { case application, domain, ip }
-  private struct Key: Hashable {
+  struct Key: Hashable {
     let kind: Kind
     let id: String
     let name: String
@@ -38,8 +38,8 @@ import PaxUI
   private var seenInvalidation: UInt64 = 0
   let telemetry: TelemetryStore?
   private let catalog: ObjectIconCatalog
-  private let customApplicationIcon: (@MainActor (String, String) -> NSImage?)?
-  private let appIconEngine = AppIconEngine()
+  let customApplicationIcon: (@MainActor (String, String) -> NSImage?)?
+  let appIconEngine = AppIconEngine()
   private let siteAtlas: SiteIconAtlasReader?
   @ObservationIgnored private var pendingBatchHosts: Set<String> = []
   @ObservationIgnored private var batchFlushTask: Task<Void, Never>?
@@ -64,7 +64,7 @@ import PaxUI
   }
 
   /// 统一主域归一：非合法域名（如 "仅记录 IP（域名未识别）"）返回 nil。
-  private func canonicalDomain(_ raw: String) -> String? {
+  func canonicalDomain(_ raw: String) -> String? {
     DomainIconCanonicalizer.canonicalDomain(for: raw)
   }
 
@@ -132,7 +132,7 @@ import PaxUI
     "\(key.kind.rawValue)\u{0}\(key.id)\u{0}\(key.name)" as NSString
   }
 
-  private func insertCache(key: Key, image: NSImage) {
+  func insertCache(key: Key, image: NSImage) {
     let cost = max(4096, Int(image.size.width * image.size.height) * 16)
     cache.setObject(image, forKey: Self.cacheStringKey(key), cost: cost)
   }

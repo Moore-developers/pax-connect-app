@@ -197,7 +197,7 @@ final class RoutingWorkbenchStore {
   var trafficReadMessage = RetainedProductMessage(original: "")
   var liveGeneration: UInt64 = 0
   let backendAvailable: Bool
-  let session: WorkbenchDemoStore
+  let session: WorkbenchDemoStore?
   var applications: [Application]
   private(set) var tab: Tab = .traffic
   private(set) var dimension: Dimension = .application
@@ -215,7 +215,7 @@ final class RoutingWorkbenchStore {
   var packageMessageText: ProductText? = nil
 
   init(
-    session: WorkbenchDemoStore, now: Date = Date(), connections: [Connection]? = nil,
+    session: WorkbenchDemoStore?, now: Date = Date(), connections: [Connection]? = nil,
     applications: [Application]? = nil, backendAvailable: Bool = true,
     initialPeriod: Period = .minute
   ) {
@@ -224,9 +224,9 @@ final class RoutingWorkbenchStore {
     self.period = initialPeriod
     self.now = now
     self.applications = backendAvailable ? (applications ?? Self.demoApplications) : []
-    self.connections =
-      backendAvailable ? (connections ?? Self.demoConnections(session: session, now: now)) : []
-    packages = backendAvailable ? Self.demoPackages(session: session) : []
+    self.connections = backendAvailable
+      ? (connections ?? session.map { Self.demoConnections(session: $0, now: now) } ?? []) : []
+    packages = backendAvailable ? session.map(Self.demoPackages) ?? [] : []
   }
   func perform(_ intent: Intent) {
     if telemetry != nil, performLibraryIntent(intent) { return }
@@ -317,15 +317,15 @@ final class RoutingWorkbenchStore {
     if let telemetry {
       return telemetry.routingLibraryAvailable && libraryRevision > 0 && !libraryBusy
     }
-    return backendAvailable && session.scenario != .disconnected
+    return backendAvailable && session?.scenario != .disconnected
   }
   var visibleRows: [TrafficRow] {
     if telemetry != nil { return livePage.items.compactMap { liveRow(id: $0.id) } }
-    guard dataMessage == nil, session.scenario != .empty else { return [] }
+    guard let s = session, dataMessage == nil, s.scenario != .empty else { return [] }
     let lower = now.addingTimeInterval(-period.seconds)
     var current = connections.filter { $0.started <= now && ($0.ended ?? now) >= lower }
-    if session.scenario == .few { current = Array(current.prefix(2)) }
-    if session.scenario == .dense {
+    if s.scenario == .few { current = Array(current.prefix(2)) }
+    if s.scenario == .dense {
       current += current.prefix(20).enumerated().map { index, original in
         Connection(
           id: "dense-\(index)", applicationID: nil, process: "process-\(index)",
@@ -346,9 +346,9 @@ final class RoutingWorkbenchStore {
     let groups = Dictionary(grouping: current) { connection in
       let identity: String
       switch dimension {
-      case .application: identity = connection.applicationID ?? "unknown:" + connection.process
       case .domain: identity = connection.domain ?? "unknown:" + connection.ip
       case .system: identity = connection.process
+      default: identity = connection.applicationID ?? "unknown:" + connection.process
       }
       if dimension == .application {
         return "\(dimension.rawValue)|\(identity)"
@@ -368,17 +368,17 @@ final class RoutingWorkbenchStore {
       let name: String
       let symbol: String
       switch dimension {
-      case .application:
-        name = application?.name ?? (session.isEnglish ? "Unrecognized Process" : "未识别进程")
-        symbol =
-          ["safari": "safari", "telegram": "paperplane", "store": "bag"][application?.id ?? ""]
-          ?? "app"
       case .domain:
         name = first.domain ?? "未知域名"
         symbol = "globe"
       case .system:
         name = first.process
         symbol = "gearshape"
+      default:
+        name = application?.name ?? (s.isEnglish ? "Unrecognized Process" : "未识别进程")
+        symbol =
+          ["safari": "safari", "telegram": "paperplane", "store": "bag"][application?.id ?? ""]
+          ?? "app"
       }
       let subtitle = dimension == .application ? first.process : application?.name ?? "应用归属未知"
       let establishment = ordered.filter {
@@ -392,12 +392,12 @@ final class RoutingWorkbenchStore {
       let routeNames = ordered.reduce(into: [String]()) { result, connection in
         let name = TrafficFormatting.actualConnection(
           direction: connection.direction.title, route: connection.routeName,
-          context: session.presentationContext)
+          context: s.presentationContext)
         if !name.isEmpty && !result.contains(name) { result.append(name) }
       }
       let sameDirection = ordered.dropFirst().allSatisfy { $0.direction == first.direction }
       let row = TrafficRow(
-        id: id, name: session.scenario == .longText ? name + " · 长名称与身份展示检查" : name,
+        id: id, name: s.scenario == .longText ? name + " · 长名称与身份展示检查" : name,
         subtitle: subtitle, symbol: symbol, route: routeNames.joined(separator: "\n"),
         direction: sameDirection ? first.direction : .unknown,
         connections: ordered, upload: upload, download: download, establishment: establishment)
@@ -491,7 +491,7 @@ extension RoutingWorkbenchStore {
         url.host != nil,
         url.user == nil, url.password == nil, !draft.source.contains(where: \.isWhitespace)
       else { throw EditError(code: "model_copy.1ee5067a27") }
-      if session.scenario == .failed { throw EditError(code: "model_copy.ea38c7d652") }
+      if session?.scenario == .failed { throw EditError(code: "model_copy.ea38c7d652") }
     }
     let id = draft.id ?? UUID().uuidString
     if let index = packages.firstIndex(where: { $0.id == id }) {

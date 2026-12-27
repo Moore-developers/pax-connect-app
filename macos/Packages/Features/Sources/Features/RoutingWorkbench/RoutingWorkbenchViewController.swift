@@ -19,7 +19,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
   private let tooltip: PaxChartTooltipCoordinator
   private let mode = PaxTabs(["代理", "直连"], style: .mode)
   private let tabs = PaxTabBar(style: .detail)
-  private let dimension = PaxTabs(["应用", "域名", "系统与进程"])
+  private let dimension = PaxTabs(["应用", "域名", "系统与 DNS", "异常"])
   private let direction = PaxTabs(["全部", "代理", "直连"])
   private let search = PaxRouteSearchField()
   private let notice = PaxText.label("", font: PaxTheme.Typography.caption(), secondary: true)
@@ -42,7 +42,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
   private let tableHost = RoutingTrafficHost()
   private let list: RoutingTrafficList
   init(
-    session: WorkbenchDemoStore, tooltip: PaxChartTooltipCoordinator, backendAvailable: Bool = true,
+    session: WorkbenchDemoStore?, tooltip: PaxChartTooltipCoordinator, backendAvailable: Bool = true,
     objectIcons: WorkbenchObjectIcons = WorkbenchObjectIcons(),
     initialPeriod: RoutingWorkbenchStore.Period = .minute
   ) {
@@ -58,10 +58,15 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     let context = interfaceCopy.context
     dimension.apply(
       labels: RoutingWorkbenchStore.Dimension.allCases.map { $0.title(context: context) })
-    direction.apply(labels: [
-      interfaceCopy.text("common.all"), interfaceCopy.text("common.proxy"),
-      interfaceCopy.text("common.direct"),
-    ])
+    direction.apply(
+      labels:
+        store.dimension == .anomaly
+        ? (context.language == .english ? ["All", "Timeouts", "Blocked"] : ["全部", "超时失败", "已阻断"])
+        : [
+          context.language == .english ? "All" : "全部",
+          interfaceCopy.text("common.proxy"),
+          interfaceCopy.text("common.direct"),
+        ])
     tabs.apply(
       [
         .init(id: "traffic", title: interfaceCopy.text("ai_page.overview")),
@@ -78,7 +83,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     refresh: PaxRefresh? = nil
   ) {
     self.init(
-      session: WorkbenchDemoStore(), tooltip: tooltip, backendAvailable: false,
+      session: nil, tooltip: tooltip, backendAvailable: false,
       objectIcons: objectIcons, initialPeriod: .day)
     store.bind(telemetry, connection)
     liveConnection = connection
@@ -169,10 +174,12 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
         ProxyTransitionPresenter.request(from: self, connection: connection, enabled: index == 0)
         return
       }
-      guard let self, self.store.canEdit, (index == 0) != self.store.session.isRunning else {
+      guard let self, self.store.canEdit, let session = self.store.session,
+        (index == 0) != session.isRunning
+      else {
         return
       }
-      self.store.session.perform(.toggleProxy)
+      session.perform(.toggleProxy)
     }
     tabs.apply(
       [
@@ -261,7 +268,6 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
     minimum.isActive = true
     card.contentView = tableHost
     tableHost.bottomAnchor.constraint(equalTo: card.bottomAnchor).isActive = true
-    list.systemTable.isHidden = true
     tableHost.show(list.table)
     list.onOpen = { [weak self] id in self?.showTraffic(id) }
     dnsSummary.onOpen = { [weak self] in
@@ -327,7 +333,7 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
       return
     }
 
-    let modeIndex = (liveConnection?.proxyEnabled ?? store.session.isRunning) ? 0 : 1
+    let modeIndex = (liveConnection?.proxyEnabled ?? store.session?.isRunning ?? false) ? 0 : 1
     let modeEnabled = liveConnection?.canToggleProxy ?? store.canEdit
     if mode.selectedIndex != modeIndex { mode.selectedIndex = modeIndex }
     if mode.isEnabled != modeEnabled { mode.isEnabled = modeEnabled }
@@ -356,41 +362,17 @@ final class RoutingWorkbenchViewController: NSViewController, InterfaceLanguageC
       notice.toolTip = message.isEmpty ? nil : message
     }
     if notice.isHidden != message.isEmpty { notice.isHidden = message.isEmpty }
+    let isEN = interfaceCopy.context.language == .english
+    direction.apply(
+      labels:
+        store.dimension == .anomaly
+        ? (isEN ? ["All", "Timeouts", "Blocked"] : ["全部", "超时失败", "已阻断"])
+        : [isEN ? "All" : "全部", interfaceCopy.text("common.proxy"), interfaceCopy.text("common.direct")])
     tableHost.show(activeTrafficTable)
-    let page = store.livePage
-    let showingDNS = showingTraffic && store.dimension == .system
-    if dnsSummary.isHidden == showingDNS { dnsSummary.isHidden = !showingDNS }
-    if showingDNS {
-      dnsSummary.update(
-        page.dnsSummary,
-        unavailable: store.liveLoading
-          ? self.interfaceCopy.text("interface_detail.c039e85d8a")
-          : store.liveError.isEmpty ? nil : self.interfaceCopy.text("interface_detail.089bd0e27f"),
-        context: interfaceCopy.context)
-    }
-    let showingApplication = showingTraffic && store.dimension == .application
-    let unknown = showingApplication ? page.unknownSource : nil
-    if unknownSource.isHidden != (unknown == nil) { unknownSource.isHidden = unknown == nil }
-    let note =
-      showingApplication
-      ? RoutingWorkbenchStore.subtotalNote(page, context: interfaceCopy.context) : nil
-    if subtotalNote.isHidden != (note == nil) { subtotalNote.isHidden = note == nil }
-    if subtotalNote.stringValue != (note ?? "") {
-      subtotalNote.stringValue = note ?? ""
-      subtotalNote.toolTip = note
-    }
-    footer.isHidden = !showingDNS && note == nil && unknown == nil && message.isEmpty
-    if let unknown {
-      let title =
-        self.interfaceCopy.text(
-          "interface_detail.8c944370ef",
-          [
-            "arg0": String(describing: unknown.connections),
-            "arg1": String(describing: TrafficFormatting.bytes(unknown.upload)),
-            "arg2": String(describing: TrafficFormatting.bytes(unknown.download)),
-          ])
-      if unknownSource.toolTip != title { unknownSource.toolTip = title }
-    }
+    dnsSummary.isHidden = true
+    unknownSource.isHidden = true
+    subtotalNote.isHidden = true
+    footer.isHidden = message.isEmpty
     if store.telemetry != nil {
       if list.render(emptyMessage: list.emptyMessage(unknownSourceBelow: true)) {
         let generation = store.liveGeneration

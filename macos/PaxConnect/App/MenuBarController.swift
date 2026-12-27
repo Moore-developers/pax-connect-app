@@ -23,9 +23,10 @@ final class MenuBarController: NSObject {
 
   private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   private let renderer = MenuBarSpeedImageRenderer()
-  private let updateOverlay = MenuBarUpdateOverlay()
-  private var updateObserverActive = false
-  private var boundUpdateStore: AppUpdateStore?
+  var _updateOverlay: MenuBarUpdateOverlay?
+  var updateObserverActive = false
+  var boundUpdateStore: AppUpdateStore?
+  var isStatusMenuOpen = false
   private var liveShmReader: PaxLiveShmReader?
   private var shmDisplayTimer: DispatchSourceTimer?
   private var consecutiveZeroTicks: Int = 0
@@ -62,6 +63,13 @@ final class MenuBarController: NSObject {
     observeState()
   }
 
+  private func ensureUpdateOverlay() -> MenuBarUpdateOverlay {
+    if let existing = _updateOverlay { return existing }
+    let created = MenuBarUpdateOverlay()
+    _updateOverlay = created
+    return created
+  }
+
   func markTerminating() {
     isTerminating = true
     refreshStatusButton()
@@ -71,7 +79,8 @@ final class MenuBarController: NSObject {
     stopped = true
     updateObserverActive = false
     boundUpdateStore = nil
-    updateOverlay.closeAll()
+    _updateOverlay?.closeAll()
+    _updateOverlay = nil
     NSWorkspace.shared.notificationCenter.removeObserver(self)
     appearanceObservation?.invalidate()
     appearanceObservation = nil
@@ -104,8 +113,19 @@ final class MenuBarController: NSObject {
         self.observeUpdateStore(updateStore)
       }
     }
-    updateOverlay.sync(
-      store: updateStore, statusButton: statusItem.button, context: languageContext())
+    let needsOverlay: Bool = {
+      if _updateOverlay != nil { return true }
+      switch updateStore.state {
+      case .available, .downloading, .verifying, .readyToInstall:
+        return true
+      default:
+        return false
+      }
+    }()
+    if needsOverlay {
+      ensureUpdateOverlay().sync(
+        store: updateStore, statusButton: statusItem.button, context: languageContext())
+    }
   }
 
   private func configureStatusButton() {
@@ -330,10 +350,12 @@ final class MenuBarController: NSObject {
   }
 
   @objc private func openStatusMenu(_ sender: NSStatusBarButton) {
-    if updateOverlay.isPopoverShown {
-      updateOverlay.closeAll()
-    } else {
-      updateOverlay.dismissBannerIfNeeded()
+    if let overlay = _updateOverlay {
+      if overlay.isPopoverShown {
+        overlay.closeAll()
+      } else {
+        overlay.dismissBannerIfNeeded()
+      }
     }
     shmIdleParked = false
     consecutiveZeroTicks = 0
@@ -341,6 +363,8 @@ final class MenuBarController: NSObject {
     syncLiveShmDisplayLoop()
     let menu = buildMenu()
     menu.appearance = NSAppearance(named: .aqua)
+    isStatusMenuOpen = true
+    defer { isStatusMenuOpen = false }
     menu.popUp(
       positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
   }
@@ -516,7 +540,7 @@ final class MenuBarController: NSObject {
     guard !isTerminating, let updateStore = boundUpdateStore, let button = statusItem.button else {
       return
     }
-    updateOverlay.openConfirmationPopover(
+    ensureUpdateOverlay().openConfirmationPopover(
       store: updateStore, statusButton: button, context: languageContext())
   }
 

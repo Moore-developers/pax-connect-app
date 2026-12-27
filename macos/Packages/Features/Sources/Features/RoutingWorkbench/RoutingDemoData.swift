@@ -2,7 +2,7 @@ import Foundation
 
 extension RoutingWorkbenchStore {
   func refreshDemoLanguage() {
-    guard telemetry == nil, backendAvailable else { return }
+    guard telemetry == nil, backendAvailable, let session else { return }
     applications = Self.demoApplications
     connections = Self.demoConnections(session: session, now: now)
     packages = Self.demoPackages(session: session)

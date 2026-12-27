@@ -299,6 +299,22 @@ import PaxClient
     sessions?.trimMemory()
   }
 
+  /// Releases large usage buckets/logs/sessions when switching away from the AI Usage tab
+  /// while keeping tiny `lastUsed` metadata warm for onboarding observation.
+  public func trimOffscreenPayload() {
+    active = nil
+    cancelReads()
+    buckets = []
+    previous = []
+    lifetime = []
+    lifetimeLoaded = false
+    logs = nil
+    bucketsLoaded = false
+    revision = nil
+    observedRevision = nil
+    sessions?.trimMemory()
+  }
+
   private func invalidateData() {
     invalidationVersion &+= 1
     cancelReads()

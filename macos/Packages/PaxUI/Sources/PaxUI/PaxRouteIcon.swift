@@ -81,6 +81,10 @@ public enum PaxRouteIcon {
     return image
   }
 
+  public static func trimMemory() {
+    cache.removeAll(keepingCapacity: false)
+  }
+
   public static func view(_ symbol: String, size: CGFloat = PaxTheme.Control.navigationIcon)
     -> NSImageView
   {

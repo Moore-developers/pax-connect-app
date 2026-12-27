@@ -9,7 +9,7 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
   let id: String
   let tooltip: PaxChartTooltipCoordinator
   var draft: RouteWorkbenchStore.Draft?
-  private var original: RouteWorkbenchStore.Draft?
+  var original: RouteWorkbenchStore.Draft?
   private var tab = "overview"
   private let tabs = PaxTabBar(style: .detail)
   private let tagsRow = NSStackView()
@@ -159,7 +159,7 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
     }
     draft = value
   }
-  private func render() {
+  func render() {
     pane.performContentUpdates { renderContent() }
   }
   private func renderContent() {
@@ -699,7 +699,10 @@ final class RouteDetailController: RouteModalController, NSTextFieldDelegate {
           if var d = self.draft {
             try self.store.synchronizeJSON(&d)
             self.draft = d
-            if self.store.isLive, !self.saving { self.save(); return }
+            if self.store.isLive, !self.saving {
+              self.save()
+              return
+            }
           }
           self.render()
         } catch { self.showError(error) }

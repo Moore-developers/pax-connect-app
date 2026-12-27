@@ -106,7 +106,7 @@ public actor PaxSQLiteReader {
   private func scheduleIdleShrink() {
     idleShrinkTask?.cancel()
     idleShrinkTask = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(10))
+      try? await Task.sleep(for: .seconds(4))
       guard !Task.isCancelled else { return }
       await self?.shrinkMemory()
     }
@@ -134,7 +134,7 @@ public actor PaxSQLiteReader {
     let pragmas = """
       PRAGMA query_only = 1;
       PRAGMA busy_timeout = 500;
-      PRAGMA cache_size = -2048;
+      PRAGMA cache_size = -512;
       PRAGMA temp_store = MEMORY;
       PRAGMA mmap_size = \(mmapBytes);
       """

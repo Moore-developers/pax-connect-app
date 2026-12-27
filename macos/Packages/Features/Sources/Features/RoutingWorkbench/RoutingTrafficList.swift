@@ -2,8 +2,8 @@ import AppKit
 import PaxCore
 import PaxUI
 
-/// 流量页与概览「流量分析」共用的列表：列标题、列宽比例、图标、对齐、单元格、行高、
-/// 右键菜单与渲染都只在这里定义。两页各持一个实例，只决定数据窗口、滚动模式和详情落点。
+/// 流量页与概览「流量分析」共用的 Style B 浅色旗舰列表（4 列黄金信息流）：
+/// 活跃优先 + 按体量降序，左光条活跃态、凸起 3D 路由胶囊、内凹 P50 延迟槽、归一化 3D 体量微条。
 @MainActor
 final class RoutingTrafficList: NSObject {
   struct Style {
@@ -14,10 +14,9 @@ final class RoutingTrafficList: NSObject {
     var freezesLive = true
     /// 流量页分页追加；概览固定只看前几行，不出现“加载更多”。
     var paging = true
-    /// 隐藏的逻辑列（按 `titles` 下标：2 最近命中规则、3 延迟）。系统表按同一逻辑列隐藏；
-    /// 剩余列按各自增长权重重排。默认全显示。
+    /// 隐藏的逻辑列（逻辑下标：0 对象、1 路由决策、3 P50 延迟、5 流量体量）。
     var hiddenColumns: Set<Int> = []
-    /// 概览「流量分析」：随页面滚动、不选中、不冻结、不分页，显示完整六列，保留延迟样本图。
+    /// 概览「流量分析」：随页面滚动、不选中、不冻结、不分页，4 列黄金信息流。
     static var dashboard: Style {
       Style(
         scrollMode: .page, selection: .none,
@@ -25,46 +24,35 @@ final class RoutingTrafficList: NSObject {
         freezesLive: false, paging: false)
     }
   }
-  static func titles(context: PresentationContext = .chinese) -> [String] {
-    [
-      context.text("traffic_details.63c73c4730"), context.text("traffic_details.6f4ef658cb"),
-      context.text("traffic_details.d17db68e8a"), context.text("traffic_details.18045b8c40"),
-      context.text("traffic_details.3669d1a3f0"), context.text("traffic_details.ebab9eed49"),
-    ]
-  }
-  private static let overviewGrowth: [CGFloat] = [0.21, 0.16, 0.15, 0.13, 0.12, 0.23]
-  private static let symbols = [
-    "app", "point.3.connected.trianglepath.dotted", "line.3.horizontal.decrease.circle",
-    "timer", "number", "arrow.up.arrow.down",
-  ]
-  private static func systemTitles(context: PresentationContext = .chinese) -> [String] {
-    [
-      context.text("traffic_details.360c4bd731"), context.text("traffic_details.6f4ef658cb"),
-      context.text("traffic_details.d17db68e8a"), context.text("traffic_details.abe05d4485"),
-      context.text("traffic_details.3669d1a3f0"), context.text("traffic_details.ebab9eed49"),
-    ]
-  }
-  private static let systemSymbols = [
-    "gearshape", "point.3.connected.trianglepath.dotted", "line.3.horizontal.decrease.circle",
-    "timer", "number", "arrow.up.arrow.down",
-  ]
-  /// 系统与进程复用相同六列，仅对象及延迟表头不同。
-  private static let systemColumns = [0, 1, 2, 3, 4, 5]
-  /// 可见表列 → 逻辑列（应用表）；系统表同理，二者都保留逻辑列序。
+
+  /// 活跃判定窗口：距离参考时间 ≤ 120 秒视为正在活跃。
+  static let activeWindowSeconds: TimeInterval = 120
+
+  private static let goldenOrder = [0, 1, 3, 5]
+  private static let goldenGrowth: [Int: CGFloat] = [0: 0.34, 1: 0.20, 3: 0.08, 5: 0.38]
+  private static let goldenBaseWidth: [Int: CGFloat] = [0: 195, 1: 190, 3: 120, 5: 225]
+
   private let applicationLogical: [Int]
   private let systemLogical: [Int]
-  /// 逻辑列在可见应用表里的位置；被隐藏则为 nil。
-  private func applicationIndex(_ logical: Int) -> Int? {
-    applicationLogical.firstIndex(of: logical)
-  }
   private(set) var context = PresentationContext.chinese
+
   private struct DisplayKey: Hashable {
     let revision: UInt64
     let fact: RoutingTrafficCellKey
   }
+
   let store: RoutingWorkbenchStore
   let table: PaxDataTable
-  let systemTable: PaxDataTable
+  private var _systemTable: PaxDataTable?
+  var systemTable: PaxDataTable {
+    if let existing = _systemTable { return existing }
+    let created = Self.makeTelemetryTable(style, logical: systemLogical, rounded: true)
+    created.setTableIdentifier(style.identifiers.system)
+    wire(created, logical: { [systemLogical] in systemLogical[$0] })
+    created.setTableAccessibilityLabel(context.text("traffic.table_ax"))
+    _systemTable = created
+    return created
+  }
   var onOpen: ((String) -> Void)?
   var availableRoutes: (() -> [NodeProfile])?
   var onQuickRouteFeedback: ((String) -> Void)?
@@ -73,24 +61,39 @@ final class RoutingTrafficList: NSObject {
   let tooltip: PaxChartTooltipCoordinator
   private let hoverReadout = PaxHoverReadout(
     interactive: false, cardStyle: .standard,
-    hoverDelay: 0.16, warmSwitchDelay: 0.05, animatePresentation: true)
+    hoverDelay: 0.14, warmSwitchDelay: 0.05, animatePresentation: true)
+
   var renderedRows: [PaxCore.TrafficRow] = []
+  var renderedRowsByID: [String: PaxCore.TrafficRow] = [:]
+  var activeRowIDs: Set<String> = []
+  var renderedIdleCount = 0
+  var lastCellKeys: [String: [Int: RoutingTrafficCellKey]] = [:]
+  var referenceNow: Date = Date()
+
   private var renderedScope: String?
   private var renderedHasMore = false
+  private var renderedHasUnknownFooter = false
   private var renderedLoadingMore = false
   private var renderedMinimumRows = 0
   private var renderedEmptyMessage = ""
+  private var renderedSlotIDs: [String] = []
+
   weak var loadMoreButton: NSButton?
   weak var endOfListLabel: NSTextField?
+  weak var idleSectionBandView: TelemetrySectionBandView?
+  weak var unknownFooterView: TelemetryUnknownFooterView?
+
   private var atTop = true
   private var selectedID: String?
   let reorderGuard = TrafficReorderGuard()
   var quickRouteTask: Task<Void, Never>?
   var quickRouteToken: UInt64 = 0
+
   var activeTable: PaxDataTable { store.dimension == .system ? systemTable : table }
   var activeColumns: [Int] {
     store.dimension == .system ? systemLogical : applicationLogical
   }
+
   private var scope: String {
     let tableID =
       store.dimension == .system ? style.identifiers.system : style.identifiers.application
@@ -106,139 +109,49 @@ final class RoutingTrafficList: NSObject {
     self.icons = icons
     self.tooltip = tooltip
     self.style = style
-    let order = style.scrollMode == .page ? [0, 1, 2, 3, 5] : Array(Self.titles().indices)
-    let application = order.filter { !style.hiddenColumns.contains($0) }
-    let system = order.filter { !style.hiddenColumns.contains($0) }
-    applicationLogical = application
-    systemLogical = system
-    table = Self.makeApplicationTable(style, logical: application, context: .chinese)
-    systemTable = Self.makeSystemTable(style, logical: system, context: .chinese)
+    let visible = Self.goldenOrder.filter { !style.hiddenColumns.contains($0) }
+    applicationLogical = visible
+    systemLogical = visible
+    table = Self.makeTelemetryTable(style, logical: visible, rounded: style.scrollMode != .page)
     super.init()
     table.setTableIdentifier(style.identifiers.application)
-    systemTable.setTableIdentifier(style.identifiers.system)
     wire(table, logical: { [applicationLogical] in applicationLogical[$0] })
-    wire(systemTable, logical: { [systemLogical] in systemLogical[$0] })
+    syncTelemetryHeaders()
   }
 
-  private static func makeApplicationTable(
-    _ style: Style, logical: [Int], context: PresentationContext = .chinese
+  private static func makeTelemetryTable(
+    _ style: Style, logical: [Int], rounded: Bool
   ) -> PaxDataTable {
     PaxDataTable(
       columns: logical.map { index in
-        let title = titles(context: context)[index]
+        let inset: CGFloat = (index == 0 || index == 5) ? PaxTheme.Telemetry.cellInset : 10
         return .init(
-          title, width: columnWidth(index, style: style, context: context, system: false),
-          growth: style.scrollMode == .page
-            ? overviewGrowth[index] : PaxTheme.Routing.columns[index],
-          alignment: style.scrollMode == .page
-            ? .left
-            : (2...5).contains(index) ? .center : .left,
-          symbol: style.scrollMode == .page ? nil : symbols[index],
-          inset: style.scrollMode == .page
-            ? PaxTheme.Dashboard.cellInset
-            : index == 0 || index == 5 ? PaxTheme.Dashboard.inset : PaxTheme.Dashboard.cellInset,
+          "", width: goldenBaseWidth[index] ?? 140,
+          growth: goldenGrowth[index] ?? 0.25,
+          alignment: .left,
+          symbol: nil,
+          inset: inset,
           sortable: false,
-          contentLayout: style.scrollMode == .page ? .fill : ((index == 2 || index == 4) ? .centered : .fill)
-        )
+          contentLayout: .fill)
       },
-      metrics: .workbench(),
+      metrics: .telemetry(rounded: rounded),
       selection: style.selection, scrollMode: style.scrollMode)
-  }
-
-  private static func makeSystemTable(
-    _ style: Style, logical: [Int], context: PresentationContext = .chinese
-  ) -> PaxDataTable {
-    let widths = PaxTheme.Routing.columns
-    return PaxDataTable(
-      columns: logical.map { column in
-        let index = systemColumns.firstIndex(of: column) ?? 0
-        let title = systemTitles(context: context)[index]
-        return .init(
-          title, width: columnWidth(index, style: style, context: context, system: true),
-          growth: style.scrollMode == .page ? overviewGrowth[index] : widths[index],
-          alignment: style.scrollMode == .page
-            ? .left
-            : (2...5).contains(index) ? .center : .left,
-          symbol: style.scrollMode == .page ? nil : systemSymbols[index],
-          inset: style.scrollMode == .page ? PaxTheme.Dashboard.cellInset : PaxTheme.Table.inset,
-          sortable: false,
-          contentLayout: style.scrollMode == .page ? .fill : ((index == 2 || index == 4) ? .centered : .fill)
-        )
-      },
-      metrics: .workbench(rounded: true),
-      selection: style.selection, scrollMode: style.scrollMode)
-  }
-
-  /// 概览共用列位置。流量页按实际表头留宽，给窄窗的传输数值保留空间。
-  private static func columnWidth(
-    _ index: Int, style: Style, context: PresentationContext, system: Bool
-  ) -> CGFloat {
-    let isDashboard = style.scrollMode == .page
-    var labels: [String] = []
-    if isDashboard || system { labels.append(systemTitles(context: context)[index]) }
-    if isDashboard || !system {
-      labels.append(titles(context: context)[index])
-      if index == 1 { labels.append(context.text("connection_groups.exit")) }
-      if index == 2 { labels.append(context.text("connection_groups.rules")) }
-      if index == 0 {
-        labels.append(RoutingWorkbenchStore.Dimension.domain.title(context: context))
-      }
-    }
-    let attributes: [NSAttributedString.Key: Any] = [.font: PaxTheme.Typography.caption()]
-    let width = labels.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0
-    let inset =
-      isDashboard
-      ? PaxTheme.Dashboard.cellInset
-      : system
-        ? PaxTheme.Table.inset
-        : index == 0 || index == 5 ? PaxTheme.Dashboard.inset : PaxTheme.Dashboard.cellInset
-    let padding = (2...4).contains(index) ? PaxTheme.Spacing.xs * 2 : inset + PaxTheme.Spacing.xs
-    let computed = ceil(width) + PaxTheme.Control.navigationIcon + PaxTheme.Spacing.xs + padding
-    if isDashboard && index == 5 { return max(computed, 176) }
-    return computed
   }
 
   func applyLanguage(_ context: PresentationContext) {
     self.context = context
-    let app = Self.titles(context: context)
-    let system = Self.systemTitles(context: context)
-    for (index, logical) in applicationLogical.enumerated() {
-      table.setColumnTitle(app[logical], at: index)
-      table.setColumnWidth(
-        Self.columnWidth(logical, style: style, context: context, system: false), at: index)
-    }
-    for (index, logical) in systemLogical.enumerated() {
-      systemTable.setColumnTitle(system[logical], at: index)
-      systemTable.setColumnWidth(
-        Self.columnWidth(logical, style: style, context: context, system: true), at: index)
-    }
-    syncHeaders()
+    syncTelemetryHeaders()
     let label = context.text("traffic.table_ax")
     table.setTableAccessibilityLabel(label)
-    systemTable.setTableAccessibilityLabel(label)
     table.refreshVisibleCopy()
-    systemTable.refreshVisibleCopy()
+    if let systemTable = _systemTable {
+      systemTable.setTableAccessibilityLabel(label)
+      systemTable.refreshVisibleCopy()
+    }
   }
+
   func syncHeaders() {
-    if style.scrollMode == .page {
-      syncDashboardHeaders()
-      return
-    }
-    table.setColumnTitle(
-      style.scrollMode == .page
-        ? context.text("dashboard.object") : store.dimension.title(context: context), at: 0,
-      symbol: store.dimension == .application
-        ? "app" : store.dimension == .domain ? "globe" : "gearshape")
-    let titles = Self.titles(context: context)
-    for (column, key) in [(1, "connection_groups.exit"), (2, "connection_groups.rules")] {
-      if let index = applicationIndex(column) {
-        table.setColumnTitle(
-          store.dimension == .application ? context.text(key) : titles[column], at: index)
-      }
-    }
-    if let count = applicationIndex(4) {
-      table.setColumnTitle(context.text("traffic_details.3669d1a3f0"), at: count, symbol: "number")
-    }
+    syncTelemetryHeaders()
   }
 
   var collecting: (() -> Bool)?
@@ -265,91 +178,190 @@ final class RoutingTrafficList: NSObject {
     return context.text("traffic_details.6bb8763839")
   }
 
+  func isRowActive(_ row: PaxCore.TrafficRow, refNow: Date) -> Bool {
+    guard let last = row.lastActiveAt, last.timeIntervalSince1970 > 0 else { return false }
+    return refNow.timeIntervalSince(last) <= Self.activeWindowSeconds
+  }
+
+  /// 活跃优先 + 按体量降序（总流量 → 连接数 → 最近活动 → id）。
+  private func ranked(_ items: [PaxCore.TrafficRow], refNow: Date) -> [PaxCore.TrafficRow] {
+    items.sorted { a, b in
+      let aLive = isRowActive(a, refNow: refNow)
+      let bLive = isRowActive(b, refNow: refNow)
+      if aLive != bLive { return aLive }
+      let lTotal = a.upload &+ a.download
+      let rTotal = b.upload &+ b.download
+      if lTotal != rTotal { return lTotal > rTotal }
+      if a.connections != b.connections { return a.connections > b.connections }
+      let lAt = a.lastActiveAt ?? .distantPast
+      let rAt = b.lastActiveAt ?? .distantPast
+      if lAt != rAt { return lAt > rAt }
+      return a.id < b.id
+    }
+  }
+
   /// 提交 Store 的当前结果；返回是否需要准备表格结构。
-  /// `limit` 截取前几行，`minimumRows` 用占位行补足固定高度。
   @discardableResult
   func render(emptyMessage: String, limit: Int = .max, minimumRows: Int = 0) -> Bool {
-    syncHeaders()
+    syncTelemetryHeaders()
     guard store.telemetry != nil else {
-      let ids = Array(store.visibleRows.prefix(limit).map(\.id))
+      let demoRows = Array(store.visibleRows.prefix(limit)).sorted { a, b in
+        (a.upload &+ a.download) > (b.upload &+ b.download)
+      }
+      activeRowIDs = Set(demoRows.prefix(max(1, demoRows.count / 2)).map(\.id))
+      let actIDs = demoRows.filter { activeRowIDs.contains($0.id) }.map(\.id)
+      let idlIDs = demoRows.filter { !activeRowIDs.contains($0.id) }.map(\.id)
+      renderedIdleCount = idlIDs.count
       activeTable.apply(
         rows: slots(
-          ids, hasMore: style.paging && !store.livePage.nextCursor.isEmpty, minimum: minimumRows),
+          activeIDs: actIDs, idleIDs: idlIDs,
+          hasMore: style.paging && !store.livePage.nextCursor.isEmpty,
+          unknownSource: nil, minimum: minimumRows),
         emptyMessage: emptyMessage)
-      syncFooterRowViews(loadingMore: false, rowCount: ids.count)
+      activeTable.refreshRowAppearances()
+      syncFooterRowViews(loadingMore: false, rowCount: demoRows.count, idleCount: idlIDs.count)
       return true
     }
+
     let page = store.livePage
+    let refNow: Date = page.asOf.timeIntervalSince1970 > 0 ? page.asOf : Date()
     let filtered =
       store.dimension == .domain
       ? page.items.filter {
         $0.objectID != "target:ip-only" && DomainIconCanonicalizer.canonicalDomain(for: $0.name) != nil
       }
       : page.items
-    let rawRows = Array(filtered.prefix(limit))
+    var sorted =
+      store.dimension == .anomaly ? filtered : ranked(filtered, refNow: refNow)
+    if store.dimension == .system, let dns = page.dnsSummary, dns.connections > 0,
+      !sorted.contains(where: { $0.id == dns.id })
+    {
+      sorted.insert(dns, at: 0)
+    }
+    let rawRows = Array(sorted.prefix(limit))
     let hasMore = style.paging && !page.nextCursor.isEmpty
     let loadingMore = hasMore && store.liveLoading
     let scope = self.scope
     let scopeChanged = scope != renderedScope
+
+    let prevActiveIDs = activeRowIDs
+
     let rows = reorderGuard.stabilize(
       incoming: rawRows, previous: renderedRows, scopeChanged: scopeChanged)
-    let rowsChanged = rows != renderedRows
+
+    var nextActiveIDs = Set(rows.filter { isRowActive($0, refNow: refNow) }.map(\.id))
+    if store.dimension == .system, let dns = page.dnsSummary, rows.contains(where: { $0.id == dns.id }) {
+      nextActiveIDs.insert(dns.id)
+    }
+
+    let actIDs = rows.filter { nextActiveIDs.contains($0.id) }.map(\.id)
+    let idlIDs = rows.filter { !nextActiveIDs.contains($0.id) }.map(\.id)
+    let unknownFooter: PaxCore.TrafficRow? =
+      (store.dimension == .application || store.dimension == .anomaly) ? page.unknownSource : nil
+    let hasUnknownFooter =
+      unknownFooter.map { $0.connections > 0 || ($0.upload &+ $0.download) > 0 } ?? false
+
+    let nextSlots = slots(
+      activeIDs: actIDs, idleIDs: idlIDs, hasMore: hasMore,
+      unknownSource: hasUnknownFooter ? unknownFooter : nil, minimum: minimumRows)
+    let nextSlotIDs = nextSlots.map(\.id)
+
+    let rowsChanged = rows != renderedRows || nextActiveIDs != prevActiveIDs
     let structureChanged =
-      scopeChanged || hasMore != renderedHasMore || minimumRows != renderedMinimumRows
-      || (rowsChanged && rows.map(\.id) != renderedRows.map(\.id))
+      scopeChanged || hasMore != renderedHasMore || hasUnknownFooter != renderedHasUnknownFooter
+      || minimumRows != renderedMinimumRows || nextSlotIDs != renderedSlotIDs
     let emptyChanged =
       rows.isEmpty && !hasMore && minimumRows == 0 && emptyMessage != renderedEmptyMessage
     let loadingChanged = loadingMore != renderedLoadingMore
+
+    referenceNow = refNow
+    activeRowIDs = nextActiveIDs
+    renderedIdleCount = idlIDs.count
+    renderedRowsByID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+
     if loadingChanged || rowsChanged || scopeChanged {
-      syncFooterRowViews(loadingMore: loadingMore, rowCount: rows.count)
+      syncFooterRowViews(loadingMore: loadingMore, rowCount: rows.count, idleCount: idlIDs.count)
     }
     guard structureChanged || rowsChanged || emptyChanged || loadingChanged else { return false }
 
     let table = activeTable
-    let useIdentityMoves = structureChanged && !scopeChanged && !renderedRows.isEmpty && !rows.isEmpty
+    let hasPlaceholder =
+      nextSlotIDs.contains(where: { $0.hasPrefix("placeholder-") })
+      || renderedSlotIDs.contains(where: { $0.hasPrefix("placeholder-") })
+    let useIdentityMoves =
+      structureChanged && !scopeChanged && !renderedRows.isEmpty && !rows.isEmpty && !hasPlaceholder
+    let shouldAnimateScope = scopeChanged && renderedScope != nil
+
+    if scopeChanged {
+      lastCellKeys.removeAll(keepingCapacity: true)
+    }
     if structureChanged || emptyChanged {
       table.apply(
-        rows: slots(rows.map(\.id), hasMore: hasMore, minimum: minimumRows),
-        emptyMessage: emptyMessage, reloading: [],
+        rows: nextSlots, emptyMessage: emptyMessage, reloading: [],
         reusingVisibleCells: true, animateMoves: useIdentityMoves)
+      if shouldAnimateScope {
+        table.animateScopeTransition()
+      }
     }
     if renderedScope != nil && (!structureChanged || useIdentityMoves) && (scopeChanged || rowsChanged) {
       let columns = activeColumns
       let changes = changedCells(
-        in: rows, columns: columns, scope: scope, scopeChanged: scopeChanged)
+        in: rows, columns: columns, scopeChanged: scopeChanged,
+        previousActiveIDs: prevActiveIDs)
       table.updateCells(changes)
     }
+    if nextActiveIDs != prevActiveIDs || structureChanged {
+      table.refreshRowAppearances()
+    }
+
     renderedRows = rows
+    renderedSlotIDs = nextSlotIDs
     renderedScope = scope
     renderedHasMore = hasMore
+    renderedHasUnknownFooter = hasUnknownFooter
     renderedLoadingMore = loadingMore
     renderedMinimumRows = minimumRows
     renderedEmptyMessage = emptyMessage
-    syncFooterRowViews(loadingMore: loadingMore, rowCount: rows.count)
+    syncFooterRowViews(loadingMore: loadingMore, rowCount: rows.count, idleCount: idlIDs.count)
     return structureChanged
   }
 
-  func trafficPinKey(id: String, scope: String) -> String {
-    "traffic-list-\(scope)-\(id)"
+  func factForRow(_ id: String) -> PaxCore.TrafficRow? {
+    store.liveFact(id: id) ?? renderedRowsByID[id]
   }
 
   private func cellKey(_ id: String, column: Int) -> RoutingTrafficCellKey? {
-    guard let fact = store.liveFact(id: id) else { return nil }
-    return routingTrafficCellKey(
-      fact, column: column,
-      dimension: store.dimension,
-      pinKey: trafficPinKey(id: id, scope: scope), store: store)
+    if let cached = lastCellKeys[id]?[column] { return cached }
+    guard let fact = factForRow(id) else { return nil }
+    let computed = routingTrafficCellKey(
+      fact, column: column, dimension: store.dimension,
+      isActive: activeRowIDs.contains(id),
+      referenceNow: referenceNow, store: store, context: context)
+    if let computed {
+      lastCellKeys[id, default: [:]][column] = computed
+    }
+    return computed
   }
 
   func cell(_ id: String, column: Int, key: RoutingTrafficCellKey? = nil) -> NSView? {
-    if id.hasPrefix("placeholder-") { return NSView() }
+    if isSpecialRow(id) { return NSView() }
+    let fact = factForRow(id)
+    let fallback: RoutingWorkbenchStore.TrafficRow? =
+      fact == nil
+      ? (store.telemetry == nil
+        ? store.visibleRows.first(where: { $0.id == id }) : store.liveRow(id: id))
+      : nil
     return makeRoutingTrafficCell(
-      id, column: column, key: key ?? cellKey(id, column: column), store: store,
-      icons: icons, tooltip: tooltip, hoverReadout: hoverReadout,
-      context: context, rowActivationOnly: style.scrollMode == .page
-    ) {
-      [weak self] in self?.onOpen?(id)
-    }
+      id, column: column, key: key ?? cellKey(id, column: column),
+      fact: fact, fallbackRow: fallback,
+      isActive: activeRowIDs.contains(id),
+      referenceNow: referenceNow, store: store, icons: icons,
+      hoverReadout: hoverReadout, context: context,
+      renderedFact: { [weak self] rowID in self?.renderedRowsByID[rowID] },
+      onInlineQuickRoute: store.dimension == .domain
+        ? { [weak self] isDirect in
+          self?.applyInlineQuickRoute(rowID: id, destination: isDirect ? .direct : .global)
+        } : nil)
   }
 
   private func wire(_ table: PaxDataTable, logical: @escaping (Int) -> Int) {
@@ -358,7 +370,6 @@ final class RoutingTrafficList: NSObject {
       let column = logical(column)
       let key = self.cellKey(id, column: column)
       guard let content = self.cell(id, column: column, key: key) else { return nil }
-      // Empty slots must rebuild their cell constraints when a real row arrives.
       guard let key else { return content }
       return PaxDataTable.reusableContent(
         content, reuseKey: DisplayKey(revision: self.context.revision, fact: key))
@@ -367,14 +378,25 @@ final class RoutingTrafficList: NSObject {
       guard let self else { return false }
       let column = logical(column)
       guard let key = self.cellKey(id, column: column) else { return false }
+      let rowsByID = self.renderedRowsByID
       return PaxDataTable.updateContent(
         existing, reusing: DisplayKey(revision: self.context.revision, fact: key),
         updating: {
           updateRoutingTrafficCell(
-            $0, id: id, key: key, store: self.store, icons: self.icons, tooltip: self.tooltip,
-            context: self.context, rowActivationOnly: self.style.scrollMode == .page)
+            $0, id: id, key: key, store: self.store, icons: self.icons, context: self.context,
+            renderedFact: { rowID in rowsByID[rowID] })
         },
         makeContent: { self.cell(id, column: column, key: key) ?? NSView() })
+    }
+    table.rowAppearance = { [weak self] id in
+      guard let self else { return .normal }
+      if id == Self.idleSectionRowID || id == Self.unknownFooterRowID
+        || id == Self.loadMoreRowID || id == Self.endOfListRowID
+      {
+        return .telemetryBand
+      }
+      if id.hasPrefix("placeholder-") { return .telemetryIdle }
+      return self.activeRowIDs.contains(id) ? .telemetryActive : .telemetryIdle
     }
     table.onHoverChange = { [weak self] hovered in
       guard let self else { return }
@@ -396,9 +418,7 @@ final class RoutingTrafficList: NSObject {
     }
     wireFooterRows(on: table)
     table.menuForRow = { [weak self] id in
-      guard let self, !self.isSpecialRow(id) else {
-        return nil
-      }
+      guard let self, !self.isSpecialRow(id) else { return nil }
       let detailTitle = context.text("traffic_details.a748cc074f")
       let item = NSMenuItem(
         title: detailTitle,
@@ -412,11 +432,21 @@ final class RoutingTrafficList: NSObject {
       self.appendQuickRouteItems(to: menu, rowID: id)
       return menu
     }
-    table.heightForRow = { _ in PaxTheme.Table.memberRow }
+    table.heightForRow = { id in
+      if id == Self.idleSectionRowID { return PaxTheme.Telemetry.sectionBandHeight }
+      if id == Self.unknownFooterRowID || id == Self.loadMoreRowID || id == Self.endOfListRowID {
+        return PaxTheme.Telemetry.footerBandHeight
+      }
+      return PaxTheme.Telemetry.rowHeight
+    }
     table.onActivate = { [weak self] id in
       guard let self else { return }
       if id == Self.loadMoreRowID {
         self.store.loadMoreLive()
+        return
+      }
+      if id == Self.unknownFooterRowID, let unknownID = self.store.livePage.unknownSource?.id {
+        self.onOpen?(unknownID)
         return
       }
       guard !self.isSpecialRow(id) else { return }
@@ -430,6 +460,27 @@ final class RoutingTrafficList: NSObject {
 
   func closePopovers() {
     hoverReadout.close()
+  }
+
+  /// Releases heavy table cell view trees and row caches while the parent page is offscreen.
+  /// Lightweight `store.livePage` stays warm so returning repopulates rows synchronously with zero flash.
+  func releaseOffscreenRows() {
+    hoverReadout.close()
+    quickRouteTask?.cancel()
+    quickRouteTask = nil
+    renderedScope = nil
+    renderedHasMore = false
+    renderedHasUnknownFooter = false
+    renderedLoadingMore = false
+    renderedMinimumRows = 0
+    renderedEmptyMessage = ""
+    renderedSlotIDs.removeAll(keepingCapacity: false)
+    renderedRows.removeAll(keepingCapacity: false)
+    renderedRowsByID.removeAll(keepingCapacity: false)
+    activeRowIDs.removeAll(keepingCapacity: false)
+    lastCellKeys.removeAll(keepingCapacity: false)
+    table.apply(rows: [], emptyMessage: "")
+    _systemTable?.apply(rows: [], emptyMessage: "")
   }
 
   @objc private func openContextDetail(_ item: NSMenuItem) {

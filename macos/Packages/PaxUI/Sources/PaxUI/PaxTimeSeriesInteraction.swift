@@ -79,6 +79,8 @@ enum PaxTimeSeriesPinMemory {
 
   static func forget(key: String) { entries.removeValue(forKey: key) }
 
+  static func trimMemory() { entries.removeAll(keepingCapacity: false) }
+
   static func release(
     _ date: Date?, sampleID: String? = nil, focused: Bool, key: String, now: Date = Date()
   ) {

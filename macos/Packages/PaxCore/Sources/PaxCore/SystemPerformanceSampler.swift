@@ -105,7 +105,7 @@ public final class SystemPerformanceSampler {
   private let timebaseNumer: UInt64
   private let timebaseDenom: UInt64
   private let physicalMemoryBytes = ProcessInfo.processInfo.physicalMemory
-  private let thermalReader = AppleSiliconThermalReader()
+  private var thermalReader: AppleSiliconThermalReader?
   private let systemCPUCollector: SystemCPUCollector
 
   public init() {
@@ -141,6 +141,11 @@ public final class SystemPerformanceSampler {
   public func resetFastNetworkBaseline() {
     fastNetWallNS = 0
     hasFastNetBaseline = false
+  }
+
+  /// Releases the optional IOKit HID thermal client when monitoring stops or window closes.
+  public func releaseThermalReader() {
+    thermalReader = nil
   }
 
   public func sample(engineMetrics: EngineMetricsSample? = nil) -> SystemPerformanceSnapshot {
@@ -194,7 +199,14 @@ public final class SystemPerformanceSampler {
     lastNetTx = txTotal
     hasNetBaseline = true
 
-    let temp = thermalReader.readAverageCelsius()
+    let reader =
+      thermalReader
+      ?? {
+        let created = AppleSiliconThermalReader()
+        thermalReader = created
+        return created
+      }()
+    let temp = reader.readAverageCelsius()
     let thermal = ProcessInfo.processInfo.thermalState
 
     let sysCPU = systemCPUCollector.sample(dtNS: dtNS)
@@ -299,15 +311,18 @@ public final class SystemPerformanceSampler {
 
 /// Optional Apple Silicon SoC temperature reader via IOHIDEventSystemClient (no root required).
 /// Keeps a single cached HID client handle; gracefully returns nil if unavailable.
+/// Uses `Unmanaged<...>.takeRetainedValue()` for all Create/Copy CoreFoundation C calls to
+/// follow the CoreFoundation Create Rule and guarantee zero `CFArray`/`IOHIDEvent` leaks.
 private final class AppleSiliconThermalReader {
-  private typealias CreateClientFn = @convention(c) (CFAllocator?) -> CFTypeRef?
+  private typealias CreateClientFn = @convention(c) (CFAllocator?) -> Unmanaged<CFTypeRef>?
   private typealias SetMatchingFn = @convention(c) (CFTypeRef, CFDictionary?) -> Void
-  private typealias CopyServicesFn = @convention(c) (CFTypeRef) -> CFArray?
-  private typealias CopyEventFn = @convention(c) (CFTypeRef, Int64, Int32, Int64) -> CFTypeRef?
+  private typealias CopyServicesFn = @convention(c) (CFTypeRef) -> Unmanaged<CFArray>?
+  private typealias CopyEventFn =
+    @convention(c) (CFTypeRef, Int64, Int32, Int64) -> Unmanaged<CFTypeRef>?
   private typealias GetFloatFn = @convention(c) (CFTypeRef, Int32) -> Double
 
   private let handle: UnsafeMutableRawPointer?
-  private let client: CFTypeRef?
+  private var client: CFTypeRef?
   private let copyServices: CopyServicesFn?
   private let copyEvent: CopyEventFn?
   private let getFloat: GetFloatFn?
@@ -334,7 +349,7 @@ private final class AppleSiliconThermalReader {
     copyEvent = unsafeBitCast(dlsym(h, "IOHIDServiceClientCopyEvent"), to: CopyEventFn?.self)
     getFloat = unsafeBitCast(dlsym(h, "IOHIDEventGetFloatValue"), to: GetFloatFn?.self)
 
-    if let create, let setMatching, let c = create(kCFAllocatorDefault) {
+    if let create, let setMatching, let c = create(kCFAllocatorDefault)?.takeRetainedValue() {
       let matching: [String: Any] = ["PrimaryUsagePage": 0xFF00, "PrimaryUsage": 5]
       setMatching(c, matching as CFDictionary)
       client = c
@@ -344,12 +359,13 @@ private final class AppleSiliconThermalReader {
   }
 
   deinit {
+    client = nil
     if let handle { dlclose(handle) }
   }
 
   func readAverageCelsius() -> Double? {
     guard let client, let copyServices, let copyEvent, let getFloat,
-      let cfArray = copyServices(client)
+      let cfArray = copyServices(client)?.takeRetainedValue()
     else { return nil }
     let count = CFArrayGetCount(cfArray)
     guard count > 0 else { return nil }
@@ -358,7 +374,9 @@ private final class AppleSiliconThermalReader {
     for i in 0..<count {
       guard let raw = CFArrayGetValueAtIndex(cfArray, i) else { continue }
       let service = Unmanaged<CFTypeRef>.fromOpaque(raw).takeUnretainedValue()
-      guard let event = copyEvent(service, Self.tempEventType, 0, 0) else { continue }
+      guard let event = copyEvent(service, Self.tempEventType, 0, 0)?.takeRetainedValue() else {
+        continue
+      }
       let celsius = getFloat(event, Self.tempField)
       if celsius >= 10.0 && celsius <= 115.0 {
         sum += celsius

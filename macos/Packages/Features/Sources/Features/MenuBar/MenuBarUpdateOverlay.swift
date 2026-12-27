@@ -35,6 +35,7 @@ public final class MenuBarUpdateOverlay: NSObject, NSPopoverDelegate {
   }
 
   public var isPopoverShown: Bool { popover.isShown }
+  public var isBannerVisible: Bool { bannerPanel != nil }
 
   public func dismissBannerIfNeeded() {
     dismissBanner(animated: false)

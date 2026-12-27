@@ -59,39 +59,14 @@
       captureWindowSnapshot(
         win: win, rootView: rootView, to: dir.appendingPathComponent("traffic-pinned.png"))
 
-      // 2. Real RouteChainController modal + post-chain table
+      // 2. Real RouteChainController Create/Edit modals + post-chain table
       self.showRoutes()
       win.layoutIfNeeded()
       try? await Task.sleep(for: .milliseconds(350))
       self.tooltip.close()
       if let routesVC = self._routes {
-        let modal = RouteChainController(store: routesVC.store, finalID: "hk") { _ in }
-        routesVC.presentAsSheet(modal)
-        win.layoutIfNeeded()
-        try? await Task.sleep(for: .milliseconds(450))
-        self.tooltip.close()
-        if let sheetWin = win.attachedSheet,
-          let sheetRoot = sheetWin.contentView?.superview ?? sheetWin.contentView
-        {
-          sheetRoot.layoutSubtreeIfNeeded()
-          captureWindowSnapshot(
-            win: sheetWin, rootView: sheetRoot,
-            to: dir.appendingPathComponent("connections-chain-modal.png"))
-        }
-        routesVC.dismiss(modal)
-        try? await Task.sleep(for: .milliseconds(300))
-
-        // 3. Create real 2-hop chain in demo store and capture routes table with 链式 badge
-        let chainName = isEnglish ? "HK · 2-Hop Clean Exit" : "香港 · 两跳纯净落地"
-        _ = routesVC.store.createDemoShowcaseChain(
-          front: "vmess-primary", final: "hk", name: chainName)
-        win.layoutIfNeeded()
-        try? await Task.sleep(for: .milliseconds(450))
-        self.tooltip.close()
-        rootView.layoutSubtreeIfNeeded()
-        captureWindowSnapshot(
-          win: win, rootView: rootView,
-          to: dir.appendingPathComponent("connections-chain-after.png"))
+        await captureChainModalSequences(
+          win: win, rootView: rootView, routesVC: routesVC, to: dir, isEnglish: isEnglish)
       }
     }
 

@@ -7,7 +7,7 @@ extension WorkbenchDashboardViewController {
   static func makeAnalysisCard() -> PaxTrafficAnalysisCard {
     PaxTrafficAnalysisCard(
       periodTitle: RoutingWorkbenchStore.Period.day.title,
-      dimensions: ["应用", "域名", "系统"])
+      dimensions: ["应用", "域名", "系统与 DNS", "异常"])
   }
   func installAnalysis() {
     analysisList.onOpen = { [weak self] id in self?.showRequest(id) }
@@ -52,8 +52,8 @@ extension WorkbenchDashboardViewController {
     if telemetry != nil, !analysisStore.tabCacheState.lastSwitchFreshHit {
       var filter = TrafficFilter()
       filter.window = "today"
-      filter.dimension = ["application", "domain", "system"][analysisStore.dimension.rawValue]
-      filter.direction = ["all", "proxy", "direct"][analysisStore.direction.rawValue]
+      filter.dimension = analysisStore.dimension.wireName
+      filter.direction = ["all", "proxy", "direct"][min(2, analysisStore.direction.rawValue)]
       filter.search = analysisStore.search
       filter.limit = UInt32(max(analysisStore.livePageLimit, 15))
       if let page = PaxTrafficReadStore.shared.queryTrafficPageSync(
@@ -61,11 +61,22 @@ extension WorkbenchDashboardViewController {
       {
         analysisStore.livePage = page
         analysisStore.liveLoading = false
+        syncAnalysisDirectionLabels()
         presentAnalysis()
         return
       }
+      syncAnalysisDirectionLabels()
       restartTelemetry()
     }
+    syncAnalysisDirectionLabels()
+  }
+  func syncAnalysisDirectionLabels() {
+    let isEN = interfaceCopy.context.language == .english
+    let labels: [String] =
+      analysisStore.dimension == .anomaly
+      ? (isEN ? ["All", "Timeouts", "Blocked"] : ["全部", "超时失败", "已阻断"])
+      : (isEN ? ["All", "Proxy", "Direct"] : ["全部", "代理", "直连"])
+    analysis.applyFilterLabels(labels)
   }
   func renderAnalysis() {
     analysisList.render(

@@ -10,18 +10,29 @@ public struct LanguageCatalog: Sendable {
   private final class Storage: @unchecked Sendable {
     private let lock = NSLock()
     private var loaded: [InterfaceLanguage: LanguagePack]
+    private var tables: [InterfaceLanguage: LanguagePackMmapTable]
     private let loader: (@Sendable (InterfaceLanguage) throws -> LanguagePack)?
+    private let tableLoader: (@Sendable (InterfaceLanguage) -> LanguagePackMmapTable?)?
     init(
       loaded: [InterfaceLanguage: LanguagePack],
-      loader: (@Sendable (InterfaceLanguage) throws -> LanguagePack)? = nil
+      tables: [InterfaceLanguage: LanguagePackMmapTable] = [:],
+      loader: (@Sendable (InterfaceLanguage) throws -> LanguagePack)? = nil,
+      tableLoader: (@Sendable (InterfaceLanguage) -> LanguagePackMmapTable?)? = nil
     ) {
       self.loaded = loaded
+      self.tables = tables
       self.loader = loader
+      self.tableLoader = tableLoader
     }
     func all() -> [InterfaceLanguage: LanguagePack] {
       lock.lock()
-      defer { lock.unlock() }
-      return loaded
+      var result = loaded
+      let existingTables = tables
+      lock.unlock()
+      for (locale, table) in existingTables where result[locale] == nil {
+        result[locale] = LanguagePack(locale: locale, messages: table.toDictionary())
+      }
+      return result
     }
     func pack(for locale: InterfaceLanguage) -> LanguagePack? {
       lock.lock()
@@ -29,11 +40,29 @@ public struct LanguageCatalog: Sendable {
         lock.unlock()
         return existing
       }
+      if let table = tables[locale] {
+        lock.unlock()
+        return LanguagePack(locale: locale, messages: table.toDictionary())
+      }
       let load = loader
       lock.unlock()
       guard let load, let fresh = try? load(locale) else { return nil }
       lock.lock()
       loaded[locale] = fresh
+      lock.unlock()
+      return fresh
+    }
+    func table(for locale: InterfaceLanguage) -> LanguagePackMmapTable? {
+      lock.lock()
+      if let existing = tables[locale] {
+        lock.unlock()
+        return existing
+      }
+      let load = tableLoader
+      lock.unlock()
+      guard let load, let fresh = load(locale) else { return nil }
+      lock.lock()
+      tables[locale] = fresh
       lock.unlock()
       return fresh
     }
@@ -44,6 +73,10 @@ public struct LanguageCatalog: Sendable {
 
   public func pack(for locale: InterfaceLanguage) -> LanguagePack? {
     storage.pack(for: locale)
+  }
+
+  public func mmapTable(for locale: InterfaceLanguage) -> LanguagePackMmapTable? {
+    storage.table(for: locale)
   }
 
   public init(packs: [InterfaceLanguage: LanguagePack]) throws {
@@ -63,9 +96,12 @@ public struct LanguageCatalog: Sendable {
   }
   private init(
     prevalidated packs: [InterfaceLanguage: LanguagePack],
-    loader: (@Sendable (InterfaceLanguage) throws -> LanguagePack)? = nil
+    tables: [InterfaceLanguage: LanguagePackMmapTable] = [:],
+    loader: (@Sendable (InterfaceLanguage) throws -> LanguagePack)? = nil,
+    tableLoader: (@Sendable (InterfaceLanguage) -> LanguagePackMmapTable?)? = nil
   ) {
-    self.storage = Storage(loaded: packs, loader: loader)
+    self.storage = Storage(
+      loaded: packs, tables: tables, loader: loader, tableLoader: tableLoader)
   }
   public static func bundled() throws -> Self {
     var packs: [InterfaceLanguage: LanguagePack] = [:]
@@ -77,15 +113,39 @@ public struct LanguageCatalog: Sendable {
   private final class BundledFastCache: @unchecked Sendable {
     private let lock = NSLock()
     private var packs: [InterfaceLanguage: LanguagePack] = [:]
+    private var tables: [InterfaceLanguage: LanguagePackMmapTable] = [:]
+
+    func table(for locale: InterfaceLanguage) throws -> LanguagePackMmapTable? {
+      lock.lock()
+      if let cached = tables[locale] {
+        lock.unlock()
+        return cached
+      }
+      lock.unlock()
+      let loaded = try LanguageCatalog.loadOrBuildMmapTable(locale)
+      if let loaded {
+        lock.lock()
+        if let existing = tables[locale] {
+          lock.unlock()
+          return existing
+        }
+        tables[locale] = loaded
+        lock.unlock()
+      }
+      return loaded
+    }
 
     func pack(for locale: InterfaceLanguage) throws -> LanguagePack {
+      if let table = try? table(for: locale) {
+        return LanguagePack(locale: locale, messages: table.toDictionary())
+      }
       lock.lock()
       if let cached = packs[locale] {
         lock.unlock()
         return cached
       }
       lock.unlock()
-      let loaded = try LanguageCatalog.loadBundledLocale(locale, useCache: true)
+      let loaded = try LanguageCatalog.loadBundledLocale(locale, useCache: false)
       lock.lock()
       if let existing = packs[locale] {
         lock.unlock()
@@ -98,15 +158,39 @@ public struct LanguageCatalog: Sendable {
   }
   private static let bundledFastCache = BundledFastCache()
 
-  /// Fast startup loader: loads ONLY the active locale (using a build-keyed single-file cache
-  /// when available) and loads any other locale lazily on demand if the user switches languages.
-  /// Shares the decoded LanguagePack across callers (e.g. AppDelegate and PresentationContext.chinese)
-  /// so Dictionary<String, LanguageMessage> CoW storage is never duplicated in memory.
+  /// Fast startup loader: maps ONLY the active locale via a build-keyed read-only `.paxbin`
+  /// `mmap` table (0 KB dirty heap) and loads other locales lazily on demand.
   public static func bundledFast(initialLanguage: InterfaceLanguage = .chinese) throws -> Self {
+    if let initialTable = try bundledFastCache.table(for: initialLanguage) {
+      return Self(
+        prevalidated: [:],
+        tables: [initialLanguage: initialTable],
+        loader: { locale in try bundledFastCache.pack(for: locale) },
+        tableLoader: { locale in try? bundledFastCache.table(for: locale) })
+    }
     let initial = try bundledFastCache.pack(for: initialLanguage)
     return Self(
       prevalidated: [initialLanguage: initial],
-      loader: { locale in try bundledFastCache.pack(for: locale) })
+      loader: { locale in try bundledFastCache.pack(for: locale) },
+      tableLoader: { locale in try? bundledFastCache.table(for: locale) })
+  }
+  private static func mmapCacheURL(locale: InterfaceLanguage) -> URL? {
+    let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "dev"
+    guard !build.isEmpty else { return nil }
+    return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("Pax Connect", isDirectory: true)
+      .appendingPathComponent("lang-\(locale.rawValue)-\(build).paxbin", isDirectory: false)
+  }
+  private static func loadOrBuildMmapTable(_ locale: InterfaceLanguage) throws
+    -> LanguagePackMmapTable?
+  {
+    guard let url = mmapCacheURL(locale: locale) else { return nil }
+    if let existing = LanguagePackMmapTable.open(at: url) {
+      return existing
+    }
+    // Build once inside a short autoreleasepool so JSON decode buffers reclaim immediately.
+    let pack = try loadBundledLocale(locale, useCache: false)
+    return LanguagePackMmapTable.writeAndOpen(messages: pack.messages, to: url)
   }
   private static func mergedCacheURL(locale: InterfaceLanguage) -> URL? {
     let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "dev"
@@ -231,15 +315,29 @@ public struct LanguageCatalog: Sendable {
 
 /// A value snapshot: existing editors and report exports never observe a later replacement.
 public struct PresentationContext: Sendable {
-  /// The compatibility default for pure callers; the app validates its catalog before launching.
-  public static let chinese = PresentationContext(
-    language: .chinese,
-    messages: (try? LanguageCatalog.bundledFast(initialLanguage: .chinese))?
-      .pack(for: .chinese)?.messages ?? [:]
-  )
+  /// The compatibility default for pure callers; backed by zero-dirty read-only mmap when available.
+  public static let chinese: PresentationContext = {
+    if let catalog = try? LanguageCatalog.bundledFast(initialLanguage: .chinese) {
+      if let table = catalog.mmapTable(for: .chinese) {
+        return PresentationContext(language: .chinese, table: table)
+      }
+      return PresentationContext(
+        language: .chinese, messages: catalog.pack(for: .chinese)?.messages ?? [:])
+    }
+    return PresentationContext(language: .chinese, messages: [:])
+  }()
   public let language: InterfaceLanguage
   public let revision: UInt64
-  public let messages: [String: LanguageMessage]
+  private let mmapTable: LanguagePackMmapTable?
+  private let overrides: [String: LanguageMessage]
+  public var messages: [String: LanguageMessage] {
+    guard let mmapTable else { return overrides }
+    var merged = mmapTable.toDictionary()
+    if !overrides.isEmpty {
+      merged.merge(overrides) { _, value in value }
+    }
+    return merged
+  }
   public let customVersion: String?
   public init(
     language: InterfaceLanguage, revision: UInt64 = 0, messages: [String: LanguageMessage],
@@ -247,12 +345,23 @@ public struct PresentationContext: Sendable {
   ) {
     self.language = language
     self.revision = revision
-    self.messages = messages
+    self.mmapTable = nil
+    self.overrides = messages
+    self.customVersion = customVersion
+  }
+  public init(
+    language: InterfaceLanguage, revision: UInt64 = 0, table: LanguagePackMmapTable,
+    overrides: [String: LanguageMessage] = [:], customVersion: String? = nil
+  ) {
+    self.language = language
+    self.revision = revision
+    self.mmapTable = table
+    self.overrides = overrides
     self.customVersion = customVersion
   }
   public func text(_ key: String, _ parameters: [String: String] = [:], count: Int? = nil) -> String
   {
-    guard let message = messages[key] else { return "—" }
+    guard let message = overrides[key] ?? mmapTable?.lookup(key) else { return "—" }
     var values = parameters
     if let count { values["count"] = count.formatted() }
     let template: String
@@ -269,8 +378,8 @@ public struct PresentationContext: Sendable {
       messages: messages.filter { !$0.key.hasPrefix("fixed.") })
   }
   public func browserPresentation() -> BrowserPresentation {
-    var subset: [String: String] = [:]
-    for (key, value) in messages where key.hasPrefix("browser.") {
+    var subset: [String: String] = mmapTable?.browserSubset() ?? [:]
+    for (key, value) in overrides where key.hasPrefix("browser.") {
       if case .text(let template) = value { subset[key] = template }
     }
     return BrowserPresentation(locale: language.rawValue, messages: subset)

@@ -21,7 +21,7 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
       : super.intrinsicContentSize
   }
   public enum Selection { case none, browse, single, multiple }
-  public enum RowAppearance { case normal, current }
+  public enum RowAppearance { case normal, current, telemetryActive, telemetryIdle, telemetryBand }
   public enum ContentLayout { case centered, fill }
   public struct Metrics {
     public var rowHeight: CGFloat
@@ -238,6 +238,13 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     table.setAccessibilityLabel("数据表")
     apply(rows: rows)
   }
+  public override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    guard window != nil else { return }
+    (window?.effectiveAppearance ?? effectiveAppearance).performAsCurrentDrawingAppearance {
+      table.backgroundColor = metrics.background
+    }
+  }
   @available(*, unavailable) public required init?(coder: NSCoder) { fatalError("代码构建") }
   public func setTableIdentifier(_ identifier: String) {
     table.setAccessibilityIdentifier(identifier)
@@ -397,6 +404,7 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
   @objc private func scrolled() {
     if !applying, revokedViewport == nil {
       userScrollToken &+= 1
+      PaxDataRowView.clearHover(in: table, animated: true)
       onScrollPosition?(
         scroll.contentView.bounds.origin.y + scroll.contentView.contentInsets.top <= 1)
     }
@@ -411,6 +419,7 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
   }
   public override func mouseExited(with event: NSEvent) {
     super.mouseExited(with: event)
+    PaxDataRowView.clearHover(in: table, animated: true)
     setPointerInside(false)
   }
   /// Prepare the bounded rows of an embedded page table when its data arrives,
@@ -557,7 +566,7 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     content.translatesAutoresizingMaskIntoConstraints = true
     content.autoresizingMask = []
     cell.contentInset = config.inset
-    cell.fillHeight = config.contentLayout == .fill
+    cell.fillHeight = config.contentLayout == .fill && cell.textField == nil
     cell.maxRowHeight = metrics.rowHeight
     cell.addSubview(content)
     cell.needsLayout = true
@@ -585,7 +594,7 @@ public final class PaxDataTable: NSView, NSTableViewDelegate {
     } else {
       view = PaxDataRowView()
     }
-    view.current = rows.indices.contains(row) && rowAppearance?(rows[row].id) == .current
+    view.rowStyle = rows.indices.contains(row) ? (rowAppearance?(rows[row].id) ?? .normal) : .normal
     view.highlightsSelection = selection == .single || selection == .multiple
     view.rowSeparators = metrics.rowSeparators
     view.selectionInset = metrics.selectionInset

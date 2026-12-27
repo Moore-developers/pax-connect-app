@@ -20,6 +20,9 @@ enum AIClientMark {
     cache.totalCostLimit = 2 * 1024 * 1024
     return cache
   }()
+  static func trimMemory() {
+    imageCache.removeAllObjects()
+  }
   static func image(_ client: AIClient) -> NSImage? {
     let key = client.code as NSString
     if let cached = imageCache.object(forKey: key) { return cached }

@@ -27,34 +27,65 @@ extension RouteDetailController {
           self.interfaceCopy.text("interface_detail.2035432e8a"), "name", draft.name)
       ])
     if let chain = routeInfo.chain {
-      let popup = PaxRoutePicker()
-      popup.addItems(
-        withTitles: frontChoices.map { front in
-          let metric = store.info(front.id, context: self.interfaceCopy.context).latency
-          if let value = metric.value, !metric.historical {
-            return "\(front.name) · \(Int(value.rounded()))ms"
-          }
-          return front.name
-        })
-      popup.identifier = NSUserInterfaceItemIdentifier("chain-front")
-      let routes = frontChoices
-      if let index = routes.firstIndex(where: { $0.id == draft.frontID }) {
-        popup.selectItem(at: index)
+      let isEN = interfaceCopy.context.language == .english
+      let front = store.node(chain.front)
+      let final = store.node(chain.final)
+      let frontInfo = front.map { store.info($0.id, context: interfaceCopy.context) }
+      let finalInfo = final.map { store.info($0.id, context: interfaceCopy.context) }
+      let preflight = RouteChainPreflight.evaluate(
+        front: front, frontInfo: frontInfo, final: final, finalInfo: finalInfo, isEnglish: isEN)
+      let topology = RouteChainTopologyView()
+      let frontMS = frontInfo?.latency.value.flatMap {
+        frontInfo?.latency.historical == true ? nil : $0
       }
-      popup.target = self
-      popup.action = #selector(frontChanged(_:))
+      let chainMS = routeInfo.latency.value.flatMap {
+        routeInfo.latency.historical == true ? nil : $0
+      }
+      topology.apply(
+        .init(
+          localSubtitle: isEN ? "Local Entry" : "本机入口",
+          localStatus: store.isRunning
+            ? (isEN ? "Protected" : "已保护") : (isEN ? "Proxy Off" : "代理未开启"),
+          frontTitle: front?.name ?? (isEN ? "Removed Relay" : "前置已移除"),
+          frontBadge: frontInfo?.cfIP != nil
+            ? "CF" : front.map { ProxyRoutePresentation.protocolLabel($0) } ?? "",
+          frontBadgeSolid: false,
+          frontProto: front.map { RouteChainPreflight.stackSummary(for: $0) } ?? "—",
+          frontStatus: frontMS.map { "\(Int($0.rounded())) ms · " + (isEN ? "Direct" : "直连") }
+            ?? (isEN ? "Untested" : "待测速"),
+          frontChanged: false,
+          frontMissing: preflight.missingFront,
+          frontProbing: false,
+          finalTitle: final?.name ?? (isEN ? "Final Exit" : "最终出口"),
+          finalBadge: final.map { ProxyRoutePresentation.protocolLabel($0) } ?? "",
+          finalBadgeSolid: false,
+          finalMeta: final.flatMap { f in
+            finalInfo.map {
+              RouteChainPreflight.regionSummary(for: f, info: $0, context: interfaceCopy.context)
+            }
+          } ?? "—",
+          finalStatus: chainMS.map { "\(Int($0.rounded())) ms · " + (isEN ? "Verified" : "已实测") }
+            ?? (isEN ? "Untested" : "待链上实测"),
+          finalStatusColor: chainMS != nil
+            ? RouteChainPalette.green : RouteChainPalette.textTertiary,
+          finalChanged: false,
+          finalProbing: false,
+          preflight: preflight,
+          exitIPSuffix: routeInfo.exitIP.map { " · \($0)" } ?? "",
+          probeButtonTitle: isEN ? "Probe Chain" : "检测连通性",
+          probeButtonEnabled: !preflight.blocked && store.canTest(id)))
+      topology.onProbe = { [weak self] in
+        guard let self else { return }
+        self.store.perform(.test(self.id, .latency))
+      }
+      let openEditor = PaxRouteButton(
+        isEN ? "Edit Chained Proxy…" : "修改链式代理…",
+        symbol: "point.3.connected.trianglepath.dotted",
+        style: .primary, target: self, action: #selector(openChainEditor))
       section(
         self.interfaceCopy.text("action.traffic.connection_path"),
         symbol: "point.3.connected.trianglepath.dotted",
-        views: [
-          PaxSectionHeader(self.interfaceCopy.text("action.routes.front_route")), popup,
-          PaxRouteText.label(
-            self.interfaceCopy.text("interface_detail.d51deefa0d")
-              + (store.node(chain.final)?.name
-                ?? self.interfaceCopy.text("interface_detail.460b3574e4"))),
-          PaxConnectionPath(
-            nodes: store.path(id, frontID: draft.frontID, context: self.interfaceCopy.context)),
-        ])
+        views: [topology, openEditor])
       return
     }
     let server = field(
@@ -141,5 +172,15 @@ extension RouteDetailController {
     pair.1.delegate = self
     inputs[key] = pair.1
     return pair.0
+  }
+  @objc func openChainEditor() {
+    let editController = RouteChainController(store: store, editingID: id) { [weak self] in
+      guard let self else { return }
+      self.draft = self.store.draft(self.id)
+      self.original = self.draft
+      self.render()
+      self.store.perform(.test(self.id, .latency))
+    }
+    presentRouteModal(editController)
   }
 }

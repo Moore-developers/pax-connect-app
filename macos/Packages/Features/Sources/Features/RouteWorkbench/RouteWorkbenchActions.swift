@@ -78,7 +78,10 @@ extension RouteWorkbenchViewController {
         groupItem.preferVisibleImage()
         groupItem.isEnabled = store.canManageGroups
         groupItem.submenu = RouteGroupPicker.makeRowGroupSubmenu(
-          routeID: id, anchor: table, store: store, context: interfaceCopy.context)
+          routeID: id, anchor: table, store: store, context: interfaceCopy.context
+        ) { [weak self] in
+          self?.manageGroups()
+        }
         menu.addItem(groupItem)
       }
     }
@@ -102,17 +105,38 @@ extension RouteWorkbenchViewController {
       } else {
         store.perform(.test(id, .speed))
       }
-    case "details", "edit":
+    case "details":
       presentRouteModal(
-        RouteDetailController(store: store, id: id, editing: values[1] == "edit", tooltip: tooltip))
+        RouteDetailController(store: store, id: id, editing: false, tooltip: tooltip))
+    case "edit":
+      if store.info(id, context: interfaceCopy.context).chain != nil {
+        presentRouteModal(
+          RouteChainController(store: store, editingID: id) { [weak self] in
+            guard let self else { return }
+            self.render()
+            self.autoProbeNewRoute(id)
+          })
+      } else {
+        presentRouteModal(
+          RouteDetailController(store: store, id: id, editing: true, tooltip: tooltip))
+      }
     case "share": shareRoute(id)
     case "chain":
       presentRouteModal(
-        RouteChainController(store: store, finalID: id) { [weak self] id in
+        RouteChainController(store: store, finalID: id) { [weak self] createdID, activate in
           guard let self else { return }
-          self.autoProbeNewRoute(id)
-          self.presentRouteModal(
-            RouteDetailController(store: self.store, id: id, tooltip: self.tooltip))
+          self.search.stringValue = ""
+          self.readingList = false
+          if !createdID.isEmpty {
+            self.revealRouteID = createdID
+            self.render()
+            if activate && self.store.canSelectRoute {
+              self.store.perform(.use(createdID))
+            }
+            self.autoProbeNewRoute(createdID)
+          } else {
+            self.render()
+          }
         })
     case "remove":
       guard let window = view.window else { return }
@@ -143,10 +167,9 @@ extension RouteWorkbenchViewController {
       store.groups.contains(where: { $0.id == store.selectedGroup }) ? store.selectedGroup : nil
     RouteGroupPicker.presentBatchMenu(
       from: anchor, routeIDs: ids, activeGroupID: activeGroupID, store: store,
-      context: interfaceCopy.context
-    ) { [weak self] in
-      self?.exitBatchSelectionMode()
-    }
+      context: interfaceCopy.context,
+      onManageGroups: { [weak self] in self?.manageGroups() },
+      onDone: { [weak self] in self?.exitBatchSelectionMode() })
   }
   func presentSubscriptionRefreshMenu(_ groupID: String, from anchor: NSView) {
     SubscriptionRefreshMenu.present(

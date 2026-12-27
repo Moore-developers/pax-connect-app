@@ -197,12 +197,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let socket = ProcessInfo.processInfo.environment["PAX_SOCKET"] ?? ""
     return socket.isEmpty ? nil : socket
   }
+  let launchArgs = QuietHandoffLaunchArgs.parse()
   var menuBarController: MenuBarController?
   var windowDrainTask: Task<Void, Never>?
+  var quietHandoffTask: Task<Void, Never>?
+  var quietHandoffInFlight = false
+  var hasMaterializedMainWindow = false
   var languageContext: PresentationContext { language?.context ?? .chinese }
   var language: InterfaceLanguageStore?
   var windowController: WorkbenchWindowController?
-  private var workbenchWindow: WorkbenchWindowController?
+  var workbenchWindow: WorkbenchWindowController?
   /// Demo and external sockets are explicit development entry points.
   var usesWorkbench: Bool { ProcessInfo.processInfo.environment["PAX_MODE"] == "demo" }
   let launchStarted = ContinuousClock.now
@@ -279,9 +283,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     store.requestBackendRecovery = { [weak self] in self?.recoverBackend() }
     if debugSocket == nil {
       store.requestAuthorization = { [weak self] in self?.authorizeCore() }
-      Task.detached(priority: .background) {
-        try? await Task.sleep(for: .seconds(2))
-        await MCPInstaller.refresh()
+      if !launchArgs.menuBarOnly {
+        Task.detached(priority: .background) {
+          try? await Task.sleep(for: .seconds(2))
+          await MCPInstaller.refresh()
+        }
       }
     }
     menuBarController = MenuBarController(
@@ -298,8 +304,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // Ensure UNUserNotificationCenter delegate is registered before backend events arrive.
     _ = trafficNotifications
-    // Kick off single-engine connection concurrently with AppKit window layout & paint.
-    recoverBackend()
+    // Kick off single-engine connection concurrently with AppKit window layout & paint
+    // (deferred until GO during unprivileged quiet handoff so engine-unpriv.sock never collides).
+    if !launchArgs.deferUnprivileged {
+      recoverBackend()
+    }
+
+    if launchArgs.menuBarOnly {
+      // Quiet menubar-only resident mode: never materialize the main window or UI/GPU frameworks
+      // until the user explicitly opens Pax Connect.
+      initialWindowRevealed = true
+      completeIncomingQuietHandoffIfNeeded()
+      return
+    }
+
     prepareLiveWindow()
     if windowController?.hasWarmDashboardData == true {
       revealInitialWindowIfNeeded(reason: "warm_snapshot")
@@ -315,6 +333,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func prepareLiveWindow() {
     guard windowController == nil else { return }
+    cancelQuietHandoff()
+    hasMaterializedMainWindow = true
     windowDrainTask?.cancel()
     windowDrainTask = nil
     let mcpAccess = debugSocket == nil ? MCPInstaller.accessActions() : nil
@@ -380,6 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    cancelQuietHandoff()
     windowDrainTask?.cancel()
     revealWindowTask?.cancel()
     windowController?.flushWarmCache()

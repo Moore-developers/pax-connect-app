@@ -144,10 +144,8 @@ public final class WorkbenchShellViewController: NSSplitViewController {
           telemetry: telemetry, connection: connection, tooltip: self.tooltip, objectIcons: icons,
           refresh: refresh)
       } else {
-        let inactive = WorkbenchDemoStore()
-        inactive.perform(.selectScenario(.off))
         vc = RoutingWorkbenchViewController(
-          session: inactive, tooltip: self.tooltip, backendAvailable: false, objectIcons: icons)
+          session: nil, tooltip: self.tooltip, backendAvailable: false, objectIcons: icons)
       }
       self._routing = vc
       return vc
@@ -287,6 +285,9 @@ public final class WorkbenchShellViewController: NSSplitViewController {
         self?.releaseOtherHeavyTabs(except: index)
         self?.lazyTabs[index]?.materialize()
         self?.pages.selectedTabViewItemIndex = index
+        // 切页后旧页的离屏材质层（NSGlassEffectView / IOSurface）已退窗，立即提交并归还堆页。
+        CATransaction.flush()
+        malloc_zone_pressure_relief(nil, 0)
       }
       if let self, self.onboarding.path != nil {
         if index == 4 { self.onboarding.choose(.models) }

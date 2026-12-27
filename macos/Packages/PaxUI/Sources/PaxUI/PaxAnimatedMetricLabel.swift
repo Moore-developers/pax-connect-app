@@ -44,7 +44,9 @@ private final class PaxMetricAnimationTicker: NSObject {
         dead.append(id)
         continue
       }
-      if label.window?.occlusionState.contains(.visible) == false {
+      if label.window == nil || label.window?.isVisible == false
+        || label.window?.isMiniaturized == true
+      {
         label.finishForOcclusion()
         dead.append(id)
         continue
@@ -75,7 +77,7 @@ public final class PaxAnimatedMetricLabel: NSTextField {
   private var targetValue: Double?
   private var currentValue: Double?
   private var startTime: CFTimeInterval = 0
-  private let duration: CFTimeInterval = 0.22
+  private let duration: CFTimeInterval = 0.36
   private var lastMeasuredWidth: CGFloat = 0
 
   public override var intrinsicContentSize: NSSize {
@@ -128,6 +130,8 @@ public final class PaxAnimatedMetricLabel: NSTextField {
     self.alignment = alignment
     cell?.usesSingleLineMode = true
     lineBreakMode = .byTruncatingTail
+    wantsLayer = true
+    layer?.masksToBounds = true
   }
 
   @available(*, unavailable)
@@ -184,7 +188,7 @@ public final class PaxAnimatedMetricLabel: NSTextField {
       return true
     }
     guard animated, !PaxMotion.reducesMotion, PaxMotion.durationScale > 0,
-      let window, window.occlusionState.contains(.visible),
+      let window, window.isVisible, !window.isMiniaturized,
       let from = previous, from.isFinite, next.isFinite, from != next
     else {
       stopDisplayLink()
@@ -194,6 +198,36 @@ public final class PaxAnimatedMetricLabel: NSTextField {
       lastMeasuredWidth = intrinsicContentSize.width
       return true
     }
+
+    let fromText = renderedString(for: from)
+    let toText = renderedString(for: next)
+    if fromText == toText {
+      stopDisplayLink()
+      currentValue = next
+      return false
+    }
+
+    // Check whether intermediate formatted values exist for a smooth counting roll.
+    // For 1–2 step precision ticks (e.g. 5.2 MB → 5.3 MB, 1.3 s → 1.4 s), use a crisp
+    // 120Hz GPU odometer vertical push-roll so the change is unmistakably alive instead of a 1-frame snap.
+    let q1Text = renderedString(for: from + (next - from) * 0.25)
+    let midText = renderedString(for: from + (next - from) * 0.50)
+    let q3Text = renderedString(for: from + (next - from) * 0.75)
+    let distinctIntermediates = Set([q1Text, midText, q3Text]).subtracting([fromText, toText])
+    if distinctIntermediates.count < 2 {
+      stopDisplayLink()
+      currentValue = next
+      triggerOdometerRoll(increasing: next > from)
+      _ = applyRendered(next, fallback: fallback)
+      invalidateIntrinsicContentSize()
+      let neededW = intrinsicContentSize.width
+      if neededW > bounds.width || abs(neededW - lastMeasuredWidth) > 0.5 {
+        lastMeasuredWidth = neededW
+        superview?.needsLayout = true
+      }
+      return true
+    }
+
     if lastMeasuredWidth == 0 {
       lastMeasuredWidth = currentCellSize().width
     }
@@ -207,6 +241,27 @@ public final class PaxAnimatedMetricLabel: NSTextField {
       superview?.needsLayout = true
     }
     return true
+  }
+
+  private func renderedString(for value: Double) -> String {
+    if let attributedFormatter { return attributedFormatter(value).string }
+    return valueFormatter(value)
+  }
+
+  private func triggerOdometerRoll(increasing: Bool) {
+    wantsLayer = true
+    guard let layer else { return }
+    layer.masksToBounds = true
+    let transition = CATransition()
+    transition.type = .push
+    let flipped = layer.isGeometryFlipped
+    let pushUp: CATransitionSubtype = flipped ? .fromTop : .fromBottom
+    let pushDown: CATransitionSubtype = flipped ? .fromBottom : .fromTop
+    transition.subtype = increasing ? pushUp : pushDown
+    transition.duration = 0.28 * PaxMotion.durationScale
+    transition.timingFunction = CAMediaTimingFunction(controlPoints: 0.20, 1.0, 0.32, 1.0)
+    transition.preferredFrameRateRange = PaxMotion.frameRateRange120
+    layer.add(transition, forKey: "pax.numeric.odometer")
   }
 
   @discardableResult

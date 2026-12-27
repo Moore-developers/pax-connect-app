@@ -64,6 +64,7 @@ extension RouteGroupsController {
     if working[index].members.contains(id) {
       working[index].members.remove(id)
     } else {
+      for i in working.indices where i != index { working[i].members.remove(id) }
       working[index].members.insert(id)
     }
     renderMembers()
@@ -84,6 +85,7 @@ extension RouteGroupsController {
     if allChecked {
       working[index].members.subtract(targetSet)
     } else {
+      for i in working.indices where i != index { working[i].members.subtract(targetSet) }
       working[index].members.formUnion(targetSet)
     }
     renderMembers()

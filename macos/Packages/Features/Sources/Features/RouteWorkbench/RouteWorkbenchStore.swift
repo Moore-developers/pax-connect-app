@@ -1085,6 +1085,35 @@ final class RouteWorkbenchStore {
       $0.chain?.frontID == front && $0.chain?.finalID == final && $0.name == name
     }?.id ?? ""
   }
+  func updateChainLive(
+    id: String, front: String, final: String, name: String, revision: UInt64,
+    frozenFront: NodeProfile? = nil, frozenFinal: NodeProfile? = nil
+  ) async throws {
+    guard let routes, let a = node(front), let b = node(final) else {
+      try updateChain(id: id, front: front, final: final, name: name)
+      return
+    }
+    guard canEdit else { throw EditError(code: "model_copy.9e8ae476c2") }
+    try await routes.saveChain(
+      ChainEdit(
+        id: id, name: name, front: frozenFront ?? a, final: frozenFinal ?? b, revision: revision))
+  }
+  func updateChain(id: String, front: String, final: String, name: String) throws {
+    guard !isLive else { throw EditError(code: "model_copy.081d60fb80") }
+    try validateChain(front: front, final: final)
+    guard let old = node(id), let finalNode = node(final),
+      !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { throw EditError(code: "model_copy.e5c5273039") }
+    var presentation = Presentation(chain: Chain(front: front, final: final))
+    presentation.override = true
+    presentations[id] = presentation
+    replaceNode(
+      old, name: name, server: finalNode.server, port: finalNode.port, sni: finalNode.serverName,
+      transport: finalNode.transport, security: finalNode.security)
+    cancelTests(id)
+    syncSession()
+    message = "已保存"
+  }
   func setUsageWindow(_ id: String, from: Date?) async {
     await routes?.setUsageWindow(id, from: from)
   }

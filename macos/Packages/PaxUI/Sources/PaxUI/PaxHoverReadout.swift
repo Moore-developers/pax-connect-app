@@ -12,6 +12,7 @@ import AppKit
   public var isShown: Bool { panel.isShown }
   private weak var owner: NSView?
   private var monitor: Any?
+  private nonisolated(unsafe) var dismissObserver: NSObjectProtocol?
   private weak var scrollingWindow: NSWindow?
 
   private let cardStyle: PaxCard.Style
@@ -44,9 +45,23 @@ import AppKit
       guard let self else { return event }
       return self.receive(event)
     }
+    dismissObserver = NotificationCenter.default.addObserver(
+      forName: .paxDismissTransientOverlays, object: nil, queue: .main
+    ) { [weak self] note in
+      let targetWindow = note.object as? NSWindow
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        if targetWindow == nil || self.owner?.window === targetWindow
+          || self.pendingHost?.window === targetWindow
+        {
+          self.close()
+        }
+      }
+    }
   }
   isolated deinit {
     if let monitor { NSEvent.removeMonitor(monitor) }
+    if let dismissObserver { NotificationCenter.default.removeObserver(dismissObserver) }
   }
   public func close(from host: NSView? = nil) {
     if let host, pendingHost === host {
@@ -69,11 +84,14 @@ import AppKit
   }
   func isShowing(from host: NSView) -> Bool { panel.isShown && owner === host }
   func canShow(in window: NSWindow?) -> Bool {
-    guard let window else { return false }
+    guard let window, window.isVisible, window.attachedSheet == nil else { return false }
     return window !== scrollingWindow
   }
   func enter(from targetHost: NSView, content: @escaping () -> NSView?) {
-    guard canShow(in: targetHost.window), !isShowing(from: targetHost) else { return }
+    guard canShow(in: targetHost.window),
+      PaxTransientOverlayGuard.isAllowedToPresent(from: targetHost, requirePointerHit: true),
+      !isShowing(from: targetHost)
+    else { return }
     if pendingHost === targetHost && pendingShow != nil { return }
     pendingShow?.cancel()
     pendingShow = nil
@@ -91,18 +109,19 @@ import AppKit
       guard let self, let targetHost, self.pendingHost === targetHost else { return }
       self.pendingShow = nil
       self.pendingHost = nil
-      guard self.canShow(in: targetHost.window), !self.isShowing(from: targetHost),
-        let window = targetHost.window
+      guard self.canShow(in: targetHost.window),
+        PaxTransientOverlayGuard.isAllowedToPresent(from: targetHost, requirePointerHit: true),
+        !self.isShowing(from: targetHost)
       else { return }
-      let hostScreen = window.convertToScreen(targetHost.convert(targetHost.bounds, to: nil))
-      guard hostScreen.contains(NSEvent.mouseLocation) else { return }
       if let view = content() {
         self.show(view, from: targetHost)
       }
     }
   }
   func show(_ content: NSView, from targetHost: NSView) {
-    guard let window = targetHost.window, window !== scrollingWindow else { return }
+    guard let window = targetHost.window, window !== scrollingWindow,
+      PaxTransientOverlayGuard.isAllowedToPresent(from: targetHost)
+    else { return }
     if interactive, host.isShown, owner !== targetHost {
       if let panelWindow = host.contentWindow,
         panelWindow.frame.contains(NSEvent.mouseLocation)

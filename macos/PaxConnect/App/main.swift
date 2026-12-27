@@ -7,5 +7,6 @@ import AppKit
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.regular)  // T7b：关闭「显示在程序坞」时切 .accessory
+let menuBarOnly = CommandLine.arguments.contains("--menubar-only")
+app.setActivationPolicy(menuBarOnly ? .accessory : .regular)
 app.run()

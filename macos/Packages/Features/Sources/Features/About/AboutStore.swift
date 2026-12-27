@@ -105,6 +105,7 @@ final class AboutStore {
     isMonitoring = false
     monitorTask?.cancel()
     monitorTask = nil
+    sampler.releaseThermalReader()
   }
 
   func refreshTempCacheSizes() {
@@ -149,7 +150,10 @@ final class AboutStore {
     Task.detached(priority: .userInitiated) {
       let fm = FileManager.default
       if let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
-        for item in items where item.lastPathComponent.hasPrefix("lang-") && item.pathExtension == "json" {
+        for item in items
+        where item.lastPathComponent.hasPrefix("lang-")
+          && (item.pathExtension == "json" || item.pathExtension == "paxbin")
+        {
           try? fm.removeItem(at: item)
         }
       }
@@ -226,7 +230,10 @@ final class AboutStore {
       at: root, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey])
     else { return 0 }
     var total: UInt64 = 0
-    for item in items where item.lastPathComponent.hasPrefix("lang-") && item.pathExtension == "json" {
+    for item in items
+        where item.lastPathComponent.hasPrefix("lang-")
+          && (item.pathExtension == "json" || item.pathExtension == "paxbin")
+        {
       if let vals = try? item.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
         vals.isRegularFile == true, let size = vals.fileSize, size > 0
       {

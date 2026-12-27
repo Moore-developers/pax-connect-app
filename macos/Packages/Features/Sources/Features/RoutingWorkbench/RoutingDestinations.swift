@@ -28,8 +28,8 @@ extension RoutingWorkbenchStore {
   var availableRoutes: [NodeProfile] {
     if let routeSelectionStore { return routeSelectionStore.nodes.filter { !$0.hidden } }
     if telemetry != nil { return libraryRoutes }
-    return backendAvailable
-      ? (scene == .unavailableRoute ? Array(session.routes.dropFirst(2)) : session.routes) : []
+    guard backendAvailable, let session else { return [] }
+    return scene == .unavailableRoute ? Array(session.routes.dropFirst(2)) : session.routes
   }
   var priorityDestinations: [Destination] {
     [.followDefault, .direct] + availableRoutes.map { .route($0.id) } + [.block]

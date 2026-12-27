@@ -38,8 +38,9 @@ extension AIUsageViewController {
       attributes: [
         .foregroundColor: PaxTheme.DashboardColor.redLabel, .font: NSFont.menuFont(ofSize: 0),
       ])
-    clear.image = PaxIcon.image("trash", size: 13)?.withSymbolConfiguration(
-      .init(hierarchicalColor: PaxTheme.DashboardColor.redLabel))
+    clear.image = PaxIcon.image("trash", size: 13).map {
+      PaxIcon.tinted($0, color: PaxTheme.DashboardColor.redLabel)
+    }
     menu.addItem(clear)
     return menu
   }
@@ -120,9 +121,9 @@ extension AIUsageViewController {
         attributes: [
           .foregroundColor: PaxTheme.DashboardColor.redLabel, .font: NSFont.menuFont(ofSize: 0),
         ])
-      remove.image =
-        (PaxRouteIcon.image("trash") ?? PaxIcon.image("trash"))?.withSymbolConfiguration(
-          .init(hierarchicalColor: PaxTheme.DashboardColor.redLabel))
+      remove.image = (PaxRouteIcon.image("trash") ?? PaxIcon.image("trash")).map {
+        PaxIcon.tinted($0, color: PaxTheme.DashboardColor.redLabel)
+      }
     }
     menu.addItem(remove)
     return menu

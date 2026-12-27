@@ -1,13 +1,13 @@
 import AppKit
 import QuartzCore
 
-/// 保证卡片内部子视图严格遵循左上角原点坐标系（避免普通 NSView 导致上下倒置）。
+/// 左上角原点容器。
 @MainActor
 private final class FlippedCardView: NSView {
   override var isFlipped: Bool { true }
 }
 
-/// 120Hz ProMotion GPU 浮层面板（替代 60Hz NSPopover，使用 PaxMotion 120fps 弹簧形变与淡入淡出）。
+/// 120Hz GPU 浮层面板。
 @MainActor
 private final class PaxShieldFloatingPanel: NSPanel {
   init(contentRect: NSRect) {
@@ -316,6 +316,7 @@ final class PaxShieldMicroBadge: NSView {
   private var closeTask: Task<Void, Never>?
   private var isClosing = false
   private var tracking: NSTrackingArea?
+  private nonisolated(unsafe) var dismissObserver: NSObjectProtocol?
 
   override var isFlipped: Bool { true }
 
@@ -326,6 +327,14 @@ final class PaxShieldMicroBadge: NSView {
     icon.imageScaling = .scaleProportionallyDown
     addSubview(icon)
     addSubview(textLabel)
+    dismissObserver = PaxTransientOverlayGuard.observeDismissal(for: self) { [weak self] in
+      self?.hovered = false
+      self?.closePanel(immediate: true)
+    }
+  }
+
+  isolated deinit {
+    if let dismissObserver { NotificationCenter.default.removeObserver(dismissObserver) }
   }
 
   @available(*, unavailable)
@@ -384,6 +393,9 @@ final class PaxShieldMicroBadge: NSView {
   }
 
   override func mouseEntered(with event: NSEvent) {
+    guard PaxTransientOverlayGuard.isAllowedToPresent(from: self, requirePointerHit: true) else {
+      return
+    }
     hovered = true
     syncHoverPanel()
   }
@@ -427,7 +439,9 @@ final class PaxShieldMicroBadge: NSView {
   }
 
   private func showPanel() {
-    guard let hostWindow = window else { return }
+    guard let hostWindow = window,
+      PaxTransientOverlayGuard.isAllowedToPresent(from: self, requirePointerHit: true)
+    else { return }
     closePanel(immediate: true)
     isClosing = false
     let action = statusModel.primaryAction

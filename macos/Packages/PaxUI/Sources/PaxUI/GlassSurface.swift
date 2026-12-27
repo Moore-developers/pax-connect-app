@@ -60,6 +60,8 @@ public final class PaxMaterialSurface: NSView {
   private let interactive: Bool
   private var currentMode: Mode?
   private var hostView: NSView?
+  private var dormantConstraints: [NSLayoutConstraint] = []
+  private var contentOriginalTranslates: Bool?
   private nonisolated(unsafe) var observer: NSObjectProtocol?
 
   private enum Mode: Equatable { case glass26, vibrancy15, solid }
@@ -77,8 +79,16 @@ public final class PaxMaterialSurface: NSView {
 
   public var contentView: NSView? {
     didSet {
-      oldValue?.removeFromSuperview()
+      detachContentView(oldValue)
+      contentOriginalTranslates = contentView?.translatesAutoresizingMaskIntoConstraints
       attachContentView()
+    }
+  }
+
+  public override var isHidden: Bool {
+    didSet {
+      guard isHidden != oldValue else { return }
+      rebuildHostIfNeeded()
     }
   }
 
@@ -94,7 +104,6 @@ public final class PaxMaterialSurface: NSView {
     self.role = role
     super.init(frame: .zero)
     wantsLayer = true
-    rebuildHostIfNeeded()
     observer = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
       object: nil,
@@ -121,9 +130,28 @@ public final class PaxMaterialSurface: NSView {
     passesThroughHits ? nil : super.hitTest(point)
   }
 
+  public override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    rebuildHostIfNeeded()
+  }
+
+  public override func viewDidHide() {
+    super.viewDidHide()
+    rebuildHostIfNeeded()
+  }
+
+  public override func viewDidUnhide() {
+    super.viewDidUnhide()
+    rebuildHostIfNeeded()
+  }
+
   public override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     applyStyle()
+  }
+
+  private var shouldMaterializeHost: Bool {
+    window != nil && !isHiddenOrHasHiddenAncestor
   }
 
   private func desiredMode() -> Mode {
@@ -134,14 +162,38 @@ public final class PaxMaterialSurface: NSView {
     }
   }
 
+  private func detachContentView(_ view: NSView?) {
+    NSLayoutConstraint.deactivate(dormantConstraints)
+    dormantConstraints = []
+    if #available(macOS 26.0, *), let glass = hostView as? NSGlassEffectView,
+      glass.contentView === view
+    {
+      glass.contentView = nil
+    }
+    view?.removeFromSuperview()
+  }
+
   private func rebuildHostIfNeeded() {
+    guard shouldMaterializeHost else {
+      guard hostView != nil || currentMode != nil else {
+        if let contentView, contentView.superview !== self { attachContentView() }
+        return
+      }
+      let existingContent = contentView
+      detachContentView(existingContent)
+      hostView?.removeFromSuperview()
+      hostView = nil
+      currentMode = nil
+      attachContentView()
+      return
+    }
     let target = desiredMode()
     if target == currentMode, hostView != nil {
       applyStyle()
       return
     }
     let existingContent = contentView
-    existingContent?.removeFromSuperview()
+    detachContentView(existingContent)
     hostView?.removeFromSuperview()
     currentMode = target
 
@@ -179,6 +231,7 @@ public final class PaxMaterialSurface: NSView {
     hostView = host
     applyStyle()
     attachContentView()
+    existingContent?.needsDisplay = true
   }
 
   private func makeVibrancyHost() -> NSVisualEffectView {
@@ -193,19 +246,37 @@ public final class PaxMaterialSurface: NSView {
   }
 
   private func attachContentView() {
-    guard let contentView, let hostView else { return }
-    if #available(macOS 26.0, *), let glass = hostView as? NSGlassEffectView {
-      glass.contentView = contentView
+    guard let contentView else { return }
+    NSLayoutConstraint.deactivate(dormantConstraints)
+    dormantConstraints = []
+    if let hostView {
+      if #available(macOS 26.0, *), let glass = hostView as? NSGlassEffectView {
+        if let original = contentOriginalTranslates {
+          contentView.translatesAutoresizingMaskIntoConstraints = original
+        }
+        glass.contentView = contentView
+        return
+      }
+      contentView.translatesAutoresizingMaskIntoConstraints = false
+      hostView.addSubview(contentView)
+      dormantConstraints = [
+        contentView.leadingAnchor.constraint(equalTo: hostView.leadingAnchor),
+        contentView.trailingAnchor.constraint(equalTo: hostView.trailingAnchor),
+        contentView.topAnchor.constraint(equalTo: hostView.topAnchor),
+        contentView.bottomAnchor.constraint(equalTo: hostView.bottomAnchor),
+      ]
+      NSLayoutConstraint.activate(dormantConstraints)
       return
     }
     contentView.translatesAutoresizingMaskIntoConstraints = false
-    hostView.addSubview(contentView)
-    NSLayoutConstraint.activate([
-      contentView.leadingAnchor.constraint(equalTo: hostView.leadingAnchor),
-      contentView.trailingAnchor.constraint(equalTo: hostView.trailingAnchor),
-      contentView.topAnchor.constraint(equalTo: hostView.topAnchor),
-      contentView.bottomAnchor.constraint(equalTo: hostView.bottomAnchor),
-    ])
+    addSubview(contentView)
+    dormantConstraints = [
+      contentView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      contentView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      contentView.topAnchor.constraint(equalTo: topAnchor),
+      contentView.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ]
+    NSLayoutConstraint.activate(dormantConstraints)
   }
 
   private func applyStyle() {
@@ -238,6 +309,8 @@ public final class PaxMaterialSurface: NSView {
 public final class PaxMaterialContainer: NSView {
   private var glassContainerView: NSView?
   private var fallbackHost = NSView()
+  private var fallbackConstraints: [NSLayoutConstraint] = []
+  private var surfaceHostOriginalTranslates: Bool?
   private nonisolated(unsafe) var observer: NSObjectProtocol?
 
   public var spacing: CGFloat {
@@ -250,8 +323,16 @@ public final class PaxMaterialContainer: NSView {
 
   public var surfaceHost: NSView? {
     didSet {
-      oldValue?.removeFromSuperview()
+      detachSurfaceHost(oldValue)
+      surfaceHostOriginalTranslates = surfaceHost?.translatesAutoresizingMaskIntoConstraints
       attachSurfaceHost()
+    }
+  }
+
+  public override var isHidden: Bool {
+    didSet {
+      guard isHidden != oldValue else { return }
+      rebuildContainerIfNeeded()
     }
   }
 
@@ -277,10 +358,38 @@ public final class PaxMaterialContainer: NSView {
     fatalError("PaxUI 不使用 XIB/Storyboard（code-standards.md §二）")
   }
 
+  public override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    rebuildContainerIfNeeded()
+  }
+
+  public override func viewDidHide() {
+    super.viewDidHide()
+    rebuildContainerIfNeeded()
+  }
+
+  public override func viewDidUnhide() {
+    super.viewDidUnhide()
+    rebuildContainerIfNeeded()
+  }
+
   private func usesGlassContainer() -> Bool {
+    guard window != nil, !isHiddenOrHasHiddenAncestor else { return false }
     guard !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return false }
     if #available(macOS 26.0, *), PaxMaterialTier.current != .sequoia15 { return true }
     return false
+  }
+
+  private func detachSurfaceHost(_ view: NSView?) {
+    NSLayoutConstraint.deactivate(fallbackConstraints)
+    fallbackConstraints = []
+    if #available(macOS 26.0, *),
+      let container = glassContainerView as? NSGlassEffectContainerView,
+      container.contentView === view
+    {
+      container.contentView = nil
+    }
+    view?.removeFromSuperview()
   }
 
   private func rebuildContainerIfNeeded() {
@@ -289,7 +398,7 @@ public final class PaxMaterialContainer: NSView {
     if wantGlass == hasGlass && (hasGlass || fallbackHost.superview === self) { return }
 
     let existing = surfaceHost
-    existing?.removeFromSuperview()
+    detachSurfaceHost(existing)
     glassContainerView?.removeFromSuperview()
     fallbackHost.removeFromSuperview()
     glassContainerView = nil
@@ -317,18 +426,24 @@ public final class PaxMaterialContainer: NSView {
 
   private func attachSurfaceHost() {
     guard let surfaceHost else { return }
+    NSLayoutConstraint.deactivate(fallbackConstraints)
+    fallbackConstraints = []
     if #available(macOS 26.0, *), let container = glassContainerView as? NSGlassEffectContainerView {
+      if let original = surfaceHostOriginalTranslates {
+        surfaceHost.translatesAutoresizingMaskIntoConstraints = original
+      }
       container.contentView = surfaceHost
       return
     }
     surfaceHost.translatesAutoresizingMaskIntoConstraints = false
     fallbackHost.addSubview(surfaceHost)
-    NSLayoutConstraint.activate([
+    fallbackConstraints = [
       surfaceHost.leadingAnchor.constraint(equalTo: fallbackHost.leadingAnchor),
       surfaceHost.trailingAnchor.constraint(equalTo: fallbackHost.trailingAnchor),
       surfaceHost.topAnchor.constraint(equalTo: fallbackHost.topAnchor),
       surfaceHost.bottomAnchor.constraint(equalTo: fallbackHost.bottomAnchor),
-    ])
+    ]
+    NSLayoutConstraint.activate(fallbackConstraints)
   }
 }
 

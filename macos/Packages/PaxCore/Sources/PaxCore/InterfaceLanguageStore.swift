@@ -34,8 +34,12 @@ import Observation
       defaults.string(forKey: key).flatMap(InterfaceLanguageChoice.init(rawValue:)) ?? .system
     self.choice = choice
     let language = InterfaceLanguage(rawValue: choice.rawValue) ?? .resolve(preferences())
-    context = PresentationContext(
-      language: language, messages: catalog.pack(for: language)?.messages ?? [:])
+    if let table = catalog.mmapTable(for: language) {
+      context = PresentationContext(language: language, table: table)
+    } else {
+      context = PresentationContext(
+        language: language, messages: catalog.pack(for: language)?.messages ?? [:])
+    }
   }
   public func loadInstalled() async {
     for language in InterfaceLanguage.allCases {
@@ -76,6 +80,13 @@ import Observation
   private func publish() {
     let language = InterfaceLanguage(rawValue: choice.rawValue) ?? .resolve(preferences())
     let custom = installed[language]?.candidate?.pack
+    if let table = catalog.mmapTable(for: language) {
+      context = PresentationContext(
+        language: language, revision: context.revision &+ 1, table: table,
+        overrides: custom?.messages ?? [:],
+        customVersion: custom.map { $0.packVersion ?? "" })
+      return
+    }
     var messages = catalog.pack(for: language)?.messages ?? [:]
     if let custom { messages.merge(custom.messages) { _, value in value } }
     context = PresentationContext(

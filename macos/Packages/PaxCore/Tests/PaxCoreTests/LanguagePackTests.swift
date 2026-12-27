@@ -204,4 +204,31 @@ struct LanguagePackTests {
     #expect(try Data(contentsOf: file) == bytes)
     try await repository.restore(.english)
   }
+  @Test func mmapBinaryTableRoundTripAndOverrides() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("lang-en-test.paxbin")
+    let source: [String: LanguageMessage] = [
+      "plain": .text("Built-in"),
+      "routes.count": .plural(one: "{count} route", other: "{count} routes"),
+      "browser.title": .text("Diagnostics"),
+      "zh.sample": .text("中文测试"),
+    ]
+    let table = try #require(LanguagePackMmapTable.writeAndOpen(messages: source, to: file))
+    #expect(table.entryCount == 4)
+    #expect(table.lookup("plain") == .text("Built-in"))
+    #expect(table.lookup("routes.count") == .plural(one: "{count} route", other: "{count} routes"))
+    #expect(table.lookup("zh.sample") == .text("中文测试"))
+    #expect(table.lookup("missing") == nil)
+    #expect(table.browserSubset() == ["browser.title": "Diagnostics"])
+    #expect(table.toDictionary() == source)
+
+    let ctx = PresentationContext(
+      language: .english, table: table, overrides: ["plain": .text("Override")])
+    #expect(ctx.text("plain") == "Override")
+    #expect(ctx.text("routes.count", count: 1) == "1 route")
+    #expect(ctx.text("routes.count", count: 3) == "3 routes")
+    #expect(ctx.browserPresentation().messages == ["browser.title": "Diagnostics"])
+  }
 }

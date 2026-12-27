@@ -3,6 +3,8 @@ import Darwin
 import Features
 import OSLog
 import PaxCore
+import PaxUI
+import QuartzCore
 
 private let windowLifecycleLog = Logger(
   subsystem: "dev.moore.PaxConnect", category: "window-lifecycle")
@@ -30,6 +32,9 @@ extension AppDelegate {
     routesStore.trimDetailMemory()
     refresh.clearBindings()
     refresh.setWindowVisible(false)
+    PaxUICaches.trimMemory()
+    URLCache.shared.removeAllCachedResponses()
+    CATransaction.flush()
 
     if NSApp.activationPolicy() != .accessory {
       NSApp.setActivationPolicy(.accessory)
@@ -42,12 +47,17 @@ extension AppDelegate {
       await PaxAIUsageReadStore.shared.close()
       guard !Task.isCancelled, self?.windowController == nil else { return }
 
-      try? await Task.sleep(for: .milliseconds(1500))
+      // Stage 1 reclaim once autorelease pools & SQLite handles drain.
+      try? await Task.sleep(for: .milliseconds(400))
       guard !Task.isCancelled, self?.windowController == nil else { return }
+      CATransaction.flush()
       malloc_zone_pressure_relief(nil, 0)
 
-      try? await Task.sleep(for: .milliseconds(500))
+      // Stage 2 reclaim after AppKit / CoreAnimation deferred window teardown settles.
+      try? await Task.sleep(for: .milliseconds(1600))
       guard !Task.isCancelled, self?.windowController == nil else { return }
+      CATransaction.flush()
+      malloc_zone_pressure_relief(nil, 0)
       let wcAlive = leakedController != nil
       let winAlive = leakedWindow != nil
       let shellAlive = leakedShell != nil
@@ -67,11 +77,13 @@ extension AppDelegate {
       } else {
         windowLifecycleLog.info("main_window_released_cleanly_all_4")
       }
+      self?.scheduleQuietHandoffAfterDrain()
     }
   }
 
   /// Opens or recreates the main window on demand and navigates to the requested destination.
   func openMainWindow(destination: WorkbenchWindowController.MenuDestination = .openMainWindow) {
+    cancelQuietHandoff()
     windowDrainTask?.cancel()
     windowDrainTask = nil
     prepareLiveWindow()
@@ -129,6 +141,7 @@ extension AppDelegate {
   private func runBoundedTeardown(
     timeout: Duration, forceOnTimeout: Bool, keepBackgroundEngine: Bool = false
   ) async -> Bool {
+    cancelQuietHandoff()
     windowDrainTask?.cancel()
     windowDrainTask = nil
     stableBackendTask?.cancel()

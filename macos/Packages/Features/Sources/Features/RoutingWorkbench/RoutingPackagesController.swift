@@ -448,7 +448,7 @@ final class RoutingPackagesController: NSViewController, InterfaceLanguageConsum
     let id = store.selectedPackageID
     updateTask = Task { @MainActor [weak self] in
       guard let self else { return }
-      await self.store.perform(.update(id, self.store.session.scenario != .failed))
+      await self.store.perform(.update(id, self.store.session?.scenario != .failed))
       self.updateTask = nil
     }
   }

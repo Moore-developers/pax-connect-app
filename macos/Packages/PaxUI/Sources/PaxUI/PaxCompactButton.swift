@@ -243,7 +243,9 @@ public final class PaxCompactButton: NSButton {
   }
 
   func drawTrailingImage(_ image: NSImage, color: NSColor, rect: NSRect) {
-    let tinted = image.withSymbolConfiguration(.init(paletteColors: [color])) ?? image
+    let tinted =
+      image.withSymbolConfiguration(.init(paletteColors: [color]))
+      ?? (image.isTemplate ? PaxIcon.tinted(image, color: color) : image)
     tinted.draw(
       in: rect, from: .zero, operation: .sourceOver,
       fraction: isEnabled ? 1 : PaxTheme.Control.disabledOpacity,

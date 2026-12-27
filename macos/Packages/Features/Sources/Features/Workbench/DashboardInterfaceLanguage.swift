@@ -9,12 +9,11 @@ extension WorkbenchDashboardViewController {
     analysisList.applyLanguage(c)
     analysis.applyCopy(
       title: c.text("dashboard.analysis_today"),
-      dimensions: [
-        RoutingWorkbenchStore.Dimension.application.title(context: c),
-        RoutingWorkbenchStore.Dimension.domain.title(context: c),
-        c.text("dashboard.system"),
-      ],
-      directions: [c.text("dashboard.all_exits"), c.text("common.proxy"), c.text("common.direct")],
+      dimensions: RoutingWorkbenchStore.Dimension.allCases.map { $0.title(context: c) },
+      directions:
+        analysisStore.dimension == .anomaly
+        ? (isEN ? ["All", "Timeouts", "Blocked"] : ["全部", "超时失败", "已阻断"])
+        : (isEN ? ["All", "Proxy", "Direct"] : ["全部", "代理", "直连"]),
       hint: "")
     renderAnalysis()
     mode.apply(labels: [c.text("common.proxy"), c.text("common.direct")])

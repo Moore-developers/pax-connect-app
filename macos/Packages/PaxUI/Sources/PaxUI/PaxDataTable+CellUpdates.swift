@@ -14,6 +14,7 @@ extension PaxDataTable {
       removals.insert(index)
     }
     let shouldAnimate = animated && !PaxMotion.reducesMotion
+    var promotedIndexes: [Int] = []
     let applyUpdates = {
       self.table.beginUpdates()
       if !removals.isEmpty {
@@ -25,6 +26,7 @@ extension PaxDataTable {
       for (targetIndex, id) in nextIDs.enumerated() {
         if let currentIndex = indexByID[id] {
           if currentIndex != targetIndex {
+            if targetIndex < currentIndex { promotedIndexes.append(targetIndex) }
             working.remove(at: currentIndex)
             working.insert(id, at: targetIndex)
             let lo = min(currentIndex, targetIndex)
@@ -44,8 +46,8 @@ extension PaxDataTable {
     if shouldAnimate {
       NSAnimationContext.runAnimationGroup(
         { ctx in
-          ctx.duration = 0.24
-          ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+          ctx.duration = 0.30 * PaxMotion.durationScale
+          ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.20, 1.0, 0.32, 1.0)
           applyUpdates()
         },
         completionHandler: { [weak self] in
@@ -54,9 +56,33 @@ extension PaxDataTable {
             self?.pinViewportOrigin(pinOrigin, expectedUserScrollToken: userScrollToken)
           }
         })
+      for idx in promotedIndexes {
+        if let rowView = table.rowView(atRow: idx, makeIfNecessary: false) as? PaxDataRowView {
+          rowView.flashPromotion()
+        }
+      }
     } else {
       applyUpdates()
     }
+  }
+
+  /// 120Hz GPU scope transition (subtle 4pt lift + opacity fade) when switching tabs or filters.
+  public func animateScopeTransition() {
+    PaxDataRowView.clearHover(in: table, animated: false)
+    guard window != nil, !PaxMotion.reducesMotion, PaxMotion.durationScale > 0 else { return }
+    table.wantsLayer = true
+    guard let layer = table.layer else { return }
+    let fromTransform = CATransform3DMakeTranslation(0, 4, 0)
+    PaxMotion.animateLayer(
+      layer, keyPath: "transform", from: fromTransform, to: CATransform3DIdentity,
+      preset: .snappy, key: "pax.scope.lift")
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = Float(0.72)
+    fade.toValue = Float(1.0)
+    fade.duration = 0.14 * PaxMotion.durationScale
+    fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+    fade.preferredFrameRateRange = PaxMotion.frameRateRange120
+    layer.add(fade, forKey: "pax.scope.fade")
   }
 
   /// Update the given cells from their provider's current values. Column indexes are

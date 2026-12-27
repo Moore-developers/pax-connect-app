@@ -35,6 +35,9 @@ extension PaxTrafficReadStore {
     guard untilMs > fromMs else { return nil }
 
     let dimension = filter.dimension.isEmpty ? "application" : filter.dimension
+    if dimension == "anomaly" {
+      return executeAnomalyPageQuery(db: db, filter: filter, history: history, spec: spec)
+    }
     let directionFilter =
       (filter.direction == "proxy" || filter.direction == "direct") ? filter.direction : nil
     let searchNeedle = filter.search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -169,15 +172,8 @@ extension PaxTrafficReadStore {
         accumulators[effObjID] = acc
       }
 
-      let allRows = accumulators.values.map { $0.buildRow() }.sorted { a, b in
-        let lActive = a.lastActiveAt ?? .distantPast
-        let rActive = b.lastActiveAt ?? .distantPast
-        if lActive != rActive { return lActive > rActive }
-        let lTotal = a.upload &+ a.download
-        let rTotal = b.upload &+ b.download
-        if lTotal != rTotal { return lTotal > rTotal }
-        return a.id < b.id
-      }
+      let activeCutoff = spec.until.addingTimeInterval(-120)
+      let allRows = Self.sortActiveFirst(accumulators.values.map { $0.buildRow() }, activeCutoff: activeCutoff)
 
       var page = TrafficPage()
       page.window = spec.window
@@ -213,6 +209,8 @@ extension PaxTrafficReadStore {
           page.nextCursor = "offset:\(end)"
         }
       }
+      Self.hydrateTelemetryExtras(
+        db: db, table: table, fromMs: fromMs, untilMs: untilMs, dimension: dimension, page: &page)
       return page
   }
 }
@@ -228,6 +226,7 @@ extension PaxTrafficReadStore {
     var download: UInt64 = 0
     var connections: UInt64 = 0
     var failures: UInt64 = 0
+    var blocked: UInt64 = 0
     var maxLatencyMS: UInt64 = 0
     var latestLatencyMS: UInt64 = 0
     var latestLatencyAtMs: Int64 = 0
@@ -259,6 +258,9 @@ extension PaxTrafficReadStore {
       download &+= down
       connections &+= conns
       failures &+= fails
+      if direction == "blocked" {
+        blocked &+= fails > 0 ? fails : conns
+      }
       if maxLatMs > maxLatencyMS { maxLatencyMS = maxLatMs }
       if latAtMs > 0 && latAtMs >= latestLatencyAtMs {
         latestLatencyAtMs = latAtMs
@@ -306,6 +308,9 @@ extension PaxTrafficReadStore {
       download &+= down
       connections &+= conns
       failures &+= fails
+      if direction == "blocked" {
+        blocked &+= fails > 0 ? fails : conns
+      }
       if maxLatMs > maxLatencyMS { maxLatencyMS = maxLatMs }
       if latAtMs > 0 && latAtMs >= latestLatencyAtMs {
         latestLatencyAtMs = latAtMs
@@ -355,6 +360,7 @@ extension PaxTrafficReadStore {
       row.download = download
       row.connections = connections
       row.failedCount = failures
+      row.blockedCount = blocked
 
       let sortedExits = exits.values.sorted { a, b in
         let l = a.upload &+ a.download

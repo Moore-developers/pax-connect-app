@@ -56,6 +56,7 @@ final class WorkbenchPresentation: NSObject, NSViewControllerPresentationAnimato
     overlay.frame = host.bounds
     overlay.translatesAutoresizingMaskIntoConstraints = false
     parent.addSubview(overlay)
+    PaxTransientOverlayGuard.registerModalOverlay(overlay, in: host.window)
     NSLayoutConstraint.activate([
       overlay.leadingAnchor.constraint(equalTo: host.leadingAnchor),
       overlay.trailingAnchor.constraint(equalTo: host.trailingAnchor),
@@ -172,6 +173,7 @@ final class WorkbenchPresentation: NSObject, NSViewControllerPresentationAnimato
     guard let overlay else { return }
     cleanupCount += 1
     let window = overlay.window
+    PaxTransientOverlayGuard.unregisterModalOverlay(overlay, in: window)
     dismissed.view.layer?.transform = CATransform3DIdentity
     dismissed.view.removeFromSuperview()
     overlay.removeFromSuperview()

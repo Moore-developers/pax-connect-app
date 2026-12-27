@@ -17,7 +17,7 @@ enum RouteGroupTarget: Equatable {
   }
 }
 
-/// Shared native menu & atomic group-assignment helper for Import Sheet and Batch Selection Bar.
+/// Shared native menu & atomic exclusive single-group assignment helper.
 @MainActor
 enum RouteGroupPicker {
   static func defaultTarget(for store: RouteWorkbenchStore) -> RouteGroupTarget {
@@ -35,6 +35,10 @@ enum RouteGroupPicker {
     guard !ids.isEmpty else { return nil }
     switch target {
     case .defaultGroup:
+      var next = store.groups
+      for i in next.indices { next[i].members.subtract(ids) }
+      guard next != store.groups else { return nil }
+      try await store.saveGroups(next, expectedRevision: store.catalogRevision)
       return nil
     case .remove(let gid):
       try await remove(routeIDs: Array(ids), groupID: gid, store: store)
@@ -42,13 +46,18 @@ enum RouteGroupPicker {
     case .existing(let id, let fallbackName):
       var next = store.groups
       guard let idx = next.firstIndex(where: { $0.id == id }) else { return nil }
+      for i in next.indices where i != idx { next[i].members.subtract(ids) }
       next[idx].members.formUnion(ids)
+      guard next != store.groups else {
+        return next[idx].name.isEmpty ? fallbackName : next[idx].name
+      }
       try await store.saveGroups(next, expectedRevision: store.catalogRevision)
       return next[idx].name.isEmpty ? fallbackName : next[idx].name
     case .new(let rawName):
       let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !name.isEmpty else { return nil }
       var next = store.groups
+      for i in next.indices { next[i].members.subtract(ids) }
       if let idx = next.firstIndex(where: { $0.name == name }) {
         next[idx].members.formUnion(ids)
       } else {
@@ -57,18 +66,6 @@ enum RouteGroupPicker {
       try await store.saveGroups(next, expectedRevision: store.catalogRevision)
       return name
     }
-  }
-
-  static func toggle(routeID: String, groupID: String, store: RouteWorkbenchStore) async throws {
-    guard !routeID.isEmpty else { return }
-    var next = store.groups
-    guard let idx = next.firstIndex(where: { $0.id == groupID }) else { return }
-    if next[idx].members.contains(routeID) {
-      next[idx].members.remove(routeID)
-    } else {
-      next[idx].members.insert(routeID)
-    }
-    try await store.saveGroups(next, expectedRevision: store.catalogRevision)
   }
 
   static func remove(routeIDs: [String], groupID: String, store: RouteWorkbenchStore) async throws {
@@ -80,15 +77,33 @@ enum RouteGroupPicker {
     try await store.saveGroups(next, expectedRevision: store.catalogRevision)
   }
 
+  private static func sourceCaption(
+    for routeID: String, store: RouteWorkbenchStore, context: PresentationContext
+  ) -> String {
+    let isEN = context.language == .english
+    guard let node = store.node(routeID) else {
+      return isEN ? "Source: Local Routes" : "来源：本地线路"
+    }
+    if node.sourceID.isEmpty {
+      let local = context.text("action.routes.local_routes")
+      return isEN ? "Source: \(local)" : "来源：\(local)"
+    }
+    let subName = store.subscription("subscription:" + node.sourceID)?.name ?? node.group
+    let resolved = subName.isEmpty ? (isEN ? "Subscription" : "订阅线路") : subName
+    return isEN ? "Source: \(resolved)" : "来源：\(resolved)"
+  }
+
   static func makeRowGroupSubmenu(
-    routeID: String, anchor: NSView, store: RouteWorkbenchStore, context: PresentationContext
+    routeID: String, anchor: NSView, store: RouteWorkbenchStore, context: PresentationContext,
+    onManageGroups: (() -> Void)? = nil
   ) -> NSMenu {
+    let isEN = context.language == .english
     let menu = NSMenu()
     menu.autoenablesItems = false
     let proxy = GroupMenuProxy(
       onSelect: { target in
-        if case .existing(let gid, _) = target {
-          Task { @MainActor in try? await toggle(routeID: routeID, groupID: gid, store: store) }
+        Task { @MainActor in
+          _ = try? await assign(routeIDs: [routeID], target: target, store: store)
         }
       },
       onNewGroup: {
@@ -97,52 +112,87 @@ enum RouteGroupPicker {
             _ = try? await assign(routeIDs: [routeID], target: .new(name: name), store: store)
           }
         }
-      })
-    objc_setAssociatedObject(menu, &GroupMenuProxy.assocKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-    for group in store.groups {
-      let item = NSMenuItem(
-        title: group.name, action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
-      item.target = proxy
-      item.representedObject = GroupTargetBox(.existing(id: group.id, name: group.name))
-      item.image = PaxRouteIcon.image("folder")
-      item.preferVisibleImage()
-      item.state = group.members.contains(routeID) ? .on : .off
-      item.isEnabled = store.canManageGroups
-      menu.addItem(item)
+      },
+      onManage: onManageGroups)
+    objc_setAssociatedObject(
+      menu, &GroupMenuProxy.assocKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+
+    // 1. Read-only source origin caption
+    let originItem = NSMenuItem(
+      title: sourceCaption(for: routeID, store: store, context: context),
+      action: nil, keyEquivalent: "")
+    originItem.isEnabled = false
+    menu.addItem(originItem)
+    menu.addItem(.separator())
+
+    // 2. Ungrouped (restore default) — exclusive clear
+    let hasCustomGroup = store.groups.contains { $0.members.contains(routeID) }
+    let defaultItem = NSMenuItem(
+      title: isEN ? "Ungrouped (Default)" : "未分组（恢复默认）",
+      action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
+    defaultItem.target = proxy
+    defaultItem.representedObject = GroupTargetBox(.defaultGroup)
+    defaultItem.image = PaxRouteIcon.image(hasCustomGroup ? "folder.badge.minus" : "tray")
+    defaultItem.preferVisibleImage()
+    defaultItem.state = hasCustomGroup ? .off : .on
+    defaultItem.isEnabled = store.canManageGroups && hasCustomGroup
+    menu.addItem(defaultItem)
+
+    // 3. Exclusive custom groups
+    if !store.groups.isEmpty {
+      menu.addItem(.separator())
+      for group in store.groups {
+        let isMember = group.members.contains(routeID)
+        let item = NSMenuItem(
+          title: group.name, action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
+        item.target = proxy
+        item.representedObject = GroupTargetBox(.existing(id: group.id, name: group.name))
+        item.image = PaxRouteIcon.image("folder")
+        item.preferVisibleImage()
+        item.state = isMember ? .on : .off
+        item.isEnabled = store.canManageGroups && !isMember
+        menu.addItem(item)
+      }
     }
-    if !store.groups.isEmpty { menu.addItem(.separator()) }
+
+    // 4. Lifecycle actions: New Group + Manage Groups
+    menu.addItem(.separator())
     let create = NSMenuItem(
-      title: context.text("action.routes.new_group") + "…",
+      title: isEN ? "New Group & Move…" : "新建分组并移入…",
       action: #selector(GroupMenuProxy.createNew), keyEquivalent: "")
     create.target = proxy
     create.image = PaxRouteIcon.image("folder.badge.plus")
     create.preferVisibleImage()
     create.isEnabled = store.canManageGroups
     menu.addItem(create)
+
+    if onManageGroups != nil {
+      let manage = NSMenuItem(
+        title: isEN ? "Manage Groups…" : "管理分组…",
+        action: #selector(GroupMenuProxy.manage), keyEquivalent: "")
+      manage.target = proxy
+      manage.image = PaxRouteIcon.image("slider.horizontal.3")
+      manage.preferVisibleImage()
+      manage.isEnabled = store.canManageGroups
+      menu.addItem(manage)
+    }
     return menu
   }
 
   static func presentBatchMenu(
     from button: NSView, routeIDs: [String], activeGroupID: String?, store: RouteWorkbenchStore,
-    context: PresentationContext, onDone: @escaping () -> Void
+    context: PresentationContext, onManageGroups: (() -> Void)? = nil, onDone: @escaping () -> Void
   ) {
+    let isEN = context.language == .english
     let idSet = Set(routeIDs.filter { !$0.isEmpty })
     guard !idSet.isEmpty else { return }
     let menu = NSMenu()
     menu.autoenablesItems = false
     let proxy = GroupMenuProxy(
       onSelect: { target in
-        switch target {
-        case .remove(let gid):
-          Task { @MainActor in
-            _ = try? await remove(routeIDs: Array(idSet), groupID: gid, store: store)
-            onDone()
-          }
-        default:
-          Task { @MainActor in
-            _ = try? await assign(routeIDs: Array(idSet), target: target, store: store)
-            onDone()
-          }
+        Task { @MainActor in
+          _ = try? await assign(routeIDs: Array(idSet), target: target, store: store)
+          onDone()
         }
       },
       onNewGroup: {
@@ -152,56 +202,57 @@ enum RouteGroupPicker {
             onDone()
           }
         }
-      })
-    objc_setAssociatedObject(menu, &GroupMenuProxy.assocKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+      },
+      onManage: onManageGroups)
+    objc_setAssociatedObject(
+      menu, &GroupMenuProxy.assocKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 
-    let addHeading = NSMenuItem(
-      title: context.text("action.routes.groups_add_to"), action: nil, keyEquivalent: "")
-    addHeading.isEnabled = false
-    menu.addItem(addHeading)
-    for group in store.groups {
-      let item = NSMenuItem(
-        title: group.name, action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
-      item.target = proxy
-      item.representedObject = GroupTargetBox(.existing(id: group.id, name: group.name))
-      item.image = PaxRouteIcon.image("folder")
-      item.preferVisibleImage()
-      menu.addItem(item)
+    let heading = NSMenuItem(
+      title: isEN ? "Move Selected To" : "移动到分组", action: nil, keyEquivalent: "")
+    heading.isEnabled = false
+    menu.addItem(heading)
+
+    let anyInCustomGroup = store.groups.contains { !$0.members.isDisjoint(with: idSet) }
+    let defaultItem = NSMenuItem(
+      title: isEN ? "Ungrouped (Default)" : "未分组（恢复默认）",
+      action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
+    defaultItem.target = proxy
+    defaultItem.representedObject = GroupTargetBox(.defaultGroup)
+    defaultItem.image = PaxRouteIcon.image("folder.badge.minus")
+    defaultItem.preferVisibleImage()
+    defaultItem.isEnabled = anyInCustomGroup
+    menu.addItem(defaultItem)
+
+    if !store.groups.isEmpty {
+      menu.addItem(.separator())
+      for group in store.groups {
+        let item = NSMenuItem(
+          title: group.name, action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
+        item.target = proxy
+        item.representedObject = GroupTargetBox(.existing(id: group.id, name: group.name))
+        item.image = PaxRouteIcon.image("folder")
+        item.preferVisibleImage()
+        menu.addItem(item)
+      }
     }
+
+    menu.addItem(.separator())
     let create = NSMenuItem(
-      title: context.text("action.routes.new_group") + "…",
+      title: isEN ? "New Group & Move…" : "新建分组并移入…",
       action: #selector(GroupMenuProxy.createNew), keyEquivalent: "")
     create.target = proxy
     create.image = PaxRouteIcon.image("folder.badge.plus")
     create.preferVisibleImage()
     menu.addItem(create)
 
-    let removable = store.groups.filter { !$0.members.isDisjoint(with: idSet) }
-    if !removable.isEmpty {
-      menu.addItem(.separator())
-      let rmHeading = NSMenuItem(
-        title: context.text("action.routes.groups_remove_from"), action: nil, keyEquivalent: "")
-      rmHeading.isEnabled = false
-      menu.addItem(rmHeading)
-      if let activeGroupID, let current = removable.first(where: { $0.id == activeGroupID }) {
-        let item = NSMenuItem(
-          title: context.text("action.routes.groups_remove_current") + "（\(current.name)）",
-          action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
-        item.target = proxy
-        item.representedObject = GroupTargetBox(.remove(id: current.id))
-        item.image = PaxRouteIcon.image("folder.badge.minus")
-        item.preferVisibleImage()
-        menu.addItem(item)
-      }
-      for group in removable where group.id != activeGroupID {
-        let item = NSMenuItem(
-          title: group.name, action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
-        item.target = proxy
-        item.representedObject = GroupTargetBox(.remove(id: group.id))
-        item.image = PaxRouteIcon.image("folder.badge.minus")
-        item.preferVisibleImage()
-        menu.addItem(item)
-      }
+    if onManageGroups != nil {
+      let manage = NSMenuItem(
+        title: isEN ? "Manage Groups…" : "管理分组…",
+        action: #selector(GroupMenuProxy.manage), keyEquivalent: "")
+      manage.target = proxy
+      manage.image = PaxRouteIcon.image("slider.horizontal.3")
+      manage.preferVisibleImage()
+      menu.addItem(manage)
     }
 
     let y = button.isFlipped ? button.bounds.maxY + 2 : -2
@@ -216,10 +267,12 @@ enum RouteGroupPicker {
     let menu = NSMenu()
     menu.autoenablesItems = false
     let proxy = GroupMenuProxy(onSelect: onSelect, onNewGroup: onNewGroup)
-    objc_setAssociatedObject(menu, &GroupMenuProxy.assocKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    objc_setAssociatedObject(
+      menu, &GroupMenuProxy.assocKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 
     if includeDefault {
-      let item = NSMenuItem(title: "默认", action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
+      let item = NSMenuItem(
+        title: "默认", action: #selector(GroupMenuProxy.pick(_:)), keyEquivalent: "")
       item.target = proxy
       item.representedObject = GroupTargetBox(.defaultGroup)
       item.state = selected == .defaultGroup ? .on : .off
@@ -301,13 +354,19 @@ private final class GroupMenuProxy: NSObject {
   nonisolated(unsafe) static var assocKey: UInt8 = 0
   let onSelect: (RouteGroupTarget) -> Void
   let onNewGroup: () -> Void
-  init(onSelect: @escaping (RouteGroupTarget) -> Void, onNewGroup: @escaping () -> Void) {
+  let onManage: (() -> Void)?
+  init(
+    onSelect: @escaping (RouteGroupTarget) -> Void, onNewGroup: @escaping () -> Void,
+    onManage: (() -> Void)? = nil
+  ) {
     self.onSelect = onSelect
     self.onNewGroup = onNewGroup
+    self.onManage = onManage
   }
   @objc func pick(_ sender: NSMenuItem) {
     guard let box = sender.representedObject as? GroupTargetBox else { return }
     onSelect(box.target)
   }
   @objc func createNew() { onNewGroup() }
+  @objc func manage() { onManage?() }
 }

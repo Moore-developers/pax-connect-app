@@ -7,6 +7,16 @@ extension PaxDataTable.Metrics {
   ) -> Self {
     .init(rowHeight: rowHeight, headerHeight: PaxTheme.Dashboard.tableHeader, rounded: rounded)
   }
+
+  /// Style B Daylight Aero Telemetry table surface (58pt rows, cool-mist header, pure white active base).
+  public static func telemetry(rounded: Bool = false) -> Self {
+    .init(
+      rowHeight: PaxTheme.Telemetry.rowHeight,
+      headerHeight: PaxTheme.Telemetry.headerHeight,
+      rounded: rounded,
+      background: PaxTheme.Telemetry.activeRowFill,
+      headerBackground: PaxTheme.Telemetry.subbarFill)
+  }
 }
 
 // Public scrolling entry points share the table's single viewport.
@@ -31,6 +41,16 @@ extension PaxDataTable {
       if self.rows.indices.contains(row) { ids.append(self.rows[row].id) }
     }
     return ids
+  }
+
+  /// Syncs `rowAppearance` onto materialized row views in-place without reloading cells.
+  public func refreshRowAppearances() {
+    guard let rowAppearance else { return }
+    table.enumerateAvailableRowViews { rowView, row in
+      guard let paxRow = rowView as? PaxDataRowView, self.rows.indices.contains(row) else { return }
+      let next = rowAppearance(self.rows[row].id)
+      if paxRow.rowStyle != next { paxRow.rowStyle = next }
+    }
   }
   /// Reset the viewport including the header, even when the table is empty.
   public func scrollToTop() {

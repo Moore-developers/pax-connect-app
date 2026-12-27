@@ -244,6 +244,7 @@ public final class PaxChartTooltipCoordinator {
   private var structuredContent: PaxChartStructuredReadout?
   private weak var scrollingWindow: NSWindow?
   private var inputMonitor: Any?
+  private nonisolated(unsafe) var dismissObserver: NSObjectProtocol?
   public init() {
     inputMonitor = NSEvent.addLocalMonitorForEvents(
       matching: [.scrollWheel, .mouseMoved, .leftMouseDown, .rightMouseDown, .keyDown]
@@ -251,9 +252,23 @@ public final class PaxChartTooltipCoordinator {
       self?.handleInput(event)
       return event
     }
+    dismissObserver = NotificationCenter.default.addObserver(
+      forName: .paxDismissTransientOverlays, object: nil, queue: .main
+    ) { [weak self] note in
+      let targetWindow = note.object as? NSWindow
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        if targetWindow == nil || self.owner?.window === targetWindow
+          || self.bubble.window === targetWindow
+        {
+          self.close()
+        }
+      }
+    }
   }
   isolated deinit {
     if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
+    if let dismissObserver { NotificationCenter.default.removeObserver(dismissObserver) }
   }
 
   /// Resume on deliberate pointer/keyboard input, not synthesized tracking-area entry.
@@ -345,7 +360,9 @@ public final class PaxChartTooltipCoordinator {
   func show(
     _ text: String, from host: NSView, anchor: NSRect? = nil, onDismiss: (() -> Void)? = nil
   ) {
-    guard !suppressesHover(in: host) else { return }
+    guard !suppressesHover(in: host),
+      PaxTransientOverlayGuard.isAllowedToPresent(from: host)
+    else { return }
     guard host.window != nil, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       close(from: host)
       return
@@ -415,7 +432,9 @@ public final class PaxChartTooltipCoordinator {
     _ hover: PaxAnalysisChart.Hover, from host: NSView, anchor: NSRect,
     onDismiss: (() -> Void)? = nil
   ) {
-    guard !suppressesHover(in: host), host.window != nil else { return }
+    guard !suppressesHover(in: host),
+      PaxTransientOverlayGuard.isAllowedToPresent(from: host)
+    else { return }
     let text = hover.accessibilityText
     if !bubble.isHidden && owner === host && lastText == text && structuredContent != nil {
       if lastAnchor != anchor {

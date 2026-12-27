@@ -46,6 +46,9 @@ final class PaxInnerHighlight: NSView {
     let scale: CGFloat
   }
   @MainActor private static var sliceCache: [CacheKey: CGImage] = [:]
+  @MainActor static func trimMemory() {
+    sliceCache.removeAll(keepingCapacity: false)
+  }
   private static let sliceSize: CGFloat = 64
   private static let capInset: CGFloat = 24
 

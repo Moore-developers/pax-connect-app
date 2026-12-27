@@ -11,6 +11,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
   var detailTask: Task<Void, Never>?
   var pageVisible = false
   var refreshOnNextEntry = true
+  private var analysisRowsTrimmedOffscreen = false
   let noticeHost = NSStackView()
   var telemetry: TelemetryStore?
   private var todayGeneration: UInt64 = 0
@@ -126,7 +127,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     analysisList = RoutingTrafficList(
       store: telemetry.map { RoutingWorkbenchStore(telemetry: $0) }
         ?? RoutingWorkbenchStore(
-          session: store ?? WorkbenchDemoStore(), backendAvailable: false, initialPeriod: .day),
+          session: store, backendAvailable: false, initialPeriod: .day),
       icons: objectIcons, tooltip: tooltip, style: .dashboard)
     analysis = Self.makeAnalysisCard()
     super.init(nibName: nil, bundle: nil)
@@ -304,7 +305,7 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     mode.toolTip = connection.proxyMessage(context: interfaceCopy.context)
   }
   public override func viewWillDisappear() {
-    // Keep last-known-good dashboard state intact across tab switches (zero-teardown, zero-flash).
+    // Keep last-known-good dashboard data warm while releasing heavy offscreen table cell trees.
     stopLiveSpeedTimer()
     monthTask?.cancel()
     for task in fallbackTasks.values { task.cancel() }
@@ -317,12 +318,20 @@ public final class WorkbenchDashboardViewController: NSViewController, Interface
     super.viewWillDisappear()
     tooltip.close()
     analysisList.closePopovers()
+    if store == nil {
+      analysisList.releaseOffscreenRows()
+      analysisRowsTrimmedOffscreen = true
+    }
   }
   public override func viewWillAppear() {
     super.viewWillAppear()
     pageVisible = true
     regionObserver.setVisible(telemetry?.windowVisible != false)
     reconcileCalendar()
+    if analysisRowsTrimmedOffscreen {
+      analysisRowsTrimmedOffscreen = false
+      renderAnalysis()
+    }
     pageRefresh?.pageDidAppear(.dashboard, refreshOnEntry: refreshOnNextEntry)
     refreshOnNextEntry = false
     syncTelemetry()

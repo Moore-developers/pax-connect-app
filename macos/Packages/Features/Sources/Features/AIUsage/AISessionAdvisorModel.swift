@@ -131,6 +131,11 @@ struct AISessionClaudeConfig: Equatable {
   @MainActor private static var cachedMtimes: [String: Date?] = [:]
   @MainActor private static var cachedConfig: AISessionClaudeConfig?
 
+  @MainActor static func trimCache() {
+    cachedMtimes.removeAll(keepingCapacity: false)
+    cachedConfig = nil
+  }
+
   @MainActor static func detectLocal() -> Self {
     let home = FileManager.default.homeDirectoryForCurrentUser
     let candidates = [

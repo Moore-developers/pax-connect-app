@@ -20,10 +20,10 @@ final class TrafficReorderGuard {
   private var previousTotalsByID: [String: UInt64] = [:]
 
   init(
-    minReorderInterval: TimeInterval = 3.0,
-    minRelativeMargin: Double = 0.03,
-    minAbsoluteBytes: UInt64 = 32_768,
-    minRecencyLeadSeconds: TimeInterval = 15.0
+    minReorderInterval: TimeInterval = 1.8,
+    minRelativeMargin: Double = 0.015,
+    minAbsoluteBytes: UInt64 = 8_192,
+    minRecencyLeadSeconds: TimeInterval = 12.0
   ) {
     self.minReorderInterval = minReorderInterval
     self.minRelativeMargin = minRelativeMargin
@@ -155,26 +155,46 @@ final class TrafficReorderGuard {
 
 extension RoutingTrafficList {
   func changedCells(
-    in rows: [PaxCore.TrafficRow], columns: [Int], scope: String, scopeChanged: Bool
+    in rows: [PaxCore.TrafficRow], columns: [Int], scopeChanged: Bool,
+    previousActiveIDs: Set<String>
   ) -> [String: IndexSet] {
     if scopeChanged {
+      lastCellKeys.removeAll(keepingCapacity: true)
       let allColumns = IndexSet(integersIn: columns.indices)
       return Dictionary(uniqueKeysWithValues: rows.map { ($0.id, allColumns) })
     }
     let previousRows = Dictionary(uniqueKeysWithValues: renderedRows.map { ($0.id, $0) })
+    let currentIDs = Set(rows.map(\.id))
+    for oldID in lastCellKeys.keys where !currentIDs.contains(oldID) {
+      lastCellKeys.removeValue(forKey: oldID)
+    }
     var changes: [String: IndexSet] = [:]
+    let dimension = store.dimension
     for row in rows {
-      guard let previous = previousRows[row.id], row != previous else { continue }
-      let dimension = store.dimension
-      let pinKey = trafficPinKey(id: row.id, scope: scope)
-      let changed = IndexSet(
-        columns.indices.filter { index in
-          let column = columns[index]
-          return routingTrafficCellKey(
-            row, column: column, dimension: dimension, pinKey: pinKey, store: store)
-            != routingTrafficCellKey(
-              previous, column: column, dimension: dimension, pinKey: pinKey, store: store)
-        })
+      guard let previous = previousRows[row.id] else { continue }
+      let nowActive = activeRowIDs.contains(row.id)
+      let wasActive = previousActiveIDs.contains(row.id)
+      if row == previous && nowActive == wasActive { continue }
+      var changed = IndexSet()
+      var rowCache = lastCellKeys[row.id] ?? [:]
+      for index in columns.indices {
+        let column = columns[index]
+        guard
+          let nextKey = routingTrafficCellKey(
+            row, column: column, dimension: dimension, isActive: nowActive,
+            referenceNow: referenceNow, store: store, context: context)
+        else { continue }
+        let prevKey =
+          rowCache[column]
+          ?? routingTrafficCellKey(
+            previous, column: column, dimension: dimension, isActive: wasActive,
+            referenceNow: referenceNow, store: store, context: context)
+        rowCache[column] = nextKey
+        if nextKey != prevKey {
+          changed.insert(index)
+        }
+      }
+      lastCellKeys[row.id] = rowCache
       if !changed.isEmpty { changes[row.id] = changed }
     }
     return changes
