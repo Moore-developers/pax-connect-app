@@ -14,7 +14,7 @@
 [![许可证: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Glama MCP](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app/badges/score.svg)](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app)
 
-<!-- pax:release-download:start -->[**直接下载 DMG（v2.4.0 · 23.4 MB）**](https://github.com/Moore-developers/pax-connect-app/releases/download/v2.4.0/PaxConnect-2.4.0-arm64.dmg)<!-- pax:release-download:end --> ·
+<!-- pax:release-download:start --><a href="https://github.com/Moore-developers/pax-connect-app/releases/download/v2.4.0/PaxConnect-2.4.0-arm64.dmg"><b>直接下载 DMG（v2.4.0 · 23.4 MB）</b></a><!-- pax:release-download:end --> ·
 [Homebrew](#安装) ·
 [竞品对比](#与常见-mac-代理客户端对比) ·
 [原生性能](#为-apple-silicon-打磨的原生性能) ·

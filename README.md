@@ -14,7 +14,7 @@ Pure AppKit (Swift 6) + embedded `sing-box 1.14.10` (`GPL-3.0`). Zero YAML, macO
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Glama MCP](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app/badges/score.svg)](https://glama.ai/mcp/servers/Moore-developers/pax-connect-app)
 
-<!-- pax:release-download:start -->[**Download DMG (v2.4.0 · 23.4 MB)**](https://github.com/Moore-developers/pax-connect-app/releases/download/v2.4.0/PaxConnect-2.4.0-arm64.dmg)<!-- pax:release-download:end --> ·
+<!-- pax:release-download:start --><a href="https://github.com/Moore-developers/pax-connect-app/releases/download/v2.4.0/PaxConnect-2.4.0-arm64.dmg"><b>Download DMG (v2.4.0 · 23.4 MB)</b></a><!-- pax:release-download:end --> ·
 [Homebrew](#install) ·
 [Compare](#how-pax-compares) ·
 [Performance](#native-performance-built-for-apple-silicon) ·
