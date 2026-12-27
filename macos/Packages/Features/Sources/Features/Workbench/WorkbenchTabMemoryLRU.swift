@@ -158,14 +158,17 @@ extension WorkbenchShellViewController {
           demoStore?.refreshPresentationLanguage(ctx)
         }
         dashboard.analysisStore.refreshDemoLanguage()
+        _routes?.store.refreshDemoLanguage()
         _routing?.store.refreshDemoLanguage()
         let dir = URL(fileURLWithPath: directory).appendingPathComponent(code, isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         try? await Task.sleep(for: .milliseconds(350))
         for (name, navigate) in screens {
+          self.tooltip.close()
           navigate()
           win.layoutIfNeeded()
           try? await Task.sleep(for: .milliseconds(450))
+          self.tooltip.close()
           if name == "overview" {
             win.layoutIfNeeded()
             self.dashboard.routeCard.setDemoShieldPopoverVisible(true)
@@ -174,22 +177,9 @@ extension WorkbenchShellViewController {
           guard let rootView = win.contentView?.superview ?? win.contentView else { continue }
           rootView.layoutSubtreeIfNeeded()
           let outURL = dir.appendingPathComponent("\(name).png")
-          let proc = Process()
-          proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-          proc.arguments = ["-x", "-o", "-l", String(win.windowNumber), outURL.path]
-          do {
-            try proc.run()
-            proc.waitUntilExit()
-          } catch {}
-          if !fm.fileExists(atPath: outURL.path) {
-            let bounds = rootView.bounds
-            guard let rep = rootView.bitmapImageRepForCachingDisplay(in: bounds) else { continue }
-            rootView.cacheDisplay(in: bounds, to: rep)
-            if let png = rep.representation(using: .png, properties: [:]) {
-              try? png.write(to: outURL)
-            }
-          }
+          captureWindowSnapshot(win: win, rootView: rootView, to: outURL)
         }
+        await captureV23InteractiveSequences(win: win, to: dir, isEnglish: choice == .english)
         await captureV23ExtraScreenshots(to: dir, isEnglish: choice == .english)
       }
       dashboard.routeCard.setDemoShieldPopoverVisible(false)

@@ -5,18 +5,111 @@
 
   @MainActor
   extension WorkbenchShellViewController {
-    /// Captures v2.2/v2.3 showcase cards (`purity-passport.png` & `menubar-update.png`) using
-    /// real AppKit views (`PaxDiagnosticShareCardView` & `MenuBarUpdatePopoverView`) at 2× Retina.
+    func captureWindowSnapshot(win: NSWindow, rootView: NSView, to outURL: URL) {
+      let fm = FileManager.default
+      let proc = Process()
+      proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      proc.arguments = ["-x", "-o", "-l", String(win.windowNumber), outURL.path]
+      do {
+        try proc.run()
+        proc.waitUntilExit()
+      } catch {}
+      if !fm.fileExists(atPath: outURL.path) {
+        let bounds = rootView.bounds
+        guard let rep = rootView.bitmapImageRepForCachingDisplay(in: bounds) else { return }
+        rootView.cacheDisplay(in: bounds, to: rep)
+        if let png = rep.representation(using: .png, properties: [:]) {
+          try? png.write(to: outURL)
+        }
+      }
+    }
+
+    /// Captures real multi-state interactive AppKit sequences for V2 product demo:
+    ///   1. `traffic-pinned.png`: After right-clicking Codex CLI -> 固定走线路
+    ///   2. `connections-chain-modal.png`: Real native RouteChainController modal sheet
+    ///   3. `connections-chain-after.png`: Routes table after creating 2-hop chain route
+    func captureV23InteractiveSequences(win: NSWindow, to dir: URL, isEnglish: Bool) async {
+      guard let rootView = win.contentView?.superview ?? win.contentView else { return }
+
+      // 1. Traffic pinned state (Codex CLI pinned to dedicated route)
+      self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
+      self.tooltip.close()
+      self.showTrafficAnalysis()
+      self._routing?.store.perform(.tab(.traffic))
+      if let routingStore = self._routing?.store {
+        let targetRouteName = isEnglish ? "US West · Direct" : "洛杉矶-直连-日常快线"
+        let hitTitle = isEnglish ? "Priority · Pinned" : "优先 · 固定线路"
+        let hitMatch = isEnglish ? "App: Codex CLI" : "优先 · Codex CLI"
+        routingStore.connections = routingStore.connections.map { conn in
+          guard conn.applicationID == "codex" else { return conn }
+          return RoutingWorkbenchStore.Connection(
+            id: conn.id, applicationID: conn.applicationID, process: conn.process,
+            domain: conn.domain, ip: conn.ip, routeID: "vless-fast", routeName: targetRouteName,
+            direction: conn.direction,
+            hit: .init(
+              sourceID: "priority", ruleID: "codex-pinned", title: hitTitle, match: hitMatch),
+            started: conn.started, ended: conn.ended, establishmentMS: conn.establishmentMS,
+            transfers: conn.transfers)
+        }
+      }
+      win.layoutIfNeeded()
+      try? await Task.sleep(for: .milliseconds(350))
+      self.tooltip.close()
+      rootView.layoutSubtreeIfNeeded()
+      captureWindowSnapshot(
+        win: win, rootView: rootView, to: dir.appendingPathComponent("traffic-pinned.png"))
+
+      // 2. Real RouteChainController modal + post-chain table
+      self.showRoutes()
+      win.layoutIfNeeded()
+      try? await Task.sleep(for: .milliseconds(350))
+      self.tooltip.close()
+      if let routesVC = self._routes {
+        let modal = RouteChainController(store: routesVC.store, finalID: "hk") { _ in }
+        routesVC.presentAsSheet(modal)
+        win.layoutIfNeeded()
+        try? await Task.sleep(for: .milliseconds(450))
+        self.tooltip.close()
+        if let sheetWin = win.attachedSheet,
+          let sheetRoot = sheetWin.contentView?.superview ?? sheetWin.contentView
+        {
+          sheetRoot.layoutSubtreeIfNeeded()
+          captureWindowSnapshot(
+            win: sheetWin, rootView: sheetRoot,
+            to: dir.appendingPathComponent("connections-chain-modal.png"))
+        }
+        routesVC.dismiss(modal)
+        try? await Task.sleep(for: .milliseconds(300))
+
+        // 3. Create real 2-hop chain in demo store and capture routes table with 链式 badge
+        let chainName = isEnglish ? "HK · 2-Hop Clean Exit" : "香港 · 两跳纯净落地"
+        _ = routesVC.store.createDemoShowcaseChain(
+          front: "vmess-primary", final: "hk", name: chainName)
+        win.layoutIfNeeded()
+        try? await Task.sleep(for: .milliseconds(450))
+        self.tooltip.close()
+        rootView.layoutSubtreeIfNeeded()
+        captureWindowSnapshot(
+          win: win, rootView: rootView,
+          to: dir.appendingPathComponent("connections-chain-after.png"))
+      }
+    }
+
+    /// Captures v2.2/v2.3 showcase cards (`purity-passport.png` & `menubar-update.png`) plus
+    /// transparent-cut versions (`*-clean.png`) for dark-studio compositing without frame-in-frame.
     func captureV23ExtraScreenshots(to dir: URL, isEnglish: Bool) async {
       let context = self.language?.context ?? .chinese
       capturePurityPassportDemo(
-        to: dir.appendingPathComponent("purity-passport.png"), isEnglish: isEnglish)
+        to: dir.appendingPathComponent("purity-passport.png"),
+        cleanTo: dir.appendingPathComponent("purity-passport-clean.png"),
+        isEnglish: isEnglish)
       await captureMenuBarUpdateDemo(
-        to: dir.appendingPathComponent("menubar-update.png"), context: context, isEnglish: isEnglish
-      )
+        to: dir.appendingPathComponent("menubar-update.png"),
+        cleanTo: dir.appendingPathComponent("menubar-update-clean.png"),
+        context: context, isEnglish: isEnglish)
     }
 
-    private func capturePurityPassportDemo(to url: URL, isEnglish: Bool) {
+    private func capturePurityPassportDemo(to url: URL, cleanTo cleanURL: URL, isEnglish: Bool) {
       let model = PaxDiagnosticShareCardModel(
         cardTitle: isEnglish ? "Network Purity Passport" : "网络纯净度护照",
         metaText: isEnglish
@@ -101,7 +194,8 @@
           ]
           : [
             .init(title: "基准满分", deltaText: "100", capBadge: nil, tone: .neutral),
-            .init(title: "邻近网段轻度商业托管权重", deltaText: "-4", capBadge: nil, tone: .neutral),
+            .init(
+              title: "邻近网段轻度商业托管权重", deltaText: "-4", capBadge: nil, tone: .neutral),
             .init(title: "最终纯净度评分", deltaText: "96 / 100", capBadge: nil, tone: .success),
           ],
         footerBrand: "Pax Connect",
@@ -110,8 +204,12 @@
 
       let card = PaxDiagnosticShareCardView(model: model)
       card.translatesAutoresizingMaskIntoConstraints = false
+      renderTransparentCard(card, cardWidth: 660, to: cleanURL)
+
+      let card2 = PaxDiagnosticShareCardView(model: model)
+      card2.translatesAutoresizingMaskIntoConstraints = false
       renderOnStudioCanvas(
-        card,
+        card2,
         cardWidth: 660,
         canvasPadding: NSEdgeInsets(top: 32, left: 40, bottom: 32, right: 40),
         backgroundTop: NSColor(calibratedRed: 0.955, green: 0.968, blue: 0.985, alpha: 1),
@@ -120,7 +218,7 @@
     }
 
     private func captureMenuBarUpdateDemo(
-      to url: URL, context: PresentationContext, isEnglish: Bool
+      to url: URL, cleanTo cleanURL: URL, context: PresentationContext, isEnglish: Bool
     ) async {
       let feed = AppUpdateFeed(
         version: "2.3.0",
@@ -181,33 +279,73 @@
         previewEngineUpgrade: { _ in .upToDate })
       store.setDemoAvailableFeed(feed)
 
-      let popover = MenuBarUpdatePopoverView(onDismissPopover: {}, onRequestResize: {})
-      popover.apply(store: store, context: context)
-      popover.layoutSubtreeIfNeeded()
+      func makePopoverCard() -> NSView {
+        let popover = MenuBarUpdatePopoverView(onDismissPopover: {}, onRequestResize: {})
+        popover.apply(store: store, context: context)
+        popover.layoutSubtreeIfNeeded()
+        let shell = NSView()
+        shell.wantsLayer = true
+        shell.layer?.backgroundColor = NSColor(calibratedWhite: 0.99, alpha: 0.97).cgColor
+        shell.layer?.cornerRadius = 16
+        shell.layer?.borderWidth = 1
+        shell.layer?.borderColor = NSColor.black.withAlphaComponent(0.08).cgColor
+        shell.translatesAutoresizingMaskIntoConstraints = false
+        shell.addSubview(popover)
+        NSLayoutConstraint.activate([
+          popover.topAnchor.constraint(equalTo: shell.topAnchor, constant: 16),
+          popover.bottomAnchor.constraint(equalTo: shell.bottomAnchor, constant: -16),
+          popover.leadingAnchor.constraint(equalTo: shell.leadingAnchor, constant: 18),
+          popover.trailingAnchor.constraint(equalTo: shell.trailingAnchor, constant: -18),
+        ])
+        return shell
+      }
 
-      let cardShell = NSView()
-      cardShell.wantsLayer = true
-      cardShell.layer?.backgroundColor = NSColor(calibratedWhite: 0.99, alpha: 0.96).cgColor
-      cardShell.layer?.cornerRadius = 16
-      cardShell.layer?.borderWidth = 1
-      cardShell.layer?.borderColor = NSColor.black.withAlphaComponent(0.08).cgColor
-      cardShell.translatesAutoresizingMaskIntoConstraints = false
-      cardShell.addSubview(popover)
-      NSLayoutConstraint.activate([
-        popover.topAnchor.constraint(equalTo: cardShell.topAnchor, constant: 16),
-        popover.bottomAnchor.constraint(equalTo: cardShell.bottomAnchor, constant: -16),
-        popover.leadingAnchor.constraint(equalTo: cardShell.leadingAnchor, constant: 18),
-        popover.trailingAnchor.constraint(equalTo: cardShell.trailingAnchor, constant: -18),
-      ])
-
+      renderTransparentCard(
+        makePopoverCard(), cardWidth: MenuBarUpdatePopoverView.popoverWidth, to: cleanURL)
       renderOnStudioCanvas(
-        cardShell,
+        makePopoverCard(),
         cardWidth: MenuBarUpdatePopoverView.popoverWidth,
         canvasPadding: NSEdgeInsets(top: 40, left: 64, bottom: 40, right: 64),
         backgroundTop: NSColor(calibratedRed: 0.93, green: 0.955, blue: 0.99, alpha: 1),
         backgroundBottom: NSColor(calibratedRed: 0.89, green: 0.925, blue: 0.975, alpha: 1),
         to: url)
       defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    private func renderTransparentCard(_ content: NSView, cardWidth: CGFloat, to url: URL) {
+      let host = NSView()
+      host.appearance = NSAppearance(named: .aqua)
+      host.addSubview(content)
+      NSLayoutConstraint.activate([
+        content.widthAnchor.constraint(equalToConstant: cardWidth),
+        content.topAnchor.constraint(equalTo: host.topAnchor),
+        content.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+        content.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        content.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+      ])
+      let fitting = host.fittingSize
+      let size = NSSize(width: ceil(fitting.width), height: ceil(fitting.height))
+      host.frame = NSRect(origin: .zero, size: size)
+      host.layoutSubtreeIfNeeded()
+      let scale: CGFloat = 2.0
+      guard
+        let rep = NSBitmapImageRep(
+          bitmapDataPlanes: nil,
+          pixelsWide: Int(size.width * scale),
+          pixelsHigh: Int(size.height * scale),
+          bitsPerSample: 8,
+          samplesPerPixel: 4,
+          hasAlpha: true,
+          isPlanar: false,
+          colorSpaceName: .deviceRGB,
+          bytesPerRow: 0,
+          bitsPerPixel: 0)
+      else { return }
+      rep.size = size
+      host.cacheDisplay(in: host.bounds, to: rep)
+      if let data = rep.representation(using: .png, properties: [:]) {
+        try? data.write(to: url)
+      }
     }
 
     private func renderOnStudioCanvas(

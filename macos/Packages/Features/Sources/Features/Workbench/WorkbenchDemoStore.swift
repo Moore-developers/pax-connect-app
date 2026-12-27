@@ -69,6 +69,8 @@ public final class WorkbenchDemoStore {
   }
   public func refreshPresentationLanguage(_ context: PresentationContext) {
     presentationContext = context
+    managedRoutes = nil
+    managedRouteHistories = [:]
     publishSnapshot()
   }
   public func perform(_ intent: Intent) {

@@ -392,8 +392,14 @@ final class RouteWorkbenchStore {
     self.session = session
     self.routes = nil
     self.connectionStore = nil
-    let fixtureItems = session.qualityItems
+    loadDemoData()
+  }
+  private func loadDemoData() {
+    guard let session else { return }
+    let localIDs: Set<String> = ["hk", "jp", "new", "failed", "tls-error", "ss"]
+    let fixtureItems = session.qualityItems.filter { !localIDs.contains($0.id) }
     nodes = []
+    presentations = [:]
     let en = session.isEnglish
     let t1430 = en ? "Today 14:30" : "今日 14:30"
     let t1418 = en ? "Today 14:18" : "今日 14:18"
@@ -459,6 +465,31 @@ final class RouteWorkbenchStore {
     ]
     syncSession()
   }
+  func refreshDemoLanguage() {
+    guard !isLive else { return }
+    loadDemoData()
+  }
+  #if DEBUG
+    func createDemoShowcaseChain(front: String, final: String, name: String) -> String? {
+      guard let id = try? createChain(front: front, final: final, name: name) else { return nil }
+      let t = session?.isEnglish == true ? "Today 14:32" : "今日 14:32"
+      presentations[id] = Presentation(
+        exitIP: "198.51.100.88",
+        latency: Measurement(value: 92, time: t, samples: [98, 94, 92]),
+        speed: Measurement(value: 8.6, time: t, samples: [8.2, 8.6]),
+        uploadMB: 42, downloadMB: 680, activeConnections: 12,
+        chain: Chain(front: front, final: final))
+      if let idx = groups.firstIndex(where: { $0.id == "work" }) {
+        groups[idx].members.insert(id)
+      }
+      if let nodeIdx = nodes.firstIndex(where: { $0.id == id }) {
+        let created = nodes.remove(at: nodeIdx)
+        nodes.insert(created, at: 0)
+      }
+      syncSession()
+      return id
+    }
+  #endif
   /// 订阅成员由既有来源ID派生，自定义成员仍由用户维护；单遍 O(R) 分桶避免 O(S×R)。
   var subscriptionGroups: [Group] {
     if let routes {
