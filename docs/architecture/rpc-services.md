@@ -1,34 +1,48 @@
-# 产品RPC服务索引
+# 产品 RPC 服务索引与增量协议
 
-本表由[协议§4](protocol.md#4-ipc-与协议)索引；只维护服务边界，字段编号以api/*.proto为准。
+本文件由 [protocol.md §4](protocol.md#4-ipc-与协议) 索引，集中维护产品 RPC 族边界与增量操作协议；字段编号唯一以 `api/*.proto` 为准。
 
-`history.application_workbench_page.v1` 门控 `QueryLogs` 的应用工作台分页模式。显式选择时省略筛选选项，总数绑定令牌和筛选，游标按排序时间和记录键定位。令牌过期后通过 `recovery_offset` 在新快照恢复目标页，越界取末页。默认请求保留原有字段和游标。
+## 1. RPC 服务族总表
 
-**RPC 族**（能力名以 `daemon/internal/controller` 通告为准）：
+`history.application_workbench_page.v1` 门控 `QueryLogs` 的应用工作台分页模式：显式选择时省略筛选选项，总数绑定令牌与筛选，游标按排序时间和记录键定位；令牌过期后通过 `recovery_offset` 在新快照恢复目标页，越界取末页。
 
-[新增结果合同](../changes/pax-connect-network-control-plane/manual-proxy-routes.md)。
-
-| 族 | 主要 RPC | 能力前缀 | 合同 |
+| 族 | 主要 RPC | 能力前缀 | 现行合同 |
 |---|---|---|---|
-| 会话分析 / 上限 / 目录 | QueryAIUsageAnalysis、QueryAISessionCatalog | `ai.usage.sessions.v1`、`ai.usage.limits.*`（含 `cache_bands.v1`）、`ai.sessions.catalog.*` | [P07d](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-session-limits.md) |
-| 握手 / 快照 / 事件 | Hello、GetSnapshot、Watch、SetViewVisibility（可见页面集合，§4.2 R7） | `proxy.*`、`paxd.user` | 本文 §4 |
-| 开关 / 选路 / 电源 | SetProxyEnabled、SelectRoute、CancelOperation、NotifyPowerEvent；ReconnectProxy 仅留 wire 兼容（返回 Unimplemented，不通告） | `proxy.core`、`proxy.power_events`、`routes.select.*` | [runtime.md](runtime.md) §2.1 |
-| 线路目录 / 编辑 / 组合 | PreviewRoutes、ConfirmImportRoutes、Add / Update / DeleteRoute、GetRouteEditor、SaveRouteGroups、SaveChainRoute、UpdateRouteTLS、ConfirmRouteTLSBatch | `routes.catalog` / `.import` / `.groups` / `.chains` / `.tls.batch` | [spec D-02](../changes/pax-connect-network-control-plane/spec.md#d-02-最小协议增量r-001r-041)、[node-tls-verification](../changes/pax-connect-network-control-plane/decisions/node-tls-verification.md) |
-| 订阅 | RefreshSubscription、DeleteSubscription、RestoreSubscriptionRoute | `subscriptions.*` | spec 订阅章节；刷新 URL 仅 daemon 持有，可借已保存线路取数 |
-| 线路测量 | TestRoute（latency / download / diagnostic，批量 `targets`）、Get / Save / EvaluateMeasurementPreferences、GetPhysicalEgress | `routes.test.*`、`routes.measure.*`、`routes.download.*`、`measurement.*`、`network.physical_egress` | [route-measurements](../changes/pax-connect-network-control-plane/route-measurements.md) |
-| CF 优选 | QueryCFCandidates、ValidateCFCandidate、QueryCFWorkspace、RunCFTask、StartCFValidation、SaveValidatedCFRoute | `routes.cf.*` | [cf-result-feedback](../changes/pax-connect-network-control-plane/cf-result-feedback.md) |
-| 诊断 | GetTrafficPathDiagnostics、DiagnoseConnection / StartConnectionDiagnostic、DiagnoseNetwork / StartNetworkDiagnostic、InspectEnvironment / StartEnvironmentSources、RecheckCurrentPath | `network.*diagnostics*`、`network.operations.v1`、`connection.current_path.*` | [基础连接](../changes/pax-connect-network-control-plane/protocol-connection-plan.md)、[网络诊断](../changes/pax-connect-network-control-plane/network-diagnostics.md) |
-| 日志 / 流量 / 历史 | QueryLogs、QueryLogObjects、GetLogDetail、QueryLogUpdates、ClearLogs、QueryTraffic、QueryTrafficDetail、QueryObjectIcon、BatchQueryObjectIcons、QueryRouteHistory、QueryRouteUsage | `history.*`、`objects.icons.v1`、`routes.history` / `.usage` | [history-storage](../changes/pax-connect-network-control-plane/history-storage.md)、[traffic-system-latency](../changes/pax-connect-network-control-plane/traffic-system-latency.md)、[traffic-source-classification](../changes/pax-connect-network-control-plane/traffic-source-classification.md) |
-| 规则 | QueryRoutingRules、QueryRoutingLibrary、MutateRoutingLibrary、QueryGeoRules | `routing.*` | [routing-precedence](../changes/pax-connect-network-control-plane/decisions/routing-precedence.md)、[geo-dns-protection](../changes/pax-connect-network-control-plane/decisions/geo-dns-protection.md) |
-| 网络保护 / 设置 | GetNetworkPrivacy、SaveNetworkPrivacy、UpdateSettings（仅日志保留 field mask） | `network.privacy.v1`、`history.retention.v1` | [network-privacy](../changes/pax-connect-network-control-plane/network-privacy.md) |
-| AI 配置 | `api/ai_profiles.proto` 的 AIProfilesService | `ai.profiles.v1` / `ai.cli_apply.v1` / `ai.profiles.operations.v1` | [P07](../changes/pax-connect-network-control-plane/ui/specs/P07-ai-usage.md)、[M6](../changes/pax-mcp/tools-ai-settings.md#m6profile与客户端配置) |
-| AI 本地用量 | `api/ai_usage.proto` 的 AIUsageService：QueryAIUsageBuckets、SummarizeAIUsage、ListAIUsageLogs、RepriceAIUsage | `ai.usage.v1` / `ai.usage.cost_range.v1` | [AI采集](../changes/pax-connect-network-control-plane/ai-usage-collection.md) §3–7 |
-| 客户端配置历史 | `AIProfilesService.ListAIProfileHistory` | `ai.profiles.history.v1` | [配置历史](../changes/pax-connect-network-control-plane/ai-usage-attribution.md#2-客户端配置历史) |
-| Antigravity 模型 | `AIUsageService.ListAntigravityModels` | `ai.usage.antigravity_models.v1` | [模型与价格](../changes/pax-connect-network-control-plane/antigravity-usage.md#2-模型目录与价格) |
+| 握手 / 快照 / 事件 | `Hello`、`GetSnapshot`、`Watch`、`SetViewVisibility` | `proxy.*`、`paxd.user` | [protocol.md](protocol.md) §4 |
+| 开关 / 选路 / 电源 | `SetProxyEnabled`、`SelectRoute`、`CancelOperation`、`NotifyPowerEvent` | `proxy.core`、`proxy.power_events`、`routes.select.*` | [runtime.md](runtime.md) §2.1 |
+| 线路目录 / 编辑 / 组合 | `PreviewRoutes`、`ConfirmImportRoutes`、`Add/Update/DeleteRoute`、`GetRouteEditor`、`SaveRouteGroups`、`SaveChainRoute`、`UpdateRouteTLS`、`ConfirmRouteTLSBatch` | `routes.catalog` / `.import` / `.groups` / `.chains` / `.tls.batch` | P02-routes.md |
+| 订阅 | `RefreshSubscription`、`DeleteSubscription`、`RestoreSubscriptionRoute` | `subscriptions.*` | 刷新 URL 仅引擎持有，可借已保存线路取数 |
+| 线路测量 | `TestRoute`、`Get/Save/EvaluateMeasurementPreferences`、`GetPhysicalEgress` | `routes.test.*`、`routes.measure.*`、`routes.download.*`、`measurement.*`、`network.physical_egress` | [singbox.md](singbox.md) §7 |
+| CF 优选 | `QueryCFCandidates`、`ValidateCFCandidate`、`QueryCFWorkspace`、`RunCFTask`、`StartCFValidation`、`SaveValidatedCFRoute` | `routes.cf.*` | 见下方 §2 |
+| 网络诊断与纯净度 | `GetTrafficPathDiagnostics`、`DiagnoseConnection/StartConnectionDiagnostic`、`DiagnoseNetwork/StartNetworkDiagnostic`、`InspectEnvironment/StartEnvironmentSources`、`RecheckCurrentPath` | `network.*diagnostics*`、`network.operations.v1`、`connection.current_path.*` | network-diagnostics.md |
+| 日志 / 流量 / 历史 | `QueryLogs`、`QueryLogObjects`、`GetLogDetail`、`QueryLogUpdates`、`ClearLogs`、`QueryTraffic`、`QueryTrafficDetail`、`QueryObjectIcon`、`BatchQueryObjectIcons`、`QueryRouteHistory`、`QueryRouteUsage` | `history.*`、`objects.icons.v1`、`routes.history` / `.usage` | history-storage.md、traffic-source-classification.md |
+| 分流规则 | `QueryRoutingRules`、`QueryRoutingLibrary`、`MutateRoutingLibrary`、`QueryGeoRules` | `routing.*` | P03-routing.md |
+| 网络保护 / 设置 | `GetNetworkPrivacy`、`SaveNetworkPrivacy`、`UpdateSettings` | `network.privacy.v1`、`history.retention.v1` | P05-settings.md 与下方 §3 |
+| AI 配置与历史 | `AIProfilesService`（含 `ListAIProfileHistory`） | `ai.profiles.v1` / `ai.cli_apply.v1` / `ai.profiles.operations.v1` / `ai.profiles.history.v1` | P07-ai-usage.md、P07a-ai-profiles.md |
+| AI 用量与会话分析 | `AIUsageService`（`QueryAIUsageBuckets`、`SummarizeAIUsage`、`ListAIUsageLogs`、`RepriceAIUsage`、`ListAntigravityModels`、`QueryAIUsageAnalysis`、`QueryAISessionCatalog`） | `ai.usage.v1` / `.cost_range.v1` / `.limits.*`（含 `cache_bands.v1`）/ `.antigravity_models.v1`、`ai.sessions.catalog.*` | ai-usage-collection.md、P07d-ai-sessions.md |
 
-应用排行可用 `TrafficQuery.group_applications` 按应用身份跨去向合并，作用域绑定读令牌。合并行的 `blocked_count` 是 `failed_count` 的子集。最近匹配及详情依据附实际方向，语义见[最近命中](../changes/pax-connect-network-control-plane/latest-routing-match.md)。近期响应见[统一延迟](../changes/pax-connect-network-control-plane/traffic-system-latency.md)。
+- **应用排行与线路用量**：`TrafficQuery.group_applications` 按应用身份跨去向合并（作用域绑定读令牌，`blocked_count` 是 `failed_count` 子集）。`routes.usage.overview.v1`（`api/route_usage.proto`）批量返回今日/一小时字节及峰值负荷，单线路查询附 `alert_progress` 与每来源 Top 2 域名归属。
+- **诊断提供者证据**：`NetworkDiagnosticProvider`（`api/network_diagnostics.proto`）保留确切查询 IP/地址族、已返回能力、逐源状态/耗时与备用原因，`source/fact` 按 `provider_id` 归因。
 
-网络诊断提供者证据见`api/network_diagnostics.proto`：NetworkDiagnosticProvider保留确切查询IP/地址族、已返回能力、逐源状态/错误/HTTP/耗时/时间与备用能力/原因；source/fact以provider_id归因获取渠道。旧报告缺providers不冒充直接请求；provider_error只表示整体无可用资料，不能遮住部分成功。补充原因independent_coverage_missing兼容原备用历史；实际来源及预算以[诊断合同](../changes/pax-connect-network-control-plane/network-diagnostics.md#独立资料来源票1572026-11-09用户批准)为准。
+## 2. CF 操作协议（`routes.cf.operations.v1`）
 
-`routes.usage.overview.v1`（字段见 `api/route_usage.proto`）：批量今日概览 `RouteUsageSummary` 返回今日/一小时字节及开启提醒时的峰值负荷（`peak_fraction`、`peak_window_seconds`、`peak_over_bytes`、`peak_direction`）；单线路今日查询附 `alert_progress`（`focus_seconds`、`focus_direction`、对齐该瓶颈窗的 `focus_applications`，及各窗截止、覆盖、双向字节及设置；总开关关闭且采集中时按参考阈值返回 `disabled` 下的窗口样本），`RouteUsageRank.domains` 附每来源 Top 2 目标归属，口径见[线路用量](../changes/pax-connect-network-control-plane/route-usage-alerts.md)。
+- 提供 `StartCFValidation`、`SaveValidatedCFRoute`，并为 `RunCFTask` 增加 `OperationContext`。`CFWorkspaceRequest` 可省略 `document_json` 读取已保存私有草稿，`expected_config_revision` 在 owner 内复核；MCP 仅传版本引用，不读取私有 `Document`。
+- CF 共享结果模型位于 `operation.proto`；任务终态仅冻结工作区摘要，明细行通过 `QueryCFWorkspace` 分页读取。
+- 验证冻结合并秘密后的完整草稿、CF IP、源线路/组合配置版本、网络 epoch 及原物理观察 generation；每 owner 最多保留 100 份（单请求 ≤ 128 KiB、草稿 ≤ 64 KiB、TTL 5 分钟、总内存上界 32 MiB，重启不恢复）。新验证使同线路旧 token 失效；保存在唯一配置队列校验终态、版本、过期与 token 后原子提交，不自动切线或开代理。
 
+## 3. 设置与日志操作协议（`settings.operations.v1`）
+
+- 将 `SaveNetworkPrivacy`、`SaveMeasurementPreferences`、`UpdateSettings`、`ClearLogs` 接入 `OperationContext` 与 `GetOperation`；前两者保持同步返回，后两者 ACK 仅代表受理（受理后不随连接断开撤销，本地提交不可取消）。
+- 设置走唯一配置队列，日志清理由日志单写者提交；`SettingsOperationResult` 按 `privacy` / `measurement` / `retention` / `clear` 冻结实际值、版本与清理代数，CAS 冲突返回最新 revision。
+
+## 4. 跨端呈现语义（`presentation.proto`）
+
+- **当前上下文**：`AIUsageLimitCurrent.native_context_limit = 4` 为客户端记录的原生容量，独立于经济预设 `limit`。
+- **会话上限行**：`AIUsageLimitRow` 追加 `session_count = 16`、`title_source = 17`、`raw_title = 18`，仅为展示提供事实，不从自由文字推断。
+- **呈现语义**：`presentation.proto` 定义可选 `ProductText(code/params)`、事件文案与环境检测 `BrowserPresentation`（能力 `network.browser_presentation.v1`），网页词条仅存 45 秒会话，不改检测事实或全局语言。
+
+## 5. 实时日志增量直推协议（`history.logs.live_push.v1`）
+
+- **能力门控与推送帧**：`Hello.capabilities` 通告 `history.logs.live_push.v1`；`WatchEvent.log_live_delta = 20` 携带批次记录与 `log_deletion_generation` / `summary_generation` / `journal_generation`。
+- **发送条件**：仅在 `SetViewVisibility` 声明 `logs` 可见且存在活跃 `Watch` 时，由 `pax-engine` 有界内存 Hot Ring 按批次即时推送（单帧上限 64 条），绕过 `HistoryPublish` 节流与客户端 250 ms 合批。
+- **消费与回落**：`TelemetryStore` 核对三项代数一致后直接分发；`LogsWorkbench` 在第 1 页跟随且无搜索词时内存增量合并（0 RPC、0 SQLite 热读），翻页/暂停/搜索或清除作废时无缝回落 `QueryLogs`/`QueryLogObjects` 直查；`recent_logs` 由冷启动预热后的 Hot Ring 直接提供。

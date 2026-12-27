@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Moore-developers/pax-connect",
+  "title": "Pax Connect",
+  "description": "Native macOS proxy diagnostics, per-app route control & local AI CLI usage tracking (10 core tools).",
+  "websiteUrl": "https://paxproxy.org/en/mcp/",
+  "icons": [
+    {
+      "src": "https://paxproxy.org/assets/pax-icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "256x256"
+      ]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/Moore-developers/pax-connect-app",
+    "source": "github"
+  },
+  "version": "2.3.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/Moore-developers/pax-connect-app/releases/download/v2.3.0/PaxConnect-MCP-2.3.0-darwin-arm64.mcpb",
+      "version": "2.3.0",
+      "fileSha256": "75b5cb723549fc3a023728fe53ebcdc26e3d99d3a3ede3926b90323e43c93db0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

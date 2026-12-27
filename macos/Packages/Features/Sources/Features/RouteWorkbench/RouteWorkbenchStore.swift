@@ -418,7 +418,10 @@ final class RouteWorkbenchStore {
           value: index == 1 ? 1.9 : 4.1, time: t1418, samples: [3.4, 3.8, 3.6, 4.2, 3.9, 4.1]),
         cfLatency: cf
           ? Measurement(value: 38, time: t1420, samples: [44, 42, 47, 43, 40, 38])
-          : Measurement(), uploadMB: 220, downloadMB: 2180, activeConnections: 24,
+          : Measurement(),
+        uploadMB: [220.0, 96.0, 148.0, 64.0, 32.0][index % 5],
+        downloadMB: [2180.0, 840.0, 1320.0, 510.0, 190.0][index % 5],
+        activeConnections: 24,
         windowConnections: 312, transferSamples: transfers)
     }
     let localGroup = en ? "Local Routes" : "本地线路"

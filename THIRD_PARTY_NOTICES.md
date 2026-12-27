@@ -6,20 +6,20 @@ This inventory was generated from the pinned dependency versions (`daemon/go.mod
 
 ## Notice on sing-box
 
-Pax Connect embeds [sing-box](https://github.com/SagerNet/sing-box) v1.14.3 (GPL-3.0-or-later, Copyright (C) 2022 by nekohasekai) with Pax Connect patches, and a patched [sing-tun](https://github.com/sagernet/sing-tun). The patches and the scripts that apply them are in [`patches/`](patches) and `scripts/prepare-box-module.py` / `scripts/prepare-tun-module.py`.
+Pax Connect embeds [sing-box](https://github.com/SagerNet/sing-box) v1.14.10 (GPL-3.0-or-later, Copyright (C) 2022 by nekohasekai) with Pax Connect patches, and a patched [sing-tun](https://github.com/sagernet/sing-tun). The patches and the scripts that apply them are in `patches/` and `scripts/prepare-box-module.py` / `scripts/prepare-tun-module.py`.
 
 sing-box's license adds: *"no derivative work may use the name or imply association with this application without prior consent."* Pax Connect is an independent project. It is not sing-box, and it is not affiliated with or endorsed by sing-box or SagerNet.
 
-## Go modules linked into `pax-connectd` and `pax-core`
+## Go modules linked into `pax-engine`
 
-The list below comes from `go list -deps` for `./cmd/pax-connectd` and `./cmd/pax-core` with the build tags in `scripts/build-daemon.sh` (`with_gvisor,with_quic,with_utls,with_clash_api,pax_tun_guard`), grouped by license. The Go standard library is BSD-3-Clause (The Go Authors).
+The list below summarizes the pinned third-party Go modules linked into `./cmd/pax-engine` with the build tags in `scripts/build-daemon.sh` (`with_gvisor,with_quic,with_utls,with_clash_api,pax_tun_guard`), grouped by license. Exact build-time module versions are recorded in `daemon/go.mod` and per-release `pax-engine-buildinfo.txt`. The Go standard library is BSD-3-Clause (The Go Authors).
 
 #### GPL-3.0-or-later
 
 - `github.com/anytls/sing-anytls` v0.0.11
 - `github.com/sagernet/fswatch` v0.1.2
 - `github.com/sagernet/sing` v0.9.7-0.20260929150544-0ad23b637bd4
-- `github.com/sagernet/sing-box` v1.14.3
+- `github.com/sagernet/sing-box` v1.14.10
 - `github.com/sagernet/sing-mux` v0.3.10-0.20260929204512-caf09fe32475
 - `github.com/sagernet/sing-quic` v0.7.2-0.20261002084117-75c3ac4fa12b
 - `github.com/sagernet/sing-shadowsocks` v0.2.9-0.20260929204512-65740e0f0e3e

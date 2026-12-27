@@ -14,6 +14,12 @@ public final class AppUpdateStore {
   public static let defaultSnoozeInterval: TimeInterval = 24 * 60 * 60
 
   public private(set) var state: AppUpdateState = .idle
+
+  #if DEBUG
+    public func setDemoAvailableFeed(_ feed: AppUpdateFeed) {
+      state = .available(feed)
+    }
+  #endif
   public private(set) var lastCheckedAt: Date?
   public private(set) var dismissedPromptVersion: String?
   public private(set) var snoozedPromptVersion: String?

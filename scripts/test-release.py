@@ -181,5 +181,34 @@ class ReleaseMetricsTests(unittest.TestCase):
         self.assertIn('+1.91 MB', table)
 
 
+SYNC_README_SCRIPT = Path(__file__).resolve().parent / 'sync-readme-meta.py'
+SYNC_README_SPEC = importlib.util.spec_from_file_location('pax_sync_readme', SYNC_README_SCRIPT)
+assert SYNC_README_SPEC and SYNC_README_SPEC.loader
+sync_readme_mod = importlib.util.module_from_spec(SYNC_README_SPEC)
+SYNC_README_SPEC.loader.exec_module(sync_readme_mod)
+
+
+class SyncReadmeMetaTests(unittest.TestCase):
+    def test_render_readme_updates_all_three_anchors(self):
+        sample_en = (
+            '<!-- pax:release-download:start -->old<!-- pax:release-download:end -->\n'
+            '<!-- pax:release-size-cell:start -->old<!-- pax:release-size-cell:end -->\n'
+            '<!-- pax:release-dmg-heading:start -->old<!-- pax:release-dmg-heading:end -->\n'
+        )
+        out_en = sync_readme_mod.render_readme(
+            sample_en, lang='en', version='2.3.0', dmg_bytes=23_183_024, app_bytes=79_544_751,
+        )
+        self.assertIn('Download DMG (v2.3.0 · 23.2 MB)', out_en)
+        self.assertIn('PaxConnect-2.3.0-arm64.dmg', out_en)
+        self.assertIn('**23.2 MB DMG · 79.5 MB `.app`**', out_en)
+        self.assertIn('*(23.2 MB)*', out_en)
+
+        out_zh = sync_readme_mod.render_readme(
+            sample_en, lang='zh', version='2.3.0', dmg_bytes=23_183_024, app_bytes=79_544_751,
+        )
+        self.assertIn('直接下载 DMG（v2.3.0 · 23.2 MB）', out_zh)
+        self.assertIn('*（23.2 MB）*', out_zh)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -88,7 +88,7 @@ pax-connect/
 
 概览独立刷新沿现有包：`PaxCore/RefreshConsumer.swift` 管同页异步消费者在途合并，`Features/Workbench/WorkbenchDashboardObservation.swift` 管按依赖呈现与日历通知；五组读入口在 `WorkbenchDashboardHistory.swift`。`tests/dashboard-independent-refresh/` 保存票1103受控 App / socket 验收。
 
-首次引导沿现有目录：Features/Onboarding承载共享提示与跨页接线，PaxCore/OnboardingStore只存引导偏好；aiprofile/initialize.go负责首次API补充，cmd/pax-connectd/initial_install.go在建库前冻结首次身份。
+首次引导沿现有目录：Features/Onboarding承载共享提示与跨页接线，PaxCore/OnboardingStore只存引导偏好；aiprofile/initialize.go负责首次API补充，cmd/pax-engine/initial_install.go在建库前冻结首次身份。
 
 后台恢复：App/BackendRecovery.swift统一恢复任务；PaxClient/DaemonConnectionIdentity.swift集中Hello与归属校验；controller/backend_recovery.go在产品owner初始化时核对旧core，证据在tests/backend-recovery。
 
@@ -120,11 +120,11 @@ MCP网络操作：controller/operation_network.go复用现有testOwner/pathDiagn
 
 ## 18. 测试与验证
 
-适用范围、用例与验收入口见[验证合同](validation.md)。
+适用范围、用例与验收入口见验证合同。
 
 CF的异步验证/冻结保存沿controller/cf_validation_operations.go，MCP四工具沿mcpserver/cf.go与cf_schema.go；不增包或存储。共享CF结果消息归operation.proto，Swift DaemonCFValidation与现有CFWorkspace在PaxClient映射。真实stdio/socket与落盘证据见tests/pax-mcp/1130-results.md。
 
-目标明细查询/展示补充：controller/traffic_connection_groups.go与traffic_connection_evidence.go、PaxClient/Model/TrafficConnectionGroup.swift、Features/Workbench/WorkbenchConnectionGroups{View,Presentation}.swift、WorkbenchConnectionGroupEvidence.swift、WorkbenchConnectionTransferText.swift、WorkbenchConnectionReadoutLayout.swift与WorkbenchConnectionRule.swift。PaxUI/PaxDataRowView.swift从共享表格分出行背景和可选悬停，不增加状态owner；见[合同](../changes/pax-connect-network-control-plane/connection-target-details-1121.md)。
+目标明细查询/展示补充：controller/traffic_connection_groups.go与traffic_connection_evidence.go、PaxClient/Model/TrafficConnectionGroup.swift、Features/Workbench/WorkbenchConnectionGroups{View,Presentation}.swift、WorkbenchConnectionGroupEvidence.swift、WorkbenchConnectionTransferText.swift、WorkbenchConnectionReadoutLayout.swift与WorkbenchConnectionRule.swift。PaxUI/PaxDataRowView.swift从共享表格分出行背景和可选悬停，不增加状态owner；见合同。
 
 目标明细移除WorkbenchConnectionListView.swift与WorkbenchConnectionListState.swift，原逐条排查信息并入目标hover；无新页面状态。
 

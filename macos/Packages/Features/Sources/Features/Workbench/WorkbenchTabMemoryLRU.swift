@@ -93,41 +93,64 @@ extension WorkbenchShellViewController {
       let fm = FileManager.default
       let forcedLang = ProcessInfo.processInfo.environment["PAX_DEMO_LANG"]
       let languages: [(String, InterfaceLanguageChoice)] =
-        forcedLang == "en" ? [("en", .english)]
-        : forcedLang == "zh" ? [("zh", .chinese)]
-        : [("zh", .chinese), ("en", .english)]
+        forcedLang == "en"
+        ? [("en", .english)]
+        : forcedLang == "zh"
+          ? [("zh", .chinese)]
+          : [("zh", .chinese), ("en", .english)]
       let screens: [(String, @MainActor () -> Void)] = [
-        ("overview", {
-          self.showDashboardPage()
-        }),
-        ("connections", {
-          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
-          self.showRoutes()
-        }),
-        ("traffic", {
-          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
-          self.showTrafficAnalysis()
-          self._routing?.store.perform(.tab(.traffic))
-        }),
-        ("routing", {
-          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
-          self.showTrafficAnalysis()
-          self._routing?.store.perform(.tab(.rules))
-        }),
-        ("ai-usage", {
-          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
-          self.showAIUsage()
-          self.onboardingUsage?.store.perform(.page(.overview))
-        }),
-        ("session-detail", {
-          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
-          self.showAISessions()
-        }),
-        ("profiles", {
-          self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
-          self.showAIUsage()
-          self.onboardingUsage?.store.perform(.page(.profiles))
-        }),
+        (
+          "overview",
+          {
+            self.showDashboardPage()
+          }
+        ),
+        (
+          "connections",
+          {
+            self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
+            self.showRoutes()
+          }
+        ),
+        (
+          "traffic",
+          {
+            self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
+            self.showTrafficAnalysis()
+            self._routing?.store.perform(.tab(.traffic))
+          }
+        ),
+        (
+          "routing",
+          {
+            self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
+            self.showTrafficAnalysis()
+            self._routing?.store.perform(.tab(.rules))
+          }
+        ),
+        (
+          "ai-usage",
+          {
+            self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
+            self.showAIUsage()
+            self.onboardingUsage?.store.perform(.page(.overview))
+          }
+        ),
+        (
+          "session-detail",
+          {
+            self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
+            self.showAISessions()
+          }
+        ),
+        (
+          "profiles",
+          {
+            self.dashboard.routeCard.setDemoShieldPopoverVisible(false)
+            self.showAIUsage()
+            self.onboardingUsage?.store.perform(.page(.profiles))
+          }
+        ),
       ]
       for (code, choice) in languages {
         language?.choose(choice)
@@ -167,6 +190,7 @@ extension WorkbenchShellViewController {
             }
           }
         }
+        await captureV23ExtraScreenshots(to: dir, isEnglish: choice == .english)
       }
       dashboard.routeCard.setDemoShieldPopoverVisible(false)
       NSApp.terminate(nil)

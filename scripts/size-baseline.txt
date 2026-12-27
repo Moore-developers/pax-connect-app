@@ -6,8 +6,6 @@
 31128 daemon/internal/controller/routes.go
 35543 daemon/internal/controller/routetest_test.go
 28137 daemon/internal/controller/subscriptions_test.go
-27856 docs/product.md
-23859 docs/technical.md
 31634 macos/Packages/Features/Sources/Features/LogsWorkbench/LogsWorkbenchViewController.swift
 35441 macos/Packages/Features/Sources/Features/RouteWorkbench/RouteDetailController.swift
 62527 macos/Packages/Features/Sources/Features/RouteWorkbench/RouteWorkbenchStore.swift

@@ -2,29 +2,29 @@
 
 ## 4. IPC 与协议
 
-`routes.usage.overview.v1`见[线路用量](../changes/pax-connect-network-control-plane/route-usage-alerts.md)；`traffic.alerts.v1`见[合同](../changes/pax-connect-network-control-plane/traffic-alerts.md)；`TrafficSnapshot`(11–13)按可见性推速率/阻断；`dashboard_digest`(Snap 35/Watch 21,含23–32,落盘`cache/dashboard.snap`)直推概览与流量首屏；`logs_digest`(Snap 36/Watch 22,落盘`cache/logs.snap`)直推日志首屏；`SubscriptionSummary`(14–19)含余量/到期/周期。
+`routes.usage.overview.v1`见线路用量；`traffic.alerts.v1`见合同；`TrafficSnapshot`(11–13)按可见性推速率/阻断；`dashboard_digest`(Snap 35/Watch 21,含23–32,落盘`cache/dashboard.snap`)直推概览与流量首屏；`logs_digest`(Snap 36/Watch 22,落盘`cache/logs.snap`)直推日志首屏；`SubscriptionSummary`(14–19)含余量/到期/周期。
 
-明细见[合同](../changes/pax-connect-network-control-plane/connection-target-details-1121.md)。
+明细见合同。
 
-MCP：Hello.daemon_instance标识进程，timezone为日历查询时区。`operations.query.v1`提供`GetOperation`，按operation_id或client_id/request_id回读受控状态；实例变化、过期、未找到均是unknown，不能推断失败或重发。`OperationContext`绑定预期实例、稳定客户端和带时间戳UUID请求身份；SetProxyEnabled、SelectRoute、TestRoute、RecheckCurrentPath、CancelOperation、异步诊断/环境启动及M2导入确认、线路保存/删除/TLS/分组/组合、订阅刷新/删除/恢复已接入。旧App不传context仍走既有路径，Watch不重放旧结果。保留/权限合同见[MCP工具](../changes/pax-mcp/tool-contracts.md)§3。
+MCP：Hello.daemon_instance标识进程，timezone为日历查询时区。`operations.query.v1`提供`GetOperation`，按operation_id或client_id/request_id回读受控状态；实例变化、过期、未找到均是unknown，不能推断失败或重发。`OperationContext`绑定预期实例、稳定客户端和带时间戳UUID请求身份；SetProxyEnabled、SelectRoute、TestRoute、RecheckCurrentPath、CancelOperation、异步诊断/环境启动及M2导入确认、线路保存/删除/TLS/分组/组合、订阅刷新/删除/恢复已接入。旧App不传context仍走既有路径，Watch不重放旧结果。保留/权限合同见MCP工具§3。
 
 context操作在受理前预留256项有界结果名额，活跃和10分钟内终态不淘汰，满则拒绝；相同请求同内容返回原operation_id，异内容request_conflict，旧时间戳不重新执行。结果variant包含RouteSaveResult、ProxyOperationResult、RouteMeasurementsResult、CurrentPathCheck及线路/网络/环境诊断报告；在原owner提交处冻结，保留选定/运行线路区别及批次逐项失败。OperationProgress的completed/total有presence，未知不造0。单结果≤1MiB、总预算32MiB在入队前预留，超预算拒绝新任务。为避免循环import，ProtectionStatus、RouteTestSummary、DownloadTestSummary、CurrentPathCheck移入operation.proto，EnvironmentDiagnosticRequest移入pax.proto；类型全名及原字段编号不变，不传任意业务JSON。
 
-`ai.profiles.operations.v1`将Profile mutation、Plan、Apply及StartAIProfileModels接入公共OperationContext/GetOperation。导入增加客户端生成的稳定UUID；旧App缺省ID仍由owner生成。目录刷新在AIProfilesServer拥有的有界任务中运行，stdio/RPC断开不撤销受理工作，关闭时取消目录读取并排空本地事务；只目录读取可取消。save/import先冻结保存回执，再独立发现模型，不能把目录失败说成未保存。AIProfileOperationResult含workspace/plan、保存或删除ID与应用outcome，引用ai_profile_state.proto无凭据投影，保留原消息与字段号。Go/Swift Workspace、Plan与Operation同步，无第二份写入。合同见[M6](../changes/pax-mcp/tools-ai-settings.md#m6profile与客户端配置)；增`ValidateAIProfile`、绑定校验/Diff及`clear_local`/`wipe_directory`。
+`ai.profiles.operations.v1`将Profile mutation、Plan、Apply及StartAIProfileModels接入公共OperationContext/GetOperation。导入增加客户端生成的稳定UUID；旧App缺省ID仍由owner生成。目录刷新在AIProfilesServer拥有的有界任务中运行，stdio/RPC断开不撤销受理工作，关闭时取消目录读取并排空本地事务；只目录读取可取消。save/import先冻结保存回执，再独立发现模型，不能把目录失败说成未保存。AIProfileOperationResult含workspace/plan、保存或删除ID与应用outcome，引用ai_profile_state.proto无凭据投影，保留原消息与字段号。Go/Swift Workspace、Plan与Operation同步，无第二份写入。合同见M6；增`ValidateAIProfile`、绑定校验/Diff及`clear_local`/`wipe_directory`。
 
-UpdateRouteTLS.expected_route_revision供MCP绑定可见线路版本，原expected_revision仍是App使用的TLS策略版本；两者在owner内校验。预览context绑定实例、客户端和有界TTL内请求摘要，确认沿公共OperationContext。完整行为见[M2合同](../changes/pax-mcp/tools-routes.md)。
+UpdateRouteTLS.expected_route_revision供MCP绑定可见线路版本，原expected_revision仍是App使用的TLS策略版本；两者在owner内校验。预览context绑定实例、客户端和有界TTL内请求摘要，确认沿公共OperationContext。完整行为见M2合同。
 
 `QueryRoutingProcesses`附应用和进程的字节排行。
 
-设置：[协议](settings-operations.md)；CF：[合同](cf-operations.md)；实时日志直推（`history.logs.live_push.v1`）：[合同](logs-live-push.md)。
+设置：[协议](rpc-services.md)；CF：[合同](rpc-services.md)；实时日志直推（`history.logs.live_push.v1`）：[合同](rpc-services.md)。
 
-`network.operations.v1`提供StartConnectionDiagnostic与StartNetworkDiagnostic；原同步RPC继续服务App，新入口仍由原pathDiagnostics/testOwner管理准入、取消、45秒/20秒预算和关停。InspectEnvironment(start)返回operation_id/expires_at；已有在途环境或资料重试返回environment_busy，不关闭其他会话。仅start返回短期browser_url，终态缓存清除URL；缺浏览器与App元数据的MCP投影见[M4合同](../changes/pax-mcp/tools-actions.md)。显式App代理/选路/测量/通道复查也登记owner=app，供跨客户端查取消；不把client_id作为鉴权。
+`network.operations.v1`提供StartConnectionDiagnostic与StartNetworkDiagnostic；原同步RPC继续服务App，新入口仍由原pathDiagnostics/testOwner管理准入、取消、45秒/20秒预算和关停。InspectEnvironment(start)返回operation_id/expires_at；已有在途环境或资料重试返回environment_busy，不关闭其他会话。仅start返回短期browser_url，终态缓存清除URL；缺浏览器与App元数据的MCP投影见M4合同。显式App代理/选路/测量/通道复查也登记owner=app，供跨客户端查取消；不把client_id作为鉴权。
 
-DiagnoseNetwork进度字段及只读查询见[合同](../changes/pax-connect-network-control-plane/network-diagnostics-progress.md)。
+DiagnoseNetwork进度字段及只读查询见合同。
 
 HistoryState.error_code=history_building：日志建立中，采集状态独立，无proto变更。
 
-引导：[合同](../changes/pax-connect-network-control-plane/first-run-onboarding.md)。Hello新增initial_install（onboarding.v1），启动建库前冻结；AI绑定附endpoint/target_path/requires_model，计划增加initialize/model_id与initializes/target_path，创建仍经Plan→Apply，无Key回传。
+引导：合同。Hello新增initial_install（onboarding.v1），启动建库前冻结；AI绑定附endpoint/target_path/requires_model，计划增加initialize/model_id与initializes/target_path，创建仍经Plan→Apply，无Key回传。
 
 生产态直连 `/private/var/run/pax-engine.sock`（`launchd` Socket Activation 托管），Demo 态直连隔离 root `pax-engine` 的 `<PAX_DATA_DIR>/run/engine.sock`，均由内核 `LOCAL_PEERCRED` 校验桌面用户 UID，跳过旧 plist 指纹与单窗口 `owner_app_pid` 绑定（`pax-engine` 生命周期独立于瞬时主窗）；`PAX_SOCKET` 保留开发入口。
 
@@ -50,7 +50,7 @@ HistoryState.error_code=history_building：日志建立中，采集状态独立�
 
 Go 侧仅内部兼容路径与 `StartedService` 保留 `google.golang.org/grpc`。启动、退出与身份合同见 [runtime](runtime.md) §3、§17；旧 `app.session` 已退役。
 
-**快照同步与身份**：Snapshot 含 `pending_operation_id`(8) 与 `degraded_reason`(9)，重连恢复未完成操作与降级原因；ACK 仅代表入队，终态以 `OperationResult` 与快照为准。隔离/回退模式下 `HelloResponse.service_fingerprint`(4) 为已签名引擎与 bundle plist 的 SHA-256；LaunchDaemon 生产 socket 跳过 plist 绑定核验。跨端呈现语义见 [呈现合同](presentation.md)。
+**快照同步与身份**：Snapshot 含 `pending_operation_id`(8) 与 `degraded_reason`(9)，重连恢复未完成操作与降级原因；ACK 仅代表入队，终态以 `OperationResult` 与快照为准。隔离/回退模式下 `HelloResponse.service_fingerprint`(4) 为已签名引擎与 bundle plist 的 SHA-256；LaunchDaemon 生产 socket 跳过 plist 绑定核验。跨端呈现语义见 [呈现合同](rpc-services.md)。
 
 **接口形态**：字段见`api/*.proto`；RPC族见§4.1。
 
@@ -59,11 +59,11 @@ Go 侧仅内部兼容路径与 `StartedService` 保留 `google.golang.org/grpc`�
 - 快照版本在 T2 为一致快照覆盖的事件高水位；读取/订阅不产生版本变化。Watch 首帧提供当前一致快照确认订阅，客户端此后才显示已连接；daemon 新实例从0开始，客户端新会话重置游标。具体截止、去重和恢复契约见变更 spec 的 T2 节。
 - 大列表（日志页、流量页、AI 用量页）主窗优先走 `PaxReadStore` 只读 SQLite 分页，MCP 与兼容路径走 `Query*` 帧分页，不从 stream 全量推送。何时推送、何时变号、App 何时补读见 §4.2。
 
-`ai.usage.limits.summary.v1`/`cache_bands.v1`：汇总/日桶/同期含`input_tokens`，`cache_bands`/`clients`/`problem_sessions`/`subagents`/`compressed`/`read_baseline`/`read_multiple`/`latest_*`/`compact_*`见P07d与`api/ai_usage.proto`。[合同](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-session-limits.md)。对比可给`comparison_from_ms/to_ms`（正数、跨度≤367天且结束≤起点）；按本机日历映射已过时刻，超过上期末、未给自动回移或任一期过期/截断/缺样本/未定价时不比较。
+`ai.usage.limits.summary.v1`/`cache_bands.v1`：汇总/日桶/同期含`input_tokens`，`cache_bands`/`clients`/`problem_sessions`/`subagents`/`compressed`/`read_baseline`/`read_multiple`/`latest_*`/`compact_*`见P07d与`api/ai_usage.proto`。合同。对比可给`comparison_from_ms/to_ms`（正数、跨度≤367天且结束≤起点）；按本机日历映射已过时刻，超过上期末、未给自动回移或任一期过期/截断/缺样本/未定价时不比较。
 
-会话分析与目录合同见[P07d](../changes/pax-connect-network-control-plane/ui/specs/P07d-ai-sessions.md)及[本机目录](../changes/pax-connect-network-control-plane/native-session-catalog.md)。`ai.usage.session_agents.v1`门控父子聚合与代理摘要，`ai.sessions.catalog.activity.v1`门控含请求的日期候选和目录/用量双版本分页。代理元数据只推进catalog_revision，经AIUsageState失效会话页；追加字段见api/ai_usage.proto。
+会话分析与目录合同见P07d及本机目录。`ai.usage.session_agents.v1`门控父子聚合与代理摘要，`ai.sessions.catalog.activity.v1`门控含请求的日期候选和目录/用量双版本分页。代理元数据只推进catalog_revision，经AIUsageState失效会话页；追加字段见api/ai_usage.proto。
 
-AI日志可选`min_official_cost_micro`/`max_official_cost_micro`及能力`ai.usage.cost_range.v1`；范围/校验见[采集合同](../changes/pax-connect-network-control-plane/ai-usage-collection.md)§7。
+AI日志可选`min_official_cost_micro`/`max_official_cost_micro`及能力`ai.usage.cost_range.v1`；范围/校验见采集合同§7。
 
 ### 4.1 协议演进规则与 RPC 族
 
@@ -85,7 +85,7 @@ RPC族、流量查询与能力见[服务索引](rpc-services.md)。
 
 - **R1**：一类数据一个版本号加一个作废代数：状态与目录、日志、流量、线路历史、AI 用量。
 - **R2**：只有某客户端可见的查询结果会不同（新增 / 修改 / 删除行）才加一；空轮询、心跳、内部记账、重试、读取不加。
-- **R3**：删除改作废代数。日志可带`log_removal_before_ms`：时间前缀删除边界；同summary/journal且from≥边界保留日志令牌/缓存；0、清空、重建全撤销。流量证据仍失效，已打开流量详情保留。见[读模型](../changes/pax-connect-network-control-plane/history-read-model.md)§4。
+- **R3**：删除改作废代数。日志可带`log_removal_before_ms`：时间前缀删除边界；同summary/journal且from≥边界保留日志令牌/缓存；0、清空、重建全撤销。流量证据仍失效，已打开流量详情保留。见读模型§4。
 - **R4**：单调；与数据同事务落库，重启不回退。
 - **R5**：推送只带（域、版本号、代数）和小摘要；明细带已知版本号查询，未变返回 `not_modified`。AI 用量查询只带 `known_revision`，故其代数变化时 revision 必须同时加一。
 - **R6**：每域每秒最多推一次，合并到最新值。
@@ -105,15 +105,15 @@ RPC族、流量查询与能力见[服务索引](rpc-services.md)。
 
 `HistoryState.revision`仅作概览已有统计标记（`>0`），不作版本号。`SetViewVisibility` 仅影响采集与探测节奏，不改变推送；Watch 订阅全部结束即清空；`ai_overview` / `ai_logs` / `dashboard` 任一可见时 AI 用量采集走前台节奏。
 
-`HistoryState.sqlite_storage` 每 5 秒读一次磁盘占用，随快照和历史推送更新（缺省未知，不推进日志版本），口径见 [设置](../changes/pax-connect-network-control-plane/ui/specs/P05-settings.md#日志)。
+`HistoryState.sqlite_storage` 每 5 秒读一次磁盘占用，随快照和历史推送更新（缺省未知，不推进日志版本），口径见 设置。
 
 `ai.usage.buckets.timezone.v1`支持QueryAIUsageBuckets可选IANA timezone；`ai.usage.logs.snapshot.v1`支持成对expected_revision/expected_generation，不符返回`query_changed`、跨generation返回`ai_usage_busy`。AI用量RPC限用户socket、5秒（重算30秒）、≤367天，不传正文/密钥；`known_revision`未变回`not_modified`。
 
-协议46：AI追加`service_source`、渠道金额覆盖及`sources.v1`能力（[来源](../changes/pax-connect-network-control-plane/ai-service-sources.md)）；`AIProfileSummary.model_multipliers`（0–100、≤3位小数）与`RepriceAIUsage`见`api/ai_usage.proto`及AI采集§4。
+协议46：AI追加`service_source`、渠道金额覆盖及`sources.v1`能力（来源）；`AIProfileSummary.model_multipliers`（0–100、≤3位小数）与`RepriceAIUsage`见`api/ai_usage.proto`及AI采集§4。
 
 追加字段：`RouteExitSummary.error_params=8`、`ipv4_support=9`/`ipv6_support=10`（`""|"supported"|"unsupported"`）；`Snapshot.external_tun=33`、`saved_privacy=37`、`active_privacy=38`（`privacy.proto`，分别投影已保存与当前连接冻结的网络保护策略，供概览准确展示防漏与待重连状态）；`TestRouteRequest.force_refresh=8`；`NetworkPrivacy.bypass_guard=5`、`ApplyProfileRequest.bypass_guard=4`、`PaxCore.SetBypassGuard`；`EnvironmentDiagnosticReport.proxy_mode=9`（`rule|global|direct`，冻结采样时刻代理与国内分流模式）；`NetworkDiagnosticProbe.edge_code=11`（边缘节点码，如 `LAX`/`NRT`）。
 
-`RoutingPackage.kind` 新值 `adblock`见[广告包合同](../changes/pax-connect-network-control-plane/adblock.md)。
+`RoutingPackage.kind` 新值 `adblock`见广告包合同。
 
-环境与单线诊断：`InspectEnvironment(start/read/cancel/sources)`为45s短会话，Mac/浏览器独立采样，不绑线路，附`proxy_mode`供预期感知分流判定；`DiagnoseNetwork`支持无TUN独立单线检测与白盒评分账单（复用`score`/`score_model`/`score_ceiling`及`facts`的`score_bill`组）。字段见`api/network_diagnostics.proto`，行为与评分合同见[网络诊断](../specs/network-diagnostics.md)与[白盒评分](../specs/network-diagnostics-scoring.md)。
+环境与单线诊断：`InspectEnvironment(start/read/cancel/sources)`为45s短会话，Mac/浏览器独立采样，不绑线路，附`proxy_mode`供预期感知分流判定；`DiagnoseNetwork`支持无TUN独立单线检测与白盒评分账单（复用`score`/`score_model`/`score_ceiling`及`facts`的`score_bill`组）。字段见`api/network_diagnostics.proto`，行为与评分合同见网络诊断与白盒评分。
 `TrafficDetailRequest.fallback_query`(15)：无/过期`read_token`时重建快照。

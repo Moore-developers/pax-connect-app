@@ -24,7 +24,7 @@ PaxConnect（单 UI 进程 App target：常驻菜单栏 + 按需主窗）
 
 ### 10.1 界面语言与资源
 
-AppDelegate 创建唯一 `InterfaceLanguageStore`，注入窗口和设置，UserDefaults 仅存 `system` / `zh-Hans` / `en`。`PaxCore` 的 `LanguagePackRepository` 是自定义包校验与私有文件读写 owner；`PresentationContext` 是不可变词条快照与本地呈现版本。资源与替换合同见 [语言包](../changes/pax-connect-network-control-plane/interface-language-packs-1120.md)。`PaxClient` 只保留连接错误语义，产品文案在 `PaxCore`；兼容调用以简中呈现。
+AppDelegate 创建唯一 `InterfaceLanguageStore`，注入窗口和设置，UserDefaults 仅存 `system` / `zh-Hans` / `en`。`PaxCore` 的 `LanguagePackRepository` 是自定义包校验与私有文件读写 owner；`PresentationContext` 是不可变词条快照与本地呈现版本。资源与替换合同见 语言包。`PaxClient` 只保留连接错误语义，产品文案在 `PaxCore`；兼容调用以简中呈现。
 
 Features 页面持 `InterfaceCopyBindings`，只绑定明确的产品控件，不扫描或替换任意显示字符串。Shell 在语言变更／切页时将 context 送入已有子控制器；绑定更新现有控件，不触发业务查询、不重建 Store。`PaxUI` 的设置行、组、侧栏和页头只增加收文字值的更新接口，不依赖 `PaxCore`。已打开的编辑器与报告沿用创建时快照。
 
@@ -62,7 +62,7 @@ PaxConnect.app（常驻单 UI 进程）
 
 `PAX_MODE=demo` 强制使用 `WorkbenchDemoStore` 纯内存演示状态，不连接后台引擎；默认启动与 `PAX_SOCKET` 进入同一工作台的真实装配，动作按 `Hello` 通告的能力启用，未通告的保持禁用。
 
-**菜单栏入口**：由 `PaxConnect` 进程内的 `MenuBarController` 承接统一原生菜单、网速直绘及页面导航（已合入单 UI 进程，不再运行独立菜单栏代理进程），唯一合同见 [P06](../changes/pax-connect-network-control-plane/ui/specs/P06-menubar.md)（MB-01–10）。
+**菜单栏入口**：由 `PaxConnect` 进程内的 `MenuBarController` 承接统一原生菜单、网速直绘及页面导航（已合入单 UI 进程，不再运行独立菜单栏代理进程），唯一合同见 P06（MB-01–10）。
 
 **组件映射**：
 
@@ -98,13 +98,13 @@ PaxConnect.app（常驻单 UI 进程）
 ```
 
 - **冷开首帧与只读直查**：主窗启动时 `RoutesStore.seedFromLocalDisk()` 与 `PaxReadStore`（`PaxLogsReadStore`、`PaxTrafficReadStore`、`PaxAIUsageReadStore`、`PaxRoutesReadStore`）立即以 `SQLITE_OPEN_READONLY | mmap` 读取本地数据，不等待引擎全量推送；后续由 `pax-engine` 广播的 `StoreCommitted (401)` 经 `PaxStorageWatcher.notifyStoreCommitted(mask:)` 驱动对应域局部补读（`PaxStorageWatcher` 仍保留 VNODE 监测作兜底）。
-- **线路用量与提醒**：`RoutesStore` 装配 `RouteUsageMonitor`（结合直读与按需查询），随连接代次取消旧任务。`TrafficAlertsStore` 消费引擎快照/推送；`UserAlert (402)` 由 `PaxConnect` 主进程直接转发系统通知。见 [流量提醒](../changes/pax-connect-network-control-plane/traffic-alerts.md) 与 [线路用量](../changes/pax-connect-network-control-plane/route-usage-alerts.md)。
+- **线路用量与提醒**：`RoutesStore` 装配 `RouteUsageMonitor`（结合直读与按需查询），随连接代次取消旧任务。`TrafficAlertsStore` 消费引擎快照/推送；`UserAlert (402)` 由 `PaxConnect` 主进程直接转发系统通知。见 流量提醒 与 线路用量。
 - **自绘视图**（卡片数值、图表、状态胶囊）：在 `updateLayer()`、`layout()`、`draw(_:)` 中读取 `@Observable` 属性，macOS 26 自动追踪依赖，属性变化只失效读过它的视图，不写 `needsDisplay = true`。
-- **列表视图**：用 `Observations { }` 异步序列监听行数据，稳定 ID 不变时仅更新变化单元格，结构变化才更新 diffable snapshot；普通刷新不先清空、不重建容器、不重播入场。规则见 [页面自动更新](../changes/pax-connect-network-control-plane/incremental-page-updates.md) §2–3。
+- **列表视图**：用 `Observations { }` 异步序列监听行数据，稳定 ID 不变时仅更新变化单元格，结构变化才更新 diffable snapshot；普通刷新不先清空、不重建容器、不重播入场。规则见 页面自动更新 §2–3。
 - **命令**：ViewController 调 Store 的 intent（如 `connection.setProxyEnabled(true)`）；Store 记录 `pendingOperationID` 驱动“启动中”，收到 `OperationResult` 后清除；重复点击在 Store 层合并，不产生并发操作。
 - **断线**：保留最后快照并显示“与后台服务断开”，不用本地数据覆盖。
 - **生命周期**：窗口不可见（`occlusionState` 不含 `.visible`）时 `PaxRefresh` 停止页面查询、保留脏标记；恢复时补读，不补跑隐藏期间的更新。主窗关闭后立即销毁视图树、关闭 SQLite 只读句柄、隐藏 Dock 并回收堆页，`MenuBarController` 与 `pax-engine` 继续后台运行。
-- **概览独立读取**：`PaxRefresh` 同一 page 可注册命名异步消费者，复用页面可见集与策略间隔，各自拥有 gate 和可取消在途任务，通知合并一次后继。合同见 [P01 §5](../changes/pax-connect-network-control-plane/ui/specs/P01-dashboard.md#5-刷新与状态)。日志 Store 用固定容量环形缓冲（Dashboard 20 条，日志页走分页直读）。
+- **概览独立读取**：`PaxRefresh` 同一 page 可注册命名异步消费者，复用页面可见集与策略间隔，各自拥有 gate 和可取消在途任务，通知合并一次后继。合同见 P01 §5。日志 Store 用固定容量环形缓冲（Dashboard 20 条，日志页走分页直读）。
 
 ### 13.1 共享件与消费边界
 

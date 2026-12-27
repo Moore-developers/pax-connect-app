@@ -107,6 +107,15 @@ extension RouteWorkbenchViewController {
           row.usageWarningCritical ? "route_progress.table_over" : "route_progress.table_warn",
           ["percent": pct])
       }
+    } else if monitor == nil, let upMB = p.uploadMB, let downMB = p.downloadMB,
+      upMB > 0 || downMB > 0
+    {
+      let upBytes = UInt64(max(0, upMB * 1_000_000))
+      let downBytes = UInt64(max(0, downMB * 1_000_000))
+      row.uploadText = TrafficFormatting.bytes(upBytes)
+      row.downloadText = TrafficFormatting.bytes(downBytes)
+      row.upload = Double(upBytes)
+      row.download = Double(downBytes)
     }
     return row
   }

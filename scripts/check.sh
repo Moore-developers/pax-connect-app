@@ -36,7 +36,7 @@ SWIFT_ORDER=(PaxClient PaxCore)
 # 选中的包记在变量 hit_<包名>（因何选中），兼容 macOS 自带 bash 3.2（无关联数组）
 hit() { local v="hit_$1"; printf %s "${!v:-}"; }
 want_go= want_ui_acceptance= want_lint_go= want_lint_swift= want_syntax= count=0 docs=0 tooling=0
-want_migration= want_quiesce= want_proxy_probe= want_release=
+want_migration= want_quiesce= want_proxy_probe= want_release= want_docs=
 
 mark_swift() { # $1=包名 $2=路径；沿下游传播
   local pkg=$1 path=$2
@@ -53,7 +53,9 @@ changed_paths > "$tmp"
 while IFS= read -r -d '' path; do
   count=$((count + 1))
   case "$path" in
-    *.md|docs/*|.scratch/*|tests/*/evidence/*) docs=$((docs + 1)) ;;
+    *.md|docs/*|.scratch/*|tests/*/evidence/*) docs=$((docs + 1)); want_docs=1 ;;
+    scripts/check-docs.py|scripts/sync-readme-meta.py|scripts/public-allowlist.txt)
+      tooling=$((tooling + 1)); want_docs=1; case "$path" in *.py) want_syntax=1 ;; esac ;;
     scripts/migrate-root-data.sh|scripts/migrate-root-data.py|scripts/test-migrate-root-data.py)
       tooling=$((tooling + 1)); want_migration=1; want_syntax=1 ;;
     scripts/quiesce-build-app.py|scripts/test-quiesce-build-app.py|scripts/build-app.sh|scripts/relaunch.sh|scripts/backup-release-data.py)
@@ -104,6 +106,7 @@ done < "$tmp"
 
 # 步骤清单：plan 与执行用同一份。
 steps=("make lint-size")
+[ -z "$want_docs" ] || steps+=("python3 -B scripts/check-docs.py")
 [ -z "$want_lint_go" ] || steps+=("make lint-go")
 [ -z "$want_lint_swift" ] || steps+=("make lint-swift")
 [ -z "$want_syntax" ] || steps+=("scripts/check.sh --syntax")

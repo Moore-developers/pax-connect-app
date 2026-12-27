@@ -1,15 +1,6 @@
 #!/usr/bin/env python3
-"""On-demand parallel DAG release orchestrator for Pax Connect.
-
-Zero-compromise release pipeline triggered only on explicit invocation:
-  Stage 0: Parallel fail-fast preflight gates (git clean, pins, credentials, tag)
-  Stage 1: Warm-cache parallel build (Go daemon + public Tree-Hash sync -> Full LTO Release App)
-  Stage 2: Verification & parallel packaging (release-materials -> ULMO Finder DMG || git pushes)
-  Stage 3: Parallel distribution (GitHub Release + streaming SHA256 verify -> Tap API PUT || Astro deploy)
-  Stage 4: Smart cleanup (preserves Xcode CAS & SourcePackages) + structured receipt
-
-Usage:
-  python3 scripts/release.py [auto|1.7.0] [--dry-run] [--local-only] [--skip-web] [--skip-tap]
+"""Parallel DAG release orchestrator for Pax Connect.
+Usage: python3 scripts/release.py [auto|X.Y.Z] [--dry-run] [--local-only] [--skip-web] [--skip-tap]
 """
 from __future__ import annotations
 
@@ -25,31 +16,27 @@ import subprocess
 import sys
 import tempfile
 import time
+import importlib.util
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_lib import (  # noqa: E402
-    ROOT,
-    ReleaseError,
-    detect_auto_version,
-    load_release_ledger,
-    parse_allowlist,
-    populate_stage_docs,
-    render_bilingual_github_notes,
-    render_release_ts,
-    render_web_release_history_ts,
-    run,
-    stream_verify_url,
-    sync_public_snapshot,
-    update_homebrew_tap_api,
-    write_checksums,
+    ROOT, ReleaseError, detect_auto_version, load_release_ledger, parse_allowlist,
+    populate_stage_docs, render_bilingual_github_notes, render_release_ts,
+    render_web_release_history_ts, run, stream_verify_url, sync_public_snapshot,
+    update_homebrew_tap_api, write_checksums,
 )
 from release_metrics import (  # noqa: E402
-    StepRecorder,
-    finalize_release_metrics,
-    load_previous_metrics,
-    run_daemon_with_metrics,
+    StepRecorder, finalize_release_metrics, load_previous_metrics, run_daemon_with_metrics,
 )
+
+
+def _sync_readme_mod():
+    spec = importlib.util.spec_from_file_location('pax_sync_readme_meta', Path(__file__).resolve().parent / 'sync-readme-meta.py')
+    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    return mod
+from mcp_bundle import package_mcp_bundle, publish_mcp_registry_best_effort  # noqa: E402
 
 DEFAULT_PUBLIC_REPO = 'Moore-developers/pax-connect-app'
 DEFAULT_TAP_REPO = 'Moore-developers/homebrew-tap'
@@ -59,18 +46,18 @@ PACKAGE_RESOLVED = 'macos/PaxConnect.xcodeproj/project.xcworkspace/xcshareddata/
 
 
 def resolve_notes_file() -> Path:
-    notes = ROOT / 'docs' / 'release' / 'RELEASE-NOTES.zh-CN.md'
-    if notes.is_file():
-        return notes
-    raise ReleaseError(f'missing single-source release notes: {notes}')
+    notes = ROOT / 'docs/release/RELEASE-NOTES.zh-CN.md'
+    if not notes.is_file():
+        raise ReleaseError(f'missing release notes: {notes}')
+    return notes
 
 
 def resolve_signing_key() -> Path:
     env_key = os.environ.get('PAX_UPDATE_SIGNING_KEY', '').strip()
-    candidate = Path(env_key) if env_key else Path.home() / '.pax' / 'update-ed25519.pem'
-    if not candidate.is_file():
-        raise ReleaseError(f'update signing key not found: {candidate}')
-    return candidate
+    key = Path(env_key) if env_key else Path.home() / '.pax/update-ed25519.pem'
+    if not key.is_file():
+        raise ReleaseError(f'signing key not found: {key}')
+    return key
 
 
 def preflight(args: argparse.Namespace) -> dict[str, str]:
@@ -100,15 +87,17 @@ def preflight(args: argparse.Namespace) -> dict[str, str]:
         if web_dirty and not (args.dry_run and args.allow_dirty):
             raise ReleaseError(f'website working tree is not clean: {args.web_dir}')
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         f_dirty = pool.submit(run, ['git', 'status', '--porcelain'], capture=True)
         f_head = pool.submit(run, ['git', 'rev-parse', 'HEAD'], capture=True)
+        f_docs = pool.submit(run, ['python3', '-B', 'scripts/check-docs.py'], capture=True)
         f_auth = None if args.local_only else pool.submit(run, ['gh', 'auth', 'status'], capture=True)
         f_tag = None if args.local_only else pool.submit(check_tag)
         f_web = None if (args.local_only or args.skip_web) else pool.submit(check_web)
 
         if f_dirty.result() and not (args.dry_run and args.allow_dirty):
             raise ReleaseError('private working tree is not clean; commit or stash changes before release')
+        f_docs.result()
         private_commit = f_head.result()
         for fut in (f_auth, f_tag, f_web):
             if fut is not None:
@@ -123,15 +112,13 @@ def preflight(args: argparse.Namespace) -> dict[str, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description='On-demand parallel DAG release orchestrator.')
-    parser.add_argument('version', nargs='?', default='auto',
-                        help='Release version (major.minor.patch or "auto", default: auto)')
-    parser.add_argument('--confirm-major', action='store_true',
-                        help='Explicitly confirm a MAJOR version bump when using auto mode')
-    parser.add_argument('--dry-run', action='store_true', help='Run preflight and print DAG plan without side effects')
-    parser.add_argument('--allow-dirty', action='store_true', help='Only valid with --dry-run to test on dirty tree')
-    parser.add_argument('--local-only', action='store_true', help='Build, package, and verify locally without pushing')
-    parser.add_argument('--skip-web', action='store_true', help='Skip website build and Cloudflare Pages deploy')
+    parser = argparse.ArgumentParser(description='Parallel DAG release orchestrator.')
+    parser.add_argument('version', nargs='?', default='auto', help='SemVer or "auto"')
+    parser.add_argument('--confirm-major', action='store_true', help='Confirm MAJOR bump')
+    parser.add_argument('--dry-run', action='store_true', help='Preflight and print plan only')
+    parser.add_argument('--allow-dirty', action='store_true', help='Allow dirty tree with --dry-run')
+    parser.add_argument('--local-only', action='store_true', help='Build and verify locally only')
+    parser.add_argument('--skip-web', action='store_true', help='Skip website deploy')
     parser.add_argument('--skip-tap', action='store_true', help='Skip Homebrew Tap update')
     parser.add_argument('--public-repo', default=os.environ.get('PAX_RELEASE_REPO', DEFAULT_PUBLIC_REPO))
     parser.add_argument('--public-remote', default='')
@@ -147,8 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         args.version = version_plan['nextVersion']
         if version_plan['requiresConfirmation'] and not args.confirm_major and not args.dry_run:
             raise ReleaseError(
-                f'auto version detected MAJOR bump ({version_plan["currentVersion"]} -> {args.version}); '
-                f're-run with --confirm-major or pass explicit version. Reasons: {version_plan["reasons"]}'
+                f'MAJOR bump ({version_plan["currentVersion"]}->{args.version}); pass --confirm-major. {version_plan["reasons"]}'
             )
 
     public_remote = args.public_remote or f'ssh://git@ssh.github.com:443/{args.public_repo}.git'
@@ -162,12 +148,14 @@ def main(argv: list[str] | None = None) -> int:
     prev_metrics = load_previous_metrics(ROOT / 'build' / 'releases', exclude_version=args.version)
     timings['stage0_preflight'] = time.monotonic() - t0
     if args.dry_run:
+        visual_reminders = _sync_readme_mod().detect_visual_review_reminder(version_plan)
         print(json.dumps({
             'mode': 'dry-run',
             'version': args.version,
             'versionPlan': version_plan,
             'preflight': info,
             'previousRelease': prev_metrics.get('version') if prev_metrics else None,
+            'visualAssetsReminder': visual_reminders,
             'public_repo': args.public_repo,
             'tap_repo': None if (args.local_only or args.skip_tap) else args.tap_repo,
             'web_dir': None if (args.local_only or args.skip_web) else str(args.web_dir),
@@ -262,8 +250,9 @@ def main(argv: list[str] | None = None) -> int:
         ])
     dmg_bytes = dmg_path.stat().st_size
     dmg_sha256 = hashlib.sha256(dmg_path.read_bytes()).hexdigest()
+    mcpb_name, _ = package_mcp_bundle(ROOT, out_dir, args.version, args.public_repo)
     checksum_files = sorted([
-        dmg_path.name, 'manifest.json', 'stable.json', 'INSTALL.zh-CN.html', 'RELEASE-NOTES.zh-CN.md'
+        dmg_path.name, mcpb_name, 'manifest.json', 'stable.json', 'INSTALL.zh-CN.html', 'RELEASE-NOTES.zh-CN.md'
     ])
     write_checksums(out_dir, checksum_files)
     timings['stage2_package_and_push'] = time.monotonic() - t2
@@ -298,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
                 ])
             with recorder.step('verify.public_stream', 'stage3', artifact_bytes=dmg_bytes):
                 stream_verify_url(download_url, dmg_bytes, dmg_sha256)
+            publish_mcp_registry_best_effort(out_dir / 'server.json')
 
         def prepare_web() -> None:
             with recorder.step('web.build_verify', 'stage3'):
@@ -347,13 +337,23 @@ def main(argv: list[str] | None = None) -> int:
             with recorder.step('distribute.homebrew_tap', 'stage3'):
                 return update_homebrew_tap_api(args.tap_repo, args.version, dmg_sha256)
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        def sync_readme_metadata() -> list[str]:
+            app_bytes = int((manifest_data.get('artifactSizesBytes') or {}).get('appBundle') or 0)
+            with recorder.step('distribute.readme_sync', 'stage3'):
+                return _sync_readme_mod().publish_readme_metadata(
+                    version=args.version, dmg_bytes=dmg_bytes, app_bytes=app_bytes,
+                    public_repo=args.public_repo, public_repo_dir=args.public_repo_dir, run_fn=run,
+                )
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
             tap_fut = None if args.skip_tap else pool.submit(update_tap_recorded)
             web_fut = None if args.skip_web else pool.submit(deploy_and_push_web)
+            readme_fut = pool.submit(sync_readme_metadata)
             if tap_fut is not None:
                 tap_commit = tap_fut.result()
             if web_fut is not None:
                 web_deployed = web_fut.result()
+            readme_fut.result()
     timings['stage3_distribute_and_verify'] = time.monotonic() - t3
 
     # Stage 4: Smart cleanup + metrics persistence + structured receipt
